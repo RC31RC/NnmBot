@@ -15,6 +15,11 @@ import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeSubscriptio
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionCreateDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeSubscriptionTopicVO;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionSpecDTO;
+import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeGroupWatchRuleService;
 import java.util.Comparator;
 import java.util.List;
 
@@ -28,6 +33,27 @@ public class WarframeSubscriptionManagementServiceImpl implements WarframeSubscr
     private CanonicalMemberResolver canonicalMembers;
     @Resource
     private WarframeGroupWatchRuleRepository rules;
+    /** 与机器人命令共用订阅创建和重新启用逻辑。 */
+    @Resource
+    private WarframeGroupWatchRuleService ruleService;
+
+    @Override
+    public List<WarframeSubscriptionTopicVO> topics() {
+        return WarframeSubscriptionTopic.configurableTopics().stream()
+            .map(topic -> new WarframeSubscriptionTopicVO(topic.getType(), topic.getLabel(), topic.isFilterable(),
+                topic.isWebOnly(), topic.getDefaultBonus()))
+            .toList();
+    }
+
+    @Override
+    @Transactional
+    public void create(long groupId, long memberId, WarframeSubscriptionCreateDTO request) {
+        WarframeSubscriptionSpecDTO spec =
+            BusinessAssert.notNull(WarframeSubscriptionSpecDTO.fromSelection(request.type(), request.condition()),
+                WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
+        long canonicalId = requireMember(groupId, memberId, true);
+        ruleService.create(groupId, canonicalId, spec.type(), spec.key(), spec.value());
+    }
 
     /**
      * 查询并返回当前条件下的业务列表。
@@ -60,10 +86,6 @@ public class WarframeSubscriptionManagementServiceImpl implements WarframeSubscr
     public void update(long groupId, long memberId, long ruleId, WarframeSubscriptionUpdateDTO request) {
         long canonicalId = requireMember(groupId, memberId, true);
         WarframeGroupWatchRule rule = requireRule(groupId, canonicalId, ruleId);
-        // 重新启用或恢复通知后可在下轮命中；普通开关操作不伪造一次投递成功。
-        if ((!rule.isEnabled() && request.enabled()) || (!rule.isNotifyEnabled() && request.notifyEnabled())) {
-            rule.setMatchedEventsJson(null);
-        }
         rule.setEnabled(request.enabled());
         rule.setNotifyEnabled(request.notifyEnabled());
         rules.save(rule);

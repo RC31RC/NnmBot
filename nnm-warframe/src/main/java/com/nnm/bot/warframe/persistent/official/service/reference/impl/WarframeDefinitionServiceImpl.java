@@ -13,6 +13,8 @@ import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialVa
 import com.nnm.bot.warframe.persistent.official.service.reference.WarframeDefinitionService;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.reference.WarframeDefinitionVO;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.reference.WarframeDefinitionVO.*;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 
 @Service
 public class WarframeDefinitionServiceImpl implements WarframeDefinitionService {
@@ -32,7 +34,7 @@ public class WarframeDefinitionServiceImpl implements WarframeDefinitionService 
     @Override
     public WarframeDefinitionVO query(Category dataset, String keyword, int page) {
         List<EntryVO> result = new ArrayList<>();
-        for (var root : data.find(dataset, keyword)) {
+        for (WarframeOfficialRecordReadDTO root : data.find(dataset, keyword)) {
             List<FactVO> facts = OfficialFactMapper.facts(root.data(), root.bkey());
             result.add(new EntryVO(root.bkey(), name(root), description(root.data()), icon(root.data()),
                 iconUrl(root.data()), OFFICIAL_SOURCE_CODE, "ROOT_SELECTED", root.data(), facts));

@@ -38,6 +38,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.Map.Entry;
 
 /** 各独立主表共享的 JPA 子表批处理；不创建跨 JSON 父表或子表 Repository。 */
 @Component
@@ -236,7 +237,7 @@ public class OfficialTableRelations {
             RowModel child = models.table(field.relation());
             int order = 0;
             if (value instanceof Map<?, ?> dictionary) {
-                for (var entry : dictionary.entrySet())
+                for (Entry<?, ?> entry : dictionary.entrySet())
                     persist(child, parentId, (String)entry.getKey(), order++, entry.getValue(), persisted);
             } else if (value instanceof List<?> list) {
                 for (Object entry : list)

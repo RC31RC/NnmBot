@@ -11,6 +11,7 @@ import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialVa
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialUpgradeDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialArcaneDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialModSetDTO;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
 
 /** 将具体官方字段转换为OfficialUpgradeMapper展示结构，不读取字符串 JSON 路径。 */
 @Component
@@ -44,7 +45,7 @@ public class OfficialUpgradeMapper {
     private WarframeUpgradeVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialUpgradeDTO value, Category dataset,
         Integer rank) {
         OfficialUpgradeDTO.RanksDTO selected = null;
-        for (var candidate : values(value.getRanks())) {
+        for (OfficialUpgradeDTO.RanksDTO candidate : values(value.getRanks())) {
             Integer number = integer(candidate.getRank());
             if (number != null && (rank == null || rank.equals(number)))
                 selected = candidate;
@@ -53,7 +54,7 @@ public class OfficialUpgradeMapper {
             return null;
         List<String> effects = new ArrayList<>();
         if (selected != null)
-            for (var line : values(selected.getStats())) {
+            for (OfficialUpgradeDTO.RanksStatsDTO line : values(selected.getStats())) {
                 String text = first(line.getZhText(), line.getText());
                 if (CharSequenceUtil.isNotBlank(text))
                     effects.add(text);
@@ -78,7 +79,7 @@ public class OfficialUpgradeMapper {
     private WarframeUpgradeVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialArcaneDTO value, Category dataset,
         Integer rank) {
         OfficialArcaneDTO.RanksDTO selected = null;
-        for (var candidate : values(value.getRanks())) {
+        for (OfficialArcaneDTO.RanksDTO candidate : values(value.getRanks())) {
             Integer number = integer(candidate.getRank());
             if (number != null && (rank == null || rank.equals(number)))
                 selected = candidate;
@@ -87,7 +88,7 @@ public class OfficialUpgradeMapper {
             return null;
         List<String> effects = new ArrayList<>();
         if (selected != null)
-            for (var line : values(selected.getStats())) {
+            for (OfficialArcaneDTO.RanksStatsDTO line : values(selected.getStats())) {
                 String text = first(line.getZhText(), line.getText());
                 if (CharSequenceUtil.isNotBlank(text))
                     effects.add(text);
@@ -110,7 +111,7 @@ public class OfficialUpgradeMapper {
     private WarframeUpgradeVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialModSetDTO value, Category dataset,
         Integer rank) {
         OfficialModSetDTO.RanksDTO selected = null;
-        for (var candidate : values(value.getRanks())) {
+        for (OfficialModSetDTO.RanksDTO candidate : values(value.getRanks())) {
             Integer number = integer(candidate.getRank());
             if (number != null && (rank == null || rank.equals(number)))
                 selected = candidate;

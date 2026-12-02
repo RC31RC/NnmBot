@@ -1,0 +1,69 @@
+package com.nnm.bot.core.jmcomic.client;
+
+import cn.hutool.core.util.StrUtil;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.HexFormat;
+import javax.crypto.Cipher;
+import javax.crypto.spec.SecretKeySpec;
+import okhttp3.HttpUrl;
+import okhttp3.Request;
+
+/** 移动端请求签名与响应封包，查询、下载地址和匿名探活共用。 */
+final class JmComicMobileProtocol {
+    static final int MAX_METADATA_BYTES = 2 * 1024 * 1024;
+    private static final String TOKEN_SALT = "18comicAPP";
+    private static final String DATA_SALT = "185Hcomic3PAPP7R";
+    private static final String USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 9; V1938CT Build/PQ3A.190705.11211812; wv) AppleWebKit/537.36"
+            + " (KHTML, like Gecko) Version/4.0 Chrome/91.0.4472.114 Mobile Safari/537.36";
+
+    private JmComicMobileProtocol() {}
+
+    static String timestamp() {
+        return Long.toString(Instant.now().getEpochSecond());
+    }
+
+    static Request.Builder request(HttpUrl url, String timestamp, String version) {
+        return new Request.Builder().url(url).header("token", md5Hex(timestamp + TOKEN_SALT))
+            .header("tokenparam", timestamp + ',' + version).header("user-agent", USER_AGENT);
+    }
+
+    static JsonNode decodeMetadata(ObjectMapper json, String value, String timestamp) throws IOException {
+        return decode(json, value, timestamp + DATA_SALT);
+    }
+
+    static JsonNode decode(ObjectMapper json, String value, String seed) throws IOException {
+        if (StrUtil.isBlank(value)) {
+            throw new IOException("JM response payload missing");
+        }
+        try {
+            byte[] key = md5Hex(seed).getBytes(StandardCharsets.US_ASCII);
+            Cipher cipher = Cipher.getInstance("AES/ECB/PKCS5Padding");
+            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"));
+            JsonNode payload = json.readTree(cipher.doFinal(Base64.getDecoder().decode(value.strip())));
+            if (payload == null || (!payload.isObject() && !payload.isArray())) {
+                throw new IOException("JM response payload has an unexpected shape");
+            }
+            return payload;
+        } catch (GeneralSecurityException | IllegalArgumentException failure) {
+            throw new IOException("JM response payload could not be decoded", failure);
+        }
+    }
+
+    private static String md5Hex(String value) {
+        try {
+            return HexFormat.of()
+                .formatHex(MessageDigest.getInstance("MD5").digest(value.getBytes(StandardCharsets.US_ASCII)));
+        } catch (NoSuchAlgorithmException failure) {
+            throw new IllegalStateException("JDK 缺少 JM 协议所需的 MD5", failure);
+        }
+    }
+}

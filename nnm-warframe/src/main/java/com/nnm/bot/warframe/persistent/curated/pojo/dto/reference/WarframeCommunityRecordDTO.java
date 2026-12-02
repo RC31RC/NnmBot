@@ -59,10 +59,16 @@ public record WarframeCommunityRecordDTO<T>(
         @JsonProperty("aliasName") String aliasName) implements WarframeCommunityInputDTO {
     }
 
+    /** 同一武器范围内两个基础词条合成一个结果词条的配方。 */
+    @JsonIgnoreProperties("key")
+    public record RivenSpliceDTO(String weaponFamily, String firstAttribute, String secondAttribute,
+        String resultAttribute) implements WarframeCommunityInputDTO {
+    }
+
     /** 社区维护的解析作用域、原始字段和目标。 */
     @JsonIgnoreProperties("key")
-    public record ReferenceMappingDTO(String mappingScope, String sourceKey, String targetKey)
-        implements WarframeCommunityInputDTO {
+    public record ReferenceMappingDTO(String mappingScope, String sourceKey,
+        String targetKey) implements WarframeCommunityInputDTO {
     }
 
     /** 沉沦之地楼层与已采纳奖池之间的维护记录。 */

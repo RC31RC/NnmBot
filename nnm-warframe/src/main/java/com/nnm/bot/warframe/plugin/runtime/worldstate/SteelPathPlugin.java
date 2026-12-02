@@ -4,13 +4,14 @@ import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.runtime.service.vendor.WarframeVendorRotationService;
 
-/** 钢铁路径奖励命令。 */
+/** 将泰辛本周钢铁之路轮换及固定商品展示为命令回复。 */
 @BotPluginCommand(code = WarframeCommandCodes.STEEL_PATH)
-// 无 WorldStateDTO 原始表；读取官方快照的 steelPath 段，静态引用表用途见 AbstractWorldStateCommandPlugin。
 public class SteelPathPlugin extends AbstractWorldStateCommandPlugin {
 
     /**
-     * 构造钢铁路径插件，并保存初始化参数。
+     * 接入与世界状态页面共用的钢铁商人投影。
+     *
+     * @param vendors 读取官方状态和已采纳清单的商人轮换服务
      */
     public SteelPathPlugin(WarframeVendorRotationService vendors) {
         super(vendors::steelPath);

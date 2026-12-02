@@ -10,9 +10,9 @@ import com.nnm.bot.core.channel.model.BotChannelSnapshot;
 import com.nnm.bot.core.channel.topology.BotTopologyStore;
 import com.nnm.bot.core.channel.registry.BotChannelRegistry;
 import com.nnm.bot.core.config.ClusterProperties;
+import io.github.rdt.runtime.RuntimeIdentity;
 import io.github.rdt.redisson.lease.RedisOwnerLeaseService;
 import io.github.rdt.redisson.lease.RedisOwnerLeaseService.Lease;
-import io.github.rdt.spring.config.RdtProperties;
 import io.github.rdt.spring.lease.NodeIdentityLease;
 import io.github.rdt.spring.lease.NodeIdentityListener;
 import jakarta.annotation.PreDestroy;
@@ -34,6 +34,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import static com.nnm.bot.core.channel.constant.BotChannelStatus.CONNECTED;
+import java.util.stream.Collectors;
 
 /** 期望状态由集群共享，只有租约所有者建立连接，各节点独立校准本地状态。 */
 @Slf4j
@@ -48,7 +50,7 @@ public class ClusterBotRuntime implements NodeIdentityListener {
     @Resource
     private ClusterProperties properties;
     @Resource
-    private RdtProperties rdt;
+    private RuntimeIdentity runtimeIdentity;
     @Resource
     private BotChannelRegistry registry;
     @Resource
@@ -206,7 +208,7 @@ public class ClusterBotRuntime implements NodeIdentityListener {
             String id = connection.record().instanceId();
             String expected = placement.get(id);
             String target = targets.get(expected);
-            if (CharSequenceUtil.isNotEmpty(target) && !rdt.instanceId().equals(target)) {
+            if (CharSequenceUtil.isNotEmpty(target) && !runtimeIdentity.instanceId().equals(target)) {
                 // 两个节点都存活时，只有已批准的转移才能变更所有者。
                 stopLocal(id);
                 continue;
@@ -235,7 +237,8 @@ public class ClusterBotRuntime implements NodeIdentityListener {
         Lease current = affinities.get(name);
         if (current != null)
             return current;
-        Optional<Lease> acquired = leases.acquire("bot-affinity:" + name, rdt.instanceId(), properties.ownerLease());
+        Optional<Lease> acquired =
+            leases.acquire("bot-affinity:" + name, runtimeIdentity.instanceId(), properties.ownerLease());
         acquired.ifPresent(lease -> {
             affinities.put(name, lease);
             componentStartedAt.putIfAbsent(name, monotonicNanos.getAsLong());
@@ -246,7 +249,7 @@ public class ClusterBotRuntime implements NodeIdentityListener {
     private void reconcileComponentHealth(Map<String, BotChannelInstanceRecord> eligible,
         Map<String, String> placement) {
         long now = monotonicNanos.getAsLong();
-        Map<String, List<OwnedConnection>> localComponents = owned.values().stream().collect(java.util.stream.Collectors
+        Map<String, List<OwnedConnection>> localComponents = owned.values().stream().collect(Collectors
             .groupingBy(connection -> componentName(connection.record(), placement, connection.affinityName())));
         for (Entry<String, List<OwnedConnection>> entry : localComponents.entrySet()) {
             String component = entry.getKey();
@@ -307,12 +310,13 @@ public class ClusterBotRuntime implements NodeIdentityListener {
                 continue;
             }
             String target = targets.get(affinityName);
-            if (target != null && !rdt.instanceId().equals(target))
+            if (target != null && !runtimeIdentity.instanceId().equals(target))
                 continue;
             Lease affinity = affinityName == null ? null : acquireAffinity(affinityName);
             if (affinityName != null && affinity == null)
                 continue;
-            Optional<Lease> lease = leases.acquire(leaseName(key(record)), rdt.instanceId(), properties.ownerLease());
+            Optional<Lease> lease =
+                leases.acquire(leaseName(key(record)), runtimeIdentity.instanceId(), properties.ownerLease());
             if (lease.isEmpty())
                 continue;
             OwnedConnection connection = new OwnedConnection(record, lease.get(), affinityName, affinity);
@@ -352,9 +356,7 @@ public class ClusterBotRuntime implements NodeIdentityListener {
     }
 
     private boolean isConnected(BotChannelInstanceRecord record) {
-        return registry.find(key(record))
-            .map(snapshot -> snapshot.status() == com.nnm.bot.core.channel.constant.BotChannelStatus.CONNECTED)
-            .orElse(false);
+        return registry.find(key(record)).map(snapshot -> snapshot.status() == CONNECTED).orElse(false);
     }
 
     private String componentName(BotChannelInstanceRecord record, Map<String, String> placement, String fallback) {

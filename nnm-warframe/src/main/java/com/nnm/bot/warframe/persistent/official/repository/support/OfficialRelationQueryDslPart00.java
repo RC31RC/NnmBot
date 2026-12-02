@@ -34,7 +34,7 @@ final class OfficialRelationQueryDslPart00 {
         return switch (table) {
             case "wf_official_dojo_recipe_root" -> {
                 QOfficialDojoRecipeRoot row = new QOfficialDojoRecipeRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "capacityState", "capacity", "capacityCostState", "capacityCost",
                         "colourValueState", "colourValue", "decoCapacityState", "decoCapacity", "descriptionState",
                         "descriptionValue", "destructionTimeState", "destructionTime", "energyState", "energy",
@@ -59,7 +59,7 @@ final class OfficialRelationQueryDslPart00 {
             }
             case "wf_official_dojo_recipe_ingredients_items" -> {
                 QOfficialDojoRecipeIngredientsItems row = new QOfficialDojoRecipeIngredientsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "itemCountState", "itemCount", "itemReferencesState",
                         "itemTypeState", "itemType"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.itemCountState, row.itemCount,
@@ -69,7 +69,7 @@ final class OfficialRelationQueryDslPart00 {
             case "wf_official_dojo_recipe_ingredients_items_itemreferences_items" -> {
                 QOfficialDojoRecipeIngredientsItemsItemReferencesItems row =
                     new QOfficialDojoRecipeIngredientsItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "resolutionState", "resolution", "uniqueNameState",
@@ -82,7 +82,7 @@ final class OfficialRelationQueryDslPart00 {
             }
             case "wf_official_dojo_recipe_itemreferences_items" -> {
                 QOfficialDojoRecipeItemReferencesItems row = new QOfficialDojoRecipeItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "referenceKindState", "referenceKind", "resolutionState",
@@ -95,7 +95,7 @@ final class OfficialRelationQueryDslPart00 {
             }
             case "wf_official_recipe_root" -> {
                 QOfficialRecipeRoot row = new QOfficialRecipeRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "actionKeyState", "actionKey", "alwaysAvailableState",
                         "alwaysAvailable", "buildPriceState", "buildPrice", "buildTimeState", "buildTime",
                         "codexSecretState", "codexSecret", "consumeOnUseState", "consumeOnUse", "creditsCostState",
@@ -138,13 +138,14 @@ final class OfficialRelationQueryDslPart00 {
             }
             case "wf_official_recipe_identityaliases_items" -> {
                 QOfficialRecipeIdentityAliasesItems row = new QOfficialRecipeIdentityAliasesItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_recipe_ingredients_items" -> {
                 QOfficialRecipeIngredientsItems row = new QOfficialRecipeIngredientsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "ingredientOrderState", "ingredientOrder", "itemIconStatusState",
                         "itemIconStatus", "itemIconUrlState", "itemIconUrl", "itemNameState", "itemName",
                         "itemNameEnState", "itemNameEn", "itemNameZhState", "itemNameZh", "itemUniqueNameState",
@@ -161,7 +162,7 @@ final class OfficialRelationQueryDslPart00 {
             case "wf_official_recipe_ingredients_items_itemreferences_items" -> {
                 QOfficialRecipeIngredientsItemsItemReferencesItems row =
                     new QOfficialRecipeIngredientsItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "resolutionState", "resolution", "uniqueNameState",

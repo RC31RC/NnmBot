@@ -23,8 +23,6 @@ public record BotCommandDTO(
     MatchType matchType,
     /** 是否启用。 */
     boolean enabled,
-    /** 是否显示在帮助菜单。 */
-    boolean showInHelp,
     /** 命令触发词。 */
     List<BotCommandTriggerDTO> triggers,
     /** 冷却秒数。 */
@@ -33,12 +31,23 @@ public record BotCommandDTO(
     boolean mentionInvoker,
     /** 覆盖权限码。 */
     String permissionOverride,
+    /** 命令配置的系统角色，空列表表示无系统角色限制。 */
+    List<SystemRoleDTO> systemRoles,
     /** 群组内最低角色要求。 */
     String groupRoleRequired,
-    /** 当前选用的 HTML 图片模板。 */
-    Long templateId,
+    /** 是否要求可用的逻辑群成员记录。 */
+    boolean memberRecordRequired,
+    /** 插件声明的图片回复场景。 */
+    List<TemplateSceneDTO> templateScenes,
     /** 创建时间。 */
     LocalDateTime createdAt,
     /** 最后更新时间。 */
     LocalDateTime updatedAt) {
+    /** 场景使用稳定编码匹配模板，名称用于管理端展示。 */
+    public record TemplateSceneDTO(String code, String label) {
+    }
+
+    /** 已分配的系统角色。名称为空时表示该角色已删除。 */
+    public record SystemRoleDTO(Long id, String name, boolean enabled) {
+    }
 }

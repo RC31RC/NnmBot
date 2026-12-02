@@ -25,6 +25,9 @@ import com.nnm.bot.core.channel.model.BotChannelSnapshot;
 import com.nnm.bot.core.channel.runtime.BotChannelRuntimeManager;
 import com.nnm.bot.core.channel.topology.BotTopologyInvalidator;
 import com.nnm.bot.core.channel.constant.BotPlatform;
+import com.nnm.bot.core.group.repository.BotGroupBotRepository;
+import com.nnm.bot.core.group.repository.BotGroupRepository;
+import com.nnm.bot.admin.repository.bot.role.BotRobotRoleInstanceRepository;
 import com.nnm.bot.core.onebot.connection.OneBotAccountProbe;
 import com.nnm.bot.core.onebot.connection.OneBotAccountProbeException;
 import jakarta.annotation.Resource;
@@ -40,6 +43,15 @@ public class BotChannelManagementServiceImpl implements BotChannelManagementServ
 
     @Resource
     private BotChannelInstanceRepository repository;
+    /** 检查待删除实例是否仍提供群服务。 */
+    @Resource
+    private BotGroupBotRepository groupBindings;
+    /** 检查实例是否仍绑定能力角色，避免删除后留下不可见的能力映射。 */
+    @Resource
+    private BotRobotRoleInstanceRepository roleBindings;
+    /** 群 OpenID 与 QQ 应用身份一起管理。 */
+    @Resource
+    private BotGroupRepository groups;
     @Resource
     private BotChannelRuntimeManager runtimeManager;
     @Resource
@@ -110,7 +122,12 @@ public class BotChannelManagementServiceImpl implements BotChannelManagementServ
     @Transactional
     public void updateQqOfficial(long id, QqOfficialInstanceSaveDTO request) {
         topologyInvalidator.invalidateAfterCommit();
-        BotChannelInstance instance = instance(id, BotPlatform.QQ_OFFICIAL);
+        BotChannelInstance instance = lockedInstance(id);
+        BusinessAssert.isTrue(instance.getPlatform() == BotPlatform.QQ_OFFICIAL,
+            BotManagementErrorCode.INSTANCE_PLATFORM_MISMATCH);
+        if (!instance.getBotAccountId().equals(CharSequenceUtil.trim(request.appId()))) {
+            requireNoGroupOpenid(id);
+        }
         String previousInstanceId = instance.getInstanceId();
         requireUnique(id, request.instanceId(), BotPlatform.QQ_OFFICIAL, request.appId());
         applyCommon(instance, request.instanceId(), request.displayName(), request.appId(), request.enabled());
@@ -124,11 +141,27 @@ public class BotChannelManagementServiceImpl implements BotChannelManagementServ
     @Transactional
     public void delete(long id) {
         topologyInvalidator.invalidateAfterCommit();
-        BotChannelInstance instance =
-            repository.findById(id).orElseThrow(() -> new BusinessException(BotManagementErrorCode.INSTANCE_NOT_FOUND));
+        BotChannelInstance instance = lockedInstance(id);
+        BusinessAssert.isFalse(roleBindings.existsByBotInstanceId(id),
+            BotManagementErrorCode.INSTANCE_ROLE_BINDING_IN_USE);
+        BusinessAssert.isFalse(groupBindings.existsByBotInstanceId(id),
+            BotManagementErrorCode.INSTANCE_GROUP_BINDING_IN_USE);
+        if (instance.getPlatform() == BotPlatform.QQ_OFFICIAL) {
+            requireNoGroupOpenid(id);
+        }
         runtimeManager.remove(instance.getInstanceId());
         repository.delete(instance);
         auditService.record("BOT_INSTANCE_DELETE", "BOT_INSTANCE", id, "删除机器人实例 " + instance.getInstanceId());
+    }
+
+    private BotChannelInstance lockedInstance(long id) {
+        return repository.findLockedById(id)
+            .orElseThrow(() -> new BusinessException(BotManagementErrorCode.INSTANCE_NOT_FOUND));
+    }
+
+    private void requireNoGroupOpenid(long instanceId) {
+        BusinessAssert.isFalse(groups.existsByQqOfficialBotInstanceId(instanceId),
+            BotManagementErrorCode.INSTANCE_GROUP_OPENID_IN_USE);
     }
 
     @Override

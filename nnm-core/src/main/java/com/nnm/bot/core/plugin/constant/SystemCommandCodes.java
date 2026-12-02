@@ -1,10 +1,13 @@
 package com.nnm.bot.core.plugin.constant;
 
 import com.nnm.bot.core.plugin.api.CommandSpecification;
+import com.nnm.bot.core.jmcomic.constant.JmComicTemplateScene;
+import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
@@ -51,6 +54,16 @@ public final class SystemCommandCodes {
             this.displayName = displayName;
             this.order = order;
         }
+
+        @Override
+        public List<CommandTemplateScene> templateScenes() {
+            return switch (this) {
+                case HELP -> List.of();
+                case BIND -> List.of(Common.USAGE);
+                case JM -> List.of(Common.USAGE, JmComicTemplateScene.CATALOG);
+                default -> CommandSpecification.super.templateScenes();
+            };
+        }
     }
 
     /** 启动时构建一次不可变索引，禁止重复编码，不在每次匹配时遍历枚举。 */
@@ -58,6 +71,9 @@ public final class SystemCommandCodes {
         Arrays.stream(Definition.values()).collect(Collectors.toUnmodifiableMap(Definition::code, Function.identity()));
 
     public static final Set<String> ALL = DEFINITIONS.keySet();
+
+    /** 所有机器人均可提供的系统命令。QQ 官方绑定由能力角色显式启用。 */
+    public static final Set<String> CAPABILITY_EXEMPT = Set.of(HELP, STATUS, SIGN_IN, JM);
 
     /** 禁止实例化，仅使用本类的稳定定义。 */
     private SystemCommandCodes() {}

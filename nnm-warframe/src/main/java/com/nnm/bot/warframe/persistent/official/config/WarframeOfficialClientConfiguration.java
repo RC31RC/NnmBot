@@ -1,7 +1,7 @@
 package com.nnm.bot.warframe.persistent.official.config;
 
 import com.nnm.bot.common.http.NnmRestClientFactory;
-import com.nnm.bot.warframe.persistent.official.client.github.exchange.GithubWarframeDataHttpExchange;
+import com.nnm.bot.warframe.persistent.official.client.github.GithubWarframeDataHttpExchange;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 

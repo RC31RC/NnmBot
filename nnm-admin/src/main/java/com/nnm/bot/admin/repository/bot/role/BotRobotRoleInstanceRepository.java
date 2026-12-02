@@ -15,6 +15,9 @@ public interface BotRobotRoleInstanceRepository extends JpaRepository<BotRobotRo
 
     List<BotRobotRoleInstance> findAllByBotInstanceId(Long botInstanceId);
 
+    /** 检查实例是否仍被能力角色使用。 */
+    boolean existsByBotInstanceId(Long botInstanceId);
+
     boolean existsByRobotRoleId(Long robotRoleId);
 
     void deleteAllByRobotRoleId(Long robotRoleId);

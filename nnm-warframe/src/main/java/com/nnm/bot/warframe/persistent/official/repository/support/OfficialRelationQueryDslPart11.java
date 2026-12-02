@@ -34,13 +34,14 @@ final class OfficialRelationQueryDslPart11 {
         return switch (table) {
             case "wf_official_skin_excludedplatforms_items" -> {
                 QOfficialSkinExcludedPlatformsItems row = new QOfficialSkinExcludedPlatformsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_skin_itemreferences_items" -> {
                 QOfficialSkinItemReferencesItems row = new QOfficialSkinItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "nameState", "name", "nameEnState", "nameEn", "nameZhState",
                         "nameZh", "referenceKindState", "referenceKind", "resolutionState", "resolution",
@@ -53,7 +54,7 @@ final class OfficialRelationQueryDslPart11 {
             }
             case "wf_official_skin_randomisedupgrades_items" -> {
                 QOfficialSkinRandomisedUpgradesItems row = new QOfficialSkinRandomisedUpgradesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "rangeState", "tagState", "tag"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.rangeState, row.tagState, row.tag));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
@@ -61,19 +62,21 @@ final class OfficialRelationQueryDslPart11 {
             case "wf_official_skin_randomisedupgrades_items_range_items" -> {
                 QOfficialSkinRandomisedUpgradesItemsRangeItems row =
                     new QOfficialSkinRandomisedUpgradesItemsRangeItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_skin_subroutines_items" -> {
                 QOfficialSkinSubroutinesItems row = new QOfficialSkinSubroutinesItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_song_root" -> {
                 QOfficialSongRoot row = new QOfficialSongRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "codexSecretState", "codexSecret", "descriptionState",
                         "descriptionValue", "descriptionEnState", "descriptionEn", "descriptionZhState",
                         "descriptionZh", "excludeFromCodexState", "excludeFromCodexValue", "excludeFromMarketState",
@@ -95,7 +98,7 @@ final class OfficialRelationQueryDslPart11 {
             }
             case "wf_official_song_itemreferences_items" -> {
                 QOfficialSongItemReferencesItems row = new QOfficialSongItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "fieldState", "field", "iconStatusState", "iconStatus",
                         "nameState", "name", "nameEnState", "nameEn", "nameZhState", "nameZh", "referenceKindState",
                         "referenceKind", "resolutionState", "resolution", "uniqueNameState", "uniqueName"),
@@ -107,7 +110,7 @@ final class OfficialRelationQueryDslPart11 {
             }
             case "wf_official_supply_drop_root" -> {
                 QOfficialSupplyDropRoot row = new QOfficialSupplyDropRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "codexSecretState", "codexSecret", "descriptionState",
                         "descriptionValue", "descriptionEnState", "descriptionEn", "descriptionZhState",
                         "descriptionZh", "excludeFromCodexState", "excludeFromCodexValue", "excludeFromMarketState",

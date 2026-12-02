@@ -36,6 +36,10 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import com.nnm.bot.warframe.persistent.official.parser.input.WarframeOfficialManifest.FileEntry;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.OfficialFileDigestDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.entity.snapshot.WarframeOfficialImportBatch;
+import java.util.Optional;
 
 /** 每个实例仅处理一个文件；数据库认领允许多实例并行处理不同文件。 */
 @Slf4j
@@ -82,7 +86,7 @@ public class WarframeOfficialApplyWorkServiceImpl implements WarframeOfficialApp
         try {
             work:
             while (!Thread.currentThread().isInterrupted()) {
-                for (var batch : batches
+                for (WarframeOfficialImportBatch batch : batches
                     .findAllByStatusAndApplyPlanJsonIsNullOrderByCreatedAtAsc(ImportStatus.APPLYING.name())) {
                     try {
                         preparation.prepare(batch.getId());
@@ -92,7 +96,7 @@ public class WarframeOfficialApplyWorkServiceImpl implements WarframeOfficialApp
                     }
                     continue work;
                 }
-                var claim = state.claim();
+                Optional<WarframeOfficialApplyFile> claim = state.claim();
                 if (claim.isEmpty()) {
                     // 纯零差异审批无需文件工作项；断电后最后一个 DONE 的批次也在这里收尾。
                     batches.findAllByStatusOrderByCreatedAtDesc(ImportStatus.APPLYING.name())
@@ -115,20 +119,23 @@ public class WarframeOfficialApplyWorkServiceImpl implements WarframeOfficialApp
     }
 
     private void processFile(WarframeOfficialApplyFile job) throws Exception {
-        var batch = batches.findById(job.getBatchId()).orElseThrow();
-        var selection = objectMapper.readValue(batch.getApplySelectionJson(), WarframeOfficialApplyDTO.class);
-        var plan = objectMapper.readValue(batch.getApplyPlanJson(), OfficialFilteredChangesDTO.class);
-        var manifest = objectMapper.readValue(batch.getManifestJson(), WarframeOfficialManifest.class);
-        var file = parser.parseFileDigests(manifest).stream().filter(item -> item.path().equals(job.getProductPath()))
-            .findFirst().orElseThrow();
+        WarframeOfficialImportBatch batch = batches.findById(job.getBatchId()).orElseThrow();
+        WarframeOfficialApplyDTO selection =
+            objectMapper.readValue(batch.getApplySelectionJson(), WarframeOfficialApplyDTO.class);
+        OfficialFilteredChangesDTO plan =
+            objectMapper.readValue(batch.getApplyPlanJson(), OfficialFilteredChangesDTO.class);
+        WarframeOfficialManifest manifest =
+            objectMapper.readValue(batch.getManifestJson(), WarframeOfficialManifest.class);
+        OfficialFileDigestDTO file = parser.parseFileDigests(manifest).stream()
+            .filter(item -> item.path().equals(job.getProductPath())).findFirst().orElseThrow();
         Files.createDirectories(properties.getStagingDirectory());
-        try (var snapshot =
+        try (WarframeOfficialSnapshotDTO snapshot =
             new WarframeOfficialSnapshotDTO(new WarframeOfficialVersionDTO(batch.getSourceRef(), batch.getCommitSha()),
                 manifest, Files.createTempDirectory(properties.getStagingDirectory(), "approval-file-"))) {
             WarframeOfficialRecordSource source = consumer -> {
             };
             if (!job.isAddedDone() || !job.isChangedDone() || !job.isRemovedDone()) {
-                var entry =
+                FileEntry entry =
                     manifest.files().stream().filter(item -> item.path().equals(file.path())).findFirst().orElseThrow();
                 objects.restore(entry, snapshot.directory().resolve(entry.path()));
                 source = parser.recordSource(snapshot.directory(), Set.of(file.path()));
@@ -153,13 +160,13 @@ public class WarframeOfficialApplyWorkServiceImpl implements WarframeOfficialApp
     @Override
     public WarframeOfficialPreviewDTO await(String batchId, TaskProgressReporter reporter) {
         while (true) {
-            var batch = batches.findById(batchId).orElseThrow();
+            WarframeOfficialImportBatch batch = batches.findById(batchId).orElseThrow();
             if (!ImportStatus.APPLYING.name().equals(batch.getStatus())) {
                 if (ImportStatus.PARTIAL_FAILED.name().equals(batch.getStatus()))
                     throw new BusinessException(OfficialApprovalErrorCode.PARTIAL_APPLY_FAILED);
                 return imports.preview(batchId);
             }
-            var files = jobs.findAllByBatchId(batchId);
+            List<WarframeOfficialApplyFile> files = jobs.findAllByBatchId(batchId);
             reporter.report(ImportStage.APPLYING.name(),
                 "已入库 " + files.stream().filter(item -> ApplyFileStatus.DONE.name().equals(item.getStatus())).count()
                     + "/" + files.size() + " 个文件",

@@ -8,7 +8,7 @@ import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateErrorCode;
 import com.nnm.bot.core.messaging.render.BotImageRenderer;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
-import com.nnm.bot.core.plugin.api.CommandExecutionConfigurationDTO.CommandTemplateDTO;
+import com.nnm.bot.core.plugin.api.CommandTemplateDTO;
 import com.nnm.bot.core.plugin.response.CommandImageCache;
 import com.nnm.bot.warframe.constant.WarframeCacheNames;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
@@ -60,18 +60,14 @@ public class WorldStateCommandImageCache implements CommandImageCache {
      * 渲染条件支持。
      *
      * @param command 命令。
+     * @param template 当前群组和场景选中的模板。
      * @param data 当前操作的数据。
      * @param renderer 渲染器。
      * @return 匹配的业务结果；没有有效数据时为空。
      */
     @Override
-    public Optional<byte[]> renderIfSupported(RuntimeCommand command, Map<String, Object> data,
-        BotImageRenderer renderer) {
-        CommandTemplateDTO template = command.configuration().template();
-        if (template == null) {
-            return Optional.empty();
-        }
-
+    public Optional<byte[]> renderIfSupported(RuntimeCommand command, CommandTemplateDTO template,
+        Map<String, Object> data, BotImageRenderer renderer) {
         ImageCacheKey key = cacheKey(command.descriptor().code(), template.html(), data);
         Cache cache = requireCache();
         byte[] cached = cache.get(key, byte[].class);

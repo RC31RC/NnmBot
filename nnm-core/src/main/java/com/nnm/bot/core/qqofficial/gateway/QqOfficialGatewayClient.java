@@ -1,33 +1,48 @@
 package com.nnm.bot.core.qqofficial.gateway;
 
-import com.nnm.bot.core.qqofficial.config.QqOfficialConnection;
+import com.nnm.bot.qqsdk.config.QqOfficialConnection;
+import com.nnm.bot.qqsdk.config.QqOfficialGatewayOptions;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
-import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandIngressResult;
 import java.util.Optional;
 import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nnm.bot.common.http.HttpClient;
-import com.nnm.bot.common.error.BusinessException;
+import com.nnm.bot.common.http.NnmRestClientFactory;
+import com.nnm.bot.common.config.http.HttpClientProperties;
 import com.nnm.bot.core.channel.model.BotChannelKey;
-import com.nnm.bot.core.channel.model.BotDiscoveredMember;
 import com.nnm.bot.core.channel.port.BotChannelConnector;
-import com.nnm.bot.core.channel.port.BotGroupMemberEventSink;
 import com.nnm.bot.core.channel.runtime.ClusterBotRuntime;
 import com.nnm.bot.core.channel.registry.BotChannelRegistry;
 import com.nnm.bot.core.channel.model.BotChannelInstanceRecord;
-import com.nnm.bot.core.qqofficial.constant.QqOfficialErrorCode;
-import com.nnm.bot.core.channel.constant.BotChannelErrorCode;
+import com.nnm.bot.qqsdk.constant.QqOfficialErrorCode;
 import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.plugin.execution.CommandIngressService;
 import com.nnm.bot.core.qqofficial.api.QqOfficialApiClient;
-import com.nnm.bot.core.qqofficial.gateway.dto.QqOfficialGatewayFrameDTO;
-import com.nnm.bot.core.qqofficial.gateway.dto.QqOfficialGatewayEventDTO;
-import com.nnm.bot.common.error.SystemException;
-import com.nnm.bot.core.qqofficial.api.QqOfficialTokenClient;
-import com.nnm.bot.core.qqofficial.discovery.QqOfficialObservedScopeStore;
+import com.nnm.bot.core.qqofficial.api.QqOfficialBusinessException;
+import com.nnm.bot.core.qqofficial.api.QqOfficialMediaCache;
+import com.nnm.bot.core.qqofficial.config.QqMediaUploadProperties;
+import com.nnm.bot.qqsdk.config.QqOfficialGatewayProperties;
+import com.nnm.bot.qqsdk.gateway.dto.QqOfficialGatewayEventDTO;
+import com.nnm.bot.qqsdk.api.QqOfficialTokenClient;
+import com.nnm.bot.qqsdk.api.QqOfficialHttpExchange;
+import com.nnm.bot.qqsdk.api.QqOfficialSpringTransport;
+import com.nnm.bot.qqsdk.api.QqOfficialTransport;
+import com.nnm.bot.qqsdk.config.QqOfficialRequestPolicy;
+import com.nnm.bot.qqsdk.gateway.QqOfficialGatewayCodec;
+import com.nnm.bot.qqsdk.gateway.QqOfficialGatewayListener;
+import com.nnm.bot.qqsdk.gateway.QqOfficialGatewaySession;
+import com.nnm.bot.qqsdk.gateway.QqOfficialGatewayTimers;
+import com.nnm.bot.qqsdk.gateway.QqOfficialGatewayExecutor;
+import com.nnm.bot.core.qqofficial.message.inbound.QqOfficialGroupActivation;
+import com.nnm.bot.core.qqofficial.message.outbound.QqOfficialMessageSender;
+import com.nnm.bot.core.messaging.model.BotMessagePart.Text;
+import com.nnm.bot.core.messaging.model.BotMessageSendPermit;
+
 import com.nnm.bot.core.qqofficial.message.inbound.QqOfficialMessageContextFactory;
+import com.nnm.bot.core.qqofficial.message.context.QqOfficialCommandInteraction;
+import com.nnm.bot.qqsdk.constant.QqOfficialGatewayEventType;
+import com.nnm.bot.qqsdk.gateway.dto.QqOfficialEventPayloadDTO.InteractionDTO;
 import jakarta.annotation.Resource;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
@@ -35,29 +50,31 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.net.URI;
-import java.net.http.WebSocket;
-import java.time.Duration;
-import java.time.Instant;
-import java.util.concurrent.CompletionStage;
+import java.util.regex.Pattern;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 import java.util.concurrent.locks.ReentrantLock;
+import com.nnm.bot.core.messaging.model.PreparedBotMessage;
+import java.util.regex.Matcher;
 
 /**
  * 管理所有 QQ 官方机器人实例的 Gateway 连接及其配套 API 客户端。
  *
  * <p>
- * 该类负责连接、鉴权、心跳、恢复和重连；只有消息类 DISPATCH 事件会被转换为 核心消息上下文并交给命令执行器。
+ * 该类装配 SDK 会话、转发连接状态，并将 QQ 事件适配为 NnmBot 的命令或辅助任务。
  * </p>
  */
 @Slf4j
 @Component
 public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnector {
+    private static final Pattern GROUP_ACTIVATION = Pattern.compile("激活\\s+([1-9][0-9]{0,18})");
+
     private final ReentrantLock lifecycleLock = new ReentrantLock();
 
     @Override
@@ -65,34 +82,62 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
         return BotPlatform.QQ_OFFICIAL;
     }
 
+    /** 为 SDK 的签名素材 PUT 提供应用级 TLS、代理和传输超时。 */
     @Resource
-    private HttpClient httpClient;
+    private ClientHttpRequestFactory requestFactory;
+    /** 为每个机器人创建保留 HTTP 状态的官方 JSON API 代理。 */
+    @Resource
+    private NnmRestClientFactory restClientFactory;
+    /** 提供官方 API 共用的响应上限、读取超时与 GET 重试策略。 */
+    @Resource
+    private HttpClientProperties httpClientProperties;
+    /** 按机器人和目标会话复用仍有效的 QQ 素材引用。 */
+    @Resource
+    private QqOfficialMediaCache mediaCache;
+    /** 约束共享分片池及每次上传批次的并行度。 */
+    @Resource
+    private QqMediaUploadProperties mediaUploadProperties;
+    /** 配置 Gateway 完整载荷上限和入站执行器预算。 */
+    @Resource
+    private QqOfficialGatewayProperties gatewayProperties;
+    /** 多账号共享的分片上传和确认工作池。 */
+    @Resource(name = "qqMediaPartExecutor")
+    private Executor mediaPartExecutor;
+    /** 解码 Gateway 事件和官方接口响应。 */
     @Resource
     private ObjectMapper objectMapper;
+    /** 延迟取得通用命令入口，避免与回复渠道建立启动循环。 */
     @Resource
     private ObjectProvider<CommandIngressService> commandIngressProvider;
-    @Resource(name = "qqGatewayEventExecutor")
-    private AsyncTaskExecutor eventExecutor;
+    /** 承接 SDK 的业务事件回调，与 WebSocket 协议线程隔离。 */
+    @Resource(name = "qqOfficialInboundExecutor")
+    private QqOfficialGatewayExecutor inboundExecutor;
+    /** 单独承担获取令牌和建立连接等可能阻塞的操作。 */
     @Resource(name = "webSocketConnectExecutor")
     private AsyncTaskExecutor connectionExecutor;
+    /** 触发 QQ 会话的心跳、握手超时与重连。 */
     @Resource(name = "scheduledExecutor")
     private ThreadPoolTaskScheduler scheduler;
+    /** 将 SDK 会话结果同步为应用渠道状态。 */
     @Resource
     private BotChannelRegistry channelRegistry;
+    /** 为单个 QQ 账号取得当前进程的连接租约检查。 */
     @Resource
     private ObjectProvider<ClusterBotRuntime> clusterProvider;
+    /** 接收渠道适配层截获的群激活请求。 */
     @Resource
-    private ObjectProvider<QqOfficialObservedScopeStore> observedScopeStoreProvider;
+    private ObjectProvider<QqOfficialGroupActivation> groupActivationProvider;
+    /** 在原 QQ 会话回送群激活结果。 */
     @Resource
-    private ObjectProvider<BotGroupMemberEventSink> memberEventSinkProvider;
+    private ObjectProvider<QqOfficialMessageSender> messageSenderProvider;
     private final ConcurrentHashMap<String, OfficialConnection> connections = new ConcurrentHashMap<>();
     private volatile boolean running;
 
     public QqOfficialApiClient apiClient(String botAccountId) {
         return this.connections.values().stream()
-            .filter(connection -> connection.instance.botAccountId().equals(botAccountId)).findFirst()
+            .filter(connection -> connection.record.botAccountId().equals(botAccountId)).findFirst()
             .map(connection -> connection.apiClient)
-            .orElseThrow(() -> new BusinessException(QqOfficialErrorCode.GATEWAY_CHANNEL_NOT_REGISTERED));
+            .orElseThrow(() -> new QqOfficialBusinessException(QqOfficialErrorCode.GATEWAY_CHANNEL_NOT_REGISTERED));
     }
 
     @Override
@@ -101,7 +146,7 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
             return;
         }
         this.running = true;
-        this.connections.values().forEach(OfficialConnection::start);
+        this.connections.values().forEach(connection -> connection.session.start());
     }
 
     @Override
@@ -113,14 +158,14 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
     @Override
     public void stop(Runnable callback) {
         this.running = false;
-        this.connections.values().forEach(OfficialConnection::stop);
+        this.connections.values().forEach(connection -> connection.session.stop());
         callback.run();
     }
 
     @PreDestroy
     void destroy() {
         stop();
-        connections.values().forEach(connection -> connection.webSocketClient.shutdownNow());
+        connections.values().forEach(connection -> connection.session.close());
         connections.clear();
     }
 
@@ -128,17 +173,16 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
         lifecycleLock.lock();
         try {
             if (record.platform() != BotPlatform.QQ_OFFICIAL) {
-                throw new BusinessException(QqOfficialErrorCode.GATEWAY_PLATFORM_MISMATCH);
+                throw new QqOfficialBusinessException(QqOfficialErrorCode.GATEWAY_PLATFORM_MISMATCH);
             }
             this.validate(record);
             OfficialConnection replacement = new OfficialConnection(record);
             OfficialConnection previous = this.connections.put(record.instanceId(), replacement);
             if (ObjUtil.isNotNull(previous)) {
-                previous.stop();
-                previous.webSocketClient.shutdownNow();
+                previous.session.close();
             }
             this.running = true;
-            replacement.start();
+            replacement.session.start();
         } finally {
             lifecycleLock.unlock();
         }
@@ -149,8 +193,7 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
         try {
             OfficialConnection connection = this.connections.get(instanceId);
             if (ObjUtil.isNotNull(connection)) {
-                connection.stop();
-                connection.webSocketClient.shutdownNow();
+                connection.session.close();
                 this.connections.remove(instanceId, connection);
             }
         } finally {
@@ -173,525 +216,134 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
         return Integer.MAX_VALUE;
     }
 
-    private final class OfficialConnection implements WebSocket.Listener {
-        private static final int DISPATCH = 0;
-        private static final int RECONNECT = 7;
-        private static final int INVALID_SESSION = 9;
-        private static final int HELLO = 10;
-        private static final int HEARTBEAT_ACK = 11;
-
-        // 连接状态和分片缓冲分别互斥；同时加锁时始终先连接锁、再分片锁。
-        private final ReentrantLock connectionLock = new ReentrantLock();
-        private final ReentrantLock incomingLock = new ReentrantLock();
-
-        private final BotChannelInstanceRecord instance;
-        private final QqOfficialConnection connection;
-        private final QqOfficialTokenClient tokenClient;
+    private final class OfficialConnection implements QqOfficialGatewayListener {
+        private final BotChannelInstanceRecord record;
         private final QqOfficialApiClient apiClient;
-        private final java.net.http.HttpClient webSocketClient;
-        private final BotChannelKey channelKey;
-        private final BooleanSupplier ownership;
-        private final AtomicBoolean connecting = new AtomicBoolean();
-        private final AtomicBoolean active = new AtomicBoolean();
-        private final AtomicBoolean awaitingHeartbeatAck = new AtomicBoolean();
-        private final StringBuilder incoming = new StringBuilder();
+        private final QqOfficialGatewaySession session;
 
-        private volatile WebSocket webSocket;
-        private volatile ScheduledFuture<?> heartbeat;
-        private volatile ScheduledFuture<?> reconnect;
-        private volatile ScheduledFuture<?> readyTimeout;
-        private volatile String sessionId;
-        private volatile Integer sequence;
-        private boolean ready;
-
-        private OfficialConnection(BotChannelInstanceRecord instance) {
-            this.instance = instance;
-            this.channelKey = new BotChannelKey(BotPlatform.QQ_OFFICIAL, instance.botAccountId());
-            ClusterBotRuntime cluster = clusterProvider.getObject();
-            BooleanSupplier lease = cluster.guard(channelKey);
-            this.ownership = () -> active.get() && lease.getAsBoolean();
-            this.connection = new QqOfficialConnection(instance.appId(), instance.clientSecret(), instance.tokenUrl(),
-                instance.apiBaseUrl(), instance.gatewayUrl());
-            this.tokenClient = new QqOfficialTokenClient(httpClient, this.connection);
-            this.apiClient = new QqOfficialApiClient(httpClient, tokenClient, this.connection, ownership);
-            // 协议调度交给 JDK 管理，不能占用业务并发许可后再向同一执行器提交业务。
-            this.webSocketClient =
-                java.net.http.HttpClient.newBuilder().connectTimeout(instance.gatewayConnectTimeout()).build();
+        private OfficialConnection(BotChannelInstanceRecord record) {
+            this.record = record;
+            BotChannelKey key = new BotChannelKey(platform(), record.botAccountId());
+            BooleanSupplier lease = clusterProvider.getObject().guard(key);
+            QqOfficialConnection connection = new QqOfficialConnection(record.appId(), record.clientSecret(),
+                record.tokenUrl(), record.apiBaseUrl(), record.gatewayUrl());
+            QqOfficialHttpExchange exchange = restClientFactory.createClient(URI.create(record.apiBaseUrl()),
+                QqOfficialHttpExchange.class, httpClientProperties.getMaxResponseBodyBytes());
+            QqOfficialRequestPolicy requestPolicy = new QqOfficialRequestPolicy(httpClientProperties.getReadTimeout(),
+                Math.toIntExact(Math.min(Integer.MAX_VALUE - 1L, httpClientProperties.getMaxResponseBodyBytes())),
+                httpClientProperties.getMaxAttempts(), httpClientProperties.getRetryBackoff(),
+                httpClientProperties.getRetryMaxBackoff());
+            QqOfficialTransport transport =
+                new QqOfficialSpringTransport(exchange, requestFactory, objectMapper, requestPolicy);
+            QqOfficialTokenClient tokens = new QqOfficialTokenClient(transport, connection);
+            // API 请求与 Gateway 共享实例租约，SDK 负责单条连接的协议状态。
+            this.apiClient =
+                new QqOfficialApiClient(transport, tokens, connection, () -> sessionActive() && lease.getAsBoolean(),
+                    mediaCache, mediaPartExecutor, mediaUploadProperties.partWorkers());
+            QqOfficialGatewayOptions options = new QqOfficialGatewayOptions(record.gatewayConnectTimeout(),
+                record.reconnectDelay(), record.intents() | QqOfficialGatewayEventType.INTERACTION_CREATE.intent(), 0,
+                1, gatewayProperties.maxPayloadChars());
+            this.session = new QqOfficialGatewaySession(tokens, apiClient::gatewayUrl, objectMapper,
+                new QqOfficialGatewayTimers(scheduler::schedule, scheduler::scheduleAtFixedRate), connectionExecutor,
+                inboundExecutor, options, lease, this);
         }
 
-        private void start() {
-            if (!active.compareAndSet(false, true)) {
-                return;
-            }
-            connectionExecutor.execute(this::connect);
-        }
-
-        private void stop() {
-            connectionLock.lock();
-            try {
-                active.set(false);
-                cancel(reconnect);
-                cancel(heartbeat);
-                cancel(readyTimeout);
-                ready = false;
-                WebSocket socket = webSocket;
-                webSocket = null;
-                if (ObjUtil.isNotNull(socket)) {
-                    socket.abort();
-                }
-                incomingLock.lock();
-                try {
-                    incoming.setLength(0);
-                } finally {
-                    incomingLock.unlock();
-                }
-                channelRegistry.disconnected(channelKey);
-            } finally {
-                connectionLock.unlock();
-            }
+        private boolean sessionActive() {
+            return session.isActive();
         }
 
         @Override
-        public void onOpen(WebSocket socket) {
-            connectionLock.lock();
-            try {
-                if (!running || !ownership.getAsBoolean() || webSocket != null) {
-                    connecting.set(false);
-                    socket.abort();
-                    return;
-                }
-                webSocket = socket;
-                ready = false;
-                connecting.set(false);
-                socket.request(1);
-                readyTimeout = scheduler.schedule(() -> checkReadyTimeout(socket),
-                    Instant.now().plus(instance.gatewayConnectTimeout()));
-            } finally {
-                connectionLock.unlock();
-            }
-        }
-
-        private void checkReadyTimeout(WebSocket socket) {
-            connectionLock.lock();
-            try {
-                if (ready || !accepts(socket))
-                    return;
-                failAndReconnect(socket,
-                    new SystemException(BotChannelErrorCode.GATEWAY_READY_TIMEOUT, "QQ Gateway READY timeout"));
-            } finally {
-                connectionLock.unlock();
-            }
+        public void onConnecting() {
+            channelRegistry.connecting(key());
         }
 
         @Override
-        public CompletionStage<?> onText(WebSocket socket, CharSequence data, boolean last) {
-            // 不在分片锁内查询租约或停止连接，保持连接锁 -> 分片锁的顺序。
-            if (!accepts(socket))
-                return null;
-            // JDK WebSocket 可能分片回调；只有收到最后一片后才能解析完整 JSON。
-            String payload = null;
-            incomingLock.lock();
-            try {
-                if (socket != webSocket) {
-                    socket.abort();
-                    return null;
-                }
-                incoming.append(data);
-                if (last) {
-                    payload = incoming.toString();
-                    incoming.setLength(0);
-                }
-            } finally {
-                incomingLock.unlock();
-            }
-            // 不在分片锁内处理协议；重连和停止按连接锁 -> 分片锁的单一顺序清理。
-            if (payload != null) {
-                handlePayload(socket, payload);
-            }
-            if (socket == webSocket)
-                socket.request(1);
-            return null;
-        }
-
-        private boolean accepts(WebSocket socket) {
-            if (socket != webSocket) {
-                log.debug("Ignoring stale QQ official Gateway socket, instanceId={}", instance.instanceId());
-                socket.abort();
-                return false;
-            }
-            if (ownership.getAsBoolean())
-                return true;
-            connectionLock.lock();
-            try {
-                if (socket == webSocket) {
-                    // abort() 不保证触发 onClose，必须在此清理心跳和本地连接状态。
-                    log.warn("QQ official Gateway ownership lost; closing socket, instanceId={}. "
-                        + "A JVM pause or expired node/connection lease fences this connection; "
-                        + "cluster reconciliation must acquire a new connection.", instance.instanceId());
-                    stop();
-                } else {
-                    socket.abort();
-                }
-            } finally {
-                connectionLock.unlock();
-            }
-            return false;
+        public void onReady() {
+            channelRegistry.connected(key());
         }
 
         @Override
-        public CompletionStage<?> onClose(WebSocket socket, int statusCode, String reason) {
-            connectionLock.lock();
-            try {
-                if (socket != webSocket)
-                    return null;
-                connecting.set(false);
-                cancel(heartbeat);
-                cancel(readyTimeout);
-                ready = false;
-                if (webSocket == socket) {
-                    webSocket = null;
-                }
-                if (active.get()) {
-                    channelRegistry.disconnected(channelKey);
-                }
-                if (running && active.get()) {
-                    scheduleReconnect();
-                }
-                log.warn("QQ official Gateway closed, instanceId={}: {} {}", instance.instanceId(), statusCode, reason);
-                return null;
-            } finally {
-                connectionLock.unlock();
-            }
+        public void onDisconnected() {
+            channelRegistry.disconnected(key());
         }
 
         @Override
-        public void onError(WebSocket socket, Throwable error) {
-            connectionLock.lock();
-            try {
-                if (!active.get() || socket != webSocket) {
-                    return;
-                }
-                channelRegistry.failed(channelKey, error);
-                log.warn("QQ official Gateway error, instanceId={}: {}", instance.instanceId(), error);
-                if (running && active.get()) {
-                    socket.abort();
-                    scheduleReconnect(socket);
-                }
-            } finally {
-                connectionLock.unlock();
-            }
+        public void onFailure(Throwable failure) {
+            channelRegistry.failed(key(), failure);
         }
 
-        private void connect() {
-            if (!running || !ownership.getAsBoolean() || webSocket != null || !connecting.compareAndSet(false, true)) {
+        private BotChannelKey key() {
+            return new BotChannelKey(platform(), record.botAccountId());
+        }
+
+        /** 入站执行器已经隔离协议回调，普通消息和辅助事件在此统一处理。 */
+        @Override
+        public void onDispatch(String eventType, Object data, long receivedAt, BooleanSupplier connectionValid)
+            throws Exception {
+            if (QqOfficialGatewayEventType.INTERACTION_CREATE.name().equals(eventType)) {
+                dispatchInteraction(data, receivedAt, connectionValid);
                 return;
             }
-            channelRegistry.connecting(channelKey);
-            try {
-                tokenClient.getAccessToken();
-                webSocketClient.newWebSocketBuilder().buildAsync(URI.create(apiClient.gatewayUrl()), this)
-                    .whenComplete((socket, error) -> {
-                        if (ObjUtil.isNotNull(error)) {
-                            connecting.set(false);
-                            if (!active.get()) {
-                                return;
-                            }
-                            channelRegistry.failed(channelKey, error);
-                            log.warn("QQ official Gateway connection failed, instanceId={}", instance.instanceId(),
-                                error);
-                            scheduleReconnect();
-                        }
-                    });
-            } catch (Exception exception) {
-                connecting.set(false);
-                if (!active.get()) {
-                    return;
-                }
-                channelRegistry.failed(channelKey, exception);
-                log.warn("QQ official Gateway setup failed, instanceId={}", instance.instanceId(), exception);
-                scheduleReconnect();
-            }
-        }
-
-        private void handlePayload(WebSocket socket, String payload) {
-            if (!accepts(socket))
+            if (QqOfficialMessageContextFactory.chatType(eventType) == null) {
                 return;
-            boolean protocolHandled = false;
-            try {
-                QqOfficialGatewayFrameDTO root = objectMapper.readValue(payload, QqOfficialGatewayFrameDTO.class);
-                int op = root.op() == null ? -1 : root.op();
-                Object data = root.data();
-                String eventType = root.t() == null ? "" : root.t();
-                connectionLock.lock();
-                try {
-                    if (!accepts(socket))
-                        return;
-                    if (root.s() != null)
-                        sequence = root.s();
-                    switch (op) {
-                        case HELLO ->
-                            handleHello(socket, objectMapper.convertValue(data, QqOfficialGatewayEventDTO.class));
-                        case DISPATCH -> {
-                            if ("READY".equals(eventType)) {
-                                sessionId =
-                                    objectMapper.convertValue(data, QqOfficialGatewayEventDTO.class).sessionId();
-                            }
-                            if ("READY".equals(eventType) || "RESUMED".equals(eventType)) {
-                                ready = true;
-                                cancel(readyTimeout);
-                                channelRegistry.connected(channelKey);
-                            }
-                        }
-                        case HEARTBEAT_ACK -> awaitingHeartbeatAck.set(false);
-                        case RECONNECT -> scheduleReconnect();
-                        case INVALID_SESSION -> {
-                            if (!Boolean.TRUE.equals(data)) {
-                                sessionId = null;
-                                sequence = null;
-                                tokenClient.clear();
-                            }
-                            scheduleReconnect();
-                        }
-                        default -> {
-                        }
-                    }
-                } finally {
-                    connectionLock.unlock();
-                }
-                protocolHandled = true;
-                if (op == DISPATCH && !"READY".equals(eventType) && !"RESUMED".equals(eventType)) {
-                    handleDispatch(socket, eventType, data);
-                }
-            } catch (Exception exception) {
-                connectionLock.lock();
-                try {
-                    if (!accepts(socket))
-                        return;
-                    // 业务/辅助事件拒绝不代表连接协议失败，不能污染心跳与在线状态。
-                    if (!protocolHandled)
-                        channelRegistry.failed(channelKey, exception);
-                } finally {
-                    connectionLock.unlock();
-                }
-                log.warn("QQ official Gateway payload handling failed, instanceId={}", instance.instanceId(),
-                    exception);
             }
-        }
-
-        private void handleHello(WebSocket socket, QqOfficialGatewayEventDTO data) {
-            long interval =
-                Math.max(1000L, data == null || data.heartbeatInterval() == null ? 45000L : data.heartbeatInterval());
-            String token = tokenClient.getAccessToken();
-            String payload = CharSequenceUtil.isNotBlank(sessionId) && ObjUtil.isNotNull(sequence)
-                ? QqOfficialGatewayPayloads.resume(objectMapper, token, sessionId, sequence)
-                : QqOfficialGatewayPayloads.identify(objectMapper, token, instance.intents());
-            if (!accepts(socket))
-                return;
-            cancel(heartbeat);
-            awaitingHeartbeatAck.set(false);
-            // JDK WebSocket 不允许同时存在多个未完成的文本发送。
-            socket.sendText(payload, true).whenComplete((ignored, failure) -> {
-                connectionLock.lock();
-                try {
-                    if (!accepts(socket))
-                        return;
-                    if (failure != null) {
-                        failAndReconnect(socket, failure);
-                        return;
-                    }
-                    heartbeat = scheduler.scheduleAtFixedRate(() -> sendHeartbeat(socket), Duration.ofMillis(interval));
-                } finally {
-                    connectionLock.unlock();
-                }
-            });
-        }
-
-        private void sendHeartbeat(WebSocket socket) {
-            connectionLock.lock();
-            try {
-                if (!accepts(socket))
-                    return;
-                if (!awaitingHeartbeatAck.compareAndSet(false, true)) {
-                    channelRegistry.failed(channelKey, new SystemException(
-                        BotChannelErrorCode.GATEWAY_HEARTBEAT_TIMEOUT, "QQ Gateway heartbeat ACK timeout"));
-                    scheduleReconnect();
-                    return;
-                }
-                if (!socket.isOutputClosed() && !socket.isInputClosed()) {
-                    socket.sendText(QqOfficialGatewayPayloads.heartbeat(objectMapper, sequence), true)
-                        .whenComplete((ignored, failure) -> {
-                            if (failure != null)
-                                failAndReconnect(socket, failure);
-                        });
-                }
-            } finally {
-                connectionLock.unlock();
-            }
-        }
-
-        private void failAndReconnect(WebSocket socket, Throwable failure) {
-            connectionLock.lock();
-            try {
-                if (!accepts(socket))
-                    return;
-                channelRegistry.failed(channelKey, failure);
-                scheduleReconnect(socket);
-            } finally {
-                connectionLock.unlock();
-            }
-        }
-
-        /**
-         * 同步内存匹配后非等待接纳；辅助事件独立有界，不能让业务容量阻塞协议回调。
-         */
-        private void handleDispatch(WebSocket socket, String eventType, Object data) throws Exception {
-            if (!eventType.contains("MESSAGE_CREATE") && !isObservedEvent(eventType))
-                return;
-            QqOfficialGatewayEventDTO event = objectMapper.convertValue(data, QqOfficialGatewayEventDTO.class);
-            if (event == null)
-                return;
-            String messageId = event.id() == null ? "" : event.id();
-            long receivedAt = System.currentTimeMillis();
-            if (eventType.contains("MESSAGE_CREATE")) {
-                log.info("QQ official message received instance={} type={} messageId={}", instance.instanceId(),
-                    eventType, messageId);
-            } else {
-                log.debug("QQ official event received instance={} type={} messageId={}", instance.instanceId(),
-                    eventType, messageId);
-            }
-            Optional<BotMessageContext> context = QqOfficialMessageContextFactory.from(instance.botAccountId(),
-                eventType, event, objectMapper.writeValueAsString(data));
+            QqOfficialGatewayEventDTO event = QqOfficialGatewayCodec.event(objectMapper, data);
+            Optional<BotMessageContext> context = QqOfficialMessageContextFactory.from(record.botAccountId(), eventType,
+                event, objectMapper.writeValueAsString(data));
             context.ifPresent(value -> {
-                CommandIngressResult result = commandIngressProvider.getObject()
-                    .accept(value.withReceivedAt(receivedAt), () -> socket == webSocket && ownership.getAsBoolean());
-                log.debug("QQ official command admission instance={} type={} messageId={} result={}",
-                    instance.instanceId(), eventType, messageId, result);
-            });
-            // 先完成命令接纳，辅助事件拒绝/失败不能改变已接管结果；不在协议线程做外部 I/O。
-            if (isObservedEvent(eventType)) {
-                for (String value : new String[] {event.groupOpenid(), event.memberOpenid(), event.memberName(),
-                    event.nickname(), event.memberRole(), event.role()}) {
-                    if (value != null && value.length() > 4096)
-                        throw new SystemException(BotChannelErrorCode.UPSTREAM_RESPONSE_INVALID, "QQ 群成员事件字段超过协议允许长度");
-                }
-                eventExecutor.execute(() -> {
-                    if (socket != webSocket || !ownership.getAsBoolean())
+                if (value.isGroupMessage() && value.message().stripLeading().startsWith("激活")) {
+                    Matcher activation = GROUP_ACTIVATION.matcher(value.message().strip());
+                    if (activation.matches()) {
+                        String groupNumber = activation.group(1);
+                        if (connectionValid.getAsBoolean()) {
+                            activateGroup(value, groupNumber);
+                        }
                         return;
-                    observeDispatch(eventType, event);
-                    dispatchMemberEvent(eventType, event);
-                });
-            }
+                    }
+                }
+                commandIngressProvider.getObject().accept(value.withReceivedAt(receivedAt), connectionValid);
+            });
         }
 
-        private boolean isObservedEvent(String eventType) {
-            return switch (eventType) {
-                case "GROUP_ADD_ROBOT", "GROUP_DEL_ROBOT", "GROUP_MESSAGE_CREATE", "GROUP_AT_MESSAGE_CREATE",
-                    "GROUP_MEMBER_ADD", "GROUP_MEMBER_REMOVE" -> true;
-                default -> false;
-            };
+        private void dispatchInteraction(Object data, long receivedAt, BooleanSupplier connectionValid)
+            throws Exception {
+            if (!connectionValid.getAsBoolean())
+                return;
+            InteractionDTO event = objectMapper.convertValue(data, InteractionDTO.class);
+            Optional<BotMessageContext> accepted = QqOfficialCommandInteraction.from(record.appId(),
+                record.botAccountId(), event, objectMapper.writeValueAsString(data));
+            if (accepted.isEmpty())
+                return;
+            BotMessageContext context = accepted.get();
+            // ACK 有三秒窗口；HTTP 和后续投递都运行在 SDK 入站执行器。
+            apiClient.acknowledgeInteraction(context.messageId());
+            if (connectionValid.getAsBoolean())
+                commandIngressProvider.getObject().accept(context.withReceivedAt(receivedAt), connectionValid);
         }
 
-        private void observeDispatch(String eventType, QqOfficialGatewayEventDTO data) {
-            if (observedScopeStoreProvider == null) {
-                return;
-            }
-            QqOfficialObservedScopeStore store = observedScopeStoreProvider.getIfAvailable();
-            if (store == null) {
-                return;
-            }
-            String groupOpenid = text(data.groupOpenid());
-            switch (eventType) {
-                case "GROUP_ADD_ROBOT", "GROUP_MESSAGE_CREATE", "GROUP_AT_MESSAGE_CREATE" ->
-                    store.observeGroup(instance.botAccountId(), groupOpenid);
-                case "GROUP_DEL_ROBOT" -> store.deactivateGroup(instance.botAccountId(), groupOpenid);
-                case "GROUP_MEMBER_ADD" ->
-                    store.observeMember(instance.botAccountId(), groupOpenid, text(data.memberOpenid()),
-                        text(data.memberName(), data.nickname()), text(data.memberRole(), data.role()));
-                case "GROUP_MEMBER_REMOVE" ->
-                    store.removeMember(instance.botAccountId(), groupOpenid, text(data.memberOpenid()));
-                default -> {
+        @Override
+        public void onDispatchRejected(String eventType, Throwable failure) {
+            log.warn("QQ 官方机器人入站事件队列已满，实例={}，事件={}", record.instanceId(), eventType);
+        }
+
+        private void activateGroup(BotMessageContext context, String groupNumber) {
+            QqOfficialGroupActivation activation = groupActivationProvider.getObject();
+            String result = activation.activate(record.botAccountId(), groupNumber, context.conversationId());
+            QqOfficialMessageSender sender = messageSenderProvider.getObject();
+            List<BotMessageSendPermit> permits = sender.reserve(context, 1);
+            if (!permits.isEmpty()) {
+                try (BotMessageSendPermit permit = permits.getFirst();
+                    PreparedBotMessage reply = sender.prepare(context, List.of(new Text(result)), null, permit)) {
+                    reply.send();
                 }
             }
         }
 
-        private String text(String... values) {
-            for (String value : values) {
-                if (CharSequenceUtil.isNotBlank(value))
-                    return value;
-            }
-            return null;
-        }
-
-        private void dispatchMemberEvent(String eventType, QqOfficialGatewayEventDTO data) {
-            if (memberEventSinkProvider == null
-                || !("GROUP_MEMBER_ADD".equals(eventType) || "GROUP_MEMBER_REMOVE".equals(eventType))) {
-                return;
-            }
-            String groupOpenid = text(data.groupOpenid());
-            String memberOpenid = text(data.memberOpenid());
-            if (groupOpenid == null || memberOpenid == null) {
-                return;
-            }
-            BotGroupMemberEventSink sink = memberEventSinkProvider.getIfAvailable();
-            if (sink == null)
-                return;
-            if ("GROUP_MEMBER_ADD".equals(eventType)) {
-                sink.handleMemberJoined(BotPlatform.QQ_OFFICIAL, instance.botAccountId(), groupOpenid,
-                    new BotDiscoveredMember(memberOpenid, null, null));
-            } else {
-                sink.handleMemberLeft(BotPlatform.QQ_OFFICIAL, instance.botAccountId(), groupOpenid, memberOpenid);
-            }
-        }
-
-        private void scheduleReconnect(WebSocket expected) {
-            connectionLock.lock();
-            try {
-                if (expected == webSocket) {
-                    scheduleReconnect();
-                }
-            } finally {
-                connectionLock.unlock();
-            }
-        }
-
-        private void scheduleReconnect() {
-            connectionLock.lock();
-            try {
-                if (!running || !ownership.getAsBoolean()) {
-                    return;
-                }
-                WebSocket socket = webSocket;
-                webSocket = null;
-                ready = false;
-                cancel(heartbeat);
-                cancel(readyTimeout);
-                if (socket != null)
-                    socket.abort();
-                channelRegistry.disconnected(channelKey);
-                incomingLock.lock();
-                try {
-                    incoming.setLength(0);
-                } finally {
-                    incomingLock.unlock();
-                }
-                cancel(reconnect);
-                reconnect = scheduler.schedule(() -> connectionExecutor.execute(this::connect),
-                    Instant.now().plus(instance.reconnectDelay()));
-            } finally {
-                connectionLock.unlock();
-            }
-        }
-    }
-
-    private static void cancel(ScheduledFuture<?> future) {
-        if (ObjUtil.isNotNull(future)) {
-            future.cancel(false);
-        }
     }
 
     private void validate(BotChannelInstanceRecord record) {
         if (ObjUtil.isNull(record)) {
-            throw new BusinessException(QqOfficialErrorCode.GATEWAY_INSTANCE_REQUIRED);
+            throw new QqOfficialBusinessException(QqOfficialErrorCode.GATEWAY_INSTANCE_REQUIRED);
         }
         this.requireText(record.instanceId());
         this.requireText(record.botAccountId());
@@ -700,20 +352,20 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
         this.requireText(record.tokenUrl());
         this.requireText(record.apiBaseUrl());
         if (record.intents() < 0) {
-            throw new BusinessException(QqOfficialErrorCode.GATEWAY_INTENTS_INVALID);
+            throw new QqOfficialBusinessException(QqOfficialErrorCode.GATEWAY_INTENTS_INVALID);
         }
         if (ObjUtil.isNull(record.gatewayConnectTimeout()) || record.gatewayConnectTimeout().isZero()
             || record.gatewayConnectTimeout().isNegative()) {
-            throw new BusinessException(QqOfficialErrorCode.GATEWAY_TIMEOUT_INVALID);
+            throw new QqOfficialBusinessException(QqOfficialErrorCode.GATEWAY_TIMEOUT_INVALID);
         }
         if (ObjUtil.isNull(record.reconnectDelay()) || record.reconnectDelay().isNegative()) {
-            throw new BusinessException(QqOfficialErrorCode.GATEWAY_RECONNECT_INVALID);
+            throw new QqOfficialBusinessException(QqOfficialErrorCode.GATEWAY_RECONNECT_INVALID);
         }
     }
 
     private void requireText(String value) {
         if (CharSequenceUtil.isBlank(value)) {
-            throw new BusinessException(QqOfficialErrorCode.GATEWAY_FIELD_REQUIRED);
+            throw new QqOfficialBusinessException(QqOfficialErrorCode.GATEWAY_FIELD_REQUIRED);
         }
     }
 }

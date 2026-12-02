@@ -35,13 +35,14 @@ final class OfficialRelationQueryDslPart18 {
             case "wf_official_drop_table_source_candidateuniquenames_items" -> {
                 QOfficialDropTableSourceCandidateUniqueNamesItems row =
                     new QOfficialDropTableSourceCandidateUniqueNamesItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_relic_root" -> {
                 QOfficialRelicRoot row = new QOfficialRelicRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "iconStatusState", "iconStatus", "iconUrlState", "iconUrl",
                         "locationsState", "marketListingsState", "nameState", "name", "nameEnState", "nameEn",
                         "nameZhState", "nameZh", "qualityDeduplicatedRowsState", "qualityDeduplicatedRows",
@@ -72,7 +73,7 @@ final class OfficialRelationQueryDslPart18 {
             }
             case "wf_official_relic_locations_items" -> {
                 QOfficialRelicLocationsItems row = new QOfficialRelicLocationsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "activationProbabilityState", "activationProbability",
                         "categoryState", "category", "chanceResolutionState", "chanceResolution", "drawCountState",
                         "drawCount", "drawModeState", "drawMode", "dropChancePercentState", "dropChancePercent",
@@ -90,13 +91,14 @@ final class OfficialRelationQueryDslPart18 {
             }
             case "wf_official_relic_locations_items_groups_items" -> {
                 QOfficialRelicLocationsItemsGroupsItems row = new QOfficialRelicLocationsItemsGroupsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_relic_marketlistings_items" -> {
                 QOfficialRelicMarketListingsItems row = new QOfficialRelicMarketListingsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "gameRefState", "gameRef", "iconStatusState", "iconStatus",
                         "iconUrlState", "iconUrl", "nameState", "name", "nameEnState", "nameEn", "nameZhState",
                         "nameZh", "slugState", "slug", "urlState", "url"),
@@ -108,7 +110,7 @@ final class OfficialRelationQueryDslPart18 {
             }
             case "wf_official_relic_states_entries" -> {
                 QOfficialRelicStatesEntries row = new QOfficialRelicStatesEntries(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "categoryState", "category", "codexSecretState", "codexSecret",
                         "descriptionState", "description", "descriptionEnState", "descriptionEn", "descriptionZhState",
                         "descriptionZh", "eraState", "era", "iconState", "icon", "iconStatusState", "iconStatus",
@@ -131,7 +133,7 @@ final class OfficialRelationQueryDslPart18 {
             case "wf_official_relic_states_entries_itemreferences_items" -> {
                 QOfficialRelicStatesEntriesItemReferencesItems row =
                     new QOfficialRelicStatesEntriesItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "fieldState", "field", "iconStatusState", "iconStatus",
                         "probabilityUnitState", "probabilityUnit", "referenceKindState", "referenceKind",
                         "resolutionState", "resolution", "rotationsState", "uniqueNameState", "uniqueName"),
@@ -144,8 +146,8 @@ final class OfficialRelationQueryDslPart18 {
             case "wf_official_relic_states_entries_itemreferences_item_71d5962619" -> {
                 QOfficialRelicStatesEntriesItemReferencesItemsRotationsItems row =
                     new QOfficialRelicStatesEntriesItemReferencesItemsRotationsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState));
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
+                    List.of("id", "bkey", "rootState"), List.<Expression<?>>of(row.id, row.bkey, row.rootState));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             default -> throw new IllegalArgumentException("Unsupported official relation table: " + table);

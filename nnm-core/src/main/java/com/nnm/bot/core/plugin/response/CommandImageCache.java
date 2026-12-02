@@ -1,6 +1,7 @@
 package com.nnm.bot.core.plugin.response;
 
 import com.nnm.bot.core.messaging.render.BotImageRenderer;
+import com.nnm.bot.core.plugin.api.CommandTemplateDTO;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 
 import java.util.Map;
@@ -15,5 +16,6 @@ import java.util.Optional;
  */
 public interface CommandImageCache {
 
-    Optional<byte[]> renderIfSupported(RuntimeCommand command, Map<String, Object> data, BotImageRenderer renderer);
+    Optional<byte[]> renderIfSupported(RuntimeCommand command, CommandTemplateDTO template, Map<String, Object> data,
+        BotImageRenderer renderer);
 }

@@ -13,6 +13,7 @@ import io.github.rdt.queue.RdtMessageSendManager;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import com.nnm.bot.warframe.persistent.curated.pojo.entity.reference.WarframeCommunityDatasetLock;
 
 /** 社区表分别推进版本，不再清空官方名称、图片等无关缓存。 */
 @Component
@@ -33,12 +34,13 @@ public class WarframeCommunityDataChangePublisher {
      * @param dataset 实际变更的社区数据集。
      */
     public void invalidateAfterCommit(WarframeCommunityDataset dataset) {
-        var row = locks.findByDataset(dataset.code()).orElseThrow(
+        WarframeCommunityDatasetLock row = locks.findByDataset(dataset.code()).orElseThrow(
             () -> new SystemException(WarframeCacheErrorCode.DATASET_VERSION_MISSING, "数据集版本锁行未初始化，请执行本轮 SQL"));
         row.setDataRevision(Math.incrementExact(row.getDataRevision()));
         locks.save(row);
         afterCommitExecutor.executeOnce(WarframeDatasetCacheNames.community(dataset), () -> {
-            var change = new DatasetRevisionDTO(WarframeDatasetCacheNames.community(dataset), row.getDataRevision());
+            DatasetRevisionDTO change =
+                new DatasetRevisionDTO(WarframeDatasetCacheNames.community(dataset), row.getDataRevision());
             cache.observe(change.dataset(), change.revision());
             try {
                 messages.send(new WarframeCommunityDatasetInvalidationMessage(change));

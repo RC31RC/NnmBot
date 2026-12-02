@@ -46,6 +46,8 @@ import java.lang.reflect.Type;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
+import com.nnm.bot.warframe.persistent.official.pojo.entity.snapshot.WarframeOfficialFile;
+import com.nnm.bot.warframe.persistent.official.repository.support.OfficialMainRepository;
 
 @Service
 public class WarframeOfficialDataQueryServiceImpl implements WarframeOfficialDataQueryService {
@@ -106,9 +108,9 @@ public class WarframeOfficialDataQueryServiceImpl implements WarframeOfficialDat
     @Override
     public WarframeOfficialDatasetOverviewVO overview(String code) {
         WarframeOfficialDataDomain domain = parseDomain(code);
-        var repository = repositories.require(domain);
-        var file = files.findById(domain.productPath()).orElse(null);
-        var metadataRecord = repository.findPreferredSummary(METADATA_BKEY).orElse(null);
+        OfficialMainRepository<?> repository = repositories.require(domain);
+        WarframeOfficialFile file = files.findById(domain.productPath()).orElse(null);
+        WarframeOfficialRecordDTO metadataRecord = repository.findPreferredSummary(METADATA_BKEY).orElse(null);
         Map<String, Object> metadata = metadataRecord == null ? Map.of() : detailService
             .loadAttributes(domain, List.of(metadataRecord.getId())).getOrDefault(metadataRecord.getId(), Map.of());
         return new WarframeOfficialDatasetOverviewVO(domain.name(), domain.productPath(),

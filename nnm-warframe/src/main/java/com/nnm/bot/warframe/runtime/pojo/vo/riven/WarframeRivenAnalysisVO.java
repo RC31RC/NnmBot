@@ -20,12 +20,13 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenA
  * @param trends 已采纳的属性参考基准，不是最终数值评级
  * @param lineAnalyses 每行属性识别证据
  * @param missingFields 待确认字段编码
- * @param referenceRanges 按参考项目规则计算的范围，不表示现行版本合法性或价值评级
+ * @param referenceRanges 按已采纳参数计算的范围和参考评级
+ * @param insights 兼容武器、配方及外部参考
  */
 public record WarframeRivenAnalysisVO(String rawText, List<String> rawLines, String weaponName, String weaponType,
     List<String> weaponCandidates, boolean weaponConfirmed, Integer rank, Integer masteryRank,
     List<AttributeVO> attributes, boolean negativeAny, List<TrendVO> trends, List<LineAnalysisVO> lineAnalyses,
-    List<String> missingFields, List<ReferenceRangeVO> referenceRanges) {
+    List<String> missingFields, List<ReferenceRangeVO> referenceRanges, WarframeRivenInsightsVO insights) {
 
     /**
      * 防御性复制结果，避免异步渲染过程中被外部修改。
@@ -43,7 +44,8 @@ public record WarframeRivenAnalysisVO(String rawText, List<String> rawLines, Str
      * @param trends 趋势集合。
      * @param lineAnalyses 行分析结果集合。
      * @param missingFields 缺失字段集合。
-     * @param referenceRanges 引用范围集合。
+     * @param referenceRanges 数值范围和参考评级。
+     * @param insights 适用武器、配方和外部参考。
      */
     public WarframeRivenAnalysisVO {
         rawText = rawText == null ? "" : rawText;
@@ -56,31 +58,6 @@ public record WarframeRivenAnalysisVO(String rawText, List<String> rawLines, Str
         lineAnalyses = lineAnalyses == null ? List.of() : List.copyOf(lineAnalyses);
         missingFields = missingFields == null ? List.of() : List.copyOf(missingFields);
         referenceRanges = referenceRanges == null ? List.of() : List.copyOf(referenceRanges);
-    }
-
-    /**
-     * 保留未计算区间的调用签名，历史结果不能被默认描述成已验证。
-     *
-     * @param rawText 原始文本。
-     * @param rawLines 原始行集合。
-     * @param weaponName 武器名称。
-     * @param weaponType 武器类型。
-     * @param weaponCandidates 武器候选集合。
-     * @param weaponConfirmed 武器已确认。
-     * @param rank 等级。
-     * @param masteryRank 段位等级。
-     * @param attributes 属性集合。
-     * @param negativeAny 负面任意。
-     * @param trends 趋势集合。
-     * @param lineAnalyses 行分析结果集合。
-     * @param missingFields 缺失字段集合。
-     */
-    public WarframeRivenAnalysisVO(String rawText, List<String> rawLines, String weaponName, String weaponType,
-        List<String> weaponCandidates, boolean weaponConfirmed, Integer rank, Integer masteryRank,
-        List<AttributeVO> attributes, boolean negativeAny, List<TrendVO> trends, List<LineAnalysisVO> lineAnalyses,
-        List<String> missingFields) {
-        this(rawText, rawLines, weaponName, weaponType, weaponCandidates, weaponConfirmed, rank, masteryRank,
-            attributes, negativeAny, trends, lineAnalyses, missingFields, List.of());
     }
 
     /**
@@ -187,6 +164,6 @@ public record WarframeRivenAnalysisVO(String rawText, List<String> rawLines, Str
      */
     public record ReferenceRangeVO(String code, String displayName, String units, Double lower, Double upper,
         Double deviationPercent, ReferenceRangeStatus status, String reason, String ruleVersion, String weaponKey,
-        String weaponSource, String baselineSource) {
+        String weaponSource, String baselineSource, Double rollPosition, String grade) {
     }
 }

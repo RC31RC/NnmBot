@@ -3,7 +3,7 @@ package com.nnm.bot.core.plugin.execution;
 import com.nnm.bot.core.group.domain.BotGroupMember;
 import com.nnm.bot.core.config.BotCacheProperties;
 import jakarta.annotation.PostConstruct;
-import com.nnm.bot.core.group.context.BotGroupCommandContext;
+import com.nnm.bot.core.group.service.BotGroupCommandContext;
 import com.nnm.bot.core.group.service.BotGroupCommandContextResolver;
 import com.nnm.bot.core.group.service.BotGroupMemberIdentityResolver;
 import com.nnm.bot.core.messaging.model.BotMessageContext;

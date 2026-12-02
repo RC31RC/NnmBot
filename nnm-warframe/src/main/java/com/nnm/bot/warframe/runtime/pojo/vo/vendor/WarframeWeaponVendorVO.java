@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.runtime.pojo.vo.vendor;
 
+import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldPriceVO;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -16,7 +17,7 @@ public record WarframeWeaponVendorVO(List<ElementVO> elements, List<VendorVO> ve
     }
 
     /** 商人商品及可选的本轮人工核对结果。 */
-    public record WeaponVO(String key, String name, String imageUrl, String price, String element,
+    public record WeaponVO(String key, String name, String imageUrl, List<WarframeWorldPriceVO> prices, String element,
         BigDecimal bonusPercent) {
     }
 }

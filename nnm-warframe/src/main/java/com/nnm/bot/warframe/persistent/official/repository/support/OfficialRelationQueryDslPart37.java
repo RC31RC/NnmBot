@@ -35,7 +35,7 @@ final class OfficialRelationQueryDslPart37 {
             case "wf_official_syndicate_initiationsacrifice_items_item_807f86dba4" -> {
                 QOfficialSyndicateInitiationSacrificeItemsItemsItemReferencesItems row =
                     new QOfficialSyndicateInitiationSacrificeItemsItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "resolutionState", "resolution", "uniqueNameState",
@@ -48,7 +48,7 @@ final class OfficialRelationQueryDslPart37 {
             }
             case "wf_official_syndicate_itemreferences_items" -> {
                 QOfficialSyndicateItemReferencesItems row = new QOfficialSyndicateItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "nameState", "name", "nameEnState", "nameEn", "nameZhState",
                         "nameZh", "resolutionState", "resolution", "uniqueNameState", "uniqueName"),
@@ -60,7 +60,7 @@ final class OfficialRelationQueryDslPart37 {
             }
             case "wf_official_syndicate_medallions_items" -> {
                 QOfficialSyndicateMedallionsItems row = new QOfficialSyndicateMedallionsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "itemReferencesState", "itemTypeState", "itemType",
                         "standingState", "standing"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.itemReferencesState, row.itemTypeState,
@@ -70,7 +70,7 @@ final class OfficialRelationQueryDslPart37 {
             case "wf_official_syndicate_medallions_items_itemreferences_items" -> {
                 QOfficialSyndicateMedallionsItemsItemReferencesItems row =
                     new QOfficialSyndicateMedallionsItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "resolutionState", "resolution", "uniqueNameState",
@@ -83,7 +83,7 @@ final class OfficialRelationQueryDslPart37 {
             }
             case "wf_official_syndicate_titles_items" -> {
                 QOfficialSyndicateTitlesItems row = new QOfficialSyndicateTitlesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "descriptionState", "description", "descriptionEnState",
                         "descriptionEn", "descriptionZhState", "descriptionZh", "iconState", "icon", "iconAssetState",
                         "iconAsset", "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "itemReferencesState",
@@ -106,7 +106,7 @@ final class OfficialRelationQueryDslPart37 {
             case "wf_official_syndicate_titles_items_itemreferences_items" -> {
                 QOfficialSyndicateTitlesItemsItemReferencesItems row =
                     new QOfficialSyndicateTitlesItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "referenceKindState", "referenceKind", "resolutionState",
@@ -120,7 +120,7 @@ final class OfficialRelationQueryDslPart37 {
             case "wf_official_syndicate_titles_items_reward_itemreferences_items" -> {
                 QOfficialSyndicateTitlesItemsRewardItemReferencesItems row =
                     new QOfficialSyndicateTitlesItemsRewardItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "referenceKindState", "referenceKind", "resolutionState",
@@ -134,7 +134,7 @@ final class OfficialRelationQueryDslPart37 {
             case "wf_official_syndicate_titles_items_sacrifice_items_items" -> {
                 QOfficialSyndicateTitlesItemsSacrificeItemsItems row =
                     new QOfficialSyndicateTitlesItemsSacrificeItemsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "itemCountState", "itemCount", "itemReferencesState",
                         "itemTypeState", "itemType"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.itemCountState, row.itemCount,

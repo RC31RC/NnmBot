@@ -4,14 +4,12 @@ import cn.hutool.core.util.ObjUtil;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.warframe.constant.WarframeViewKeys;
 import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateDisplayMapper;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateCommandVO;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeReferenceProjectionEnrichmentService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateService;
 import jakarta.annotation.Resource;
-import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
 
@@ -26,9 +24,11 @@ public abstract class AbstractWorldStateCommandPlugin extends BotPlugin<Void, Vo
 
     private final Function<WorldStateDTO, WarframeWorldStateCommandVO> handler;
 
+    /** 最新有效的官方世界状态快照。 */
     @Resource
     private WarframeWorldStateService worldStateService;
 
+    /** 与管理端共用的名称、错误状态和图片补全。 */
     @Resource
     private WarframeReferenceProjectionEnrichmentService projectionEnricher;
 

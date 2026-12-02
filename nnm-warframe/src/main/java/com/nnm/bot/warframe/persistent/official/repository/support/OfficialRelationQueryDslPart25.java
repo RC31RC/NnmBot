@@ -35,7 +35,7 @@ final class OfficialRelationQueryDslPart25 {
             case "wf_official_riven_attribute_officialentries_items_it_79b125e9c1" -> {
                 QOfficialRivenAttributeOfficialEntriesItemsItemReferencesItems row =
                     new QOfficialRivenAttributeOfficialEntriesItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "resolutionState", "resolution", "uniqueNameState",
@@ -49,7 +49,7 @@ final class OfficialRelationQueryDslPart25 {
             case "wf_official_riven_attribute_officialentries_items_up_66a2e31130" -> {
                 QOfficialRivenAttributeOfficialEntriesItemsUpgradeValuesItems row =
                     new QOfficialRivenAttributeOfficialEntriesItemsUpgradeValuesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "locTagState", "locTag", "locTagZhState", "locTagZh",
                         "reverseValueSymbolState", "reverseValueSymbol", "valueState", "value"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.locTagState, row.locTag,
@@ -59,13 +59,14 @@ final class OfficialRelationQueryDslPart25 {
             }
             case "wf_official_riven_attribute_templateszh_items" -> {
                 QOfficialRivenAttributeTemplatesZhItems row = new QOfficialRivenAttributeTemplatesZhItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_riven_definition_root" -> {
                 QOfficialRivenDefinitionRoot row = new QOfficialRivenDefinitionRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "availableChallengesState", "baseDrainState", "baseDrain",
                         "codexSecretState", "codexSecret", "fusionLimitState", "fusionLimit", "iconStatusState",
                         "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState", "nameEn",
@@ -82,7 +83,7 @@ final class OfficialRelationQueryDslPart25 {
             case "wf_official_riven_definition_availablechallenges_items" -> {
                 QOfficialRivenDefinitionAvailableChallengesItems row =
                     new QOfficialRivenDefinitionAvailableChallengesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "complicationsState", "descriptionState", "description",
                         "descriptionZhState", "descriptionZh", "fullNameState", "fullName", "itemReferencesState"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.complicationsState,
@@ -93,7 +94,7 @@ final class OfficialRelationQueryDslPart25 {
             case "wf_official_riven_definition_availablechallenges_ite_60794493f7" -> {
                 QOfficialRivenDefinitionAvailableChallengesItemsComplicationsItems row =
                     new QOfficialRivenDefinitionAvailableChallengesItemsComplicationsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "descriptionState", "description", "descriptionZhState",
                         "descriptionZh", "fullNameState", "fullName", "itemReferencesState", "overrideTagState",
                         "overrideTag"),
@@ -105,7 +106,7 @@ final class OfficialRelationQueryDslPart25 {
             case "wf_official_riven_definition_availablechallenges_ite_915f85dea9" -> {
                 QOfficialRivenDefinitionAvailableChallengesItemsComplicationsItemsItemReferencesItems row =
                     new QOfficialRivenDefinitionAvailableChallengesItemsComplicationsItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "fieldState", "field", "iconStatusState", "iconStatus",
                         "nameState", "name", "nameEnState", "nameEn", "nameZhState", "nameZh", "referenceKindState",
                         "referenceKind", "resolutionState", "resolution", "uniqueNameState", "uniqueName"),
@@ -118,7 +119,7 @@ final class OfficialRelationQueryDslPart25 {
             case "wf_official_riven_definition_availablechallenges_ite_0751326f03" -> {
                 QOfficialRivenDefinitionAvailableChallengesItemsItemReferencesItems row =
                     new QOfficialRivenDefinitionAvailableChallengesItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "fieldState", "field", "iconStatusState", "iconStatus",
                         "nameState", "name", "nameEnState", "nameEn", "nameZhState", "nameZh", "referenceKindState",
                         "referenceKind", "resolutionState", "resolution", "uniqueNameState", "uniqueName"),

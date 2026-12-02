@@ -42,6 +42,7 @@ import com.nnm.bot.warframe.runtime.rawdata.worldstate.OfficialWorldStateRawData
 import com.nnm.bot.warframe.runtime.rawdata.worldstate.OfficialWorldStateRawData.SyndicateMissionRawData;
 import com.nnm.bot.warframe.runtime.rawdata.worldstate.OfficialWorldStateRawData.SyndicateRewardRawData;
 import com.nnm.bot.warframe.runtime.rawdata.worldstate.OfficialWorldStateRawData.VoidTraderItemRawData;
+import com.nnm.bot.warframe.runtime.rawdata.worldstate.OfficialWorldStateRawData.VaultTraderRawData;
 import com.nnm.bot.warframe.runtime.rawdata.worldstate.OfficialWorldStateRawData.VoidTraderRawData;
 import com.nnm.bot.warframe.runtime.rawdata.worldstate.OfficialWorldStateRawData.WorldEventRawData;
 import com.nnm.bot.warframe.runtime.rawdata.worldstate.OfficialWorldStateRawData;
@@ -61,6 +62,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.VaultProductDTO;
+import com.nnm.bot.warframe.runtime.rawdata.worldstate.OfficialWorldStateRawData.ArbitrationRawData;
+import com.nnm.bot.warframe.runtime.rawdata.worldstate.OfficialWorldStateRawData.CycleRawData;
+import com.nnm.bot.warframe.runtime.rawdata.worldstate.OfficialWorldStateRawData.LocalizedMessageRawData;
+import com.nnm.bot.warframe.runtime.rawdata.worldstate.OfficialWorldStateRawData.PagerRawData;
+import com.nnm.bot.warframe.runtime.rawdata.worldstate.OfficialWorldStateRawData.SentientOutpostRawData;
+import com.nnm.bot.warframe.runtime.rawdata.worldstate.OfficialWorldStateRawData.TranslationsRawData;
+import com.nnm.bot.warframe.runtime.rawdata.worldstate.OfficialWorldStateRawData.VaultProductRawData;
 
 /** 将官方动态数据的类型化输入映射为机器人命令和管理端共用的稳定 DTO。 */
 @Slf4j
@@ -334,8 +343,8 @@ public class OfficialWorldStateMapper {
     private List<WorldStateDTO.DailyDealDTO> dailyDeals(List<DailyDealRawData> input) {
         return values(input).stream()
             .map(deal -> new WorldStateDTO.DailyDealDTO(deal.getId(), deal.getItem(), integer(deal.getStock()),
-                integer(deal.getSold()), integer(deal.getCredits()), integer(deal.getPlatinum()), deal.getActivation(),
-                deal.getExpiry()))
+                integer(deal.getSold()), deal.getOriginalPrice(), deal.getSalePrice(), deal.getDiscount(),
+                deal.getActivation(), deal.getExpiry()))
             .toList();
     }
 
@@ -376,11 +385,11 @@ public class OfficialWorldStateMapper {
      * @return 本地化标题对应的文本。
      */
     private String chineseTitle(NewsRawData item) {
-        var translations = item.getTranslations();
+        TranslationsRawData translations = item.getTranslations();
         if (translations != null && translations.getChinese() != null
             && !CharSequenceUtil.isBlank(translations.getChinese()))
             return translations.getChinese();
-        for (var message : values(item.getMessages())) {
+        for (LocalizedMessageRawData message : values(item.getMessages())) {
             String language = Objects.toString(message.getLanguageCode(), "").toLowerCase(Locale.ROOT);
             if ((language.equals("zh") || language.startsWith("zh-")) && message.getMessage() != null
                 && !CharSequenceUtil.isBlank(message.getMessage()))
@@ -476,7 +485,7 @@ public class OfficialWorldStateMapper {
             && !item.getExpiry().isAfter(reference.plus(WarframeWorldStateDisplayConstants.MAX_FLASH_SALE_REMAINING))
             && (item.getActivation() == null || !item.getActivation().isAfter(reference)))
             .map(item -> new WorldStateDTO.FlashSaleDTO(item.getId(), item.getItem(), item.getDiscount(),
-                item.getCredits(), item.getPlatinum(), BooleanUtil.isTrue(item.getShownInMarket()),
+                item.getRegularOverride(), item.getPremiumOverride(), BooleanUtil.isTrue(item.getShownInMarket()),
                 BooleanUtil.isTrue(item.getFeatured()), BooleanUtil.isTrue(item.getPopular()), item.getActivation(),
                 item.getExpiry()))
             .toList();
@@ -580,7 +589,7 @@ public class OfficialWorldStateMapper {
      */
     private WorldStateDTO.SentientOutpostDTO sentientOutpost(OfficialWorldStateRawData input, TmpRawData temporary,
         Instant asOf) {
-        var outpost = input.getSentientOutposts();
+        SentientOutpostRawData outpost = input.getSentientOutposts();
         if (outpost != null && outpost.getNode() != null) {
             return new WorldStateDTO.SentientOutpostDTO(outpost.getNode(), outpost.getActivation(), outpost.getExpiry(),
                 false);
@@ -599,7 +608,7 @@ public class OfficialWorldStateMapper {
     private WorldStateDTO.TemporaryActivityDTO temporaryActivity(TmpRawData temporary) {
         if (temporary == null)
             return null;
-        var pager = temporary.getPager();
+        PagerRawData pager = temporary.getPager();
         WorldStateDTO.PagerMessageDTO message = null;
         if (pager != null) {
             String text = CharSequenceUtil.isNotBlank(pager.getChinese()) ? pager.getChinese() : pager.getEnglish();
@@ -711,14 +720,12 @@ public class OfficialWorldStateMapper {
      * @param input 待解析或校验的输入。
      * @return 按当前条件筛选或转换后的数据集合。
      */
-    private List<WorldStateDTO.VaultTraderDTO> vaultTraders(List<VoidTraderRawData> input) {
+    private List<WorldStateDTO.VaultTraderDTO> vaultTraders(List<VaultTraderRawData> input) {
         return values(input).stream().map(trader -> {
-            List<VoidTraderItemRawData> inventory = values(trader.getManifest());
-            if (CollUtil.isEmpty(inventory)) {
-                inventory = values(trader.getInventory());
-            }
-            List<WorldStateDTO.VaultProductDTO> products = inventory.stream()
-                .map(item -> new WorldStateDTO.VaultProductDTO(item.getItem(), item.getDucats(), item.getCredits()))
+            List<VaultProductRawData> manifest = values(trader.getManifest());
+            List<VaultProductRawData> inventory = manifest.isEmpty() ? values(trader.getInventory()) : manifest;
+            List<VaultProductDTO> products = inventory.stream().map(
+                item -> new WorldStateDTO.VaultProductDTO(item.getItem(), item.getAyaPrice(), item.getRegalAyaPrice()))
                 .toList();
             return new WorldStateDTO.VaultTraderDTO(trader.getLocation(), trader.getActivation(), trader.getExpiry(),
                 products);
@@ -757,7 +764,7 @@ public class OfficialWorldStateMapper {
      * @return 希图斯周期对象。
      */
     private WorldStateDTO.CetusCycleDTO cetusCycle(OfficialWorldStateRawData input) {
-        var raw = input.getCetusCycle();
+        CycleRawData raw = input.getCetusCycle();
         return raw == null ? null
             : new WorldStateDTO.CetusCycleDTO(BooleanUtil.isTrue(raw.getIsDay()), raw.getExpiry());
     }
@@ -769,7 +776,7 @@ public class OfficialWorldStateMapper {
      * @return 奥布山谷周期对象。
      */
     private WorldStateDTO.VallisCycleDTO vallisCycle(OfficialWorldStateRawData input) {
-        var raw = input.getVallisCycle();
+        CycleRawData raw = input.getVallisCycle();
         return raw == null ? null
             : new WorldStateDTO.VallisCycleDTO(BooleanUtil.isTrue(raw.getIsWarm()), raw.getExpiry());
     }
@@ -781,7 +788,7 @@ public class OfficialWorldStateMapper {
      * @return 魔胎之境周期对象。
      */
     private WorldStateDTO.CambionCycleDTO cambionCycle(OfficialWorldStateRawData input) {
-        var raw = input.getCambionCycle();
+        CycleRawData raw = input.getCambionCycle();
         return raw == null ? null : new WorldStateDTO.CambionCycleDTO(raw.getState(), raw.getExpiry());
     }
 
@@ -792,7 +799,7 @@ public class OfficialWorldStateMapper {
      * @return 地球周期对象。
      */
     private WorldStateDTO.EarthCycleDTO earthCycle(OfficialWorldStateRawData input) {
-        var raw = input.getEarthCycle();
+        CycleRawData raw = input.getEarthCycle();
         return raw == null ? null
             : new WorldStateDTO.EarthCycleDTO(BooleanUtil.isTrue(raw.getIsDay()), raw.getExpiry());
     }
@@ -804,7 +811,7 @@ public class OfficialWorldStateMapper {
      * @return 双衍王境周期对象。
      */
     private WorldStateDTO.DuviriCycleDTO duviriCycle(OfficialWorldStateRawData input) {
-        var raw = input.getDuviriCycle();
+        CycleRawData raw = input.getDuviriCycle();
         return raw == null ? null : new WorldStateDTO.DuviriCycleDTO(raw.getState(), raw.getExpiry());
     }
 
@@ -815,7 +822,7 @@ public class OfficialWorldStateMapper {
      * @return 扎里曼周期对象。
      */
     private WorldStateDTO.ZarimanCycleDTO zarimanCycle(OfficialWorldStateRawData input) {
-        var raw = input.getZarimanCycle();
+        CycleRawData raw = input.getZarimanCycle();
         return raw == null ? null : new WorldStateDTO.ZarimanCycleDTO(raw.getState(), raw.getExpiry());
     }
 
@@ -826,7 +833,7 @@ public class OfficialWorldStateMapper {
      * @return 仲裁对象。
      */
     private WorldStateDTO.ArbitrationDTO arbitration(OfficialWorldStateRawData input) {
-        var raw = input.getArbitration();
+        ArbitrationRawData raw = input.getArbitration();
         return raw == null ? null : new WorldStateDTO.ArbitrationDTO(raw.getNode(), raw.getType(), raw.getExpiry());
     }
 

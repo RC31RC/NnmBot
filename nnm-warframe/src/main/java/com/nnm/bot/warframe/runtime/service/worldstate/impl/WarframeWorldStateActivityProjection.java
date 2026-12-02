@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameIndexDTO;
 
 /** 单次世界状态投影的活动解析阶段：收集精确引用、查库、标注降级结果。 */
 final class WarframeWorldStateActivityProjection {
@@ -77,8 +78,9 @@ final class WarframeWorldStateActivityProjection {
         });
         requested = !keys.isEmpty();
         if (requested) {
-            var records = officialLookup.records(WarframeOfficialDataDomain.ACTIVITY, keys);
-            var resolved = new LinkedHashMap<>(activityPresentations(records));
+            Map<String, WarframeOfficialRecordReadDTO> records =
+                officialLookup.records(WarframeOfficialDataDomain.ACTIVITY, keys);
+            LinkedHashMap<String, ActivityPresentation> resolved = new LinkedHashMap<>(activityPresentations(records));
             addMissingConquestTexts(keys, resolved);
             addDescentFallbacks(keys, resolved);
             activities = Map.copyOf(resolved);
@@ -111,7 +113,7 @@ final class WarframeWorldStateActivityProjection {
         }
         if (unresolved.isEmpty())
             return;
-        var index = officialLookup.nameIndex(WarframeOfficialDataDomain.ACTIVITY);
+        WarframeOfficialNameIndexDTO index = officialLookup.nameIndex(WarframeOfficialDataDomain.ACTIVITY);
         if (index == null || index.items() == null)
             return;
         List<String> available =
@@ -137,7 +139,7 @@ final class WarframeWorldStateActivityProjection {
         }
         if (fallback.isEmpty())
             return;
-        var matched = activityPresentations(
+        Map<String, ActivityPresentation> matched = activityPresentations(
             officialLookup.records(WarframeOfficialDataDomain.ACTIVITY, new LinkedHashSet<>(fallback.values())));
         fallback.forEach((key, resolved) -> {
             ActivityPresentation row = matched.get(normalize(resolved));
@@ -240,7 +242,7 @@ final class WarframeWorldStateActivityProjection {
         for (String key : activityKeys) {
             String group = key.startsWith(CONQUEST_CONDITIONS) ? CONQUEST_CONDITIONS
                 : key.startsWith(CONQUEST_MODIFIERS) ? CONQUEST_MODIFIERS : null;
-            var adopted = activities.get(normalize(key));
+            ActivityPresentation adopted = activities.get(normalize(key));
             if (group == null || (adopted != null && adopted.name() != null && adopted.description() != null))
                 continue;
             String code = key.substring(group.length());
@@ -254,9 +256,9 @@ final class WarframeWorldStateActivityProjection {
         }
         if (languageKeys.isEmpty())
             return;
-        var languages = codebookService.findLanguages(languageKeys);
+        Map<String, WarframeWorldStateCodebookEntryDTO> languages = codebookService.findLanguages(languageKeys);
         missing.forEach((key, languageKey) -> {
-            var adopted = activities.get(key);
+            ActivityPresentation adopted = activities.get(key);
             String name = first(adopted == null ? null : adopted.name(), languageName(languages, languageKey));
             if (name != null) {
                 String description = first(adopted == null ? null : adopted.description(),
@@ -334,7 +336,7 @@ final class WarframeWorldStateActivityProjection {
         String researchType, String path, Set<String> handledReferenceFields) {
         if (RESEARCH_TITLES.contains(section)) {
             if (type != null) {
-                var record = activities.get(normalize(CONQUEST_TYPES + type));
+                ActivityPresentation record = activities.get(normalize(CONQUEST_TYPES + type));
                 String label = record == null ? null : record.name();
                 if (label != null) {
                     display.put("type", label);
@@ -344,7 +346,8 @@ final class WarframeWorldStateActivityProjection {
                 if (record != null && record.description() != null)
                     display.put("typeDescription", record.description());
             }
-            var variant = activities.get(normalize(variantKey(researchType, original.get("deviation"))));
+            ActivityPresentation variant =
+                activities.get(normalize(variantKey(researchType, original.get("deviation"))));
             if (variant != null && variant.name() != null) {
                 display.put("deviation", variant.name());
                 handledReferenceFields.add(path + ".deviation");
@@ -369,7 +372,7 @@ final class WarframeWorldStateActivityProjection {
                 handledReferenceFields.add(path + ".challenge");
                 List<String> matches = descentChallengeGroups(original.get("type")).stream()
                     .map(prefix -> prefix + challenge).filter(key -> {
-                        var record = activities.get(normalize(key));
+                        ActivityPresentation record = activities.get(normalize(key));
                         return record != null && record.name() != null;
                     }).toList();
                 if (matches.size() == 1) {

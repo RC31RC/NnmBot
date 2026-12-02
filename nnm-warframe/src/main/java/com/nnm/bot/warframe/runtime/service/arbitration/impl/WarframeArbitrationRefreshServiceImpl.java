@@ -11,6 +11,8 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.concurrent.locks.ReentrantLock;
+import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleEntryDTO;
+import java.util.List;
 
 @Slf4j
 @Service
@@ -39,11 +41,11 @@ public class WarframeArbitrationRefreshServiceImpl implements WarframeArbitratio
                 return;
             }
             try {
-                var entries = parser.parse(client.fetch());
+                List<ArbitrationScheduleEntryDTO> entries = parser.parse(client.fetch());
                 Instant completedAt = warframeClock.instant();
                 snapshots.replace(entries, completedAt);
             } catch (RuntimeException exception) {
-                log.warn("仲裁排期刷新失败，保留最近一次有效内存快照 source={} retryAfter={}", properties.getUrl(),
+                log.warn("仲裁排期刷新失败，保留最近一次有效内存快照 source={} retryAfter={}", properties.requestUrl(),
                     properties.getRetryInterval(), exception);
             }
         } finally {

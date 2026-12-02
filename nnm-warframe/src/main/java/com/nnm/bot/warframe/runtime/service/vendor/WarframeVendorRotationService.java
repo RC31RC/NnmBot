@@ -7,10 +7,15 @@ import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateCommand
 
 /** 使用官方 Vendor 资料计算商人轮换并管理本轮人工确认。 */
 public interface WarframeVendorRotationService {
-    /** @param state 当前动态快照；@return 钢铁商人的当前奖励或官方候选。 */
+    /**
+     * 优先投影当前官方快照的钢铁周奖励。快照缺项时使用已采纳 Vendor 的商品序列和周次起点。
+     *
+     * @param state 当前动态快照
+     * @return 当前奖励及固定商品，资料不足时返回可确认的候选
+     */
     WarframeWorldStateCommandVO steelPath(WorldStateDTO state);
 
-    /** @return 当前四日轮换预测与本机人工填报。 */
+    /** @return 当前四日轮换预测与本机人工填报 */
     WarframeWeaponVendorVO weapons();
 
     /**
@@ -18,4 +23,11 @@ public interface WarframeVendorRotationService {
      * @return 更新后的轮换展示。
      */
     WarframeWeaponVendorVO observe(WarframeVendorObservationDTO observation);
+
+    /**
+     * 应用其他实例广播的本轮确认，不再次广播。
+     *
+     * @param observation 其他实例已校验的确认值。
+     */
+    void applyRemoteObservation(WarframeVendorObservationDTO observation);
 }

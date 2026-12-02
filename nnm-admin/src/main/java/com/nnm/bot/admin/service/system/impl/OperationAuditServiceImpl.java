@@ -5,6 +5,7 @@ import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.core.util.ObjUtil;
 
 import cn.dev33.satoken.context.SaHolder;
+import cn.dev33.satoken.context.SaTokenContext;
 import cn.dev33.satoken.stp.StpUtil;
 import com.nnm.bot.admin.pojo.entity.system.SysOperationLog;
 import com.nnm.bot.admin.pojo.entity.system.SysUser;
@@ -68,9 +69,10 @@ public class OperationAuditServiceImpl implements OperationAuditService {
     }
 
     private String clientIp() {
-        if (SaHolder.getRequest() == null)
+        SaTokenContext context = SaHolder.getContext();
+        if (context == null || !context.isValid())
             return null;
-        Object source = SaHolder.getRequest().getSource();
+        Object source = context.getRequest().getSource();
         if (!(source instanceof HttpServletRequest request)) {
             return null;
         }

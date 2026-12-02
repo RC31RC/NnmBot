@@ -4,7 +4,7 @@ import jakarta.annotation.PostConstruct;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /** OCR 输入、图像尺寸和识别精度限制。 */
-@ConfigurationProperties(prefix = "nnm.ocr")
+@ConfigurationProperties(prefix = "nnm.system.ocr")
 public class OcrProperties {
 
     /** 是否允许调用 OCR 引擎。 */
@@ -103,11 +103,11 @@ public class OcrProperties {
     void validate() {
         if (this.maxInputBytes <= 0 || this.maxImagePixels <= 0 || this.maxSideLength <= 0
             || this.maxResultCharacters < 1) {
-            throw new IllegalStateException("nnm.ocr image limits must be positive");
+            throw new IllegalStateException("nnm.system.ocr image limits must be positive");
         }
         if (this.boxScoreThreshold <= 0 || this.boxScoreThreshold > 1 || this.boxThreshold <= 0 || this.boxThreshold > 1
             || this.unClipRatio <= 0) {
-            throw new IllegalStateException("nnm.ocr recognition thresholds are invalid");
+            throw new IllegalStateException("nnm.system.ocr recognition thresholds are invalid");
         }
     }
 }

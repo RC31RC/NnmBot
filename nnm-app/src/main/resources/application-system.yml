@@ -1,4 +1,4 @@
-# 系统业务层：只保留本项目需要的开关、凭据入口和差异化覆盖，不配置 RDT 基础能力。
+# NnmBot 应用配置。Spring、数据库、Redis 和 RDT 的基础设施配置在 application.yml。
 # 机器人缓存/路由默认值见 BotCacheProperties / CommandRoutingProperties；
 # 共享任务、发现超时、owner lease 与接管策略默认值见 ClusterProperties。
 # 需要调整时直接覆盖对应 nnm.cache.bot.*、nnm.bot.routing.*、nnm.cluster.*，
@@ -10,15 +10,145 @@ nnm:
         # 保留已有环境变量入口；超时、分片、容量与清理周期使用 OneBotProperties 默认值。
         file-transfer-mode: ${NNM_ONEBOT_FILE_TRANSFER_MODE:AUTO}
         file-staging-directory: ${NNM_ONEBOT_FILE_STAGING_DIRECTORY:${user.dir}/data/onebot-files}
+        # Java 启动阶段将本节映射给 Shiro SDK，以下保持 SDK 使用的秒和条数单位。
+        shiro:
+          task-pool:
+            # OneBot 事件处理依赖该执行器；全局启用虚拟线程时仍受线程数和队列上限约束。
+            enable-task-pool: true
+            core-pool-size: 2
+            max-pool-size: 4
+            queue-capacity: 100
+            keep-alive-time: 60
+          ws:
+            # 等待 OneBot 动作回包的最长时间（秒），包含可能较慢的群文件合并和上传。
+            timeout: 300
+            server:
+              # NnmBot 自己管理连接。默认关闭 SDK 内置反向 WebSocket 监听。
+              enable: false
+      qq:
+        gateway:
+          # 完整 Gateway 文本载荷的上限，单位为 UTF-16 字符。
+          max-payload-chars: 1048576
+          inbound:
+            # QQ Gateway 普通消息、激活和成员事件共享 SDK 入站执行器。
+            concurrency: ${NNM_QQ_GATEWAY_INBOUND_CONCURRENCY:1}
+            queue-capacity: ${NNM_QQ_GATEWAY_INBOUND_QUEUE_CAPACITY:16}
+        reply:
+          # 每条 QQ 入站消息的被动回复预算，私聊与群聊分别计数，可调低。
+          c2c-reply-limit: 4
+          group-reply-limit: 5
+          # 在平台窗口结束前预留发送耗时；关闭窗口后继续留存额度账本，防止重复事件重置。
+          safety-margin: 5s
+          ledger-retention: 24h
+        media-upload:
+          # QQ 分片 PUT 的本 JVM 并发和排队预算。上游返回的 concurrency 仍会进一步收紧实际并发。
+          part-workers: 4
+          part-queue-capacity: 8
+          # file_info 在同一 JVM 内按素材摘要缓存，减少重复上传。
+          cache-capacity: 512
+          max-cache-age: 10m
+    notifications:
+      # 群通知等待各目标发送回执的时限。超时仍无回执的结果标记为未知。
+      response-timeout: 60s
+      # 通知结果可查询的保留时间。
+      retention: 15m
+      # 后端从 Redis 汇集各目标发送回执的轮询间隔。
+      poll-interval: 300ms
+      # 通知附件在对象存储中的保留时间。
+      resource-retention: 24h
+      # 预约通知允许提前安排的最远时间。
+      max-schedule-delay: 30d
+      jobs:
+        # 数据库保存待发内容；扫描只认领到期任务，不自动重放发送结果未知的任务。
+        # 预约到期后的派发宽限。超出窗口的任务以失败结束。
+        dispatch-grace: 10m
+        # 提交中、运行中或取消中的任务超过此时间未更新，结果标记为未知。
+        stale-timeout: 10m
+        # 终态记录的保留时间，且附件已到期才回收记录。
+        history-retention: 7d
+        # 单个用户同时拥有的待处理预约上限。
+        max-pending-per-user: 20
+    credentials:
+      # 本地凭据加密；机器人实例连接和运行策略由数据库维护。
+      encryption-key: ${NNM_BOT_CREDENTIAL_KEY:local-dev-key-change-before-production}
   jmcomic:
-    # 两条下载链路可分别关闭；线程、文件与图像预算采用 JmComicProperties 默认值。
-    whole-file-enabled: ${NNM_JMCOMIC_WHOLE_FILE_ENABLED:true}
-    page-download-enabled: ${NNM_JMCOMIC_PAGE_DOWNLOAD_ENABLED:true}
-    temporary-directory: ${NNM_JMCOMIC_TEMPORARY_DIRECTORY:${user.dir}/data/jmcomic}
-    username: ${NNM_JMCOMIC_USERNAME:hhhddc}
-    password: ${NNM_JMCOMIC_PASSWORD:159000}
-    download-threads: ${NNM_JMCOMIC_DOWNLOAD_THREADS:4}
-    max-concurrent-tasks: ${NNM_JMCOMIC_MAX_CONCURRENT_TASKS:2}
+    # JM 移动端账号用于登录整包接口。凭据随系统配置部署，不走网页端验证码流程。
+    enabled: true
+    username: hhhddc
+    password: 159000
+    # 整部 ZIP 上传对象存储后立即清理；单章 PDF 发送完成后清理。
+    temporary-directory: ${user.dir}/data/jmcomic
+    request-timeout: 30s
+    whole-file-timeout: 10m
+    # 每个 JVM 的章节下载并发和同时处理的作品数。
+    download-threads: 4
+    max-concurrent-tasks: 2
+    download-wait-timeout: 45s
+    # Redis 索引和对象存储成品的集群复用窗口。
+    artifact-cache-enabled: true
+    artifact-retention: 15m
+    # 单章和单任务资源上限。
+    max-chapter-pages: 300
+    max-download-bytes: 314572800
+    max-pdf-bytes: 104857600
+    max-image-pixels: 40000000
+    max-image-width: 1600
+    jpeg-quality: 0.72
+    # 移动端镜像及动态发现地址，故障时按顺序切换。
+    api-domains:
+      - www.cdnbtd.cc
+      - www.cdnutc.cc
+      - www.cdngwc.net
+      - www.cdngwc.club
+    api-discovery-urls:
+      - https://rup4a04-c01.tos-ap-southeast-1.bytepluses.com/newsvr-2025.txt
+      - https://rup4a04-c02.tos-cn-hongkong.bytepluses.com/newsvr-2025.txt
+    mirror-probe-timeout: 3s
+    mirror-refresh-interval: 15m
+    app-version: 2.1.14
+  system:
+    http:
+      # 通用 HTTP 客户端的连接和读取超时。GET 的尝试次数包含首次请求。
+      connect-timeout: 10s
+      read-timeout: 30s
+      max-attempts: 3
+      retry-backoff: 500ms
+      retry-max-backoff: 5s
+      # 达到阈值记录慢请求。载荷日志默认关闭；开启后按字符数截断。
+      slow-request-threshold: 3s
+      payload-logging-enabled: false
+      max-payload-log-length: 2048
+      metrics-enabled: true
+      # 保持默认 TLS 证书校验。仅在本机排查代理或证书链时临时覆盖。
+      trust-all-certs: false
+      # 通用响应体和下载文件的大小上限，单位为字节；个别来源还有自己的更小限额。
+      max-response-body-bytes: 16777216
+      max-download-bytes: 536870912
+    ocr:
+      # 输入文件、解码图像、识别尺寸和输出文本的单次预算。
+      enabled: true
+      max-input-bytes: 8388608
+      max-image-pixels: 25000000
+      max-side-length: 960
+      max-result-characters: 32768
+      # 调整是否增强识别、文本框置信度、检测阈值和扩张比例。
+      enhanced-recognition: true
+      box-score-threshold: 0.6
+      box-threshold: 0.3
+      un-clip-ratio: 2.5
+    render:
+      # auto 按可用性和内存选择渲染引擎。可指定 openhtmltopdf 或 playwright。
+      engine: auto
+      # 如需指定字体文件，可覆盖 fonts.paths。默认按系统查找常见 CJK 字体。
+      limits:
+        # HTML 与变量的合计输入上限和最终图片上限，字节数与像素数分别约束。
+        max-input-bytes: 2097152
+        max-image-pixels: 8000000
+        max-result-bytes: 8388608
+      plugins:
+        # 加载内置渲染提供者。只有显式开启 external-enabled 才加载外部 JAR。
+        enabled: true
+        external-enabled: false
   web:
     cors:
       # 只覆盖开发来源；HTTP 方法、Header、凭据与 max-age 使用 WebCorsProperties 默认值。
@@ -30,3 +160,34 @@ nnm:
       enabled: true
       username: admin
       password: admin123
+  executor:
+    # 应用关闭时等待通用执行器和本地调度退出的上限。
+    await-termination: 30s
+    # 虚拟线程执行器只限制同时运行的任务数。命令入口自身的排队预算仍在 command-ingress。
+    virtual:
+      application-concurrency: ${NNM_APPLICATION_CONCURRENCY:64}
+      # 建连执行器满载时立即拒绝。后台连接按各渠道的重连策略重试。
+      connection-concurrency: 4
+      status-sse-concurrency: ${NNM_STATUS_SSE_CONCURRENCY:32}
+    # 平台线程承担 CPU、定时和需要固定工作线程数的任务。
+    platform:
+      task:
+        # OCR 和图片渲染共享的平台线程池，满载时拒绝提交。
+        core-size: 2
+        max-size: 2
+        queue-capacity: 50
+        keep-alive: 60s
+      scheduler:
+        # 本地刷新、心跳和重连定时器共享的平台线程数。
+        pool-size: 2
+    command-ingress:
+      # 待派发消息条数、单条及总编码字节预算、最长排队时间。
+      queue-capacity: 32
+      max-message-bytes: 32768
+      max-pending-bytes: 2097152
+      max-queue-wait: 10s
+    computation:
+      # OCR 在途数包含排队和运行。排队与等待计算结果分别计时。
+      ocr-in-flight: 1
+      max-queue-wait: 5s
+      result-timeout: 30s

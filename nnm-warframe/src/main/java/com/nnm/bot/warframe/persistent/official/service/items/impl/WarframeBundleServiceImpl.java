@@ -14,6 +14,9 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import java.util.List;
+import java.util.Map;
 
 @Service
 public class WarframeBundleServiceImpl implements WarframeBundleService {
@@ -35,9 +38,9 @@ public class WarframeBundleServiceImpl implements WarframeBundleService {
      */
     @Override
     public WarframeBundleVO page(Category dataset, String keyword, int page) {
-        var definitions = materials.find(dataset, keyword).stream()
+        Map<String, WarframeMaterialVO.EntryVO> definitions = materials.find(dataset, keyword).stream()
             .collect(Collectors.toMap(WarframeMaterialVO.EntryVO::uniqueName, Function.identity()));
-        var entries = data.find(dataset, keyword).stream()
+        List<WarframeBundleVO.EntryVO> entries = data.find(dataset, keyword).stream()
             .map(row -> mapper.map(row, dataset, definitions.get(row.bkey()))).filter(Objects::nonNull).toList();
         return WarframeBundleVO.page(keyword, dataset.label(), entries, page);
     }

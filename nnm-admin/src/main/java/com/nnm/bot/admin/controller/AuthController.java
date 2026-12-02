@@ -2,7 +2,7 @@ package com.nnm.bot.admin.controller;
 
 import com.nnm.bot.admin.pojo.dto.auth.LoginDTO;
 import com.nnm.bot.admin.pojo.vo.auth.LoginTokenVO;
-import com.nnm.bot.admin.controller.assembler.auth.AdminAuthViewAssembler;
+import com.nnm.bot.admin.controller.assembler.AdminAuthViewAssembler;
 import com.nnm.bot.admin.pojo.dto.auth.LoginTokenDTO;
 import com.nnm.bot.admin.pojo.dto.auth.RefreshTokenDTO;
 import com.nnm.bot.admin.service.auth.AuthService;

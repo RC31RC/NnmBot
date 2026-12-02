@@ -1,36 +1,42 @@
 package com.nnm.bot.admin.adapter.command;
 
-import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.core.collection.CollUtil;
-
-import com.nnm.bot.core.plugin.api.CommandExecutionConfigurationDTO.CommandTemplateDTO;
-import cn.hutool.core.util.ObjUtil;
-
+import cn.hutool.core.util.StrUtil;
+import com.nnm.bot.admin.pojo.dto.bot.command.BotCommandInstanceGrantDTO;
 import com.nnm.bot.admin.pojo.entity.bot.command.BotCommand;
 import com.nnm.bot.admin.pojo.entity.bot.command.BotCommandAlias;
-import com.nnm.bot.admin.pojo.entity.bot.command.BotCommandTemplate;
+import com.nnm.bot.admin.pojo.entity.bot.command.BotCommandCost;
+import com.nnm.bot.admin.pojo.entity.bot.command.BotCommandRobotRole;
+import com.nnm.bot.admin.pojo.entity.bot.command.BotCommandRole;
 import com.nnm.bot.admin.repository.bot.command.BotCommandAliasRepository;
+import com.nnm.bot.admin.repository.bot.command.BotCommandCostRepository;
 import com.nnm.bot.admin.repository.bot.command.BotCommandRepository;
-import com.nnm.bot.admin.repository.bot.command.BotCommandTemplateRepository;
+import com.nnm.bot.admin.repository.bot.command.BotCommandRobotRoleRepository;
+import com.nnm.bot.admin.repository.bot.command.BotCommandRoleRepository;
 import com.nnm.bot.core.plugin.api.CommandConfigurationProvider;
+import com.nnm.bot.core.plugin.api.CommandCostConfigurationDTO;
 import com.nnm.bot.core.plugin.api.CommandDefinitionDTO;
 import com.nnm.bot.core.plugin.api.CommandExecutionConfigurationDTO;
+import com.nnm.bot.core.plugin.api.CommandPolicyDTO;
 import com.nnm.bot.core.plugin.api.CommandTrigger;
 import jakarta.annotation.Resource;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Component;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 批量加载数据库命令定义，避免消息执行链产生逐命令和逐消息查询。
  */
-@Slf4j
 @Component
 public class DatabaseCommandConfigurationProvider implements CommandConfigurationProvider {
 
@@ -39,30 +45,60 @@ public class DatabaseCommandConfigurationProvider implements CommandConfiguratio
     @Resource
     private BotCommandAliasRepository aliasRepository;
     @Resource
-    private BotCommandTemplateRepository templateRepository;
+    private BotCommandRobotRoleRepository robotRoleRepository;
+    @Resource
+    private BotCommandRoleRepository systemRoleRepository;
+    @Resource
+    private BotCommandCostRepository costRepository;
 
     @Override
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW, isolation = Isolation.REPEATABLE_READ)
     public Map<String, CommandDefinitionDTO> loadAll() {
         List<BotCommand> commands = commandRepository.findAll();
-        if (commands.isEmpty()) {
+        if (CollUtil.isEmpty(commands)) {
             return Map.of();
         }
 
         Map<Long, List<CommandTrigger>> triggersByCommand = triggersByCommand();
-        TemplateSelections templatesByCommand = templatesByCommand(commands);
+        Map<Long, CommandPolicyDTO> policies = policiesByCommand(commands);
         Map<String, CommandDefinitionDTO> definitions = new LinkedHashMap<>();
 
         for (BotCommand command : commands) {
             CommandExecutionConfigurationDTO configuration = new CommandExecutionConfigurationDTO(command.isEnabled(),
-                command.isShowInHelp(), templatesByCommand.presentation().get(command.getId()),
-                templatesByCommand.descriptions().get(command.getId()),
-                normalizedTriggers(triggersByCommand.get(command.getId())), command.getPermissionOverride(),
-                command.getCooldownSeconds(), command.isMentionInvoker());
+                triggersByCommand.get(command.getId()), command.getPermissionOverride(), command.getCooldownSeconds(),
+                command.isMentionInvoker(), policies.get(command.getId()));
             CommandDefinitionDTO definition = new CommandDefinitionDTO(command.getCode(), command.getName(),
                 command.getGameCode(), command.getDescription(), configuration);
-            definitions.put(CharSequenceUtil.trim(command.getCode()).toLowerCase(Locale.ROOT), definition);
+            definitions.put(StrUtil.trim(command.getCode()).toLowerCase(Locale.ROOT), definition);
         }
         return Map.copyOf(definitions);
+    }
+
+    private Map<Long, CommandPolicyDTO> policiesByCommand(List<BotCommand> commands) {
+        Set<Long> configured =
+            robotRoleRepository.findAll().stream().map(BotCommandRobotRole::getCommandId).collect(Collectors.toSet());
+        Map<Long,
+            Set<Long>> grants = robotRoleRepository.findEnabledInstanceGrants().stream()
+                .collect(Collectors.groupingBy(BotCommandInstanceGrantDTO::commandId,
+                    Collectors.mapping(BotCommandInstanceGrantDTO::instanceId, Collectors.toSet())));
+        Map<Long, Set<Long>> roles =
+            systemRoleRepository.findAll().stream().collect(Collectors.groupingBy(BotCommandRole::getCommandId,
+                Collectors.mapping(BotCommandRole::getRoleId, Collectors.toSet())));
+        Map<Long, BotCommandCost> costs = costRepository.findAll().stream()
+            .collect(Collectors.toMap(BotCommandCost::getCommandId, Function.identity()));
+        Map<Long, CommandPolicyDTO> policies = new HashMap<>();
+        for (BotCommand command : commands) {
+            Long id = command.getId();
+            BotCommandCost cost = costs.get(id);
+            CommandCostConfigurationDTO points =
+                cost == null ? CommandCostConfigurationDTO.free() : new CommandCostConfigurationDTO(cost.isEnabled(),
+                    cost.getCostPoints(), cost.isRewardEnabled(), cost.getRewardPoints());
+            policies.put(id,
+                new CommandPolicyDTO(true, configured.contains(id), grants.getOrDefault(id, Set.of()),
+                    roles.getOrDefault(id, Set.of()), command.getGroupRoleRequired(), command.isMemberRecordRequired(),
+                    points));
+        }
+        return policies;
     }
 
     private Map<Long, List<CommandTrigger>> triggersByCommand() {
@@ -72,51 +108,6 @@ public class DatabaseCommandConfigurationProvider implements CommandConfiguratio
                 .add(new CommandTrigger(alias.getAliasName(), alias.getBoundaryPolicy()));
         }
         return result;
-    }
-
-    private TemplateSelections templatesByCommand(List<BotCommand> commands) {
-        Map<Long, BotCommandTemplate> templates = new HashMap<>();
-        Map<Long, CommandTemplateDTO> descriptions = new HashMap<>();
-        List<BotCommandTemplate> allTemplates = templateRepository.findAll();
-        for (BotCommandTemplate template : allTemplates)
-            templates.put(template.getId(), template);
-        Map<Long, CommandTemplateDTO> result = new HashMap<>();
-        allTemplates.stream().filter(BotCommandTemplate::isEnabled).filter(BotCommandTemplate::isFunctionDescription)
-            .sorted(java.util.Comparator.comparingInt(BotCommandTemplate::getSortOrder)
-                .thenComparing(BotCommandTemplate::getId))
-            .forEach(template -> {
-                if (template.getCommandId() != null)
-                    descriptions.putIfAbsent(template.getCommandId(),
-                        new CommandTemplateDTO(template.getTemplateCode(), template.getHtmlContent()));
-            });
-        for (BotCommand command : commands) {
-            Long templateId = command.getTemplateId();
-            if (templateId == null)
-                continue;
-            BotCommandTemplate selected = templates.get(templateId);
-            if (selected == null || !selected.isEnabled() || !command.getId().equals(selected.getCommandId())) {
-                log.warn("Ignoring invalid selected HTML template commandId={} templateId={}", command.getId(),
-                    templateId);
-                continue;
-            }
-            result.put(command.getId(), new CommandTemplateDTO(selected.getTemplateCode(), selected.getHtmlContent()));
-        }
-        return new TemplateSelections(result, descriptions);
-    }
-
-    private List<CommandTrigger> normalizedTriggers(List<CommandTrigger> triggers) {
-        if (CollUtil.isEmpty(triggers)) {
-            return List.of();
-        }
-        Map<String, CommandTrigger> unique = new LinkedHashMap<>();
-        for (CommandTrigger trigger : triggers) {
-            unique.putIfAbsent(trigger.name().toLowerCase(Locale.ROOT), trigger);
-        }
-        return List.copyOf(unique.values());
-    }
-
-    private record TemplateSelections(Map<Long, CommandTemplateDTO> presentation,
-        Map<Long, CommandTemplateDTO> descriptions) {
     }
 
 }

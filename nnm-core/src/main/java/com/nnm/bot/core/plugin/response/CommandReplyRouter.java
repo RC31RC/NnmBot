@@ -1,6 +1,9 @@
 package com.nnm.bot.core.plugin.response;
 
-import com.nnm.bot.core.group.context.BotGroupCommandContext;
+import cn.hutool.core.util.StrUtil;
+import com.nnm.bot.core.group.constant.BotGroupErrorCode;
+
+import com.nnm.bot.core.group.service.BotGroupCommandContext;
 import com.nnm.bot.core.channel.model.BotChannelInstanceMetadata;
 import com.nnm.bot.core.channel.model.BotChannelTarget;
 import com.nnm.bot.core.channel.port.BotReplyContextProvider;
@@ -9,17 +12,19 @@ import com.nnm.bot.core.channel.runtime.ClusterBotRuntime;
 import com.nnm.bot.core.channel.model.BotChannelKey;
 import com.nnm.bot.core.channel.constant.BotChannelErrorCode;
 import com.nnm.bot.common.error.BusinessException;
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandErrorCode;
 import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.group.domain.BotGroupBot;
 import com.nnm.bot.core.group.domain.BotGroupMember;
 import com.nnm.bot.core.group.service.BotGroupCommandContextResolver;
 import com.nnm.bot.core.group.service.BotGroupMemberIdentityResolver;
-import com.nnm.bot.core.group.adapter.BotGroupMemberIdentityAdapters;
+import com.nnm.bot.core.group.port.BotGroupMemberIdentityAdapters;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.core.messaging.model.BotMessageSendPermit;
 import com.nnm.bot.core.messaging.exception.BotMessageNotSentException;
 import com.nnm.bot.core.messaging.sender.BotMessageSenderRouter;
 import com.nnm.bot.core.plugin.execution.CommandReceiptRegistry;
+import com.nnm.bot.core.plugin.CommandLog;
 import com.nnm.bot.core.plugin.api.CommandAccessPolicy;
 import com.nnm.bot.core.plugin.api.CommandDescriptor;
 import com.nnm.bot.core.plugin.api.CommandExecutionConfigurationDTO;
@@ -28,45 +33,59 @@ import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 /** 格式化与发送之前完成实例选择，投递失败后不换实例重试。 */
+@Slf4j
 @Component
 public class CommandReplyRouter {
+    /** 核查来源群组及回送候选仍在逻辑群的授权范围内。 */
     @Resource
     private BotGroupCommandContextResolver groups;
+    /** 用已登记的成员标识解析跨渠道发起人。 */
     @Resource
     private BotGroupMemberIdentityResolver members;
+    /** 按群组配置、渠道能力与实例优先级枚举回复目标。 */
     @Resource
     private BotChannelTargetSelector targetSelector;
+    /** 为候选渠道补齐其协议要求的被动回复上下文。 */
     @Resource
     private List<BotReplyContextProvider> contextProviders;
+    /** 查找同一条命令在其他渠道的入站回执。 */
     @Resource
     private CommandReceiptRegistry receipts;
+    /** 在被动回复上下文中解析目标渠道的成员标识。 */
     @Resource
     private BotGroupMemberIdentityAdapters identityAdapters = BotGroupMemberIdentityAdapters.defaults();
+    /** 延迟读取当前执行命令使用的实例授权策略。 */
     @Resource
     private ObjectProvider<CommandAccessPolicy> accessPolicyProvider;
+    /** 按目标能力评估业务结果能否编译为渠道消息。 */
     @Resource
     private ReplyPlanner planner;
+    /** 核对候选实例是否由当前进程持有。 */
     @Resource
     private ObjectProvider<ClusterBotRuntime> clusterProvider;
+    /** 检查目标渠道具有可用发送器和相应的发送能力。 */
     @Resource
     private BotMessageSenderRouter senders;
 
     public void validate(Selection selection, CommandDescriptor descriptor) {
         BotMessageContext context = selection.context();
-        if (!clusterProvider.getObject().isLocalOwner(new BotChannelKey(context.platform(), context.botAccountId()))) {
-            throw new BusinessException(BotChannelErrorCode.REPLY_INSTANCE_UNAVAILABLE);
-        }
+        if (!groups.isSourceAllowed(selection.origin()))
+            throw new BusinessException(CommandErrorCode.SOURCE_GROUP_UNAVAILABLE);
+        BotChannelKey key = new BotChannelKey(context.platform(), context.botAccountId());
         Optional<BotGroupCommandContext> group = groups.resolve(context);
-        if (group.isPresent() && targetSelector.candidates(group.get().group().getId()).stream()
-            .noneMatch(target -> target.instance().platform() == context.platform()
-                && target.instance().botAccountId().equals(context.botAccountId())
-                && target.binding().getScopeKey().equals(context.conversationId()))) {
+        boolean available = context.isGroupMessage() ? group
+            .filter(
+                value -> targetSelector.isGroupTargetAvailable(value.group().getId(), key, context.conversationId()))
+            .isPresent() : clusterProvider.getObject().isLocalOwner(key);
+        if (!available) {
             throw new BusinessException(BotChannelErrorCode.REPLY_INSTANCE_UNAVAILABLE);
         }
+        verifyPairedMention(selection, group);
         CommandAccessPolicy policy = accessPolicyProvider.getIfAvailable();
         if (descriptor != null && policy != null
             && !policy.checkInstance(context.platform(), context.botAccountId(), descriptor).allowed()) {
@@ -74,28 +93,37 @@ public class CommandReplyRouter {
         }
     }
 
-    public BotMessageSendPermit reserveFallback(BotMessageContext context) {
-        return senders.reserve(context, 1).getFirst();
-    }
-
     public Selection select(BotMessageContext origin, CommandDescriptor descriptor,
         CommandExecutionConfigurationDTO configuration, CommandResult result) {
-        BotMessageContext prepared = origin;
-        Optional<BotGroupCommandContext> group = groups.resolve(prepared);
-        if (group.isEmpty())
-            return evaluate(origin, configuration, result)
+        if (!groups.isSourceAllowed(origin))
+            throw new BusinessException(CommandErrorCode.SOURCE_GROUP_UNAVAILABLE);
+        Optional<BotGroupCommandContext> group = groups.resolve(origin);
+        if (group.isEmpty()) {
+            if (origin.isGroupMessage())
+                throw new BusinessException(CommandErrorCode.SOURCE_GROUP_UNAVAILABLE);
+            return evaluate(origin, origin, configuration, result)
                 .orElseThrow(() -> new BusinessException(BotChannelErrorCode.REPLY_INSTANCE_UNAVAILABLE));
+        }
         Long groupId = group.get().group().getId();
-        BotGroupMember member = members.findByContext(groupId, prepared).orElse(null);
         List<BotMessageContext> observed = new ArrayList<>();
         observed.add(origin);
         if (origin.dispatchId() != null)
             observed.addAll(receipts.receipts(origin.dispatchId()));
-        List<BotChannelTarget> candidates = prepared.execution() == null ? targetSelector.candidates(groupId)
-            : targetSelector.candidates(groupId, prepared.execution().bindings());
+        List<BotChannelTarget> candidates = origin.execution() == null ? targetSelector.candidates(groupId)
+            : targetSelector.candidates(groupId, origin.execution().bindings());
+        // 跨渠道提及时才读取当前配对，避免长任务沿用准备阶段已失效的 OpenID。
+        BotGroupMember member = configuration.mentionInvoker()
+            && candidates.stream().anyMatch(candidate -> candidate.instance().platform() != origin.platform())
+                ? currentPairedMember(groupId, origin) : null;
         for (BotChannelTarget candidate : candidates) {
             BotGroupBot binding = candidate.binding();
             BotChannelInstanceMetadata record = candidate.instance();
+            boolean samePlatform = record.platform() == origin.platform();
+            boolean pairedMention = !samePlatform && configuration.mentionInvoker();
+            String sender = samePlatform ? origin.senderId() : senderId(member, record.platform());
+            if (pairedMention && StrUtil.isBlank(sender)) {
+                continue;
+            }
             if (descriptor != null && accessPolicyProvider != null) {
                 CommandAccessPolicy accessPolicy = accessPolicyProvider.getIfAvailable();
                 if (accessPolicy != null
@@ -107,17 +135,17 @@ public class CommandReplyRouter {
                 observed.stream()
                     .filter(value -> value.platform() == record.platform()
                         && value.botAccountId().equals(record.botAccountId())
-                        && value.conversationId().equals(binding.getScopeKey()))
+                        && value.conversationId().equals(binding.getScopeKey())
+                        && (!pairedMention || sender.equals(value.senderId())))
                     .findFirst();
             if (target.isEmpty()) {
-                String sender = senderId(member, record.platform());
                 target = contextProviders.stream().filter(provider -> provider.platform() == record.platform())
                     .findFirst().flatMap(provider -> provider.create(record, binding, origin, sender));
             }
             if (target.isPresent()) {
                 BotMessageContext selected =
                     origin.execution() == null ? target.get() : target.get().withExecution(origin.execution());
-                Optional<Selection> selection = evaluate(selected, configuration, result);
+                Optional<Selection> selection = evaluate(origin, selected, configuration, result);
                 if (selection.isPresent())
                     return selection.get();
             }
@@ -125,25 +153,56 @@ public class CommandReplyRouter {
         throw new BusinessException(BotChannelErrorCode.REPLY_INSTANCE_UNAVAILABLE);
     }
 
-    private Optional<Selection> evaluate(BotMessageContext context, CommandExecutionConfigurationDTO configuration,
-        CommandResult result) {
+    private Optional<Selection> evaluate(BotMessageContext origin, BotMessageContext context,
+        CommandExecutionConfigurationDTO configuration, CommandResult result) {
+        String trace = origin.traceId();
         Optional<List<ResponsePlan>> planned = planner.plan(context, configuration, result);
-        if (planned.isEmpty())
-            return Optional.empty();
-        List<BotMessageSendPermit> permits;
-        try {
-            permits = senders.reserve(context, planner.platformMessageCount(context, planned.get()));
-        } catch (BotMessageNotSentException unavailable) {
+        if (planned.isEmpty()) {
+            log.info("回复渠道候选不可用 trace={} 渠道={} 机器人={} 原因=无法按此渠道能力编排回复", trace, context.platform(),
+                context.botAccountId());
             return Optional.empty();
         }
-        return Optional.of(new Selection(context, planned.get(), permits));
+        List<BotMessageSendPermit> permits;
+        try {
+            permits = senders.reserve(context, 1);
+        } catch (BotMessageNotSentException unavailable) {
+            log.info("回复渠道候选不可用 trace={} 渠道={} 机器人={} 原因={}", trace, context.platform(), context.botAccountId(),
+                CommandLog.reason(unavailable));
+            return Optional.empty();
+        }
+        return Optional.of(new Selection(origin, context, planned.get(), permits));
     }
 
-    public record Selection(BotMessageContext context, List<ResponsePlan> plans, List<BotMessageSendPermit> permits) {
+    /** 保留原群会话，用于在跨实例准备素材后再次检查来源授权。 */
+    public record Selection(BotMessageContext origin, BotMessageContext context, List<ResponsePlan> plans,
+        List<BotMessageSendPermit> permits) {
         public Selection {
             plans = List.copyOf(plans);
             permits = List.copyOf(permits);
         }
+    }
+
+    /** 上传素材期间可能解绑或合并成员，发送前以当前身份校验已编排的跨渠道提及。 */
+    private void verifyPairedMention(Selection selection, Optional<BotGroupCommandContext> group) {
+        if (selection.origin().platform() == selection.context().platform()) {
+            return;
+        }
+        List<String> mentions =
+            selection.plans().stream().map(ResponsePlan::mentionUserId).filter(StrUtil::isNotBlank).distinct().toList();
+        if (mentions.isEmpty()) {
+            return;
+        }
+        BotGroupMember member =
+            group.map(value -> currentPairedMember(value.group().getId(), selection.origin())).orElse(null);
+        String current = senderId(member, selection.context().platform());
+        if (StrUtil.isBlank(current) || mentions.stream().anyMatch(mention -> !current.equals(mention))) {
+            throw new BusinessException(BotGroupErrorCode.MEMBER_RECORD_REQUIRED);
+        }
+    }
+
+    private BotGroupMember currentPairedMember(long groupId, BotMessageContext origin) {
+        return members.findByPlatformIdentity(groupId, origin.platform(), origin.senderId())
+            .filter(BotGroupMember::isEnabled).filter(BotGroupMember::hasQqBinding).orElse(null);
     }
 
     private String senderId(BotGroupMember member, BotPlatform platform) {

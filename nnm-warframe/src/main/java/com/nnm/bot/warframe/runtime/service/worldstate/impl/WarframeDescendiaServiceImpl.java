@@ -6,6 +6,7 @@ import com.nnm.bot.warframe.persistent.curated.pojo.dto.worldstate.DescendiaRewa
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.worldstate.DescendiaRewardGroupDTO.RewardOptionDTO;
 import com.nnm.bot.warframe.persistent.curated.service.worldstate.WarframeDescendiaRewardCatalogService;
 import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateErrorCode;
+import com.nnm.bot.warframe.runtime.event.WarframeRuntimeConfirmationPublisher;
 import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateProjector;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaRewardSelectionDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
@@ -20,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
 import org.springframework.stereotype.Service;
 
 import static com.nnm.bot.warframe.runtime.service.worldstate.impl.WarframeWorldStateProjectionFields.toStringKeys;
@@ -35,22 +37,28 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
     @Resource
     private WarframeWorldStateService worldState;
 
+    /** 广播人工确认，使其他实例同步当前周的内存投影。 */
+    @Resource
+    private WarframeRuntimeConfirmationPublisher confirmationPublisher;
+
     private static final String NORMAL = "normal";
     private static final String STEEL_PATH = "steelPath";
     private final Map<Floor, String> selections = new LinkedHashMap<>();
+    /** 保护本实例当前周次的人工确认快照。 */
+    private final ReentrantLock selectionLock = new ReentrantLock();
     private String selectedWeek;
 
     @Override
     public WarframeWorldStateCommandVO project(WorldStateDTO state) {
-        var projected = WarframeWorldStateProjector.descents(state);
-        var weeks = rows(projected.data().get("items"));
+        WarframeWorldStateCommandVO projected = WarframeWorldStateProjector.descents(state);
+        List<Map<?, ?>> weeks = rows(projected.data().get("items"));
         if (weeks.isEmpty())
             return projected;
-        var week = toStringKeys(weeks.getFirst());
+        Map<String, Object> week = toStringKeys(weeks.getFirst());
         String weekKey = key(week);
         Map<Floor, String> confirmed = confirmed(weekKey);
         Map<Floor, DescendiaRewardGroupDTO> groups = new LinkedHashMap<>();
-        for (var group : catalog.findAll())
+        for (DescendiaRewardGroupDTO group : catalog.findAll())
             groups.put(new Floor(group.floor(), group.difficulty()), group);
         week.put("weekKey", weekKey);
         week.put("rewardStatus", groups.isEmpty() ? "楼层奖池尚未入库" : "普通与钢铁分别确认，未勾选的候选不代表本周结果");
@@ -58,7 +66,7 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
             .ifPresent(source -> week.put("rewardSource", source));
         List<String> confirmedLines = new ArrayList<>();
         week.put("challenges", rows(week.get("challenges")).stream().map(challenge -> {
-            var entry = toStringKeys(challenge);
+            Map<String, Object> entry = toStringKeys(challenge);
             if (challenge.get("index") instanceof Number index) {
                 attach(entry, "normalReward", new Floor(index.intValue(), NORMAL), groups, confirmed);
                 attach(entry, "steelPathReward", new Floor(index.intValue(), STEEL_PATH), groups, confirmed);
@@ -67,7 +75,7 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
             }
             return entry;
         }).toList());
-        var output = toStringKeys(projected.data());
+        Map<String, Object> output = toStringKeys(projected.data());
         output.put("items", List.of(week));
         String text =
             confirmedLines.isEmpty() ? projected.text() : projected.text() + "\n" + String.join("\n", confirmedLines);
@@ -87,11 +95,11 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
             selection != null && selection.floor() != null
                 && (NORMAL.equals(selection.difficulty()) || STEEL_PATH.equals(selection.difficulty())),
             WarframeWorldStateErrorCode.DESCENDIA_REWARD_INVALID);
-        var current = activeWeek(worldState.getCurrentState());
+        Map<?, ?> current = activeWeek(worldState.getCurrentState());
         String week = current == null ? null : key(current);
         BusinessAssert.isTrue(week != null && week.equals(selection.week()),
             WarframeWorldStateErrorCode.DESCENDIA_WEEK_CHANGED);
-        var group = catalog.findAll().stream()
+        DescendiaRewardGroupDTO group = catalog.findAll().stream()
             .filter(item -> item.floor() == selection.floor() && item.difficulty().equals(selection.difficulty()))
             .findFirst().orElse(null);
         BusinessAssert.isTrue(
@@ -102,30 +110,61 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
                     || group.options().stream().anyMatch(option -> optionKey(option).equals(selection.optionKey()))),
             WarframeWorldStateErrorCode.DESCENDIA_REWARD_INVALID);
         save(week, new Floor(selection.floor(), selection.difficulty()), selection.optionKey());
+        confirmationPublisher.publishDescendiaSelection(selection);
     }
 
-    private synchronized void save(String week, Floor floor, String option) {
-        var current = activeWeek(worldState.getCurrentState());
-        BusinessAssert.isTrue(current != null && week.equals(key(current)),
-            WarframeWorldStateErrorCode.DESCENDIA_WEEK_CHANGED);
-        if (!week.equals(selectedWeek)) {
-            selections.clear();
-            selectedWeek = week;
+    @Override
+    public void applyRemoteSelection(DescendiaRewardSelectionDTO selection) {
+        if (selection == null || selection.floor() == null
+            || !(NORMAL.equals(selection.difficulty()) || STEEL_PATH.equals(selection.difficulty())))
+            return;
+        Map<?, ?> current = activeWeek(worldState.getCurrentState());
+        String week = current == null ? null : key(current);
+        if (week == null || !week.equals(selection.week()))
+            return;
+        DescendiaRewardGroupDTO group = catalog.findAll().stream()
+            .filter(item -> item.floor() == selection.floor() && item.difficulty().equals(selection.difficulty()))
+            .findFirst().orElse(null);
+        boolean valid = rows(current.get("challenges")).stream()
+            .anyMatch(item -> item.get("index") instanceof Number index && index.intValue() == selection.floor())
+            && group != null && !group.guaranteed() && (selection.optionKey() == null
+                || group.options().stream().anyMatch(option -> optionKey(option).equals(selection.optionKey())));
+        if (valid)
+            save(week, new Floor(selection.floor(), selection.difficulty()), selection.optionKey());
+    }
+
+    private void save(String week, Floor floor, String option) {
+        selectionLock.lock();
+        try {
+            Map<?, ?> current = activeWeek(worldState.getCurrentState());
+            BusinessAssert.isTrue(current != null && week.equals(key(current)),
+                WarframeWorldStateErrorCode.DESCENDIA_WEEK_CHANGED);
+            if (!week.equals(selectedWeek)) {
+                selections.clear();
+                selectedWeek = week;
+            }
+            if (option == null)
+                selections.remove(floor);
+            else
+                selections.put(floor, option);
+        } finally {
+            selectionLock.unlock();
         }
-        if (option == null)
-            selections.remove(floor);
-        else
-            selections.put(floor, option);
     }
 
-    private synchronized Map<Floor, String> confirmed(String week) {
-        return week != null && week.equals(selectedWeek) ? Map.copyOf(selections) : Map.of();
+    private Map<Floor, String> confirmed(String week) {
+        selectionLock.lock();
+        try {
+            return week != null && week.equals(selectedWeek) ? Map.copyOf(selections) : Map.of();
+        } finally {
+            selectionLock.unlock();
+        }
     }
 
     private static Map<?, ?> activeWeek(WorldStateDTO state) {
         if (state == null)
             return null;
-        var weeks = rows(WarframeWorldStateProjector.descents(state).data().get("items"));
+        List<Map<?, ?>> weeks = rows(WarframeWorldStateProjector.descents(state).data().get("items"));
         return weeks.isEmpty() ? null : weeks.getFirst();
     }
 
@@ -141,16 +180,16 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
 
     private static void attach(Map<String, Object> challenge, String field, Floor floor,
         Map<Floor, DescendiaRewardGroupDTO> groups, Map<Floor, String> confirmed) {
-        var group = groups.get(floor);
+        DescendiaRewardGroupDTO group = groups.get(floor);
         if (group == null)
             return;
-        var reward = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> reward = new LinkedHashMap<String, Object>();
         reward.put("label", group.label());
         reward.put("guaranteed", group.guaranteed());
         reward.put("note", group.note());
         reward.put("options", group.options().stream().map(option -> {
             String identity = optionKey(option);
-            var data = new LinkedHashMap<String, Object>();
+            LinkedHashMap<String, Object> data = new LinkedHashMap<String, Object>();
             data.put("optionKey", identity);
             data.put("itemKey", option.itemKey());
             data.put("name", option.name());

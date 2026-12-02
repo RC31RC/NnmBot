@@ -11,6 +11,7 @@ import java.util.Objects;
 import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
 import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeUpgradeService;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.upgrades.WarframeUpgradeVO;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
 
 @Service
 public class WarframeUpgradeServiceImpl implements WarframeUpgradeService {

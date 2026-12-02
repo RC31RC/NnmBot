@@ -172,9 +172,8 @@ public class RbacQueryServiceImpl implements RbacQueryService {
     }
 
     private UserListDTO toUserItem(SysUser user, SysUser operator) {
-        return new UserListDTO(user.getId(), value(user.getAvatar()), user.isEnabled() ? "1" : "4", user.getUsername(),
-            value(user.getGender()), ObjUtil.isNull(user.getNickname()) ? user.getUsername() : user.getNickname(),
-            value(user.getPhone()), value(user.getEmail()),
+        return new UserListDTO(user.getId(), user.isEnabled() ? "1" : "4", user.getUsername(), value(user.getGender()),
+            value(user.getNickname()), value(user.getPhone()), value(user.getEmail()), user.getQqNumber(),
             user.getRoles().stream().map(SysRole::getCode).sorted().toList(),
             hierarchyService.canManageUser(operator, user), "system", user.getCreatedAt(), "system",
             user.getUpdatedAt());

@@ -3,26 +3,31 @@ package com.nnm.bot.warframe.persistent.curated.service.watch.impl;
 import cn.hutool.core.text.CharSequenceUtil;
 
 import cn.hutool.core.collection.CollUtil;
-import com.nnm.bot.warframe.persistent.curated.cache.watch.WarframeSubscriptionEventMemory.Claim;
+import com.nnm.bot.common.error.BusinessException;
+import com.nnm.bot.core.group.repository.BotGroupMemberRepository;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeWatchErrorCode;
+
 import com.nnm.bot.warframe.persistent.curated.pojo.entity.watch.WarframeGroupWatchRule;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeWatchMatchDTO;
 import com.nnm.bot.warframe.persistent.curated.repository.watch.WarframeGroupWatchRuleRepository;
 import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeGroupWatchRuleService;
-import com.nnm.bot.warframe.persistent.curated.cache.watch.WarframeSubscriptionEventMemory;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
+/** 管理群成员订阅规则的持久化及查询。 */
 @Service
 public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRuleService {
 
     @Resource
     private WarframeGroupWatchRuleRepository repository;
+
+    /** 与删群、删成员及成员合并共用成员行锁，保持规则归属有效。 */
     @Resource
-    private WarframeSubscriptionEventMemory eventMemory;
+    private BotGroupMemberRepository members;
 
     /**
      * 创建新的业务记录。
@@ -38,6 +43,7 @@ public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRule
     @Transactional
     public WarframeGroupWatchRuleDTO create(long groupId, long memberId, String watchType, String watchKey,
         String watchValue) {
+        lockMember(groupId, memberId);
         String normalizedType = watchType == null ? "" : CharSequenceUtil.trim(watchType);
         String normalizedKey = watchKey == null ? "" : CharSequenceUtil.trim(watchKey);
         String normalizedValue = watchValue == null ? "" : CharSequenceUtil.trim(watchValue);
@@ -64,8 +70,6 @@ public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRule
         if (!rule.isEnabled()) {
             rule.setEnabled(true);
             rule.setNotifyEnabled(true);
-            // 重新启用的规则必须能够匹配下一份快照。
-            rule.setMatchedEventsJson(null);
             return repository.save(rule);
         }
         return rule;
@@ -84,6 +88,7 @@ public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRule
     @Override
     @Transactional
     public boolean disable(long groupId, long memberId, String watchType, String watchKey, String watchValue) {
+        lockMember(groupId, memberId);
         String normalizedType = watchType == null ? "" : CharSequenceUtil.trim(watchType);
         String normalizedKey = watchKey == null ? "*" : CharSequenceUtil.trim(watchKey);
         String normalizedValue = watchValue == null ? "" : CharSequenceUtil.trim(watchValue);
@@ -100,6 +105,11 @@ public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRule
         return true;
     }
 
+    private void lockMember(long groupId, long memberId) {
+        members.lockIdByIdAndGroupId(memberId, groupId)
+            .orElseThrow(() -> new BusinessException(WarframeWatchErrorCode.MEMBER_NOT_FOUND));
+    }
+
     /**
      * 查询当前启用的订阅规则。
      *
@@ -108,7 +118,13 @@ public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRule
     @Override
     @Transactional(readOnly = true)
     public List<WarframeGroupWatchRuleDTO> findEnabledRules() {
-        return repository.findAllProjectedByEnabledTrue();
+        return repository.findActiveMemberRules().stream().map(WarframeGroupWatchRuleDTO::from).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<Long> findActiveNotificationIds(Collection<Long> ids) {
+        return ids.isEmpty() ? Set.of() : repository.findActiveNotificationIds(ids);
     }
 
     /**
@@ -134,28 +150,5 @@ public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRule
     @Transactional(readOnly = true)
     public List<WarframeGroupWatchRuleDTO> findEnabledRules(long groupId, long memberId) {
         return repository.findAllProjectedByGroupIdAndMemberIdAndEnabledTrue(groupId, memberId);
-    }
-
-    /**
-     * 在订阅规则锁内认领本轮尚未发送的事件身份，避免重复通知。
-     *
-     * @param ruleId 规则标识。
-     * @param matches 匹配集合。
-     * @return 按当前条件筛选或转换后的数据集合。
-     */
-    @Override
-    @Transactional
-    public Set<String> claimMatches(long ruleId, List<WarframeWatchMatchDTO> matches) {
-        if (CollUtil.isEmpty(matches))
-            return Set.of();
-        WarframeGroupWatchRule rule = repository.findFirstById(ruleId).orElse(null);
-        if (rule == null || !rule.isEnabled())
-            return Set.of();
-        Claim claim = eventMemory.claim(rule.getMatchedEventsJson(), matches);
-        if (CollUtil.isEmpty(claim.keys()))
-            return Set.of();
-        rule.setMatchedEventsJson(claim.json());
-        repository.save(rule);
-        return claim.keys();
     }
 }

@@ -7,6 +7,7 @@ import cn.hutool.core.lang.Assert;
 import io.minio.CopyObjectArgs;
 import io.minio.CopySource;
 import io.minio.GetObjectArgs;
+import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.ListObjectsArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
@@ -15,14 +16,20 @@ import io.minio.StatObjectArgs;
 import io.minio.errors.ErrorResponseException;
 import io.minio.errors.InvalidResponseException;
 import io.minio.errors.ServerException;
+import io.minio.http.Method;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
+import org.springframework.http.ContentDisposition;
 import org.springframework.stereotype.Service;
 
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -34,6 +41,9 @@ public class MinioObjectStorage implements ObjectStorage {
     /** 使用与 SDK 共用的连接池和超时配置。 */
     @Resource
     private MinioClient objectStorageClient;
+    /** 在接收方可访问的地址上签发下载链接。 */
+    @Resource
+    private MinioClient objectStorageDownloadClient;
     /** 提供 bucket、键校验与并发上限。 */
     @Resource
     private ObjectStorageProperties properties;
@@ -89,11 +99,30 @@ public class MinioObjectStorage implements ObjectStorage {
         return open(objectId, offset, length);
     }
 
+    @Override
+    public URI signDownload(String objectId, Duration validity, String fileName) {
+        validateId(objectId);
+        Assert.notNull(validity, "Download link validity is required");
+        long seconds = validity.toSeconds();
+        Assert.isTrue(seconds > 0 && seconds <= Duration.ofDays(7).toSeconds(),
+            "Download link validity must be between one second and seven days");
+        Assert.notBlank(fileName, "Download name is required");
+        Assert.isTrue(fileName.codePoints().noneMatch(Character::isISOControl),
+            "Download name contains control characters");
+        String disposition =
+            ContentDisposition.attachment().filename(fileName, StandardCharsets.UTF_8).build().toString();
+        return execute("sign-download",
+            () -> URI.create(objectStorageDownloadClient.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
+                .method(Method.GET).bucket(properties.getBucket()).object(objectId).expiry((int)seconds)
+                .extraQueryParams(Map.of("response-content-disposition", disposition)).build())));
+    }
+
     private InputStream open(String objectId, Long offset, Long length) throws IOException {
         validateId(objectId);
         acquire();
         try {
-            var args = GetObjectArgs.builder().bucket(properties.getBucket()).object(objectId);
+            io.minio.GetObjectArgs.Builder args =
+                GetObjectArgs.builder().bucket(properties.getBucket()).object(objectId);
             if (offset != null)
                 args.offset(offset).length(length);
             InputStream input = objectStorageClient.getObject(args.build());

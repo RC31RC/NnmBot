@@ -18,6 +18,8 @@ import io.github.rdt.lock.RdtLock;
 import jakarta.annotation.Resource;
 import java.nio.file.Files;
 import org.springframework.stereotype.Service;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.OfficialFilteredChangesDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.entity.snapshot.WarframeOfficialImportBatch;
 
 /** 准备阶段访问对象存储，不在数据库事务里执行网络 IO。 */
 @Service
@@ -45,15 +47,16 @@ public class WarframeOfficialApplyPreparationServiceImpl implements WarframeOffi
     public void prepare(String batchId) {
         locks.lock(LockKey.forOperation(OfficialDataConstants.class,
             OfficialDataConstants.LockPurpose.PREPARATION.key(), batchId));
-        var batch = batches.findById(batchId).orElse(null);
+        WarframeOfficialImportBatch batch = batches.findById(batchId).orElse(null);
         if (batch == null || !ImportStatus.APPLYING.name().equals(batch.getStatus())
             || batch.getApplyPlanJson() != null)
             return;
         String nextKey = WarframeOfficialSnapshotStore.nextChangesKey(batchId);
         try {
             Files.createDirectories(properties.getStagingDirectory());
-            var selection = objectMapper.readValue(batch.getApplySelectionJson(), WarframeOfficialApplyDTO.class);
-            var plan =
+            WarframeOfficialApplyDTO selection =
+                objectMapper.readValue(batch.getApplySelectionJson(), WarframeOfficialApplyDTO.class);
+            OfficialFilteredChangesDTO plan =
                 objects.filterChanges(batch.getChangeObjectKey(), nextKey, selection, properties.getStagingDirectory());
             state.prepared(batchId, plan);
         } catch (IllegalArgumentException | BusinessException exception) {
@@ -65,7 +68,7 @@ public class WarframeOfficialApplyPreparationServiceImpl implements WarframeOffi
             state.failPreparation(batchId, exception);
         } catch (Exception exception) {
             // 数据库提交结果未知时只在确认批次没有引用新对象后才回收。
-            var current = batches.findById(batchId).orElse(null);
+            WarframeOfficialImportBatch current = batches.findById(batchId).orElse(null);
             if (current == null || current.getApplyPlanJson() == null)
                 objects.deleteChanges(nextKey);
             throw new SystemException(OfficialApprovalErrorCode.PREPARATION_RETRYABLE, "官方审批准备未完成，可重新认领", exception);

@@ -22,6 +22,7 @@ import java.util.Locale;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 
 @Service
 @Slf4j
@@ -122,7 +123,7 @@ public class WarframeImageResolverImpl implements WarframeImageResolver {
     private IndexSnapshot snapshot(WarframeOfficialDataDomain domain) {
         return cache.snapshot(WarframeDatasetCacheNames.official(domain), WarframeDatasetCacheNames.IMAGES, () -> {
             Map<String, OfficialObjectDTO> entries = new LinkedHashMap<>();
-            for (var record : catalog.records(domain)) {
+            for (WarframeOfficialRecordReadDTO record : catalog.records(domain)) {
                 if (record.data() != null)
                     entries.put(record.bkey(), record.data());
             }

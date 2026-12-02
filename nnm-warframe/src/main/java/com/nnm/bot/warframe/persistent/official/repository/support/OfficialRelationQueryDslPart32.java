@@ -34,13 +34,14 @@ final class OfficialRelationQueryDslPart32 {
         return switch (table) {
             case "wf_official_region_founders_items" -> {
                 QOfficialRegionFoundersItems row = new QOfficialRegionFoundersItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_region_itemreferences_items" -> {
                 QOfficialRegionItemReferencesItems row = new QOfficialRegionItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "nameState", "name", "nameEnState", "nameEn", "nameZhState",
                         "nameZh", "probabilityUnitState", "probabilityUnit", "referenceKindState", "referenceKind",
@@ -55,14 +56,14 @@ final class OfficialRelationQueryDslPart32 {
             case "wf_official_region_itemreferences_items_rotations_items" -> {
                 QOfficialRegionItemReferencesItemsRotationsItems row =
                     new QOfficialRegionItemReferencesItemsRotationsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState));
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
+                    List.of("id", "bkey", "rootState"), List.<Expression<?>>of(row.id, row.bkey, row.rootState));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_region_itemreferences_items_rotations_items_items" -> {
                 QOfficialRegionItemReferencesItemsRotationsItemsItems row =
                     new QOfficialRegionItemReferencesItemsRotationsItemsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "itemDomainState", "itemDomain", "itemIconStatusState",
                         "itemIconStatus", "itemIconUrlState", "itemIconUrl", "itemNameState", "itemName",
                         "itemNameEnState", "itemNameEn", "itemNameZhState", "itemNameZh", "itemResolutionState",
@@ -79,7 +80,7 @@ final class OfficialRelationQueryDslPart32 {
             case "wf_official_region_miscitemfee_itemreferences_items" -> {
                 QOfficialRegionMiscItemFeeItemReferencesItems row =
                     new QOfficialRegionMiscItemFeeItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "resolutionState", "resolution", "uniqueNameState",
@@ -93,7 +94,7 @@ final class OfficialRelationQueryDslPart32 {
             case "wf_official_region_missionreward_counteditems_items" -> {
                 QOfficialRegionMissionRewardCountedItemsItems row =
                     new QOfficialRegionMissionRewardCountedItemsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "itemCountState", "itemCount", "itemReferencesState",
                         "itemTypeState", "itemType"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.itemCountState, row.itemCount,
@@ -103,7 +104,7 @@ final class OfficialRelationQueryDslPart32 {
             case "wf_official_region_missionreward_counteditems_items__2f2c059ad8" -> {
                 QOfficialRegionMissionRewardCountedItemsItemsItemReferencesItems row =
                     new QOfficialRegionMissionRewardCountedItemsItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "resolutionState", "resolution", "uniqueNameState",
@@ -116,8 +117,9 @@ final class OfficialRelationQueryDslPart32 {
             }
             case "wf_official_region_missionreward_items_items" -> {
                 QOfficialRegionMissionRewardItemsItems row = new QOfficialRegionMissionRewardItemsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             default -> throw new IllegalArgumentException("Unsupported official relation table: " + table);

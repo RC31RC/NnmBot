@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /** oracle 入侵任务类型仅用于补充官方 PHP 未提供的双方任务类型。 */
 @Getter
 @Setter
-@ConfigurationProperties(prefix = "nnm.warframe.pull.invasion-missions")
+@ConfigurationProperties(prefix = "warframe.pull.invasion-missions")
 public class WarframeInvasionProperties {
     private boolean enabled = true;
     private URI url = URI.create("https://oracle.browse.wf/invasions");
@@ -20,6 +20,6 @@ public class WarframeInvasionProperties {
     public void validate() {
         if (url == null || url.getHost() == null || !"https".equalsIgnoreCase(url.getScheme()) || maxBytes <= 0
             || maxBytes > 8_388_608L)
-            throw new IllegalArgumentException("Invalid nnm.warframe.pull.invasion-missions configuration");
+            throw new IllegalArgumentException("Invalid warframe.pull.invasion-missions configuration");
     }
 }

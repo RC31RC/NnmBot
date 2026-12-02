@@ -4,6 +4,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 
 /** 三地普通赏金的四段掉落分组，不等于任务实际阶段序号。 */
 public enum WarframeBountyRewardPhase {
@@ -43,7 +44,7 @@ public enum WarframeBountyRewardPhase {
     public static Optional<String> rotation(String poolKey) {
         if (poolKey == null)
             return Optional.empty();
-        var match = STANDARD_POOL.matcher(poolKey);
+        Matcher match = STANDARD_POOL.matcher(poolKey);
         return match.matches() ? Optional.of(match.group(1).toUpperCase(Locale.ROOT)) : Optional.empty();
     }
 

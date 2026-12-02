@@ -1,6 +1,10 @@
 package com.nnm.bot.warframe.runtime.cache.arbitration;
 
 import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.core.plugin.api.CommandTemplateDTO;
+import com.nnm.bot.core.plugin.api.CommandTemplateProvider;
+import com.nnm.bot.core.plugin.constant.CommandTemplateConstants;
+import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nnm.bot.core.messaging.render.BotImageRenderer;
@@ -34,6 +38,8 @@ public class ArbitrationImagePrewarmer {
     private ObjectProvider<BotImageRenderer> imageRendererProvider;
     @Resource
     private ObjectMapper objectMapper;
+    @Resource
+    private ObjectProvider<CommandTemplateProvider> templateProvider;
 
     /**
      * 判断是否满足预热每日仲裁图片条件。
@@ -42,11 +48,18 @@ public class ArbitrationImagePrewarmer {
      */
     public boolean prewarmDailyArbitrationImage() {
         Optional<RuntimeCommand> command = commandRegistry.command(WarframeCommandCodes.ARBITRATION);
-        if (command.isEmpty() || !command.get().configuration().enabled()
-            || command.get().configuration().template() == null) {
+        if (command.isEmpty() || !command.get().configuration().enabled()) {
             log.debug("Skip arbitration image prewarm because image output is not configured");
             return false;
         }
+
+        // 每日任务只预热默认主题，其他主题首次使用时按实际模板缓存。
+        CommandTemplateProvider provider = templateProvider.getIfAvailable();
+        CommandTemplateDTO template = provider == null ? null
+            : provider.find(CommandTemplateConstants.DEFAULT_THEME_ID, WarframeCommandCodes.ARBITRATION, Common.PRIMARY)
+                .orElse(null);
+        if (template == null)
+            return false;
 
         BotImageRenderer renderer = imageRendererProvider.getIfAvailable();
         if (renderer == null) {
@@ -62,6 +75,6 @@ public class ArbitrationImagePrewarmer {
         Object value = objectMapper.convertValue(dataBlock.data(), Object.class);
         Map<String, Object> data = value instanceof Map<?, ?>
             ? objectMapper.convertValue(value, new TypeReference<>() {}) : Map.of("items", value);
-        return imageCache.renderIfSupported(command.get(), data, renderer).isPresent();
+        return imageCache.renderIfSupported(command.get(), template, data, renderer).isPresent();
     }
 }

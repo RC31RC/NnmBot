@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.WarframeWorldStateCodebookEntryDTO;
 
 /** 解析当前有效赤毒任务，并使用官方代码簿解释节点与任务类型。 */
 @Component
@@ -68,7 +69,7 @@ public class WarframeKuvaMissionParser {
                 String nodeName = row.solnode();
                 String missionName = missionCode;
                 try {
-                    var node = codebook.findNode(row.solnode()).orElse(null);
+                    WarframeWorldStateCodebookEntryDTO node = codebook.findNode(row.solnode()).orElse(null);
                     if (ObjUtil.isNotNull(node)) {
                         nodeName = node.displayName();
                     }

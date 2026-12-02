@@ -1,5 +1,8 @@
 package com.nnm.bot.core.plugin.constant;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
 /** 同一业务域的稳定枚举；持久化值与 API 枚举字符串保持不变。 */
 public final class CommandDeliveryConstants {
     private CommandDeliveryConstants() {}
@@ -8,8 +11,21 @@ public final class CommandDeliveryConstants {
         ACCEPTED, REJECTED, UNKNOWN, NOT_SENT
     }
 
+    @Getter
+    @RequiredArgsConstructor
     public enum Outcome {
-        SILENT, COMPLETE, PARTIAL, FAILED, UNKNOWN
+        SILENT("无回复内容"), COMPLETE("渠道已受理"), PARTIAL("渠道仅受理部分消息"), FAILED("回复未送出"), UNKNOWN("渠道受理结果未知");
+
+        private final String label;
+    }
+
+    /** 投递异常发生的阶段，区别渲染、素材准备和实际创建消息。 */
+    @Getter
+    @RequiredArgsConstructor
+    public enum ReplyStage {
+        COMPOSE("整理回复"), RENDER("渲染回复"), ROUTE("选择发送渠道"), PREPARE("准备渠道素材"), SEND("发送消息");
+
+        private final String label;
     }
 
     public enum Presentation {

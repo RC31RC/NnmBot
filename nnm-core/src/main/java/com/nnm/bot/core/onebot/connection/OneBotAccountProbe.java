@@ -28,6 +28,7 @@ import java.net.URI;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
@@ -52,8 +53,12 @@ public class OneBotAccountProbe {
         StandardWebSocketClient client = new StandardWebSocketClient();
         client.setTaskExecutor(this.taskExecutor);
         WebSocketHttpHeaders headers = headers(accessToken);
-        CompletableFuture<WebSocketSession> connection =
-            client.execute(new ProbeHandler(echo, result, sessionRef), headers, uri);
+        CompletableFuture<WebSocketSession> connection;
+        try {
+            connection = client.execute(new ProbeHandler(echo, result, sessionRef), headers, uri);
+        } catch (RejectedExecutionException busy) {
+            throw new OneBotAccountProbeException("OneBot 建连执行器当前已满", busy);
+        }
         connection.whenComplete((session, error) -> {
             if (ObjUtil.isNotNull(session)) {
                 sessionRef.set(session);

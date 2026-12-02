@@ -23,7 +23,7 @@ import java.security.cert.X509Certificate;
  * 全局 {@link RestClient} 配置。
  * <p>
  * 底层基于 Java 21 {@link HttpClient} + {@link JdkClientHttpRequestFactory}，连接/读取超时可配。 默认执行标准 SSL 证书校验。确需排查本地代理证书问题时，可临时启用
- * {@code nnm.http.trust-all-certs}。
+ * {@code nnm.system.http.trust-all-certs}。
  * </p>
  */
 @Slf4j
@@ -31,6 +31,7 @@ import java.security.cert.X509Certificate;
 @EnableConfigurationProperties(HttpClientProperties.class)
 public class RestClientConfig {
 
+    /** 提供连接超时、读取超时与 TLS 策略。 */
     @Resource
     private HttpClientProperties properties;
 

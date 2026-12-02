@@ -10,6 +10,7 @@ import com.nnm.bot.core.messaging.constant.BotMessageScope;
 import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.group.domain.BotGroupBot;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
+import cn.hutool.core.text.CharSequenceUtil;
 import jakarta.annotation.Resource;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
@@ -29,15 +30,17 @@ public class OneBotReplyContextProvider implements BotReplyContextProvider {
     public Optional<BotMessageContext> create(BotChannelInstanceMetadata instance, BotGroupBot binding,
         BotMessageContext origin, String senderId) {
         Bot bot = bots.robots.get(Long.parseLong(instance.botAccountId()));
-        if (bot == null || !"GROUP".equals(binding.getScopeType()))
+        if (bot == null)
             return Optional.empty();
         AnyMessageEvent event = new AnyMessageEvent();
         event.setMessageType("group");
         event.setSelfId(Long.parseLong(instance.botAccountId()));
         event.setGroupId(Long.parseLong(binding.getScopeKey()));
         // 不伪造用于提及的用户身份；适配器可在没有用户身份时发送。
-        return Optional.of(BotMessageContext.of(BotPlatform.ONEBOT, BotMessageScope.GROUP, instance.botAccountId(),
-            senderId == null ? "unknown" : senderId, binding.getScopeKey(), null, origin.rawMessage(), origin.message(),
-            new OneBotMessageSource(bot, event)).withDispatchId(origin.dispatchId()));
+        String effectiveSenderId = CharSequenceUtil.blankToDefault(senderId, "unknown");
+        return Optional.of(BotMessageContext
+            .of(BotPlatform.ONEBOT, BotMessageScope.GROUP, instance.botAccountId(), effectiveSenderId,
+                binding.getScopeKey(), null, origin.rawMessage(), origin.message(), new OneBotMessageSource(bot, event))
+            .withDispatchId(origin.dispatchId()));
     }
 }

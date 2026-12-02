@@ -2,8 +2,11 @@ package com.nnm.bot.warframe.runtime.pojo.vo.worldstate;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
+import com.nnm.bot.core.plugin.annotation.CommandTextHidden;
 import com.nnm.bot.core.plugin.annotation.CommandTextInline;
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 世界状态命令的展示协议。仅保留玩家需要的信息；未解析字段保留原值，未完成的字段附带解析状态供人工核对，抓取元数据留在内部投影中。各输出模式共用这些对象，行内注解只影响文字布局。
@@ -11,7 +14,8 @@ import java.util.List;
 @JsonInclude(JsonInclude.Include.NON_EMPTY)
 public record WarframeWorldStateVO(@JsonPropertyDescription("项目") List<?> items,
     @JsonPropertyDescription("提示") String notice,
-    @JsonPropertyDescription("待确认解析") List<WarframeWorldStateResolutionVO> pendingResolutions) {
+    @JsonPropertyDescription("待确认解析") List<WarframeWorldStateResolutionVO> pendingResolutions,
+    @CommandTextHidden List<Map<?, ?>> visualItems) {
 
     /**
      * 构造世界状态展示对象，并保存初始化参数。
@@ -19,10 +23,28 @@ public record WarframeWorldStateVO(@JsonPropertyDescription("项目") List<?> it
      * @param items 当前物品或成员列表。
      * @param notice 提示。
      * @param pendingResolutions 尚未完全解析的字段。
+     * @param visualItems 与管理页面共用、含嵌套图标的展示条目，供图片模板读取。
      */
     public WarframeWorldStateVO {
         items = items == null ? List.of() : List.copyOf(items);
         pendingResolutions = pendingResolutions == null ? List.of() : List.copyOf(pendingResolutions);
+        visualItems = List.copyOf(visualItems);
+    }
+
+    /** 商城分类及其当前商品名称。 */
+    @CommandTextInline
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    public record MarketCategoryVO(@JsonPropertyDescription("分类") String title,
+        @JsonPropertyDescription("商品") List<String> inventory) {
+    }
+
+    /** 社区活动计数或本期寻呼机消息。 */
+    @CommandTextInline
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    public record CommunityActivityVO(@JsonPropertyDescription("标题") String title,
+        @JsonPropertyDescription("说明") String description, @JsonPropertyDescription("目标") String item,
+        @JsonPropertyDescription("当前进度") String current, @JsonPropertyDescription("目标数量") String goal,
+        @JsonPropertyDescription("发布时间") String publishedAt) {
     }
 
     @CommandTextInline
@@ -83,8 +105,8 @@ public record WarframeWorldStateVO(@JsonPropertyDescription("项目") List<?> it
 
     @CommandTextInline
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    public record DealVO(@JsonPropertyDescription("物品") String item, @JsonPropertyDescription("现金") String credits,
-        @JsonPropertyDescription("白金") String platinum, @JsonPropertyDescription("总库存") String stock,
+    public record DealVO(@JsonPropertyDescription("物品") String item, @JsonPropertyDescription("折扣") String discount,
+        @JsonPropertyDescription("价格") List<WarframeWorldPriceVO> prices, @JsonPropertyDescription("库存") String stock,
         @JsonPropertyDescription("已售") String sold, @JsonPropertyDescription("剩余") String remaining) {
     }
 
@@ -204,13 +226,7 @@ public record WarframeWorldStateVO(@JsonPropertyDescription("项目") List<?> it
     @CommandTextInline
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     public record VaultProductVO(@JsonPropertyDescription("物品") String item,
-        @JsonPropertyDescription("PrimePrice（上游未声明币种）") String primePrice,
-        @JsonPropertyDescription("RegularPrice（上游未声明币种）") String regularPrice) {
-    }
-
-    @CommandTextInline
-    @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    public record WorldTimestampVO(@JsonPropertyDescription("快照时间") String timestamp) {
+        @JsonPropertyDescription("阿耶精华") String ayaPrice, @JsonPropertyDescription("御品阿耶精华") String regalAyaPrice) {
     }
 
     @CommandTextInline
@@ -222,17 +238,9 @@ public record WarframeWorldStateVO(@JsonPropertyDescription("项目") List<?> it
     @CommandTextInline
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     public record FlashSaleVO(@JsonPropertyDescription("物品") String item,
-        @JsonPropertyDescription("优惠（%）") String discount, @JsonPropertyDescription("现金价格") String credits,
-        @JsonPropertyDescription("白金价格") String platinum, @JsonPropertyDescription("结束") String expiry,
+        @JsonPropertyDescription("折扣") String discount,
+        @JsonPropertyDescription("价格") List<WarframeWorldPriceVO> prices, @JsonPropertyDescription("结束") String expiry,
         @JsonPropertyDescription("剩余") String remaining) {
-    }
-
-    @CommandTextInline
-    @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    public record PersistentEnemyVO(@JsonPropertyDescription("敌人") String agent,
-        @JsonPropertyDescription("等级") String rank, @JsonPropertyDescription("生命（%）") String health,
-        @JsonPropertyDescription("最近发现地点") String location, @JsonPropertyDescription("最近发现时间") String discoveredAt,
-        @JsonPropertyDescription("已发现") Boolean discovered) {
     }
 
     @CommandTextInline

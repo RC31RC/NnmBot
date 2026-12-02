@@ -8,6 +8,8 @@ import org.springframework.stereotype.Component;
 import java.util.*;
 import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.items.OfficialBundleDTO;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.items.OfficialBundleDTO.ComponentsDTO;
 
 /** 按具体官方字段展开物品组件与掉落，不扫描通用 JSON 树。 */
 @Component
@@ -38,7 +40,7 @@ public class OfficialItemRelationMapper {
      */
     private void components(WarframeOfficialRecordReadDTO row, OfficialBundleDTO value, int depth,
         List<ComponentVO> result) {
-        for (var item : values(value.getComponents())) {
+        for (ComponentsDTO item : values(value.getComponents())) {
             result.add(new ComponentVO(row.bkey(), name(row), row.domainCode(), "", "", null, depth, "", "",
                 OFFICIAL_SOURCE_CODE, "ROOT_SELECTED"));
         }

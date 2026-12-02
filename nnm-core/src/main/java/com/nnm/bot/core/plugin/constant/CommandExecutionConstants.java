@@ -15,8 +15,13 @@ public final class CommandExecutionConstants {
         TEXT, STRUCTURED
     }
 
+    @Getter
+    @RequiredArgsConstructor
     public enum CommandIngressResult {
-        NOT_MATCHED, ACCEPTED, REJECTED_CAPACITY, REJECTED_SHUTDOWN, REJECTED_TOO_LARGE;
+        NOT_MATCHED("无匹配触发词"), ACCEPTED("已接纳"), REJECTED_CAPACITY("命令队列容量不足"), REJECTED_SHUTDOWN("命令入口已经停止接纳"),
+        REJECTED_TOO_LARGE("消息超过大小限制"), REJECTED_UNMANAGED_GROUP("来源群组未绑定启用的逻辑群组");
+
+        private final String description;
 
         public boolean handled() {
             return this != NOT_MATCHED;
@@ -43,7 +48,7 @@ public final class CommandExecutionConstants {
     /** 命令入口指标的稳定事件，不以任意业务文本作为指标标签。 */
     public enum IngressEvent {
         RECEIVED, UNMATCHED, ACCEPTED, SUBMISSION_REJECTED, CONNECTION_INVALID, COMPLETED, FAILED, TERMINATED, EXPIRED,
-        CANCELLED, MATCH_FAILED, REJECTED_CAPACITY, REJECTED_SHUTDOWN, REJECTED_TOO_LARGE;
+        CANCELLED, MATCH_FAILED, REJECTED_CAPACITY, REJECTED_SHUTDOWN, REJECTED_TOO_LARGE, REJECTED_UNMANAGED_GROUP;
 
         /** 保留监控面板使用的小写标签。 */
         public String tag() {
@@ -66,6 +71,7 @@ public final class CommandExecutionConstants {
     @RequiredArgsConstructor
     public enum CommandErrorCode implements ErrorCode {
         COMMAND_DISABLED(40930, "命令已禁用，无法发送回复", HttpStatus.CONFLICT),
+        SOURCE_GROUP_UNAVAILABLE(40938, "来源群组绑定已变更或停用，无法发送回复", HttpStatus.CONFLICT),
         MATCH_RESULT_INVALID(50030, "命令匹配状态无效", HttpStatus.INTERNAL_SERVER_ERROR),
         INGRESS_STATE_INVALID(50031, "命令入口状态异常", HttpStatus.INTERNAL_SERVER_ERROR),
         SETTLEMENT_INCONSISTENT(50032, "命令积分结算状态异常", HttpStatus.INTERNAL_SERVER_ERROR),

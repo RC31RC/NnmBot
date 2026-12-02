@@ -12,7 +12,7 @@ import java.util.List;
 /** 订阅提前量、记忆窗口和每条规则的去重容量；不额外建立执行器。 */
 @Getter
 @Setter
-@ConfigurationProperties("nnm.warframe.query.subscriptions")
+@ConfigurationProperties("warframe.query.subscriptions")
 public class WarframeSubscriptionProperties {
     private Duration advanceNotice = Duration.ofMinutes(10);
     private Duration matchRetention = Duration.ofDays(7);
@@ -30,7 +30,7 @@ public class WarframeSubscriptionProperties {
             || matchRetention.isZero() || matchRetention.compareTo(Duration.ofDays(30)) > 0 || maxRememberedMatches < 1
             || maxRememberedMatches > 10000 || CollUtil.isEmpty(specialInvasionRewards)
             || specialInvasionRewards.stream().anyMatch(value -> CharSequenceUtil.isBlank(value))) {
-            throw new IllegalArgumentException("Invalid nnm.warframe.query.subscriptions configuration");
+            throw new IllegalArgumentException("Invalid warframe.query.subscriptions configuration");
         }
     }
 }

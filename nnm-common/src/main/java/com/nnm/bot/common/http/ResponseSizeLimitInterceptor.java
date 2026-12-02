@@ -39,6 +39,11 @@ public final class ResponseSizeLimitInterceptor implements ClientHttpRequestInte
     public ClientHttpResponse intercept(HttpRequest request, byte[] body, ClientHttpRequestExecution execution)
         throws IOException {
         ClientHttpResponse response = execution.execute(request, body);
+        return limit(request, response);
+    }
+
+    /** 限制绕过请求拦截器的流式 PUT 响应。 */
+    ClientHttpResponse limit(HttpRequest request, ClientHttpResponse response) throws IOException {
         try {
             long limit = Boolean.TRUE.equals(request.getAttributes().get(STREAMING_DOWNLOAD))
                 && response.getStatusCode().is2xxSuccessful() ? properties.getMaxDownloadBytes()

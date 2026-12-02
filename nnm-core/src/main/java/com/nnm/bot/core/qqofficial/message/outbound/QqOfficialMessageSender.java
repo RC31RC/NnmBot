@@ -10,9 +10,7 @@ import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.messaging.sender.BotMessageSender;
 import com.nnm.bot.core.qqofficial.gateway.QqOfficialGatewayClient;
 import jakarta.annotation.Resource;
-import com.nnm.bot.core.qqofficial.config.QqReplyProperties;
 import org.springframework.stereotype.Component;
-import com.nnm.bot.core.messaging.exception.BotMessageNotSentException;
 import com.nnm.bot.core.messaging.model.BotMessagePart;
 import java.util.List;
 
@@ -22,8 +20,6 @@ public class QqOfficialMessageSender implements BotMessageSender {
 
     @Resource
     private QqOfficialGatewayClient gatewayClient;
-    @Resource
-    private QqReplyProperties replyProperties;
     @Resource
     private QqOfficialPassiveReplyBudget replyBudget;
 
@@ -44,47 +40,42 @@ public class QqOfficialMessageSender implements BotMessageSender {
 
     @Override
     public boolean supports(BotMessageContext context, BotChannelCapability capability) {
-        if (capability == BotChannelCapability.NATIVE_KEYBOARD)
-            return replyProperties.keyboardAllowed(context.botAccountId(), context.scope());
-        if (capability == BotChannelCapability.TEXT_MESSAGE || capability == BotChannelCapability.MARKDOWN_MESSAGE) {
-            return true;
-        }
-        if (capability == BotChannelCapability.IMAGE_MESSAGE || capability == BotChannelCapability.FILE_MESSAGE) {
-            return context.nativeSource(QqOfficialMessageSource.class).supportsMedia();
-        }
-        return false;
+        return supportsCapability(capability, supportsMedia(context));
     }
 
     @Override
     public boolean supportsComposition(BotMessageContext context, List<PartKind> parts) {
-        boolean keyboardAllowed = !parts.contains(PartKind.KEYBOARD)
-            || replyProperties.keyboardAllowed(context.botAccountId(), context.scope());
-        // QQ 媒体消息携带一张图片；Markdown 降为正文，按钮仍可编码为同一请求的键盘。
-        if (parts.contains(PartKind.IMAGE))
-            return context.nativeSource(QqOfficialMessageSource.class).supportsMedia() && keyboardAllowed
-                && parts.stream()
-                    .allMatch(kind -> kind == PartKind.TEXT || kind == PartKind.IMAGE || kind == PartKind.MARKDOWN
-                        || kind == PartKind.KEYBOARD)
-                && parts.stream().filter(kind -> kind == PartKind.IMAGE).count() == 1;
-        if (parts.contains(PartKind.KEYBOARD) || parts.contains(PartKind.MARKDOWN)) {
-            return parts.stream()
-                .allMatch(kind -> kind == PartKind.TEXT || kind == PartKind.MARKDOWN || kind == PartKind.KEYBOARD)
-                && keyboardAllowed;
+        return supportsParts(parts, supportsMedia(context));
+    }
+
+    /** 群聊主动发送和被动回复共用 QQ 能力，由平台校验具体账号的资格。 */
+    static boolean supportsCapability(BotChannelCapability capability, boolean media) {
+        return switch (capability) {
+            case TEXT_MESSAGE, MARKDOWN_MESSAGE, NATIVE_KEYBOARD -> true;
+            case IMAGE_MESSAGE, FILE_MESSAGE -> media;
+            default -> false;
+        };
+    }
+
+    static boolean supportsParts(List<PartKind> parts, boolean media) {
+        if (parts.contains(PartKind.IMAGE)) {
+            // QQ 单次只携带一张图片，可同时附正文和键盘。
+            return media && parts.stream().filter(kind -> kind == PartKind.IMAGE).count() == 1
+                && parts.stream().noneMatch(kind -> kind == PartKind.FILE);
         }
-        return context.nativeSource(QqOfficialMessageSource.class).supportsMedia()
-            && (parts.equals(List.of(PartKind.IMAGE)) || parts.equals(List.of(PartKind.TEXT, PartKind.IMAGE))
-                || parts.equals(List.of(PartKind.TEXT, PartKind.FILE)));
+        if (parts.contains(PartKind.FILE))
+            return media
+                && (parts.equals(List.of(PartKind.FILE)) || parts.equals(List.of(PartKind.TEXT, PartKind.FILE)));
+        return !parts.isEmpty();
+    }
+
+    private boolean supportsMedia(BotMessageContext context) {
+        return context.nativeSource(QqOfficialMessageSource.class).supportsMedia();
     }
 
     @Override
     public PreparedBotMessage prepare(BotMessageContext context, List<BotMessagePart> blocks, String mentionUserId,
         BotMessageSendPermit permit) {
-        if (blocks.stream()
-            .anyMatch(part -> part instanceof BotMessagePart.Keyboard
-                || part instanceof BotMessagePart.Markdown markdown && !markdown.message().buttons().isEmpty())
-            && !replyProperties.keyboardAllowed(context.botAccountId(), context.scope())) {
-            throw new BotMessageNotSentException("QQ 原生键盘资格已变化，尚未发送");
-        }
         return this.gatewayClient.apiClient(context.botAccountId())
             .prepare(context.nativeSource(QqOfficialMessageSource.class), blocks, permit);
     }

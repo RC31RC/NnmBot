@@ -51,8 +51,7 @@ public final class WarframeNameNormalizer {
      * @return 可用于周紫卡代码簿匹配的武器名称键。
      */
     public static String weeklyWeapon(String value) {
-        return CharSequenceUtil.trim(Normalizer.normalize(value == null ? "" : value, Normalizer.Form.NFKC))
-            .replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        return normalizedPhrase(value);
     }
 
     /**
@@ -62,8 +61,7 @@ public final class WarframeNameNormalizer {
      * @return 忽略大小写及连续空白的整词匹配键。
      */
     public static String phrase(String value) {
-        return CharSequenceUtil.trim(Normalizer.normalize(value == null ? "" : value, Normalizer.Form.NFKC))
-            .replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        return normalizedPhrase(value);
     }
 
     /**
@@ -88,5 +86,10 @@ public final class WarframeNameNormalizer {
     public static boolean hasChinese(String value) {
         return value != null
             && value.codePoints().anyMatch(code -> Character.UnicodeScript.of(code) == Character.UnicodeScript.HAN);
+    }
+
+    private static String normalizedPhrase(String value) {
+        return CharSequenceUtil.trim(Normalizer.normalize(CharSequenceUtil.emptyIfNull(value), Normalizer.Form.NFKC))
+            .replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
     }
 }

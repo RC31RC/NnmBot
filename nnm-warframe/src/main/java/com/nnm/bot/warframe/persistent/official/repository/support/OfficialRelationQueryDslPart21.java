@@ -34,7 +34,7 @@ final class OfficialRelationQueryDslPart21 {
         return switch (table) {
             case "wf_official_usage_2024_root" -> {
                 QOfficialUsage2024Root row = new QOfficialUsage2024Root(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "categoryState", "category", "itemState", "item",
                         "platformState", "platform", "rankState", "rank", "usageState", "usage", "yearState", "year"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.categoryState, row.category,
@@ -44,7 +44,7 @@ final class OfficialRelationQueryDslPart21 {
             }
             case "wf_official_usage_2025_root" -> {
                 QOfficialUsage2025Root row = new QOfficialUsage2025Root(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "categoryState", "category", "itemState", "item",
                         "platformState", "platform", "rankState", "rank", "usageState", "usage", "yearState", "year"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.categoryState, row.category,
@@ -54,7 +54,7 @@ final class OfficialRelationQueryDslPart21 {
             }
             case "wf_official_arcane_root" -> {
                 QOfficialArcaneRoot row = new QOfficialArcaneRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "codexSecretState", "codexSecret", "distillPointValueState",
                         "distillPointValue", "excludeFromCodexState", "excludeFromCodexValue", "fusionLimitState",
                         "fusionLimit", "iconState", "icon", "iconStatusState", "iconStatus", "iconUrlState", "iconUrl",
@@ -72,14 +72,14 @@ final class OfficialRelationQueryDslPart21 {
             }
             case "wf_official_arcane_ranks_items" -> {
                 QOfficialArcaneRanksItems row = new QOfficialArcaneRanksItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "rankState", "rank", "statsState"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.rankState, row.rank, row.statsState));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_arcane_ranks_items_stats_items" -> {
                 QOfficialArcaneRanksItemsStatsItems row = new QOfficialArcaneRanksItemsStatsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "lineIndexState", "lineIndex", "textState", "text",
                         "zhTextState", "zhText"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.lineIndexState, row.lineIndex,
@@ -88,7 +88,7 @@ final class OfficialRelationQueryDslPart21 {
             }
             case "wf_official_avionic_root" -> {
                 QOfficialAvionicRoot row = new QOfficialAvionicRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "baseDrainState", "baseDrain", "codexSecretState", "codexSecret",
                         "excludeFromCodexState", "excludeFromCodexValue", "fusionLimitState", "fusionLimit",
                         "iconState", "icon", "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState",
@@ -106,14 +106,14 @@ final class OfficialRelationQueryDslPart21 {
             }
             case "wf_official_avionic_ranks_items" -> {
                 QOfficialAvionicRanksItems row = new QOfficialAvionicRanksItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "rankState", "rank", "statsState"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.rankState, row.rank, row.statsState));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_avionic_ranks_items_stats_items" -> {
                 QOfficialAvionicRanksItemsStatsItems row = new QOfficialAvionicRanksItemsStatsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "lineIndexState", "lineIndex", "textState", "text",
                         "zhTextState", "zhText"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.lineIndexState, row.lineIndex,

@@ -9,6 +9,8 @@ import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemSetDTO;
 import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketOrderQuery;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketOrderSnapshotDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketStatisticsDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenPriceSampleDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketSampleDTO;
 import java.util.List;
 import java.util.Optional;
 
@@ -97,6 +99,27 @@ public interface WarframeMarketService {
      * @return 匹配的业务结果；没有有效数据时为空。
      */
     Optional<WarframeMarketStatisticsDTO> fetchStatistics(String slug);
+
+    /**
+     * 读取用于紫卡分析的公开一口价样本。
+     *
+     * @param weaponSlug 紫卡武器族标识
+     * @param positives 已确认的正词条；为空时查询高价窗口
+     * @param hasNegative 是否查询带负词条的卡
+     * @return 同一条件下的样本；来源不可用时为空
+     */
+    Optional<WarframeRivenMarketSampleDTO> rivenSample(String weaponSlug, String platform, boolean high);
+
+    /** @return 当前配置的市场平台。 */
+    String platform();
+
+    /**
+     * 读取已按洗练次数过滤的公开挂牌价格。
+     *
+     * @param weaponSlug 已确认的市场武器
+     * @return 观测时间和价格，接口不可用时为空
+     */
+    Optional<WarframeRivenPriceSampleDTO> rivenPriceSample(String weaponSlug);
 
     /**
      * 清除当前业务使用的缓存区域。

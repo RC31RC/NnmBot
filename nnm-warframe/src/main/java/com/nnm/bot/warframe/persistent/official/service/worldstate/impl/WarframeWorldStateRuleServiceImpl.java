@@ -22,6 +22,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.springframework.stereotype.Service;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameIndexDTO;
 
 /** 查询当前完整业务树中的名称与描述；官方及自维护记录共用有效性规则。 */
 @Service
@@ -55,11 +57,12 @@ public class WarframeWorldStateRuleServiceImpl implements WarframeWorldStateRule
     public List<WarframeStateTranslationDetailsDTO> findTranslations(Collection<String> references) {
         if (references.isEmpty())
             return List.of();
-        var distinctReferences = references.stream().distinct().toList();
+        List<String> distinctReferences = references.stream().distinct().toList();
         Map<String, List<WarframeOfficialNameDTO>> candidatesByReference = new LinkedHashMap<>();
-        for (var domain : List.of(WarframeOfficialDataDomain.CHALLENGE, WarframeOfficialDataDomain.ACTIVITY,
-            WarframeOfficialDataDomain.BOUNTY, WarframeOfficialDataDomain.ITEM_LOCALIZATION)) {
-            var index = lookup.nameIndex(domain);
+        for (WarframeOfficialDataDomain domain : List.of(WarframeOfficialDataDomain.CHALLENGE,
+            WarframeOfficialDataDomain.ACTIVITY, WarframeOfficialDataDomain.BOUNTY,
+            WarframeOfficialDataDomain.ITEM_LOCALIZATION)) {
+            WarframeOfficialNameIndexDTO index = lookup.nameIndex(domain);
             for (String reference : distinctReferences) {
                 for (String key : index.matches(domain, reference)) {
                     candidatesByReference.computeIfAbsent(reference, ignored -> new ArrayList<>())
@@ -69,30 +72,31 @@ public class WarframeWorldStateRuleServiceImpl implements WarframeWorldStateRule
         }
         Map<WarframeOfficialDataDomain, Map<String, String>> selected = new EnumMap<>(WarframeOfficialDataDomain.class);
         candidatesByReference.forEach((reference, candidates) -> {
-            var exact = candidates.stream()
+            List<WarframeOfficialNameDTO> exact = candidates.stream()
                 .filter(candidate -> WarframeOfficialReferenceKeys
                     .identities(WarframeOfficialDataDomain.fromCode(candidate.domainCode()), candidate.bkey()).stream()
                     .anyMatch(key -> key.equalsIgnoreCase(reference.trim())))
                 .toList();
-            var matches = exact.isEmpty() ? candidates : exact;
+            List<WarframeOfficialNameDTO> matches = exact.isEmpty() ? candidates : exact;
             if (exact.size() > 1 && reference.trim().startsWith("/")) {
                 // 同一完整路径可能同时存在于专用定义和本地化表，说明以专用定义为准。
-                var definitions = exact.stream().filter(candidate -> !WarframeOfficialDataDomain.ITEM_LOCALIZATION
-                    .domainCode().equals(candidate.domainCode())).toList();
+                List<WarframeOfficialNameDTO> definitions =
+                    exact.stream().filter(candidate -> !WarframeOfficialDataDomain.ITEM_LOCALIZATION.domainCode()
+                        .equals(candidate.domainCode())).toList();
                 if (!definitions.isEmpty())
                     matches = definitions;
             }
             if (matches.size() == 1) {
-                var match = matches.getFirst();
+                WarframeOfficialNameDTO match = matches.getFirst();
                 selected.computeIfAbsent(WarframeOfficialDataDomain.fromCode(match.domainCode()),
                     ignored -> new LinkedHashMap<>()).put(reference, match.bkey());
             }
         });
         Map<String, WarframeStateTranslationDetailsDTO> result = new LinkedHashMap<>();
         selected.forEach((domain, requested) -> {
-            var records = lookup.records(domain, requested.values());
+            Map<String, WarframeOfficialRecordReadDTO> records = lookup.records(domain, requested.values());
             requested.forEach((reference, bkey) -> {
-                var row = records.get(bkey.toLowerCase(Locale.ROOT));
+                WarframeOfficialRecordReadDTO row = records.get(bkey.toLowerCase(Locale.ROOT));
                 if (row != null)
                     result.put(reference, translation(reference, row));
             });

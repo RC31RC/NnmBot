@@ -18,6 +18,7 @@ import jakarta.annotation.Resource;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import com.nnm.bot.core.channel.port.BotLocalScopeDiscoveryProvider;
 
 /**
  * 处理跨实例的只读群组发现请求。
@@ -41,7 +42,7 @@ public class ClusterScopeDiscovery {
 
     public BotScopeDiscoveryResult discover(BotChannelInstanceRecord instance) {
         BotChannelKey key = new BotChannelKey(instance.platform(), instance.botAccountId());
-        var provider = providers.localScopeDiscovery(instance.platform()).orElse(null);
+        BotLocalScopeDiscoveryProvider provider = providers.localScopeDiscovery(instance.platform()).orElse(null);
         if (provider == null)
             return BotScopeDiscoveryResult.unsupported("渠道未注册本地发现服务");
         if (runtime.isLocalOwner(key))

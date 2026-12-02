@@ -29,12 +29,12 @@ public class WarframeCacheConfiguration {
         properties.validate();
         String managerName = "nnmBotSpringCache-" + CACHE_MANAGER_SEQUENCE.incrementAndGet();
         SpringCache2kCacheManager cacheManager = new SpringCache2kCacheManager(managerName)
-            .defaultSetup(builder -> builder.permitNullValues(false).disableStatistics(false)).addCaches(
-                builder -> region(builder, WarframeCacheNames.SUBSCRIPTION_MEMORY, properties.getSubscriptionMemory()),
-                builder -> region(builder, WarframeCacheNames.METADATA, properties.getMetadata()),
+            .defaultSetup(builder -> builder.permitNullValues(false).disableStatistics(false))
+            .addCaches(builder -> region(builder, WarframeCacheNames.METADATA, properties.getMetadata()),
                 builder -> region(builder, WarframeCacheNames.MARKET_ORDERS, properties.getMarketOrders()),
                 builder -> region(builder, WarframeCacheNames.MARKET_AUCTIONS, properties.getMarketAuctions()),
                 builder -> region(builder, WarframeCacheNames.MARKET_STATISTICS, properties.getMarketStatistics()),
+                builder -> region(builder, WarframeCacheNames.RIVEN_DPS, properties.getRivenDps()),
                 builder -> region(builder, WarframeCacheNames.RIVEN_WEEKLY, properties.getRivenWeekly()),
                 builder -> region(builder, WarframeCacheNames.WORLD_STATE_IMAGES, properties.getWorldStateImages()));
         for (WarframeOfficialDataDomain domain : WarframeOfficialDataDomain.values()) {

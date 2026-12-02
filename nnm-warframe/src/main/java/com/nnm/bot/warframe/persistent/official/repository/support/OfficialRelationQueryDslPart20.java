@@ -34,7 +34,7 @@ final class OfficialRelationQueryDslPart20 {
         return switch (table) {
             case "wf_official_reward_pool_root" -> {
                 QOfficialRewardPoolRoot row = new QOfficialRewardPoolRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "poolKeyState", "poolKey", "stagesState"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.poolKeyState, row.poolKey,
                         row.stagesState));
@@ -42,13 +42,13 @@ final class OfficialRelationQueryDslPart20 {
             }
             case "wf_official_reward_pool_stages_items" -> {
                 QOfficialRewardPoolStagesItems row = new QOfficialRewardPoolStagesItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState));
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
+                    List.of("id", "bkey", "rootState"), List.<Expression<?>>of(row.id, row.bkey, row.rootState));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_reward_pool_stages_items_items" -> {
                 QOfficialRewardPoolStagesItemsItems row = new QOfficialRewardPoolStagesItemsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "itemCountState", "itemCount", "itemReferencesState",
                         "probabilityState", "probability", "rarityState", "rarity", "typeState", "type"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.itemCountState, row.itemCount,
@@ -59,7 +59,7 @@ final class OfficialRelationQueryDslPart20 {
             case "wf_official_reward_pool_stages_items_items_itemreferences_items" -> {
                 QOfficialRewardPoolStagesItemsItemsItemReferencesItems row =
                     new QOfficialRewardPoolStagesItemsItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "resolutionState", "resolution", "uniqueNameState",
@@ -72,7 +72,7 @@ final class OfficialRelationQueryDslPart20 {
             }
             case "wf_official_usage_2020_root" -> {
                 QOfficialUsage2020Root row = new QOfficialUsage2020Root(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "categoryState", "category", "itemState", "item",
                         "platformState", "platform", "rankState", "rank", "usageState", "usage", "yearState", "year"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.categoryState, row.category,
@@ -82,7 +82,7 @@ final class OfficialRelationQueryDslPart20 {
             }
             case "wf_official_usage_2021_root" -> {
                 QOfficialUsage2021Root row = new QOfficialUsage2021Root(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "categoryState", "category", "itemState", "item",
                         "platformState", "platform", "rankState", "rank", "usageState", "usage", "yearState", "year"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.categoryState, row.category,
@@ -92,7 +92,7 @@ final class OfficialRelationQueryDslPart20 {
             }
             case "wf_official_usage_2022_root" -> {
                 QOfficialUsage2022Root row = new QOfficialUsage2022Root(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "categoryState", "category", "itemState", "item",
                         "platformState", "platform", "rankState", "rank", "usageState", "usage", "yearState", "year"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.categoryState, row.category,
@@ -102,7 +102,7 @@ final class OfficialRelationQueryDslPart20 {
             }
             case "wf_official_usage_2023_root" -> {
                 QOfficialUsage2023Root row = new QOfficialUsage2023Root(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "categoryState", "category", "itemState", "item",
                         "platformState", "platform", "rankState", "rank", "usageState", "usage", "yearState", "year"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.categoryState, row.category,

@@ -5,9 +5,13 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 
+/** 读取和认领群成员订阅。 */
 public interface WarframeGroupWatchRuleRepository extends JpaRepository<WarframeGroupWatchRule, Long> {
 
     /**
@@ -16,6 +20,8 @@ public interface WarframeGroupWatchRuleRepository extends JpaRepository<Warframe
      * @param groupId 正在删除的逻辑群组主键。
      */
     void deleteAllByGroupId(Long groupId);
+
+    void deleteAllByGroupIdAndMemberId(Long groupId, Long memberId);
 
     /**
      * 按规则主键、群组和成员定位待维护的订阅规则。
@@ -28,11 +34,24 @@ public interface WarframeGroupWatchRuleRepository extends JpaRepository<Warframe
     Optional<WarframeGroupWatchRule> findByIdAndGroupIdAndMemberId(Long id, Long groupId, Long memberId);
 
     /**
-     * 读取全部启用记录的非受管投影。
+     * 读取启用成员名下的启用规则，用于后台匹配。
      *
      * @return 按当前条件筛选或转换后的数据集合。
      */
-    List<WarframeGroupWatchRuleDTO> findAllProjectedByEnabledTrue();
+    @Query("""
+        select r from WarframeGroupWatchRule r
+        where r.enabled = true and exists (
+            select m.id from BotGroupMember m where m.id = r.memberId and m.groupId = r.groupId and m.enabled = true
+        )
+        """)
+    List<WarframeGroupWatchRule> findActiveMemberRules();
+
+    /** @param ids 已匹配的规则主键；@return 仍允许发送的规则主键。 */
+    @Query("""
+        select r.id from WarframeGroupWatchRule r
+        where r.id in :ids and r.enabled = true and r.notifyEnabled = true
+        """)
+    Set<Long> findActiveNotificationIds(Collection<Long> ids);
 
     /**
      * 读取指定群组全部已启用的订阅规则投影。

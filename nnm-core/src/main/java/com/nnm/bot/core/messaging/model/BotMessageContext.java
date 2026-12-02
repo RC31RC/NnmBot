@@ -5,6 +5,7 @@ import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.core.channel.constant.BotChannelErrorCode;
 import com.nnm.bot.core.messaging.constant.BotMessageScope;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants.SenderGroupRole;
 import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.plugin.execution.CommandExecutionContext;
 import java.util.List;
@@ -53,18 +54,20 @@ public final class BotMessageContext {
     private final long receivedAt;
     /** 核心命令执行阶段附加的已解析上下文。 */
     private final CommandExecutionContext execution;
+    private final SenderGroupRole senderGroupRole;
 
     private BotMessageContext(BotPlatform platform, BotMessageScope scope, String botAccountId, String senderId,
         String conversationId, String messageId, String rawMessage, String message, Object nativeSource,
         List<BotIncomingAttachment> attachments) {
         this(platform, scope, botAccountId, senderId, conversationId, messageId, rawMessage, message, nativeSource,
-            attachments, UUID.randomUUID().toString(), null, System.currentTimeMillis(), null, null, null);
+            attachments, UUID.randomUUID().toString(), null, System.currentTimeMillis(), null, null, null, null);
     }
 
     private BotMessageContext(BotPlatform platform, BotMessageScope scope, String botAccountId, String senderId,
         String conversationId, String messageId, String rawMessage, String message, Object nativeSource,
         List<BotIncomingAttachment> attachments, String invocationId, String dispatchId, long receivedAt,
-        CommandExecutionContext execution, BotMessageReference reference, String referenceIndex) {
+        CommandExecutionContext execution, BotMessageReference reference, String referenceIndex,
+        SenderGroupRole senderGroupRole) {
         this.platform = platform;
         this.scope = scope;
         this.botAccountId = botAccountId;
@@ -81,6 +84,7 @@ public final class BotMessageContext {
         this.execution = execution;
         this.reference = reference;
         this.referenceIndex = referenceIndex;
+        this.senderGroupRole = senderGroupRole;
     }
 
     /**
@@ -144,7 +148,8 @@ public final class BotMessageContext {
      */
     public BotMessageContext withDispatchId(String id) {
         return new BotMessageContext(platform, scope, botAccountId, senderId, conversationId, messageId, rawMessage,
-            message, nativeSource, attachments, invocationId, id, receivedAt, execution, reference, referenceIndex);
+            message, nativeSource, attachments, invocationId, id, receivedAt, execution, reference, referenceIndex,
+            senderGroupRole);
     }
 
     /**
@@ -157,7 +162,7 @@ public final class BotMessageContext {
         Assert.isTrue(timestamp > 0, "receivedAt must be positive");
         return new BotMessageContext(platform, scope, botAccountId, senderId, conversationId, messageId, rawMessage,
             message, nativeSource, attachments, invocationId, dispatchId, timestamp, execution, reference,
-            referenceIndex);
+            referenceIndex, senderGroupRole);
     }
 
     /**
@@ -168,13 +173,15 @@ public final class BotMessageContext {
      */
     public BotMessageContext withExecution(CommandExecutionContext value) {
         return new BotMessageContext(platform, scope, botAccountId, senderId, conversationId, messageId, rawMessage,
-            message, nativeSource, attachments, invocationId, dispatchId, receivedAt, value, reference, referenceIndex);
+            message, nativeSource, attachments, invocationId, dispatchId, receivedAt, value, reference, referenceIndex,
+            senderGroupRole);
     }
 
     /** 复制平台引用元数据，不发起网络读取。 */
     public BotMessageContext withReference(BotMessageReference value, String index) {
         return new BotMessageContext(platform, scope, botAccountId, senderId, conversationId, messageId, rawMessage,
-            message, nativeSource, attachments, invocationId, dispatchId, receivedAt, execution, value, index);
+            message, nativeSource, attachments, invocationId, dispatchId, receivedAt, execution, value, index,
+            senderGroupRole);
     }
 
     /** 返回显式引用；普通消息为空。 */
@@ -187,6 +194,23 @@ public final class BotMessageContext {
         return referenceIndex;
     }
 
+    /**
+     * 将渠道在群消息事件中报告的角色附加到上下文。
+     *
+     * @param role 发送者角色，渠道未提供时为空
+     * @return 新的消息上下文
+     */
+    public BotMessageContext withSenderGroupRole(SenderGroupRole role) {
+        return new BotMessageContext(platform, scope, botAccountId, senderId, conversationId, messageId, rawMessage,
+            message, nativeSource, attachments, invocationId, dispatchId, receivedAt, execution, reference,
+            referenceIndex, role);
+    }
+
+    /** @return 发送者在这条群消息中的角色，渠道未提供时为空 */
+    public SenderGroupRole senderGroupRole() {
+        return senderGroupRole;
+    }
+
     public CommandExecutionContext execution() {
         return execution;
     }
@@ -194,6 +218,11 @@ public final class BotMessageContext {
     /** 本次进入系统的调用身份；无平台消息 ID 时只能保证同一次调用内的重试幂等。 */
     public String invocationId() {
         return invocationId;
+    }
+
+    /** @return 从接收事件的调用 ID 提取的短追踪号，仅用于日志关联。 */
+    public String traceId() {
+        return invocationId.substring(0, 18).replace("-", "");
     }
 
     public String dispatchId() {
@@ -238,6 +267,11 @@ public final class BotMessageContext {
 
     public List<BotIncomingAttachment> attachments() {
         return attachments;
+    }
+
+    /** @return 原生客户端独有的交互事件。 */
+    public boolean channelOnly() {
+        return nativeSource instanceof BotInboundSource source && source.channelOnly();
     }
 
     public boolean isGroupMessage() {

@@ -34,7 +34,7 @@ final class OfficialRelationQueryDslPart03 {
         return switch (table) {
             case "wf_official_gear_itemreferences_items" -> {
                 QOfficialGearItemReferencesItems row = new QOfficialGearItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "referenceKindState", "referenceKind", "resolutionState",
@@ -47,7 +47,7 @@ final class OfficialRelationQueryDslPart03 {
             }
             case "wf_official_railjack_weapon_root" -> {
                 QOfficialRailjackWeaponRoot row = new QOfficialRailjackWeaponRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "accuracyState", "accuracy", "behavioursState",
                         "codexSecretState", "codexSecret", "compatibilityTagsState", "creditsCostState", "creditsCost",
                         "criticalChanceState", "criticalChance", "criticalMultiplierState", "criticalMultiplier",
@@ -84,7 +84,7 @@ final class OfficialRelationQueryDslPart03 {
             }
             case "wf_official_railjack_weapon_behaviours_items" -> {
                 QOfficialRailjackWeaponBehavioursItems row = new QOfficialRailjackWeaponBehavioursItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "burstCountState", "burstCount", "burstDelayState", "burstDelay",
                         "fireIterationsState", "fireIterations", "impactDtElectricityState", "impactDtElectricity",
                         "impactDtFireState", "impactDtFire", "impactDtImpactState", "impactDtImpact",
@@ -114,19 +114,21 @@ final class OfficialRelationQueryDslPart03 {
             case "wf_official_railjack_weapon_compatibilitytags_items" -> {
                 QOfficialRailjackWeaponCompatibilityTagsItems row =
                     new QOfficialRailjackWeaponCompatibilityTagsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_railjack_weapon_damagepershot_items" -> {
                 QOfficialRailjackWeaponDamagePerShotItems row = new QOfficialRailjackWeaponDamagePerShotItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_railjack_weapon_defaultupgrades_items" -> {
                 QOfficialRailjackWeaponDefaultUpgradesItems row = new QOfficialRailjackWeaponDefaultUpgradesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "itemReferencesState", "itemTypeState", "itemType", "slotState",
                         "slot"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.itemReferencesState, row.itemTypeState,
@@ -136,7 +138,7 @@ final class OfficialRelationQueryDslPart03 {
             case "wf_official_railjack_weapon_defaultupgrades_items_it_86b44aa1db" -> {
                 QOfficialRailjackWeaponDefaultUpgradesItemsItemReferencesItems row =
                     new QOfficialRailjackWeaponDefaultUpgradesItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "resolutionState", "resolution", "uniqueNameState",
@@ -149,7 +151,7 @@ final class OfficialRelationQueryDslPart03 {
             }
             case "wf_official_railjack_weapon_itemreferences_items" -> {
                 QOfficialRailjackWeaponItemReferencesItems row = new QOfficialRailjackWeaponItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "resolutionState", "resolution", "uniqueNameState",

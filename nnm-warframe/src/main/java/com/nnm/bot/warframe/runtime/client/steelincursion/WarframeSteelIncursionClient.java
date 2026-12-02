@@ -1,7 +1,6 @@
 package com.nnm.bot.warframe.runtime.client.steelincursion;
 
 import com.nnm.bot.common.http.HttpClient;
-import com.nnm.bot.warframe.runtime.client.steelincursion.exchange.WarframeSteelIncursionHttpExchange;
 import com.nnm.bot.warframe.runtime.config.steelincursion.WarframeSteelIncursionProperties;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Component;
@@ -18,8 +17,8 @@ public class WarframeSteelIncursionClient {
 
     /** @return 有界读取的 UTF-8 文本响应。 */
     public String fetch() {
-        String body =
-            httpClient.executeGetOrThrow(properties.getUrl().toString(), () -> httpExchange.fetch("identity")).body();
+        String body = httpClient.executeGetOrThrow(properties.requestUrl().toString(),
+            () -> httpExchange.fetch("identity", properties.getUrl())).body();
         return body == null ? "" : body;
     }
 }

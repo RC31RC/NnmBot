@@ -1,9 +1,18 @@
 package com.nnm.bot.core.qqofficial.api;
 
 import cn.hutool.core.text.CharSequenceUtil;
-import cn.hutool.core.collection.CollUtil;
 
-import com.nnm.bot.core.qqofficial.constant.QqOfficialErrorCode;
+import com.nnm.bot.qqsdk.constant.QqOfficialErrorCode;
+import com.nnm.bot.qqsdk.api.QqOfficialHttpClient;
+import com.nnm.bot.qqsdk.api.QqOfficialException;
+import com.nnm.bot.qqsdk.api.QqOfficialHttpException;
+import com.nnm.bot.qqsdk.constant.QqOfficialApiEndpoint;
+import com.nnm.bot.qqsdk.api.QqOfficialEndpointClient;
+import com.nnm.bot.qqsdk.api.QqOfficialMediaUploader;
+import com.nnm.bot.qqsdk.api.QqOfficialMarkdownImages;
+import com.nnm.bot.qqsdk.api.QqOfficialUploadFile;
+import com.nnm.bot.qqsdk.api.QqOfficialTokenClient;
+import com.nnm.bot.qqsdk.api.QqOfficialTransport;
 
 import com.nnm.bot.core.messaging.model.BotMessagePart.Button;
 import com.nnm.bot.core.messaging.model.BotMessagePart.File;
@@ -11,20 +20,14 @@ import com.nnm.bot.core.messaging.model.BotMessagePart.Image;
 import com.nnm.bot.core.messaging.model.BotMessagePart.Keyboard;
 import com.nnm.bot.core.messaging.model.BotMessagePart.Markdown;
 import com.nnm.bot.core.messaging.model.BotMessagePart.Text;
-import cn.hutool.core.util.ObjUtil;
-import cn.hutool.core.util.BooleanUtil;
 
-import com.nnm.bot.core.qqofficial.api.dto.QqOfficialApiRequestDTO;
-import com.nnm.bot.core.qqofficial.api.dto.QqOfficialApiResponseDTO;
-import com.nnm.bot.common.http.ExternalHttpException;
-import com.nnm.bot.common.http.HttpClient;
-import com.nnm.bot.common.http.HttpClient.HttpResult;
+import com.nnm.bot.qqsdk.api.dto.QqOfficialApiRequestDTO;
+import com.nnm.bot.qqsdk.api.dto.QqOfficialApiResponseDTO;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.core.channel.constant.BotChannelErrorCode;
 import com.nnm.bot.core.channel.constant.BotChannelCapability;
 import com.nnm.bot.core.channel.constant.BotPlatform;
-import com.nnm.bot.core.channel.model.BotDiscoveredMember;
 import com.nnm.bot.core.messaging.model.BotMarkdownMessage;
 import com.nnm.bot.core.messaging.model.BotMessagePart;
 import com.nnm.bot.core.messaging.model.BotFile;
@@ -33,122 +36,101 @@ import com.nnm.bot.core.messaging.model.PreparedBotMessage;
 import com.nnm.bot.core.messaging.model.BotMessageSendPermit;
 import com.nnm.bot.core.messaging.exception.BotMessageNotSentException;
 import com.nnm.bot.core.messaging.exception.BotChannelCapabilityException;
-import com.nnm.bot.core.qqofficial.config.QqOfficialConnection;
+import com.nnm.bot.core.plugin.CommandLog;
+import com.nnm.bot.qqsdk.config.QqOfficialConnection;
 import com.nnm.bot.core.qqofficial.message.context.QqOfficialMessageSource;
-import com.nnm.bot.core.qqofficial.gateway.dto.QqOfficialGatewayEventDTO;
+import com.nnm.bot.core.qqofficial.message.context.QqOfficialCommandInteraction;
+import com.nnm.bot.qqsdk.api.dto.QqOfficialInteractionDTO.InteractionAckDTO;
+import com.nnm.bot.qqsdk.constant.QqOfficialChatType;
+import com.nnm.bot.qqsdk.gateway.dto.QqOfficialGatewayEventDTO;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.Arrays;
-import java.util.HexFormat;
 import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.HashSet;
-import java.util.Set;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
 import java.util.function.BooleanSupplier;
+import com.nnm.bot.qqsdk.api.QqOfficialMediaUploader.FileMetadata;
+import com.nnm.bot.qqsdk.api.dto.QqOfficialApiResponseDTO.MessageDTO;
+import java.util.function.Supplier;
 
 /** 执行 QQ 官方 API 请求并管理消息素材协议与回执。 */
 @Slf4j
 public class QqOfficialApiClient {
 
-    private static final long MAX_FILE_BYTES = 200L * 1024 * 1024;
-    private static final long MAX_MARKDOWN_IMAGE_BYTES = 10L * 1024 * 1024;
-    private static final int MAX_MD5_PREFIX_BYTES = 10_002_432;
     private static final int MEDIA_FETCH_REJECTED = 304082;
     private static final int MEDIA_CONVERSION_REJECTED = 304083;
 
-    private final HttpClient httpClient;
-    private final QqOfficialTokenClient tokenClient;
+    /** 负责令牌和 JSON 请求的底层客户端。 */
+    private final QqOfficialHttpClient api;
+    /** 负责按官方端点目录编码路径和参数。 */
+    private final QqOfficialEndpointClient endpoints;
+    /** 当前机器人实例的 API 配置。 */
     private final QqOfficialConnection connection;
+    /** 被动回复消息类型使用的递增序号。 */
     private final AtomicInteger messageSequence = new AtomicInteger(1);
+    /** 校验当前连接是否仍拥有发送租约。 */
     private final BooleanSupplier ownership;
 
-    public QqOfficialApiClient(HttpClient httpClient, QqOfficialTokenClient tokenClient,
-        QqOfficialConnection connection) {
-        this(httpClient, tokenClient, connection, () -> true);
-    }
+    /** 已上传 QQ 素材引用的短期缓存。 */
+    private final QqOfficialMediaCache mediaCache;
+    /** 文件分片上传器。 */
+    private final QqOfficialMediaUploader uploader;
+    /** Markdown 图片素材上传器。 */
+    private final QqOfficialMarkdownImages markdownImages;
 
-    public QqOfficialApiClient(HttpClient httpClient, QqOfficialTokenClient tokenClient,
-        QqOfficialConnection connection, BooleanSupplier ownership) {
-        this.httpClient = httpClient;
-        this.tokenClient = tokenClient;
+    /**
+     * 创建单个 QQ 连接的 API 客户端，分片工作线程和素材缓存由应用提供。
+     *
+     * @param transport QQ 官方 JSON 和素材传输器
+     * @param tokenClient 当前账号的令牌维护器
+     * @param connection 当前账号的 API 配置
+     * @param ownership 可由分片线程调用的连接所有权校验
+     * @param mediaCache JVM 级素材引用缓存
+     * @param partExecutor 有界分片执行器
+     * @param partWorkers JVM 级分片并发上限
+     */
+    public QqOfficialApiClient(QqOfficialTransport transport, QqOfficialTokenClient tokenClient,
+        QqOfficialConnection connection, BooleanSupplier ownership, QqOfficialMediaCache mediaCache,
+        Executor partExecutor, int partWorkers) {
+        this.api = new QqOfficialHttpClient(transport, tokenClient, connection);
+        this.endpoints = new QqOfficialEndpointClient(api);
         this.connection = connection;
         this.ownership = ownership;
+        this.mediaCache = mediaCache;
+        this.uploader = new QqOfficialMediaUploader(transport, endpoints, ownership, partExecutor, partWorkers);
+        this.markdownImages = new QqOfficialMarkdownImages(transport, endpoints, ownership);
     }
 
+    /**
+     * 读取当前实例的 Gateway 地址。
+     *
+     * @return 已配置或由官方接口返回的 Gateway 地址
+     * @throws QqOfficialBusinessException 连接租约失效或官方响应缺少地址时抛出
+     */
     public String gatewayUrl() {
-        String configured = connection.gatewayUrl();
-        if (CharSequenceUtil.isNotBlank(configured)) {
-            return configured;
-        }
-        QqOfficialApiResponseDTO.GatewayDTO response =
-            request("GET", "/gateway", null, QqOfficialApiResponseDTO.GatewayDTO.class);
-        String url = response == null ? null : response.url();
+        requireOwnership();
+        String url = api.gatewayUrl();
         if (CharSequenceUtil.isBlank(url)) {
-            throw new BusinessException(QqOfficialErrorCode.GATEWAY_URL_MISSING);
+            throw new QqOfficialBusinessException(QqOfficialErrorCode.GATEWAY_URL_MISSING);
         }
         return url;
     }
 
     /**
-     * 查询已经通过 Gateway 观察到的 QQ 群成员。QQ 官方没有机器人群组全量枚举接口， 因此调用方仍需先拥有 group_openid；成员列表接口本身支持分页。
+     * 将平台无关消息块编译为一条 QQ 官方消息，并在需要时准备临时素材。
+     *
+     * @param source 当前 QQ 会话来源
+     * @param blocks 平台无关消息块
+     * @param permit 当前回复发送许可
+     * @return 可延迟发送并负责清理素材的消息
+     * @throws BotChannelCapabilityException 会话不支持当前消息组合时
+     * @throws QqOfficialBusinessException 素材或消息准备失败且无法降级时
+     * @throws QqOfficialHttpException QQ 拒绝准备请求且无法降级时
      */
-    public List<BotDiscoveredMember> listGroupMembers(String groupOpenid) {
-        if (CharSequenceUtil.isBlank(groupOpenid)) {
-            return List.of();
-        }
-        List<BotDiscoveredMember> members = new ArrayList<>();
-        Set<String> visitedCursors = new HashSet<>();
-        String cursor = "";
-        do {
-            if (!visitedCursors.add(cursor)) {
-                throw new BusinessException(QqOfficialErrorCode.GROUP_MEMBER_CURSOR_REPEAT);
-            }
-            String path =
-                "/v2/groups/" + groupOpenid + "/members?cursor=" + URLEncoder.encode(cursor, StandardCharsets.UTF_8);
-            QqOfficialApiResponseDTO.MemberListDTO response =
-                request("GET", path, null, QqOfficialApiResponseDTO.MemberListDTO.class);
-            if (response == null || response.members() == null) {
-                throw new BusinessException(QqOfficialErrorCode.GROUP_MEMBERS_MISSING);
-            }
-            for (QqOfficialApiResponseDTO.MemberDTO item : response.members()) {
-                if (item == null) {
-                    throw new BusinessException(QqOfficialErrorCode.GROUP_MEMBER_EMPTY);
-                }
-                if (!BooleanUtil.isTrue(item.bot())) {
-                    if (CharSequenceUtil.isBlank(item.memberOpenid())) {
-                        throw new BusinessException(QqOfficialErrorCode.GROUP_MEMBER_ID_MISSING);
-                    }
-                    members.add(new BotDiscoveredMember(item.memberOpenid(), item.username(),
-                        normalizeMemberRole(item.memberRole())));
-                }
-            }
-            cursor = response.nextCursor();
-        } while (CharSequenceUtil.isNotBlank(cursor));
-        return List.copyOf(members);
-    }
-
-    public BotDiscoveredMember getGroupMember(String groupOpenid, String memberOpenid) {
-        if (CharSequenceUtil.isBlank(groupOpenid) || CharSequenceUtil.isBlank(memberOpenid)) {
-            throw new BusinessException(QqOfficialErrorCode.GROUP_IDS_REQUIRED);
-        }
-        QqOfficialApiResponseDTO.MemberDTO item = request("GET",
-            "/v2/groups/" + groupOpenid + "/members/" + memberOpenid, null, QqOfficialApiResponseDTO.MemberDTO.class);
-        String actualOpenid = item == null ? null : item.memberOpenid();
-        if (CharSequenceUtil.isBlank(actualOpenid)) {
-            throw new BusinessException(QqOfficialErrorCode.GROUP_MEMBER_DETAIL_ID_MISSING);
-        }
-        return new BotDiscoveredMember(actualOpenid, item.username(), normalizeMemberRole(item.memberRole()));
-    }
-
     public PreparedBotMessage prepare(QqOfficialMessageSource source, List<BotMessagePart> blocks,
         BotMessageSendPermit permit) {
         List<Button> keyboard = keyboard(blocks);
@@ -166,9 +148,9 @@ public class QqOfficialApiClient {
                 .anyMatch(block -> block instanceof Markdown markdown && markdown.message().content() != null)) {
                 try {
                     return prepareMarkdownImage(source, blocks, images.getFirst().resource(), permit, keyboard);
-                } catch (ExternalHttpException | BusinessException unavailable) {
-                    // 素材申请/上传尚未创建消息，明确退为一条富媒体纯文本，而不是拆成多条。
-                    log.warn("QQ Markdown 图片素材不可用，使用单条富媒体文字降级", unavailable);
+                } catch (QqOfficialHttpException | QqOfficialBusinessException unavailable) {
+                    // 此时尚未创建消息，可以继续尝试普通富媒体。
+                    log.warn("QQ Markdown 图片素材不可用，尝试普通富媒体 原因={}", CommandLog.reason(unavailable));
                     text = "图片 Markdown 不可用，以下为纯文本：\n" + text;
                 }
             }
@@ -181,21 +163,17 @@ public class QqOfficialApiClient {
         }
         if (blocks.size() == 1) {
             return switch (blocks.getFirst()) {
-                case Keyboard ignored -> throw new BusinessException(QqOfficialErrorCode.BUTTON_MARKDOWN_REQUIRED);
+                case Keyboard ignored ->
+                    throw new QqOfficialBusinessException(QqOfficialErrorCode.BUTTON_MARKDOWN_REQUIRED);
                 case Text text -> prepareText(source, text.content(), permit);
                 case Markdown markdown -> prepareMarkdown(source, markdown.message(), permit,
                     keyboard.isEmpty() ? null : new Keyboard(keyboard));
-                case Image image ->
-                    prepareMedia(source, null, image.resource(), 1, BotChannelCapability.IMAGE_MESSAGE, permit, null);
+                case Image ignored -> throw new IllegalStateException("图片消息应已在素材分支处理");
                 case File file ->
                     prepareMedia(source, null, file.resource(), 4, BotChannelCapability.FILE_MESSAGE, permit, null);
             };
         }
         if (blocks.size() == 2 && blocks.getFirst() instanceof Text text) {
-            if (blocks.getLast() instanceof Image image) {
-                return prepareMedia(source, text.content(), image.resource(), 1, BotChannelCapability.IMAGE_MESSAGE,
-                    permit, null);
-            }
             if (blocks.getLast() instanceof File file) {
                 return prepareMedia(source, text.content(), file.resource(), 4, BotChannelCapability.FILE_MESSAGE,
                     permit, null);
@@ -209,7 +187,7 @@ public class QqOfficialApiClient {
     private PreparedBotMessage prepareMarkdownImage(QqOfficialMessageSource source, List<BotMessagePart> blocks,
         BotFile image, BotMessageSendPermit permit, List<Button> buttons) {
         Keyboard keyboard = buttons.isEmpty() ? null : new Keyboard(buttons);
-        UploadedMarkdownImage uploaded = uploadMarkdownImage(image);
+        QqOfficialApiResponseDTO.ImageCompleteDTO uploaded = uploadMarkdownImage(image);
         try {
             List<String> content = new ArrayList<>();
             for (BotMessagePart block : blocks) {
@@ -218,7 +196,7 @@ public class QqOfficialApiClient {
                     case Text value -> content.add(value.content().replaceAll("([\\\\`*_{}\\[\\]()<>#!|])", "\\\\$1"));
                     case Markdown value -> {
                         if (value.message().content() == null)
-                            throw new BusinessException(QqOfficialErrorCode.IMAGE_TEMPLATE_UNSUPPORTED);
+                            throw new QqOfficialBusinessException(QqOfficialErrorCode.IMAGE_TEMPLATE_UNSUPPORTED);
                         content.add(value.message().content());
                     }
                     case Keyboard ignored -> {
@@ -228,7 +206,7 @@ public class QqOfficialApiClient {
                 }
             }
             QqOfficialApiRequestDTO.MessageDTO body = message(source, permit, 2, null,
-                new QqOfficialApiRequestDTO.MarkdownDTO(String.join("\n\n", content), null, null, true), null,
+                new QqOfficialApiRequestDTO.MarkdownDTO(String.join("\n\n", content), null, null, true, null), null,
                 keyboard);
             AtomicBoolean acceptanceUnknown = new AtomicBoolean(false);
             return prepareCreate(source, body, permit, () -> {
@@ -249,55 +227,23 @@ public class QqOfficialApiClient {
         }
     }
 
-    private UploadedMarkdownImage uploadMarkdownImage(BotFile image) {
-        String extension = switch (image.contentType()) {
-            case "image/png" -> "png";
-            case "image/jpeg" -> "jpeg";
-            case "image/gif" -> "gif";
-            case "image/webp" -> "webp";
-            default -> throw new BusinessException(QqOfficialErrorCode.MARKDOWN_IMAGE_FORMAT_UNSUPPORTED);
-        };
-        byte[] bytes;
+    private QqOfficialApiResponseDTO.ImageCompleteDTO uploadMarkdownImage(BotFile image) {
         try {
-            bytes = image.readAllBytes(MAX_MARKDOWN_IMAGE_BYTES);
-        } catch (IOException exception) {
-            throw new BusinessException(QqOfficialErrorCode.MARKDOWN_IMAGE_READ_FAILED, exception);
+            return markdownImages.upload(image.contentType(),
+                image.readAllBytes(QqOfficialMarkdownImages.MAX_IMAGE_BYTES));
+        } catch (IOException failure) {
+            throw new QqOfficialBusinessException(QqOfficialErrorCode.MARKDOWN_IMAGE_READ_FAILED, failure);
+        } catch (QqOfficialException failure) {
+            throw new QqOfficialBusinessException(failure);
         }
-        String md5 = digest("MD5", bytes);
-        QqOfficialApiResponseDTO.ImagePrepareDTO prepared = request(
-            "POST", "/v2/media-images/prepare", new QqOfficialApiRequestDTO.ImagePrepareDTO("reply." + extension,
-                bytes.length, image.contentType(), md5, digest("SHA-1", bytes)),
-            QqOfficialApiResponseDTO.ImagePrepareDTO.class);
-        String uploadId = prepared == null ? null : prepared.uploadId();
-        String uploadUrl = prepared == null ? null : prepared.presignedUrl();
-        if (CharSequenceUtil.isBlank(uploadId) || uploadUrl == null || !uploadUrl.startsWith("https://"))
-            throw new BusinessException(QqOfficialErrorCode.MARKDOWN_UPLOAD_URL_INVALID);
-        requireOwnership();
-        HttpResult upload = httpClient.putBytes(uploadUrl, bytes, Map.of("Content-Type", image.contentType()));
-        if (upload == null || !upload.isSuccess())
-            throw new BusinessException(QqOfficialErrorCode.MARKDOWN_UPLOAD_FAILED);
-        String etag = upload.headers().getETag();
-        if (etag != null && !CharSequenceUtil.equalsIgnoreCase(etag.replace("\"", ""), md5))
-            throw new BusinessException(QqOfficialErrorCode.MARKDOWN_UPLOAD_DIGEST_INVALID);
-        QqOfficialApiResponseDTO.ImageCompleteDTO finished =
-            request("POST", "/v2/media-images/complete", new QqOfficialApiRequestDTO.ImageCompleteDTO(uploadId, md5),
-                QqOfficialApiResponseDTO.ImageCompleteDTO.class);
-        String imageId = finished == null ? null : finished.imageId();
-        String url = finished == null ? null : finished.url();
-        if (imageId == null || url == null || !imageId.matches("[A-Za-z0-9_-]+")
-            || !url.matches("qqbot-media://image/v1/[A-Za-z0-9_-]+"))
-            throw new BusinessException(QqOfficialErrorCode.MARKDOWN_IMAGE_REFERENCE_INVALID);
-        return new UploadedMarkdownImage(imageId, url);
     }
 
     private void deleteMarkdownImage(String imageId) {
-        String url = connection.apiBaseUrl().replaceAll("/$", "") + "/v2/media-images/" + imageId + "/delete";
-        HttpResult result = httpClient.delete(url, Map.of("Authorization", "QQBot " + tokenClient.getAccessToken()));
-        if (result == null || !result.isSuccess())
-            throw new BusinessException(QqOfficialErrorCode.MARKDOWN_IMAGE_CLEANUP_FAILED);
-    }
-
-    private record UploadedMarkdownImage(String imageId, String url) {
+        try {
+            markdownImages.delete(imageId);
+        } catch (QqOfficialException failure) {
+            throw new QqOfficialBusinessException(failure);
+        }
     }
 
     private PreparedBotMessage prepareText(QqOfficialMessageSource source, String text, BotMessageSendPermit permit) {
@@ -310,158 +256,39 @@ public class QqOfficialApiClient {
         if (!source.supportsMedia()) {
             throw new BotChannelCapabilityException(BotPlatform.QQ_OFFICIAL, capability, "当前会话类型 " + source.chatType());
         }
-        String fileInfo = uploadMedia(source, file, fileType);
+        String fileInfo;
+        try {
+            fileInfo = uploadMedia(source, file, fileType);
+        } catch (QqOfficialBusinessException | QqOfficialHttpException failure) {
+            if (capability != BotChannelCapability.IMAGE_MESSAGE || CharSequenceUtil.isBlank(text)
+                || Thread.currentThread().isInterrupted() || !ownership.getAsBoolean())
+                throw failure;
+            // 素材上传失败发生在消息提交之前，可以沿用原发送许可回传已有正文。
+            log.warn("QQ 图片素材不可用，改发单条文字回复 原因={}", CommandLog.reason(failure));
+            return prepareText(source, text, permit);
+        }
         // 富媒体协议要求 content 非空；图片本身没有正文时使用一个空白占位符。
         return prepareCreate(source, message(source, permit, 7, CharSequenceUtil.isBlank(text) ? " " : text, null,
             new QqOfficialApiRequestDTO.MediaDTO(fileInfo), keyboard), permit);
     }
 
     private String uploadMedia(QqOfficialMessageSource source, BotFile file, int fileType) {
-        long declaredSize;
         try {
-            declaredSize = file.size();
-        } catch (IOException exception) {
-            throw new BusinessException(QqOfficialErrorCode.FILE_SIZE_READ_FAILED, exception);
-        }
-        if (declaredSize > MAX_FILE_BYTES) {
-            throw new BusinessException(QqOfficialErrorCode.FILE_TOO_LARGE);
-        }
-        FileMetadata metadata;
-        try {
-            metadata = inspectFile(file);
-        } catch (IOException exception) {
-            throw new BusinessException(QqOfficialErrorCode.FILE_READ_FAILED, exception);
-        }
-        if (metadata.size() > MAX_FILE_BYTES) {
-            throw new BusinessException(QqOfficialErrorCode.FILE_TOO_LARGE);
-        }
-
-        QqOfficialApiResponseDTO.FilePrepareDTO prepared = request("POST", source.mediaPreparePath(),
-            new QqOfficialApiRequestDTO.FilePrepareDTO(fileType, Long.toString(metadata.size()), file.fileName(),
-                metadata.md5(), metadata.sha1(), metadata.md5First10m()),
-            QqOfficialApiResponseDTO.FilePrepareDTO.class);
-        String uploadId = prepared == null ? null : prepared.uploadId();
-        List<QqOfficialApiResponseDTO.FilePartDTO> parts = prepared == null ? null : prepared.parts();
-        long defaultBlockSize = prepared == null || prepared.blockSize() == null ? 0 : prepared.blockSize();
-        if (CharSequenceUtil.isBlank(uploadId) || CollUtil.isEmpty(parts) || defaultBlockSize <= 0) {
-            throw new BusinessException(QqOfficialErrorCode.FILE_PARTS_MISSING);
-        }
-
-        long uploadedBytes = 0;
-        try (InputStream input = file.openStream()) {
-            for (int partPosition = 0; partPosition < parts.size(); partPosition++) {
-                QqOfficialApiResponseDTO.FilePartDTO part = parts.get(partPosition);
-                int partIndex = part == null || part.index() == null ? -1 : part.index();
-                String presignedUrl = part == null ? null : part.presignedUrl();
-                long configuredPartSize =
-                    part == null || part.blockSize() == null ? defaultBlockSize : part.blockSize();
-                if (partIndex < 0 || CharSequenceUtil.isBlank(presignedUrl) || configuredPartSize <= 0
-                    || configuredPartSize > MAX_FILE_BYTES || configuredPartSize > Integer.MAX_VALUE) {
-                    throw new BusinessException(QqOfficialErrorCode.FILE_PART_INVALID);
-                }
-
-                byte[] buffer = new byte[(int)configuredPartSize];
-                int chunkLength = readChunk(input, buffer);
-                if (chunkLength == 0 && metadata.size() > 0) {
-                    throw new BusinessException(QqOfficialErrorCode.FILE_PART_READ_EARLY);
-                }
-                if (chunkLength < buffer.length && partPosition < parts.size() - 1) {
-                    throw new BusinessException(QqOfficialErrorCode.FILE_PART_LENGTH_MISMATCH);
-                }
-                byte[] chunk = chunkLength == buffer.length ? buffer : Arrays.copyOf(buffer, chunkLength);
-                requireOwnership();
-                HttpResult putResult = httpClient.putBytes(presignedUrl, chunk, Map.of());
-                if (!putResult.isSuccess()) {
-                    throw new BusinessException(QqOfficialErrorCode.FILE_PART_UPLOAD_FAILED);
-                }
-                uploadedBytes += chunkLength;
-
-                request(
-                    "POST", source.mediaPartFinishPath(), new QqOfficialApiRequestDTO.FilePartFinishDTO(uploadId,
-                        partIndex, Integer.toString(chunk.length), digest("MD5", chunk)),
-                    QqOfficialApiResponseDTO.FileUploadDTO.class);
-            }
-        } catch (IOException exception) {
-            throw new BusinessException(QqOfficialErrorCode.FILE_READ_FAILED, exception);
-        }
-        if (uploadedBytes != metadata.size()) {
-            throw new BusinessException(QqOfficialErrorCode.FILE_TOTAL_SIZE_MISMATCH);
-        }
-
-        QqOfficialApiResponseDTO.FileUploadDTO uploaded = request("POST", source.mediaPath(),
-            new QqOfficialApiRequestDTO.FileUploadDTO(fileType, uploadId, file.fileName(), false),
-            QqOfficialApiResponseDTO.FileUploadDTO.class);
-        String fileInfo = uploaded == null ? null : uploaded.fileInfo();
-        if (CharSequenceUtil.isBlank(fileInfo)) {
-            throw new BusinessException(QqOfficialErrorCode.FILE_INFO_MISSING);
-        }
-        return fileInfo;
-    }
-
-    private FileMetadata inspectFile(BotFile file) throws IOException {
-        MessageDigest md5 = newDigest("MD5");
-        MessageDigest sha1 = newDigest("SHA-1");
-        MessageDigest md5First10m = newDigest("MD5");
-        int prefixRemaining = MAX_MD5_PREFIX_BYTES;
-        long expectedSize = file.size();
-        long actualSize = 0;
-        byte[] buffer = new byte[64 * 1024];
-        try (InputStream input = file.openStream()) {
-            int read;
-            while ((read = input.read(buffer)) >= 0) {
-                if (read == 0) {
-                    continue;
-                }
-                actualSize += read;
-                if (actualSize > MAX_FILE_BYTES) {
-                    throw new BusinessException(QqOfficialErrorCode.FILE_PLATFORM_LIMIT_EXCEEDED);
-                }
-                md5.update(buffer, 0, read);
-                sha1.update(buffer, 0, read);
-                if (prefixRemaining > 0) {
-                    int prefixRead = Math.min(prefixRemaining, read);
-                    md5First10m.update(buffer, 0, prefixRead);
-                    prefixRemaining -= prefixRead;
-                }
-            }
-        }
-        if (actualSize != expectedSize) {
-            throw new IOException("文件在摘要计算期间发生变化");
-        }
-        return new FileMetadata(actualSize, hex(md5.digest()), hex(sha1.digest()), hex(md5First10m.digest()));
-    }
-
-    private static int readChunk(InputStream input, byte[] buffer) throws IOException {
-        int offset = 0;
-        while (offset < buffer.length) {
-            int read = input.read(buffer, offset, buffer.length - offset);
-            if (read < 0) {
-                break;
-            }
-            if (read == 0) {
-                continue;
-            }
-            offset += read;
-        }
-        return offset;
-    }
-
-    private static MessageDigest newDigest(String algorithm) {
-        try {
-            return MessageDigest.getInstance(algorithm);
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("JVM 不支持摘要算法: " + algorithm, exception);
+            QqOfficialUploadFile input = new QqOfficialUploadFile(file.fileName(), file.size(), file::openStream);
+            return cachedUpload(source, fileType, input);
+        } catch (IOException failure) {
+            throw new QqOfficialBusinessException(QqOfficialErrorCode.FILE_SIZE_READ_FAILED, failure);
+        } catch (QqOfficialException failure) {
+            throw new QqOfficialBusinessException(failure);
         }
     }
 
-    private static String digest(String algorithm, byte[] content) {
-        MessageDigest digest = newDigest(algorithm);
-        digest.update(content);
-        return hex(digest.digest());
-    }
-
-    private static String hex(byte[] bytes) {
-        return HexFormat.of().formatHex(bytes);
+    private String cachedUpload(QqOfficialMessageSource source, int fileType, QqOfficialUploadFile input) {
+        FileMetadata metadata = uploader.inspect(input);
+        QqOfficialMediaCache.Key key = new QqOfficialMediaCache.Key(connection.apiBaseUrl(), connection.appId(),
+            source.chatType(), source.targetId(), fileType, input.fileName(), metadata.size(), metadata.sha1());
+        return mediaCache.fileInfo(key,
+            () -> uploader.upload(source.chatType(), source.targetId(), input, fileType, metadata));
     }
 
     private PreparedBotMessage prepareMarkdownComposition(QqOfficialMessageSource source, List<BotMessagePart> parts,
@@ -479,10 +306,10 @@ public class QqOfficialApiClient {
             else if (part instanceof Markdown markdown && markdown.message().content() != null) {
                 text.add(markdown.message().content());
             } else
-                throw new BusinessException(QqOfficialErrorCode.MARKDOWN_COMBINATION_UNSUPPORTED);
+                throw new QqOfficialBusinessException(QqOfficialErrorCode.MARKDOWN_COMBINATION_UNSUPPORTED);
         }
         if (text.isEmpty())
-            throw new BusinessException(QqOfficialErrorCode.BUTTON_MARKDOWN_REQUIRED);
+            throw new QqOfficialBusinessException(QqOfficialErrorCode.BUTTON_MARKDOWN_REQUIRED);
         return prepareMarkdown(source, BotMarkdownMessage.content(String.join("\n", text)), permit,
             buttons.isEmpty() ? null : new Keyboard(buttons));
     }
@@ -501,7 +328,8 @@ public class QqOfficialApiClient {
                 .map(entry -> new QqOfficialApiRequestDTO.MarkdownParamDTO(entry.getKey(), entry.getValue())).toList();
         return prepareCreate(source,
             message(source, permit, source.requiresMessageType() ? 2 : null, null,
-                new QqOfficialApiRequestDTO.MarkdownDTO(markdown.content(), markdown.customTemplateId(), params, null),
+                new QqOfficialApiRequestDTO.MarkdownDTO(markdown.content(), markdown.customTemplateId(), params, null,
+                    null),
                 null, keyboard),
             permit);
     }
@@ -510,7 +338,8 @@ public class QqOfficialApiClient {
         Integer type, String content, QqOfficialApiRequestDTO.MarkdownDTO markdown,
         QqOfficialApiRequestDTO.MediaDTO media, Keyboard keyboard) {
         return new QqOfficialApiRequestDTO.MessageDTO(content, type, type == null ? null : sequence(permit),
-            source.messageId(), markdown, media, keyboardPayload(keyboard));
+            source.channelOnly() ? null : source.messageId(), markdown, media, keyboardPayload(source, keyboard),
+            source.channelOnly() ? source.messageId() : null, null, null, null, null);
     }
 
     private List<Button> keyboard(List<BotMessagePart> parts) {
@@ -532,11 +361,11 @@ public class QqOfficialApiClient {
             }
         }
         if (buttons.size() > 25)
-            throw new BusinessException(QqOfficialErrorCode.BUTTON_COUNT_EXCEEDED);
+            throw new QqOfficialBusinessException(QqOfficialErrorCode.BUTTON_COUNT_EXCEEDED);
         return List.copyOf(buttons);
     }
 
-    private QqOfficialApiRequestDTO.KeyboardDTO keyboardPayload(Keyboard keyboard) {
+    private QqOfficialApiRequestDTO.KeyboardDTO keyboardPayload(QqOfficialMessageSource source, Keyboard keyboard) {
         if (keyboard == null)
             return null;
         List<QqOfficialApiRequestDTO.KeyboardRowDTO> rows = new ArrayList<>();
@@ -549,12 +378,23 @@ public class QqOfficialApiClient {
                 buttons = new ArrayList<>();
                 rows.add(new QqOfficialApiRequestDTO.KeyboardRowDTO(buttons));
             }
+            boolean callback = !button.link() && source.chatType() == QqOfficialChatType.GROUP;
+            int type = button.link() ? 0 : callback ? 1 : 2;
+            String data = callback ? QqOfficialCommandInteraction.encode(button.value()) : button.value();
+            Boolean enter = type == 2 && source.chatType() == QqOfficialChatType.C2C ? Boolean.TRUE : null;
             buttons.add(new QqOfficialApiRequestDTO.KeyboardButtonDTO("action-" + index,
                 new QqOfficialApiRequestDTO.KeyboardRenderDTO(button.label(), button.label(), 0),
-                new QqOfficialApiRequestDTO.KeyboardActionDTO(button.link() ? 0 : 2, button.value(), false,
-                    new QqOfficialApiRequestDTO.KeyboardPermissionDTO(2))));
+                new QqOfficialApiRequestDTO.KeyboardActionDTO(type, data, enter,
+                    new QqOfficialApiRequestDTO.KeyboardPermissionDTO(2, null, null), null, null, null, null, null),
+                null));
         }
-        return new QqOfficialApiRequestDTO.KeyboardDTO(new QqOfficialApiRequestDTO.KeyboardContentDTO(rows));
+        return new QqOfficialApiRequestDTO.KeyboardDTO(null, new QqOfficialApiRequestDTO.KeyboardContentDTO(rows));
+    }
+
+    /** @param interactionId QQ 正常接纳的按钮互动事件标识。 */
+    public void acknowledgeInteraction(String interactionId) {
+        endpoints.call(QqOfficialApiEndpoint.INTERACTION_PUT, Map.of("interaction_id", interactionId), Map.of(),
+            new InteractionAckDTO(0), Void.class);
     }
 
     /** 读取当前账号有权限访问的频道消息，不适用于群聊及 C2C 引用索引。 */
@@ -562,10 +402,10 @@ public class QqOfficialApiClient {
         if (!channelId.matches("[A-Za-z0-9_-]+") || !messageId.matches("[A-Za-z0-9_-]+")) {
             throw new BusinessException(BotChannelErrorCode.REFERENCED_IMAGE_UNAVAILABLE);
         }
-        QqOfficialGatewayEventDTO response =
-            request("GET", "/channels/" + channelId + "/messages/" + messageId, null, QqOfficialGatewayEventDTO.class);
+        QqOfficialGatewayEventDTO response = request(QqOfficialApiEndpoint.CHANNEL_MESSAGE_GET,
+            Map.of("channel_id", channelId, "message_id", messageId), null, QqOfficialGatewayEventDTO.class);
         if (response == null || CharSequenceUtil.isBlank(response.id())) {
-            throw new BusinessException(QqOfficialErrorCode.CHANNEL_RECEIPT_ID_MISSING);
+            throw new QqOfficialBusinessException(QqOfficialErrorCode.CHANNEL_RECEIPT_ID_MISSING);
         }
         return response;
     }
@@ -584,9 +424,8 @@ public class QqOfficialApiClient {
     private PreparedBotMessage prepareCreate(QqOfficialMessageSource source, QqOfficialApiRequestDTO.MessageDTO body,
         BotMessageSendPermit permit, Runnable cleanup, AtomicBoolean acceptanceUnknown) {
         // 取 token 失败属于准备失败；真正创建前再校验 owner，不把已失效租约当作发送超时。
-        String token = tokenClient.getAccessToken();
-        String url = connection.apiBaseUrl().replaceAll("/$", "") + source.messagePath();
-        Map<String, String> headers = Map.of("Authorization", "QQBot " + token);
+        Supplier<MessageDTO> create = endpoints.prepare(source.chatType().messageEndpoint(),
+            source.chatType().target(source.targetId()), Map.of(), body, QqOfficialApiResponseDTO.MessageDTO.class);
         return new PreparedBotMessage(() -> {
             if (!ownership.getAsBoolean())
                 throw new BotMessageNotSentException("机器人连接租约已失效");
@@ -594,14 +433,12 @@ public class QqOfficialApiClient {
             if (acceptanceUnknown != null)
                 acceptanceUnknown.set(true);
             try {
-                response = httpClient.postJson(url, body, headers, QqOfficialApiResponseDTO.MessageDTO.class);
-            } catch (ExternalHttpException exception) {
-                if (exception.getStatusCode() == 401)
-                    tokenClient.clear();
+                response = create.get();
+            } catch (QqOfficialHttpException exception) {
                 // 拒绝响应没有证明整个创建请求零接受，不能据此提交替代消息。
-                if (exception.getStatusCode() >= 400 && exception.getStatusCode() < 500) {
+                if (exception.status() >= 400 && exception.status() < 500) {
                     throw new SystemException(BotChannelErrorCode.MESSAGE_SEND_FAILED,
-                        "QQ 消息创建未获得可靠接受证据: HTTP " + exception.getStatusCode(), exception);
+                        "QQ 消息创建未获得可靠接受证据: HTTP " + exception.status(), exception);
                 }
                 throw exception;
             }
@@ -622,28 +459,21 @@ public class QqOfficialApiClient {
         return code == MEDIA_FETCH_REJECTED || code == MEDIA_CONVERSION_REJECTED;
     }
 
-    private <T> T request(String method, String path, Object body, Class<T> responseType) {
+    private <T> T request(QqOfficialApiEndpoint endpoint, Map<String, ?> parameters, Object body,
+        Class<T> responseType) {
         requireOwnership();
-        String token = tokenClient.getAccessToken();
-        String url = connection.apiBaseUrl().replaceAll("/$", "") + path;
-        Map<String, String> headers = Map.of("Authorization", "QQBot " + token);
         try {
+            Supplier<T> send = endpoints.prepare(endpoint, parameters, Map.of(), body, responseType);
             requireOwnership();
-            if ("GET".equals(method)) {
-                return httpClient.get(url, headers, responseType);
-            }
-            return httpClient.postJson(url, body, headers, responseType);
-        } catch (ExternalHttpException exception) {
-            if (exception.getStatusCode() == 401) {
-                tokenClient.clear();
-            }
-            throw exception;
+            return send.get();
+        } catch (QqOfficialException failure) {
+            throw new QqOfficialBusinessException(failure);
         }
     }
 
     private void requireOwnership() {
         if (!ownership.getAsBoolean()) {
-            throw new BusinessException(QqOfficialErrorCode.CONNECTION_LEASE_EXPIRED);
+            throw new QqOfficialBusinessException(QqOfficialErrorCode.CONNECTION_LEASE_EXPIRED);
         }
     }
 
@@ -651,14 +481,4 @@ public class QqOfficialApiClient {
         return messageSequence.getAndUpdate(current -> current >= 65535 ? 1 : current + 1);
     }
 
-    private String normalizeMemberRole(String role) {
-        return switch (CharSequenceUtil.emptyIfNull(role).toLowerCase()) {
-            case "owner" -> "OWNER";
-            case "admin" -> "ADMIN";
-            default -> "MEMBER";
-        };
-    }
-
-    private record FileMetadata(long size, String md5, String sha1, String md5First10m) {
-    }
 }

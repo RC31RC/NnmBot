@@ -15,8 +15,6 @@ public record BotCommandSaveDTO(
     String description,
     /** 是否启用。 */
     @NotNull Boolean enabled,
-    /** 是否显示在帮助菜单。 */
-    @NotNull Boolean showInHelp,
     /** 自定义触发词。 */
     @Valid List<BotCommandTriggerSaveDTO> triggers,
     /** 冷却秒数。 */
@@ -25,8 +23,8 @@ public record BotCommandSaveDTO(
     @NotNull Boolean mentionInvoker,
     /** 覆盖权限码。 */
     String permissionOverride,
-    /** 群组内最低角色要求：OWNER、ADMIN。 */
+    /** 群组内最低角色要求：OWNER、ADMIN、MEMBER。 */
     String groupRoleRequired,
-    /** 当前命令选用的 HTML 图片模板主键。 */
-    Long templateId) {
+    /** 是否要求可用的逻辑群成员记录。 */
+    boolean memberRecordRequired) {
 }

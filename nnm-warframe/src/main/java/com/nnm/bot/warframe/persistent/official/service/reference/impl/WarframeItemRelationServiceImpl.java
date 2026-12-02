@@ -12,6 +12,8 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
 import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 
 /** 完整根树内解析组件和掉落，保留重复成员、顺序和来源概率单位。 */
 @Service
@@ -31,8 +33,8 @@ public class WarframeItemRelationServiceImpl implements WarframeItemRelationServ
     @Override
     public List<ComponentVO> components(Category parentType, String keyword) {
         List<ComponentVO> result = new ArrayList<>();
-        for (var root : (parentType == null ? WarframeCommandCatalog.relationParents().stream()
-            .flatMap(type -> data.find(type, keyword).stream()).toList() : data.find(parentType, keyword)))
+        for (WarframeOfficialRecordReadDTO root : (parentType == null ? WarframeCommandCatalog.relationParents()
+            .stream().flatMap(type -> data.find(type, keyword).stream()).toList() : data.find(parentType, keyword)))
             result.addAll(mapper.components(root));
         return result;
     }
@@ -47,8 +49,8 @@ public class WarframeItemRelationServiceImpl implements WarframeItemRelationServ
     @Override
     public List<DropVO> drops(Category parentType, String keyword) {
         List<DropVO> result = new ArrayList<>();
-        for (var root : (parentType == null ? WarframeCommandCatalog.relationParents().stream()
-            .flatMap(type -> data.find(type, keyword).stream()).toList() : data.find(parentType, keyword)))
+        for (WarframeOfficialRecordReadDTO root : (parentType == null ? WarframeCommandCatalog.relationParents()
+            .stream().flatMap(type -> data.find(type, keyword).stream()).toList() : data.find(parentType, keyword)))
             result.addAll(mapper.drops(root));
         return result;
     }

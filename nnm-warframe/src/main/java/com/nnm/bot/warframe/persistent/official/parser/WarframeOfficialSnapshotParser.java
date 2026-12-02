@@ -45,6 +45,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialRivenWeaponDTO.MarketListingsDTO;
+import java.util.Map.Entry;
 
 /** 消费固定版本业务成品；嵌套集合按发布键分域，数组位置不构成记录身份。 */
 @Component
@@ -410,7 +412,7 @@ public class WarframeOfficialSnapshotParser {
                     || objectMapper.writeValueAsString(before).equals(objectMapper.writeValueAsString(reward)),
                 OfficialSnapshotErrorCode.NIGHTWAVE_REWARD_KEY_DUPLICATE);
         }
-        for (var entry : rewards.entrySet())
+        for (Entry<String, OfficialNightwaveDTO> entry : rewards.entrySet())
             add(records, domain, entry.getKey(), entry.getValue());
     }
 
@@ -422,7 +424,7 @@ public class WarframeOfficialSnapshotParser {
     private void validateListings(OfficialRivenWeaponDTO value) {
         check(value.getMarketListings() != null, OfficialApprovalErrorCode.RIVEN_LISTINGS_MISSING);
         Set<String> ids = new HashSet<>();
-        for (var listing : value.getMarketListings()) {
+        for (MarketListingsDTO listing : value.getMarketListings()) {
             check(CharSequenceUtil.isNotBlank(listing.getId()) && ids.add(listing.getId()),
                 OfficialApprovalErrorCode.RIVEN_LISTING_ID_INVALID);
         }

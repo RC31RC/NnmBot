@@ -1,73 +1,80 @@
 package com.nnm.bot.warframe.plugin.persistent.official.reference;
 
-import cn.hutool.core.text.CharSequenceUtil;
-
-import com.nnm.bot.core.plugin.constant.MatchType;
+import cn.hutool.core.util.StrUtil;
+import com.nnm.bot.common.validation.BusinessAssert;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemDTO;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemResolutionDTO;
-import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeItemResolverService;
+import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeWikiPageDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.query.reference.WarframeWikiQuery;
+import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeWikiSearchService;
+import com.nnm.bot.warframe.persistent.official.constant.OfficialCommandErrorCode;
+import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
 import jakarta.annotation.Resource;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-/** 返回物品对应的灰机 Wiki 页面，不抓取 Wiki 内容。 */
+/** 返回最相关的 Wiki 页面，并允许玩家通过序号重新选择。 */
 @BotPluginCommand(code = WarframeCommandCodes.WIKI, matchType = MatchType.PREFIX)
-// 不抓取 Wiki 内容；仅使用官方名称与人工别名/术语白名单解析页面名。
-public class WikiPlugin extends BotPlugin<Void, String> {
-    /**
-     * 取得已匹配的命令参数，供业务命令解析。
-     *
-     * @param invocation 当前命令调用
-     * @param prepared 无额外准备输入
-     * @return 已规范化的命令参数
-     */
-    @Override
-    protected String parse(CommandInvocation invocation, Void prepared) {
-        return invocation.arguments() == null ? "" : CharSequenceUtil.trim(invocation.arguments());
-    }
-
+public class WikiPlugin extends BotPlugin<Void, WarframeWikiQuery> {
     private static final String WIKI_BASE_URL = "https://warframe.huijiwiki.com/wiki/";
+    private static final Pattern CHOICE_SUFFIX = Pattern.compile("\\s+([0-9]+)$");
+    private static final int CANDIDATES_PER_REPLY = 12;
 
+    /** 匹配受管资料和 Wiki 页名，提供稳定的候选顺序。 */
     @Resource
-    private WarframeItemResolverService itemResolver;
+    private WarframeWikiSearchService wikiSearch;
 
-    /**
-     * 根据命令参数调用业务服务并组装命令结果。
-     *
-     * @param invocation 命令执行上下文，包含用户、作用域和已匹配参数。
-     * @param prepared 普通命令无需前置输入，固定为 null。
-     * @return 命令处理结果，包含文本、展示对象或明确的输入错误。
-     */
     @Override
-    public CommandResult handle(CommandInvocation invocation, Void prepared, String parsed) {
-        if (CharSequenceUtil.isBlank(parsed)) {
-            return CommandResult.rejected("Wiki 命令格式：wk 物品名称，例如：wk 电池");
-        }
-        WarframeItemResolutionDTO resolution = this.itemResolver.resolve(parsed);
-        if (resolution.ambiguous()) {
-            return CommandResult.rejected("名称存在多个候选，请输入更完整的名称：" + resolution.candidates().stream()
-                .map(WarframeItemDTO::getLocalizedName).collect(Collectors.joining("、")));
-        }
-        if (!resolution.found()) {
-            return CommandResult.rejected("没有找到对应的 Warframe Wiki 物品：" + parsed);
-        }
-        WarframeItemDTO item = resolution.item();
-        String wikiSlug =
-            CharSequenceUtil.firstNonBlank(item.getWikiSlug(), item.getLocalizedName(), item.getOfficialName());
-        if (CharSequenceUtil.isBlank(wikiSlug)) {
-            return CommandResult.rejected("没有找到对应的 Warframe Wiki 物品：" + parsed);
-        }
-        String encodedSlug = URLEncoder.encode(wikiSlug, StandardCharsets.UTF_8).replace("+", "%20");
-        String displayName = CharSequenceUtil.firstNonBlank(item.getLocalizedName(), item.getOfficialName(), parsed);
-        return CommandResult.text("Warframe Wiki：" + displayName + "\n" + WIKI_BASE_URL + encodedSlug);
+    protected String usageText(CommandInvocation invocation) {
+        return "格式：%s 关键词 [候选序号]，例如：%s 暗影福马 1".formatted(invocation.matchedAlias(), invocation.matchedAlias());
     }
 
+    @Override
+    protected WarframeWikiQuery parse(CommandInvocation invocation, Void prepared) {
+        String input = StrUtil.trim(StrUtil.nullToEmpty(invocation.arguments()));
+        BusinessAssert.isTrue(input.length() <= WarframeCommandInputConstants.MAX_QUERY_LENGTH,
+            OfficialCommandErrorCode.QUERY_TOO_LONG);
+        Matcher suffix = CHOICE_SUFFIX.matcher(input);
+        if (!suffix.find())
+            return new WarframeWikiQuery(input, 1);
+        return new WarframeWikiQuery(input.substring(0, suffix.start()),
+            WarframeCommandArguments.readPageNumber(suffix.group(1)));
+    }
+
+    @Override
+    public CommandResult handle(CommandInvocation invocation, Void prepared, WarframeWikiQuery query) {
+        if (StrUtil.isBlank(query.keyword()))
+            return CommandResult.text(usageText(invocation));
+        List<WarframeWikiPageDTO> pages = wikiSearch.search(query.keyword());
+        BusinessAssert.isTrue(!pages.isEmpty(), OfficialCommandErrorCode.WIKI_PAGE_NOT_FOUND);
+        int choice = query.choice();
+        BusinessAssert.isTrue(choice > 0 && choice <= pages.size(), OfficialCommandErrorCode.WIKI_CHOICE_INVALID);
+        WarframeWikiPageDTO selected = pages.get(choice - 1);
+        String slug = URLEncoder.encode(selected.pageName(), StandardCharsets.UTF_8).replace("+", "%20");
+        StringBuilder reply = new StringBuilder("Warframe Wiki：").append(selected.title()).append('\n')
+            .append(WIKI_BASE_URL).append(slug);
+        if (pages.size() == 1)
+            return CommandResult.text(reply.toString());
+
+        int start = (choice - 1) / CANDIDATES_PER_REPLY * CANDIDATES_PER_REPLY;
+        int end = Math.min(start + CANDIDATES_PER_REPLY, pages.size());
+        reply.append("\n候选（共 ").append(pages.size()).append(" 项）");
+        for (int index = start; index < end; index++) {
+            reply.append('\n').append(index + 1).append(". ").append(pages.get(index).title());
+            if (index + 1 == choice)
+                reply.append("（当前）");
+        }
+        reply.append("\n使用「").append(invocation.matchedAlias()).append(' ').append(query.keyword()).append(" 序号」选择候选。");
+        if (end < pages.size())
+            reply.append(" 输入序号 ").append(end + 1).append(" 可查看下一组。");
+        return CommandResult.text(reply.toString());
+    }
 }

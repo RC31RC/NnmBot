@@ -13,6 +13,7 @@ import lombok.Setter;
 
 import java.time.LocalDateTime;
 
+/** 一份主题下可分配给命令回复场景的 HTML。 */
 @Getter
 @Setter
 @Entity
@@ -24,8 +25,12 @@ public class BotCommandTemplate {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    /** 模板稳定编码，供命令配置引用。 */
-    @Column(name = "template_code", nullable = false, unique = true, length = 80)
+    /** 模板所属主题。 */
+    @Column(name = "theme_id", nullable = false)
+    private long themeId;
+
+    /** 主题内唯一的模板编码。 */
+    @Column(name = "template_code", nullable = false, length = 80)
     private String templateCode;
 
     /** 模板显示名称。 */
@@ -36,17 +41,13 @@ public class BotCommandTemplate {
     @Column(name = "command_id")
     private Long commandId;
 
-    /** 同一命令下模板的展示和默认渲染顺序，数值越小越靠前。 */
-    @Column(name = "sort_order", nullable = false)
-    private int sortOrder;
+    /** 插件声明的模板场景。未分配的历史草稿为空，不能参与渲染。 */
+    @Column(length = 48)
+    private String scene;
 
     /** 使用 Thymeleaf 表达式的完整 HTML 内容。 */
     @Column(name = "html_content", nullable = false, columnDefinition = "TEXT")
     private String htmlContent;
-
-    /** 是否为无参数命令展示的功能说明模板。 */
-    @Column(name = "function_description", nullable = false)
-    private boolean functionDescription;
 
     /** 是否允许命令引用该模板。 */
     @Column(nullable = false)

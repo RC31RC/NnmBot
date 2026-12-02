@@ -3,6 +3,8 @@ package com.nnm.bot.core.plugin.api;
 import cn.hutool.core.text.CharSequenceUtil;
 
 import com.nnm.bot.core.plugin.constant.CommandPresentationConstants;
+import com.nnm.bot.core.plugin.constant.CommandTemplateScene;
+import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
 
 import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandResultStatus;
 
@@ -36,12 +38,25 @@ public record CommandResult(CommandResultStatus status, List<ReplyBlock> blocks,
         return new CommandResult(CommandResultStatus.SUCCESS, List.of(new ReplyBlock.Text(text)), Map.of());
     }
 
+    /** 组装主要数据图片；主题缺少模板时使用结构化文字。 */
     public static CommandResult html(String title, Object data) {
+        return html(Common.PRIMARY, title, data);
+    }
+
+    /**
+     * 组装指定场景的 HTML 图片内容。
+     *
+     * @param scene 插件选中的业务模板场景
+     * @param title 图片前的可选短标题
+     * @param data 模板和纯文本格式化共享的业务结果
+     * @return 可独立投递的命令结果
+     */
+    public static CommandResult html(CommandTemplateScene scene, String title, Object data) {
         ArrayList<ReplyBlock> blocks = new ArrayList<>();
         if (title != null && !CharSequenceUtil.isBlank(title))
             blocks.add(new ReplyBlock.Text(title));
         if (hasContent(data))
-            blocks.add(new ReplyBlock.HtmlData<>(data));
+            blocks.add(new ReplyBlock.HtmlData<>(scene, data));
         if (blocks.isEmpty())
             return text("没有可展示的数据");
         return new CommandResult(CommandResultStatus.SUCCESS, blocks, Map.of());

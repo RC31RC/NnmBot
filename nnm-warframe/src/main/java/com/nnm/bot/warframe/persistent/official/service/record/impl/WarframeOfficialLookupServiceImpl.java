@@ -51,7 +51,7 @@ public class WarframeOfficialLookupServiceImpl implements WarframeOfficialLookup
     private WarframeOfficialNameIndexDTO buildNameIndex(WarframeOfficialDataDomain domain) {
         Map<String, WarframeOfficialNameDTO> items = new LinkedHashMap<>();
         Map<String, List<String>> names = new LinkedHashMap<>();
-        for (var row : records.names(domain)) {
+        for (WarframeOfficialNameDTO row : records.names(domain)) {
             String key = WarframeOfficialNameIndexDTO.identity(domain.domainCode(), row.bkey());
             items.put(key, row);
             String terminal = row.bkey().substring(row.bkey().lastIndexOf('/') + 1);

@@ -34,7 +34,7 @@ final class OfficialRelationQueryDslPart04 {
         return switch (table) {
             case "wf_official_drones_root" -> {
                 QOfficialDronesRoot row = new QOfficialDronesRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "binCapacityState", "binCapacity", "binCountState", "binCount",
                         "capacityMultiplierState", "capacityMultipliersState", "capacityMultipliersCommonState",
                         "capacityMultipliersCommon", "capacityMultipliersLegendaryState",
@@ -67,19 +67,20 @@ final class OfficialRelationQueryDslPart04 {
             }
             case "wf_official_drones_capacitymultiplier_items" -> {
                 QOfficialDronesCapacityMultiplierItems row = new QOfficialDronesCapacityMultiplierItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_drones_specialities_items" -> {
                 QOfficialDronesSpecialitiesItems row = new QOfficialDronesSpecialitiesItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState));
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
+                    List.of("id", "bkey", "rootState"), List.<Expression<?>>of(row.id, row.bkey, row.rootState));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_ship_root" -> {
                 QOfficialShipRoot row = new QOfficialShipRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "codexSecretState", "codexSecret", "descriptionState",
                         "descriptionValue", "descriptionEnState", "descriptionEn", "descriptionZhState",
                         "descriptionZh", "excludeFromCodexState", "excludeFromCodexValue", "excludeFromMarketState",
@@ -101,7 +102,7 @@ final class OfficialRelationQueryDslPart04 {
             }
             case "wf_official_ship_itemreferences_items" -> {
                 QOfficialShipItemReferencesItems row = new QOfficialShipItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "fieldState", "field", "iconStatusState", "iconStatus",
                         "nameState", "name", "nameEnState", "nameEn", "nameZhState", "nameZh", "referenceKindState",
                         "referenceKind", "resolutionState", "resolution", "uniqueNameState", "uniqueName"),
@@ -113,7 +114,7 @@ final class OfficialRelationQueryDslPart04 {
             }
             case "wf_official_warframe_root" -> {
                 QOfficialWarframeRoot row = new QOfficialWarframeRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "abilitiesState", "additionalItemsState", "armorState", "armor",
                         "avatarUrlState", "avatarUrl", "codexSecretState", "codexSecret", "descriptionState",
                         "descriptionValue", "descriptionEnState", "descriptionEn", "descriptionZhState",
@@ -154,7 +155,7 @@ final class OfficialRelationQueryDslPart04 {
             }
             case "wf_official_warframe_abilities_items" -> {
                 QOfficialWarframeAbilitiesItems row = new QOfficialWarframeAbilitiesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "abilityIconUrlState", "abilityIconUrl", "abilityNameState",
                         "abilityName", "abilityNameZhState", "abilityNameZh", "abilityUniqueNameState",
                         "abilityUniqueName", "descriptionState", "description", "descriptionEnState", "descriptionEn",
@@ -179,8 +180,9 @@ final class OfficialRelationQueryDslPart04 {
             }
             case "wf_official_warframe_additionalitems_items" -> {
                 QOfficialWarframeAdditionalItemsItems row = new QOfficialWarframeAdditionalItemsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             default -> throw new IllegalArgumentException("Unsupported official relation table: " + table);

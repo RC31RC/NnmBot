@@ -1,7 +1,9 @@
 package com.nnm.bot.warframe.plugin.persistent.curated.watch;
 
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionSpecDTO;
+
 import com.nnm.bot.core.group.domain.BotGroupMember;
-import com.nnm.bot.core.group.context.BotGroupCommandContext;
+import com.nnm.bot.core.group.service.BotGroupCommandContext;
 import java.util.Optional;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.core.group.service.BotGroupCommandContextResolver;
@@ -11,6 +13,7 @@ import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
+import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeSubscriptionUsageVO;
 import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeGroupWatchRuleService;
 import jakarta.annotation.Resource;
 
@@ -18,10 +21,28 @@ import jakarta.annotation.Resource;
 @BotPluginCommand(code = WarframeCommandCodes.UNSUBSCRIBE, matchType = MatchType.PREFIX)
 // bot_group_bot、bot_group 校验当前群和机器人绑定；bot_group_member 定位调用者；
 // wf_group_watch_rule 查找并停用匹配订阅规则。渠道实例身份由 Provider 在内存边界解析。
-public final class UnsubscribePlugin extends BotPlugin<Void, WarframeSubscriptionSpec> {
+public final class UnsubscribePlugin extends BotPlugin<Void, WarframeSubscriptionSpecDTO> {
+    /**
+     * 参数为空或不符合取消订阅语法时展示统一功能说明图片。
+     *
+     * @param invocation 当前命令调用
+     * @return 当前参数不能形成订阅规格时为真
+     */
     @Override
     public boolean shouldShowFunctionDescription(CommandInvocation invocation) {
-        return invocation.arguments().isEmpty();
+        return super.shouldShowFunctionDescription(invocation)
+            || WarframeSubscriptionSpecDTO.parse(invocation.arguments()) == null;
+    }
+
+    @Override
+    protected String usageText(CommandInvocation invocation) {
+        return "发送「%s 主题 [条件]」取消规则。条件与建立订阅时相同。".formatted(invocation.matchedAlias());
+    }
+
+    @Override
+    protected WarframeSubscriptionUsageVO functionDescriptionData(CommandInvocation invocation) {
+        return WarframeSubscriptionUsageVO.fromTopics("Warframe 取消订阅说明", invocation.matchedAlias(),
+            usageText(invocation));
     }
 
     /**
@@ -32,8 +53,8 @@ public final class UnsubscribePlugin extends BotPlugin<Void, WarframeSubscriptio
      * @return 已规范化的命令参数
      */
     @Override
-    protected WarframeSubscriptionSpec parse(CommandInvocation invocation, Void prepared) {
-        return WarframeSubscriptionSpec.parse(invocation.arguments());
+    protected WarframeSubscriptionSpecDTO parse(CommandInvocation invocation, Void prepared) {
+        return WarframeSubscriptionSpecDTO.parse(invocation.arguments());
     }
 
     @Resource
@@ -51,21 +72,17 @@ public final class UnsubscribePlugin extends BotPlugin<Void, WarframeSubscriptio
      * @return 命令处理结果，包含文本、展示对象或明确的输入错误。
      */
     @Override
-    public CommandResult handle(CommandInvocation invocation, Void prepared, WarframeSubscriptionSpec parsed) {
+    public CommandResult handle(CommandInvocation invocation, Void prepared, WarframeSubscriptionSpecDTO parsed) {
         if (parsed == null) {
-            return CommandResult.rejected("取消订阅格式：取消订阅 主题 [条件 ...]，条件与创建订阅时相同");
+            return CommandResult.rejected(usageText(invocation));
         }
         Optional<BotGroupCommandContext> group = groupResolver.resolve(invocation.context());
         if (group.isEmpty()) {
             return CommandResult.rejected("取消订阅只能在已绑定逻辑群组的群聊中使用");
         }
-        Optional<BotGroupMember> member =
-            memberResolver.findByContext(group.get().group().getId(), invocation.context());
-        if (member.isEmpty()) {
-            return CommandResult.rejected("当前用户还未加入该逻辑群组");
-        }
-        boolean disabled = ruleService.disable(group.get().group().getId(), member.get().getId(), parsed.type(),
-            parsed.key(), parsed.value());
+        BotGroupMember member = memberResolver.requireMember(group.get().group().getId(), invocation.context());
+        boolean disabled = ruleService.disable(group.get().group().getId(), member.getId(), parsed.type(), parsed.key(),
+            parsed.value());
         return CommandResult.text(disabled ? "订阅已取消" : "没有找到匹配的启用订阅");
     }
 

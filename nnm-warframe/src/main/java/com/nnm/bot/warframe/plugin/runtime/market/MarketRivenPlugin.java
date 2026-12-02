@@ -27,7 +27,8 @@ import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketRivenInputDTO;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
 import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenAttributeService;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketService;
-import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeItemResolverService;
+import com.nnm.bot.warframe.runtime.service.market.WarframeMarketWeaponMatcher;
+import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.AuctionType;
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -42,6 +43,13 @@ import java.util.Set;
 @BotPluginCommand(code = WarframeCommandCodes.MARKET_RIVEN, matchType = MatchType.PREFIX)
 // 拍卖目录来自 Warframe Market API；属性取官方定义，组合别名取人工紫卡别名白名单。
 public final class MarketRivenPlugin extends BotPlugin<Void, WarframeMarketRivenInputDTO> {
+    private static final String ACTION_WEAPON_SLUG = "weapon.slug";
+
+    @Override
+    protected String usageText(CommandInvocation invocation) {
+        return "格式：%s 武器名称 [词条] [负词条] [页码]".formatted(invocation.matchedAlias());
+    }
+
     /**
      * 为已解析到唯一武器的拍卖结果提供走势查询；关联目标和参数由插件维护。
      *
@@ -50,10 +58,10 @@ public final class MarketRivenPlugin extends BotPlugin<Void, WarframeMarketRiven
      */
     @Override
     public List<RelatedCommand> relatedCommands(CommandResult result) {
-        String weapon = result.actionContext().get("weapon.name");
+        String weapon = result.actionContext().get(ACTION_WEAPON_SLUG);
         if (CharSequenceUtil.isBlank(weapon))
             return List.of();
-        return List.of(new RelatedCommand(WarframeCommandCodes.RIVEN_WEEKLY, "裂罅走势",
+        return List.of(new RelatedCommand(WarframeCommandCodes.RIVEN_PRICE_TREND, "紫卡价格走势",
             List.of(new RelatedCommand.Argument(
                 new RelatedParameter("weapon", ParameterType.TEXT, WarframeCommandInputConstants.MAX_QUERY_LENGTH),
                 weapon))));
@@ -70,7 +78,7 @@ public final class MarketRivenPlugin extends BotPlugin<Void, WarframeMarketRiven
     protected WarframeMarketRivenInputDTO parse(CommandInvocation invocation, Void prepared) {
         String input = invocation.arguments() == null ? "" : CharSequenceUtil.trim(invocation.arguments());
         if (CharSequenceUtil.isBlank(input)) {
-            return new WarframeMarketRivenInputDTO(List.of(), 0, 1, "格式：命令 武器名称 [词条] [负词条]");
+            return new WarframeMarketRivenInputDTO(List.of(), 0, 1, usageText(invocation));
         }
         if (input.length() > 500)
             return new WarframeMarketRivenInputDTO(List.of(), 0, 1, "紫卡查询条件过长");
@@ -88,9 +96,9 @@ public final class MarketRivenPlugin extends BotPlugin<Void, WarframeMarketRiven
         return new WarframeMarketRivenInputDTO(List.of(parts), end, page, null);
     }
 
-    /** 使用已采纳名称、术语和别名匹配实时拍卖武器目录。 */
+    /** 与价格走势共用拍卖目录中的武器匹配规则。 */
     @Resource
-    private WarframeItemResolverService itemResolver;
+    private WarframeMarketWeaponMatcher weaponMatcher;
     /** 负责目录获取、拍卖筛选和分页，命令不直接调用 HTTP。 */
     @Resource
     private WarframeMarketService marketService;
@@ -101,7 +109,7 @@ public final class MarketRivenPlugin extends BotPlugin<Void, WarframeMarketRiven
     private WarframeRivenAttributeService officialAttributes;
 
     /**
-     * 解析武器及词条为查询对象；拍卖请求、价格排序与每页 10 条均由 Service 负责。
+     * 解析武器及词条为查询对象；拍卖请求、价格排序与每页五条均由 Service 负责。
      *
      * @param invocation 命令执行上下文，包含用户、作用域和已匹配参数。
      * @param prepared 普通命令无需前置输入，固定为 null。
@@ -109,7 +117,7 @@ public final class MarketRivenPlugin extends BotPlugin<Void, WarframeMarketRiven
      */
     @Override
     public CommandResult handle(CommandInvocation invocation, Void prepared, WarframeMarketRivenInputDTO parsed) {
-        String type = "riven";
+        String type = AuctionType.RIVEN.getCode();
         if (parsed.error() != null)
             return CommandResult.rejected(parsed.error());
         String[] parts = parsed.tokens().toArray(String[]::new);
@@ -124,7 +132,7 @@ public final class MarketRivenPlugin extends BotPlugin<Void, WarframeMarketRiven
         int weaponEnd = end;
         for (boolean exact : List.of(true, false)) {
             for (int boundary = end; boundary > 0; boundary--) {
-                candidates = matchWeapons(String.join(" ", Arrays.copyOf(parts, boundary)), weapons, exact);
+                candidates = weaponMatcher.match(String.join(" ", Arrays.copyOf(parts, boundary)), weapons, exact);
                 if (CollUtil.isNotEmpty(candidates)) {
                     weaponEnd = boundary;
                     break;
@@ -235,47 +243,7 @@ public final class MarketRivenPlugin extends BotPlugin<Void, WarframeMarketRiven
         return CommandResult
             .of(List.of(new ReplyBlock.HtmlData<>(display),
                 new ReplyBlock.Markdown(BotMarkdownMessage.content(markdown.toString()).withButtons(buttons), null)))
-            .withActionContext(Map.of("weapon.name", display.weapon()));
-    }
-
-    /**
-     * 只在当前拍卖目录中匹配，优先整名/slug，再使用社区黑话和唯一的包含候选。
-     *
-     * @param input 待解析或校验的输入。
-     * @param weapons 武器集合。
-     * @param exactOnly 精确仅限。
-     * @return 市场物品的非受管详情组成的列表。
-     */
-    private List<WarframeMarketItemDTO> matchWeapons(String input, List<WarframeMarketItemDTO> weapons,
-        boolean exactOnly) {
-        Set<String> terms = new LinkedHashSet<>();
-        terms.add(normalize(input));
-        List<WarframeMarketItemDTO> exact = matching(weapons, terms, true);
-        if (CollUtil.isNotEmpty(exact))
-            return exact;
-        itemResolver.auctionWeaponSearchTerms(input).stream().map(MarketRivenPlugin::normalize)
-            .filter(value -> CharSequenceUtil.isNotBlank(value)).forEach(terms::add);
-        exact = matching(weapons, terms, true);
-        return exactOnly || CollUtil.isNotEmpty(exact) ? exact : matching(weapons, terms, false);
-    }
-
-    /**
-     * 精确匹配完整名称或 slug；包含匹配至少需要两个字符。
-     *
-     * @param weapons 武器集合。
-     * @param terms 术语集合。
-     * @param exact 精确。
-     * @return 市场物品的非受管详情组成的列表。
-     */
-    private static List<WarframeMarketItemDTO> matching(List<WarframeMarketItemDTO> weapons, Set<String> terms,
-        boolean exact) {
-        return weapons.stream().filter(item -> CharSequenceUtil.isNotBlank(item.slug()))
-            .filter(
-                item -> List.of(item.slug(), item.localizedName("en"), item.localizedName("zh-hans")).stream()
-                    .map(MarketRivenPlugin::normalize)
-                    .anyMatch(name -> terms.stream()
-                        .anyMatch(term -> exact ? name.equals(term) : term.length() >= 2 && name.contains(term))))
-            .toList();
+            .withActionContext(Map.of(ACTION_WEAPON_SLUG, weapon.slug()));
     }
 
     /**

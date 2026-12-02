@@ -56,9 +56,9 @@ public class MarketResponseRawData<T> {
         @JsonProperty("auctions")
         private List<AuctionRawData> auctions;
 
-        /** 按时间段划分的成交统计。 */
-        @JsonProperty("statistics_live")
-        private StatisticsPeriodsRawData statisticsLive;
+        /** 已关闭交易按时、按日的成交统计。 */
+        @JsonProperty("statistics_closed")
+        private StatisticsPeriodsRawData statisticsClosed;
 
         /** 上一小时的杜卡德成交统计。 */
         @JsonProperty("previous_hour")
@@ -406,6 +406,15 @@ public class MarketResponseRawData<T> {
         @JsonProperty("created")
         private String created;
 
+        @JsonProperty("closed")
+        private Boolean closed;
+
+        @JsonProperty("private")
+        private Boolean privateListing;
+
+        @JsonProperty("visible")
+        private Boolean visible;
+
     }
 
     /** 拍卖物品原始属性。 */
@@ -502,20 +511,13 @@ public class MarketResponseRawData<T> {
     @Setter
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class StatisticsPeriodsRawData {
+        /** 最近四十八小时的成交统计。 */
+        @JsonProperty("48hours")
+        private List<StatisticRawData> hours48;
+
         /** 最近九十日的成交统计。 */
         @JsonProperty("90days")
         private List<StatisticRawData> days90;
-
-    }
-
-    /** 新版成交统计数据区。 */
-    @Getter
-    @Setter
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    public static class StatisticsDataRawData {
-        /** 成交统计记录。 */
-        @JsonProperty("statistics")
-        private List<StatisticRawData> statistics;
 
     }
 

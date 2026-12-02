@@ -12,7 +12,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * 代码簿属于应用运行所需的静态参考数据，不和动态 WorldStateDTO 快照混在一起。 运行时唯一从数据库读取，数据库中的简体中文记录优先、英文记录兜底。
  * </p>
  */
-@ConfigurationProperties(prefix = "nnm.warframe.query.world-state")
+@ConfigurationProperties(prefix = "warframe.query.world-state")
 public class WarframeWorldStateDataProperties {
 
     private String locale = "zh";
@@ -41,10 +41,10 @@ public class WarframeWorldStateDataProperties {
     @PostConstruct
     public void validate() {
         if (CharSequenceUtil.isBlank(locale)) {
-            throw new IllegalArgumentException("nnm.warframe.query.world-state.locale must not be blank");
+            throw new IllegalArgumentException("warframe.query.world-state.locale must not be blank");
         }
         if (!CharSequenceUtil.equalsIgnoreCase("zh", locale) && !CharSequenceUtil.equalsIgnoreCase("en", locale)) {
-            throw new IllegalArgumentException("nnm.warframe.query.world-state.locale must be zh or en");
+            throw new IllegalArgumentException("warframe.query.world-state.locale must be zh or en");
         }
     }
 }

@@ -12,7 +12,7 @@ import java.time.Duration;
 /** 各实例世界状态拉取周期；任务始终注册，不再配置启用开关。 */
 @Getter
 @Setter
-@ConfigurationProperties(prefix = "nnm.warframe.pull.polling")
+@ConfigurationProperties(prefix = "warframe.pull.polling")
 public class WarframePollingProperties {
     private Duration interval = Duration.ofMinutes(2);
 
@@ -21,7 +21,7 @@ public class WarframePollingProperties {
     public void validate() {
         if (interval == null || interval.isZero() || interval.isNegative()) {
             throw new SystemException(WarframeWorldStateErrorCode.POLLING_CONFIGURATION_INVALID,
-                "nnm.warframe.pull.polling.interval 必须为正数");
+                "warframe.pull.polling.interval 必须为正数");
         }
     }
 }

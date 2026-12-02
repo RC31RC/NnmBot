@@ -17,6 +17,7 @@ import com.nnm.bot.common.validation.BusinessAssert;
 import com.nnm.bot.warframe.persistent.curated.config.reference.WarframeCommunityProperties;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityDataset;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityMappingScope;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeRivenSpliceFamily;
 import com.nnm.bot.warframe.persistent.curated.constant.CommunityInputErrorCode;
 import com.nnm.bot.common.error.ErrorCode;
 import java.util.regex.Pattern;
@@ -34,6 +35,8 @@ import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommun
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityImportIssueDTO;
 import java.util.Map;
 import java.util.Arrays;
+import java.util.Optional;
+import java.util.Set;
 
 /** 社区导入只处理对象、数组和稳定键字典容器，记录字段由 Jackson 自动绑定。 */
 @Component
@@ -190,6 +193,7 @@ public class WarframeCommunityImportParser {
             case TERM -> WarframeCommunityRecordDTO.TermDTO.class;
             case ARBITRATION_ESSENCE -> WarframeCommunityRecordDTO.EssenceDTO.class;
             case RIVEN_ALIAS -> WarframeCommunityRecordDTO.RivenAliasDTO.class;
+            case RIVEN_SPLICE -> WarframeCommunityRecordDTO.RivenSpliceDTO.class;
             case REFERENCE_MAPPING -> WarframeCommunityRecordDTO.ReferenceMappingDTO.class;
             case DESCENDIA_REWARD -> WarframeCommunityRecordDTO.DescendiaRewardDTO.class;
         };
@@ -213,6 +217,11 @@ public class WarframeCommunityImportParser {
                 text(group, "termGroup", true);
                 check(!WarframeCommunityMappingScope.usesMappingGroup(group),
                     CommunityInputErrorCode.MAPPING_IN_ALIAS_OR_TERM);
+                if (WarframeCommunityDataset.WIKI_TERM_GROUP.equalsIgnoreCase(group)) {
+                    value = new WarframeCommunityRecordDTO.TermDTO(WarframeCommunityDataset.WIKI_TERM_GROUP,
+                        item.englishText(), item.chineseText());
+                    yield WarframeCommunityDataset.WIKI_TERM_GROUP + ":" + item.chineseText();
+                }
                 value = new WarframeCommunityRecordDTO.TermDTO(group, item.englishText(), item.chineseText());
                 yield group + ":" + item.englishText();
             }
@@ -237,11 +246,26 @@ public class WarframeCommunityImportParser {
                 value = new WarframeCommunityRecordDTO.RivenAliasDTO(String.join("+", codes), item.aliasName());
                 yield item.aliasName();
             }
+            case WarframeCommunityRecordDTO.RivenSpliceDTO item -> {
+                check(
+                    WarframeRivenSpliceFamily.supports(item.weaponFamily()) && spliceCode(item.firstAttribute())
+                        && spliceCode(item.secondAttribute()) && spliceCode(item.resultAttribute())
+                        && !item.firstAttribute().equals(item.secondAttribute())
+                        && !item.resultAttribute().equals(item.firstAttribute())
+                        && !item.resultAttribute().equals(item.secondAttribute()),
+                    CommunityInputErrorCode.RIVEN_SPLICE_INVALID);
+                String[] pair = {item.firstAttribute(), item.secondAttribute()};
+                Arrays.sort(pair);
+                value = new WarframeCommunityRecordDTO.RivenSpliceDTO(item.weaponFamily(), pair[0], pair[1],
+                    item.resultAttribute());
+                yield item.weaponFamily() + ":" + String.join("+", pair);
+            }
             case WarframeCommunityRecordDTO.ReferenceMappingDTO item -> {
                 text(item.mappingScope(), "mappingScope", false);
                 text(item.sourceKey(), "sourceKey", false);
                 text(item.targetKey(), "targetKey", false);
-                var scope = WarframeCommunityMappingScope.fromCode(item.mappingScope());
+                Optional<WarframeCommunityMappingScope> scope =
+                    WarframeCommunityMappingScope.fromCode(item.mappingScope());
                 check(scope.filter(candidate -> candidate.acceptsTarget(item.targetKey())).isPresent(),
                     CommunityInputErrorCode.REFERENCE_MAPPING_INVALID);
                 yield item.mappingScope() + ":" + item.sourceKey();
@@ -263,6 +287,8 @@ public class WarframeCommunityImportParser {
             }
         };
         String key = explicitKey != null ? explicitKey : dictionaryKey != null ? dictionaryKey : naturalKey;
+        check(dataset != WarframeCommunityDataset.RIVEN_SPLICE || naturalKey.equals(key),
+            CommunityInputErrorCode.RIVEN_SPLICE_INVALID);
         check(dataset != WarframeCommunityDataset.DESCENDIA_REWARD || naturalKey.equals(key),
             CommunityInputErrorCode.DESCENDIA_MAPPING_INVALID);
         check(CharSequenceUtil.isNotBlank(key) && key.length() <= MAX_RECORD_KEY_LENGTH,
@@ -286,6 +312,10 @@ public class WarframeCommunityImportParser {
     }
 
     /** 只属于一次解析调用，禁止跨导入复用可变状态。 */
+    private static boolean spliceCode(String code) {
+        return code != null && code.matches("[a-z0-9_/]{1,100}") && !Set.of("has", "none").contains(code);
+    }
+
     private static final class ImportState {
         private final Map<String, WarframeCommunityInputDTO> records = new LinkedHashMap<>();
         private final List<WarframeCommunityImportIssueDTO> issues = new ArrayList<>();

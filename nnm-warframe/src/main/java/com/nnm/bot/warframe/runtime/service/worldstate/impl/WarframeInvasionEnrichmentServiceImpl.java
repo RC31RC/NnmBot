@@ -65,7 +65,7 @@ public class WarframeInvasionEnrichmentServiceImpl implements WarframeInvasionEn
                 || response.activation() > now.getEpochSecond() || response.expiry() <= now.getEpochSecond()
                 || response.expiry() - response.activation() > MAX_ROTATION_SECONDS)
                 return official;
-            var mappings = missionMappings();
+            Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings = missionMappings();
             List<InvasionDTO> updated =
                 official.invasions().stream().map(row -> merge(row, response.invasions(), mappings)).toList();
             return updated.equals(official.invasions()) ? official : official.withInvasions(updated);
@@ -98,7 +98,8 @@ public class WarframeInvasionEnrichmentServiceImpl implements WarframeInvasionEn
      * @param mappings 本轮查询的简称索引。
      * @return 身份匹配后逐方补齐的入侵。
      */
-    private static InvasionDTO merge(InvasionDTO official, List<Invasion> entries, Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
+    private static InvasionDTO merge(InvasionDTO official, List<Invasion> entries,
+        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
         if (StrUtil.hasBlank(official.id(), official.node()))
             return official;
         List<String> attack = new ArrayList<>();
@@ -121,9 +122,10 @@ public class WarframeInvasionEnrichmentServiceImpl implements WarframeInvasionEn
             defense.stream().map(code -> missionCode(mappings, code)).toList());
     }
 
-    private static String missionCode(Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings, String code) {
-        return WarframeCommunityMappingScope.MISSION_TYPE.target(mappings, code).filter(target -> target.startsWith("MT_"))
-            .orElse(code);
+    private static String missionCode(Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings,
+        String code) {
+        return WarframeCommunityMappingScope.MISSION_TYPE.target(mappings, code)
+            .filter(target -> target.startsWith("MT_")).orElse(code);
     }
 
     /** @param official 官方一方的原始奖励；@param supplemental 补充源一方；@return 奖励身份和数量均一致。 */

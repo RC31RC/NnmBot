@@ -19,6 +19,7 @@
   单独占一行，下一行再写参数类型和名称。
 - 无特殊命名冲突时，使用 `import` 导入类型，不在业务代码中直接书写类的全限定名。
   只有同名类型无法通过 import 清晰区分时才保留全限定名，并保持范围最小。
+- Java 局部变量显式声明类型，业务源码、测试、生成器输出和文档示例均不使用 `var`。
 - Java 代码保持精简，参考 `charge-operator` 的分层方式。
 - Controller 只负责协议转换、参数接收和权限声明，业务逻辑放入 Service。
 - Warframe 主体包按 `runtime` 与 `persistent/{official,curated}` 组织：动态数据及运行时计算归入 `runtime`，官方 JSON 持久化归入 `persistent/official`，本项目维护的数据归入 `persistent/curated`。`plugin`、`controller`、`schedule`、`mq`、`storage` 保持 Warframe 根包，并在内部按来源和业务分包。
@@ -89,7 +90,7 @@
   锁或业务身份。当前 WebSocket 处理链存在 `applicationTaskExecutor`、
   `shiroTaskExecutor` 和异步完成回调；跨线程上下文必须显式传递，并在同步短调用链结束后
   清理任何临时 ThreadLocal。
-- 全局 `RestClient` 默认校验 TLS 证书。`nnm.http.trust-all-certs=true` 只能用于临时排查
+- 全局 `RestClient` 默认校验 TLS 证书。`nnm.system.http.trust-all-certs=true` 只能用于临时排查
   本地代理或证书链问题，不得成为开发共享配置或生产默认值。
 
 ## 数据访问与运行约定
@@ -153,6 +154,12 @@
   cache2k 已作为生效的 `CacheManager`。Caffeine 依赖和 YAML 配置仅为评估回退暂留，
   不得在两个框架上并行新增业务缓存。
 
+## QQ 官方机器人协议
+
+- QQ 官方协议以 [QQ 机器人官方文档](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/getting-started.html) 为准。排查时先沿官方导航定位对应事件或接口。文档工具无法读取时，可直接请求官网原页面核对字段。
+- 群角色以 [群 @ 机器人消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_at_message_create.html) 和 [群消息全量模式](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_message_create.html) 中发送者的 `author.member_role` 为准。附件 URL 和引用字段也以这两页为准。
+- QQ HTTP 传输、令牌、官方端点目录和 Gateway 协议 DTO 收敛在 `nnm-qq-sdk`，并由 [QQ 官方机器人 SDK 说明](nnm-qq-sdk/README.md)记录。群成员事件按官方 `GROUP_MEMBER_ADD`、`GROUP_MEMBER_REMOVE` 处理。
+
 ## 前后端权限约定
 
 - 角色编码使用 `R_` 前缀，例如 `R_SUPER`、`R_ADMIN`、`R_USER`。
@@ -163,8 +170,8 @@
 - 机器人能力角色使用 `bot_robot_role`、`bot_command_robot_role`、
   `bot_robot_role_instance`，只表达“命令由哪些机器人实例处理”，不得复用
   `sys_role` 或把机器人实例绑定到后台用户角色。
-- 群组发现只通过管理端按钮主动查询；发现结果不自动写入 `bot_scope`，只有用户点击添加
-  后才创建作用域。OneBot 可同步平台返回的群成员角色，未知平台用户不得自动创建系统用户。
+- 逻辑 QQ 群组在管理端直接新建。QQ 官方机器人先授权绑定，再通过群消息登记同一 AppID 的 OpenID。解绑后清理该渠道身份。
+- OneBot 进群事件启用成员，离群事件与完整名单确认缺席时停用成员，保留关联身份、积分和订阅。定时名单同步保留仍在群的已有成员的停用设置；QQ 官方 SDK 保留进退群事件解析，应用不以这些事件写入成员状态。未知平台用户不得自动创建系统用户。
 
 ## 验证
 

@@ -1,7 +1,5 @@
 package com.nnm.bot.core.group.service.impl;
 
-import cn.hutool.core.text.CharSequenceUtil;
-
 import com.nnm.bot.core.group.constant.BotGroupErrorCode;
 import com.nnm.bot.core.group.constant.GroupPointConstants.PointErrorCode;
 import com.nnm.bot.common.error.SystemException;
@@ -15,11 +13,11 @@ import com.nnm.bot.core.group.pojo.dto.GroupCommandOutcomeDTO;
 import com.nnm.bot.core.group.domain.BotGroup;
 import com.nnm.bot.core.group.domain.BotGroupMember;
 import com.nnm.bot.core.group.repository.BotGroupMemberRepository;
-import com.nnm.bot.core.group.context.BotGroupCommandContext;
+import com.nnm.bot.core.group.service.BotGroupCommandContext;
 import com.nnm.bot.core.group.service.BotGroupCommandContextResolver;
 import com.nnm.bot.core.group.service.GroupCommandService;
 import com.nnm.bot.core.group.service.BotGroupMemberIdentityResolver;
-import com.nnm.bot.core.group.adapter.BotGroupMemberIdentityAdapters;
+import com.nnm.bot.core.group.port.BotGroupMemberIdentityAdapters;
 import com.nnm.bot.core.group.service.BotGroupMemberMergeService;
 import com.nnm.bot.core.group.service.PointAccountService;
 import com.nnm.bot.core.group.pojo.dto.PointBalanceDTO;
@@ -30,7 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 
 /**
- * 群组系统命令服务。平台身份是积分和幂等判断的依据，QQ 号绑定只是成员资料。
+ * 群组系统命令服务。按已登记的身份结算积分并维护 QQ 官方成员绑定。
  */
 @Service
 public class GroupCommandServiceImpl implements GroupCommandService {
@@ -55,10 +53,7 @@ public class GroupCommandServiceImpl implements GroupCommandService {
         if (ObjUtil.isNull(groupContext)) {
             return GroupCommandOutcomeDTO.rejected("签到只能在已配置的群组中使用");
         }
-        BotGroupMember member = resolveWritableMember(groupContext, context);
-        if (ObjUtil.isNull(member)) {
-            return GroupCommandOutcomeDTO.rejected("当前用户还未加入该逻辑群组");
-        }
+        BotGroupMember member = memberIdentityResolver.requireMember(groupContext.group().getId(), context);
 
         PointBalanceDTO balance = pointAccountService.balance(groupContext.group().getId(), member.getId())
             .orElseThrow(() -> new SystemException(PointErrorCode.LEDGER_INCONSISTENT, "成员存在但积分账户不存在"));
@@ -72,104 +67,64 @@ public class GroupCommandServiceImpl implements GroupCommandService {
         if (ObjUtil.isNull(groupContext)) {
             return GroupCommandOutcomeDTO.rejected("积分查询只能在已配置的群组中使用");
         }
-        BotGroupMember member = resolveExistingMember(groupContext, context);
-        if (ObjUtil.isNull(member)) {
-            return GroupCommandOutcomeDTO.rejected("当前用户还未加入该逻辑群组");
-        }
+        BotGroupMember member = memberIdentityResolver.requireMember(groupContext.group().getId(), context);
         PointBalanceDTO balance = pointAccountService.balance(groupContext.group().getId(), member.getId())
             .orElseThrow(() -> new SystemException(PointErrorCode.LEDGER_INCONSISTENT, "成员存在但积分账户不存在"));
         return GroupCommandOutcomeDTO.withBalance("当前积分：" + balance.points(), balance);
     }
 
-    private BotGroupMember resolveWritableMember(BotGroupCommandContext groupContext, BotMessageContext context) {
-        return memberIdentityResolver.findOrCreateForWrite(groupContext.group().getId(), context)
-            .filter(BotGroupMember::isEnabled).orElse(null);
-    }
-
-    private BotGroupMember resolveExistingMember(BotGroupCommandContext groupContext, BotMessageContext context) {
-        return memberIdentityResolver.findByContext(groupContext.group().getId(), context)
-            .filter(BotGroupMember::isEnabled).orElse(null);
-    }
-
     @Override
     @Transactional
     public GroupCommandOutcomeDTO bindQq(BotMessageContext context, String qqUserId) {
-        if (!context.isGroupMessage()) {
-            return GroupCommandOutcomeDTO.rejected("绑定命令只能在群聊中使用");
+        if (!context.isGroupMessage() || context.platform() != BotPlatform.QQ_OFFICIAL) {
+            return GroupCommandOutcomeDTO.rejected("请在 QQ 官方机器人所在的群聊使用绑定命令");
         }
-        if (CharSequenceUtil.isBlank(qqUserId) || !CharSequenceUtil.trim(qqUserId).matches("\\d{5,20}")) {
-            return GroupCommandOutcomeDTO.rejected("QQ号格式不正确，请使用“绑定 QQ号”");
-        }
-        qqUserId = CharSequenceUtil.trim(qqUserId);
-        if (context.platform() == BotPlatform.ONEBOT && !qqUserId.equals(context.senderId())) {
-            return GroupCommandOutcomeDTO.rejected("OneBot 只能绑定当前消息发送人的 QQ 号");
+        if (qqUserId == null || !qqUserId.matches("[0-9]{5,20}")) {
+            throw new BusinessException(BotGroupErrorCode.BINDING_QQ_INVALID);
         }
         BotGroupCommandContext groupContext = resolveGroup(context);
-        if (ObjUtil.isNull(groupContext)) {
+        if (groupContext == null) {
             return GroupCommandOutcomeDTO.rejected("当前群聊尚未绑定逻辑群组");
         }
-
-        BotGroupMember member;
-        if (context.platform() == BotPlatform.ONEBOT) {
-            member = memberRepository.findByGroupIdAndQqId(groupContext.group().getId(), qqUserId)
-                .orElseGet(() -> newMember(groupContext.group(), context));
-            if (!member.isEnabled()) {
-                return GroupCommandOutcomeDTO.rejected("当前群组成员身份已停用，请联系管理员");
+        long groupId = groupContext.group().getId();
+        // 同一行锁串行化解绑与成员登记，防止旧消息恢复已清理的 AppID 身份。
+        BotGroup lockedGroup = memberIdentityResolver.lockForIdentityWrite(groupId);
+        if (!lockedGroup.isEnabled() || !ObjUtil.equal(lockedGroup.getQqOfficialGroupOpenid(), context.conversationId())
+            || !ObjUtil.equal(lockedGroup.getQqOfficialBotInstanceId(), groupContext.binding().getBotInstanceId())) {
+            return GroupCommandOutcomeDTO.rejected("当前群聊尚未绑定逻辑群组");
+        }
+        BotGroupMember byOpenid =
+            memberRepository.findByGroupIdAndMemberOpenid(groupId, context.senderId()).orElse(null);
+        if (byOpenid != null && !byOpenid.isEnabled()) {
+            throw new BusinessException(BotGroupErrorCode.MEMBER_DISABLED);
+        }
+        if (byOpenid != null && byOpenid.hasQqBinding()) {
+            if (qqUserId.equals(byOpenid.getQqId())) {
+                return GroupCommandOutcomeDTO.accepted("当前 QQ 号已绑定");
             }
-            identityAdapters.assign(BotPlatform.ONEBOT, member, qqUserId);
-            member.setQqIdVerified(true);
-            member.setQqBoundAt(LocalDateTime.now());
-            memberRepository.save(member);
-            return GroupCommandOutcomeDTO.accepted("绑定成功，QQ 身份已记录；需要跨渠道关联时请通过官方机器人发送绑定命令");
-        }
-
-        BotGroupMember byQqId =
-            memberRepository.findByGroupIdAndQqId(groupContext.group().getId(), qqUserId).orElse(null);
-        BotGroupMember byOpenId = memberRepository
-            .findByGroupIdAndMemberOpenid(groupContext.group().getId(), context.senderId()).orElse(null);
-        if (byQqId != null && byOpenId != null && !byQqId.getId().equals(byOpenId.getId())) {
-            ensureMergeCompatible(byQqId, byOpenId, qqUserId, context.senderId());
-            if (memberMergeService == null) {
-                throw new SystemException(BotGroupErrorCode.MEMBER_MERGE_UNAVAILABLE, "成员合并服务未装配");
-            }
-            member = memberMergeService.merge(groupContext.group().getId(), byQqId, byOpenId);
-        } else if (byQqId != null) {
-            member = byQqId;
-        } else if (byOpenId != null) {
-            member = byOpenId;
-        } else {
-            member = newMember(groupContext.group(), context);
-        }
-        if (!member.isEnabled()) {
-            return GroupCommandOutcomeDTO.rejected("当前群组成员身份已停用，请联系管理员");
-        }
-        if (CharSequenceUtil.isNotBlank(member.getQqId()) && !qqUserId.equals(member.getQqId())) {
-            return GroupCommandOutcomeDTO.rejected("当前平台身份已经绑定其他 QQ 号，不能直接覆盖");
-        }
-        if (CharSequenceUtil.isNotBlank(member.getMemberOpenid())
-            && !context.senderId().equals(member.getMemberOpenid())) {
-            return GroupCommandOutcomeDTO.rejected("该 QQ 号已经绑定其他 QQ 官方成员身份");
-        }
-        member.setQqId(qqUserId);
-        member.setQqBoundAt(member.getQqBoundAt() == null ? LocalDateTime.now() : member.getQqBoundAt());
-        identityAdapters.assign(BotPlatform.QQ_OFFICIAL, member, context.senderId());
-        // 官方自报 QQ 不改变既有可信核验状态，也不伪造新的核验标记。
-        memberRepository.save(member);
-        return GroupCommandOutcomeDTO.accepted("绑定成功，QQ 官方身份已关联 QQ：" + qqUserId);
-    }
-
-    private void ensureMergeCompatible(BotGroupMember byQqId, BotGroupMember byOpenId, String qqUserId,
-        String memberOpenid) {
-        if (CharSequenceUtil.isNotBlank(byQqId.getMemberOpenid()) && !memberOpenid.equals(byQqId.getMemberOpenid())) {
-            throw new BusinessException(BotGroupErrorCode.QQ_ID_ALREADY_BOUND);
-        }
-        if (CharSequenceUtil.isNotBlank(byOpenId.getQqId()) && !qqUserId.equals(byOpenId.getQqId())) {
             throw new BusinessException(BotGroupErrorCode.PLATFORM_ID_ALREADY_BOUND);
         }
-        if (CharSequenceUtil.isNotBlank(byQqId.getKookId()) && CharSequenceUtil.isNotBlank(byOpenId.getKookId())
-            && !byQqId.getKookId().equals(byOpenId.getKookId())) {
-            throw new BusinessException(BotGroupErrorCode.MEMBER_IDENTITY_CONFLICT);
+        BotGroupMember byQq = memberRepository.findByGroupIdAndQqId(groupId, qqUserId).orElse(null);
+        if (byQq != null && !byQq.isEnabled()) {
+            throw new BusinessException(BotGroupErrorCode.MEMBER_DISABLED);
         }
+        if (byQq != null && byQq.getMemberOpenid() != null && !context.senderId().equals(byQq.getMemberOpenid())) {
+            throw new BusinessException(BotGroupErrorCode.QQ_ID_ALREADY_BOUND);
+        }
+
+        // 关联到已有 QQ 记录时沿用积分和订阅；两边已经建档时在同一事务合并。
+        BotGroupMember member = byQq == null ? byOpenid : byQq;
+        if (byQq != null && byOpenid != null && !byQq.getId().equals(byOpenid.getId())) {
+            member = memberMergeService.merge(groupId, byQq, byOpenid);
+        }
+        if (member == null) {
+            member = newMember(groupContext.group(), context);
+        }
+        member.setQqId(qqUserId);
+        member.setMemberOpenid(context.senderId());
+        member.setQqBoundAt(LocalDateTime.now());
+        memberRepository.save(member);
+        return GroupCommandOutcomeDTO.accepted("QQ 号已绑定");
     }
 
     private BotGroupCommandContext resolveGroup(BotMessageContext context) {
@@ -180,9 +135,6 @@ public class GroupCommandServiceImpl implements GroupCommandService {
         BotGroupMember member = new BotGroupMember();
         member.setGroupId(group.getId());
         identityAdapters.assign(context.platform(), member, context.senderId());
-        member.setDisplayName(null);
-        member.setMemberRole("MEMBER");
-        member.setEnabled(true);
         return member;
     }
 }

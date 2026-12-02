@@ -11,6 +11,7 @@ import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.persistent.official.service.reference.WarframeTranslationService;
 import jakarta.annotation.Resource;
 import java.util.List;
+import com.nnm.bot.warframe.persistent.official.pojo.vo.reference.WarframeTranslationCommandVO;
 
 /** 查询游戏文本翻译。 */
 @BotPluginCommand(code = WarframeCommandCodes.TRANSLATION, matchType = MatchType.PREFIX)
@@ -39,7 +40,7 @@ public final class TranslationPlugin extends BotPlugin<Void, String> {
      */
     @Override
     public CommandResult handle(CommandInvocation invocation, Void prepared, String parsed) {
-        var display = catalog.translations(parsed);
+        WarframeTranslationCommandVO display = catalog.translations(parsed);
         return CommandResult.html("翻译查询", display);
     }
 }

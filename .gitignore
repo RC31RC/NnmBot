@@ -35,7 +35,8 @@ src/main/resources/application-local.yaml
 # Local docs and scratch workspace
 /docs/
 /tmp/
-/scripts/
+/scripts/*
+!/scripts/riven-analysis.py
 
 # Test classes stay local; src/test/resources fixtures remain versioned.
 **/src/test/java/

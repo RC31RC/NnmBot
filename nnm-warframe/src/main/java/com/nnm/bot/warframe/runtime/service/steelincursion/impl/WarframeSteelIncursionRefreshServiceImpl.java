@@ -11,6 +11,8 @@ import java.time.Instant;
 import java.util.concurrent.locks.ReentrantLock;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import com.nnm.bot.warframe.runtime.pojo.dto.steelincursion.SteelIncursionEntryDTO;
+import java.util.List;
 
 /** 按成功刷新周期管理钢铁侵袭快照；失败后由定时任务按重试间隔再次触发。 */
 @Slf4j
@@ -39,10 +41,10 @@ public class WarframeSteelIncursionRefreshServiceImpl implements WarframeSteelIn
             if (fetchedAt != null && now.isBefore(fetchedAt.plus(properties.getRefreshInterval())))
                 return;
             try {
-                var entries = parser.parse(client.fetch());
+                List<SteelIncursionEntryDTO> entries = parser.parse(client.fetch());
                 snapshots.replace(entries, warframeClock.instant());
             } catch (RuntimeException exception) {
-                log.warn("钢铁侵袭排期刷新失败，保留最近一次有效内存快照 source={} retryAfter={}", properties.getUrl(),
+                log.warn("钢铁侵袭排期刷新失败，保留最近一次有效内存快照 source={} retryAfter={}", properties.requestUrl(),
                     properties.getRetryInterval(), exception);
             }
         } finally {

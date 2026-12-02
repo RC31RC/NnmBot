@@ -7,6 +7,7 @@ import com.nnm.bot.admin.pojo.dto.auth.LoginDTO;
 import cn.hutool.core.util.ObjUtil;
 
 import cn.dev33.satoken.SaManager;
+import cn.dev33.satoken.dao.SaTokenDao;
 import cn.dev33.satoken.stp.StpUtil;
 import com.nnm.bot.admin.pojo.entity.system.SysUser;
 import com.nnm.bot.admin.pojo.dto.auth.LoginTokenDTO;
@@ -26,8 +27,10 @@ import java.util.List;
 @Service
 public class AuthServiceImpl implements AuthService {
 
+    /** 读取后台账号状态、登录凭据与有效权限。 */
     @Resource
     private SysUserRepository userRepository;
+    /** 校验登录输入与数据库里的 BCrypt 密码摘要。 */
     @Resource
     private PasswordEncoder passwordEncoder;
 
@@ -53,11 +56,11 @@ public class AuthServiceImpl implements AuthService {
             throw new BusinessException(AdminAuthErrorCode.TOKEN_INVALID);
         }
         long userId = parseLoginId(loginId);
-        SysUser user = userRepository.findWithAuthoritiesById(userId).filter(SysUser::isEnabled)
+        userRepository.findById(userId).filter(SysUser::isEnabled)
             .orElseThrow(() -> new BusinessException(AdminAuthErrorCode.ACCOUNT_UNAVAILABLE));
 
         StpUtil.renewTimeout(token, SaManager.getConfig().getTimeout());
-        return new LoginTokenDTO(token);
+        return tokenView(token);
     }
 
     @Override
@@ -78,14 +81,21 @@ public class AuthServiceImpl implements AuthService {
             .map(permission -> permission.getCode()).distinct().sorted(Comparator.naturalOrder()).toList();
 
         return new UserInfoDTO(buttons, roles, user.getId(),
-            ObjUtil.isNull(user.getNickname()) ? user.getUsername() : user.getNickname(),
-            ObjUtil.isNull(user.getEmail()) ? "" : user.getEmail(), user.getAvatar());
+            ObjUtil.defaultIfNull(user.getNickname(), user.getUsername()),
+            CharSequenceUtil.emptyIfNull(user.getEmail()), user.getAvatar());
     }
 
     private LoginTokenDTO login(long userId) {
         StpUtil.login(userId);
-        String accessToken = StpUtil.getTokenValue();
-        return new LoginTokenDTO(accessToken);
+        return tokenView(StpUtil.getTokenValue());
+    }
+
+    private LoginTokenDTO tokenView(String token) {
+        long remaining = StpUtil.getStpLogic().getTokenTimeout(token);
+        if (remaining == SaTokenDao.NOT_VALUE_EXPIRE) {
+            throw new BusinessException(AdminAuthErrorCode.TOKEN_INVALID);
+        }
+        return new LoginTokenDTO(token, remaining);
     }
 
     private long parseLoginId(Object loginId) {

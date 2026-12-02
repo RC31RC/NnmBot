@@ -23,7 +23,7 @@ import com.nnm.bot.core.channel.notification.store.NotificationCancellationStore
 import com.nnm.bot.core.channel.notification.store.NotificationResourceStorage;
 import com.nnm.bot.core.config.BotNotificationProperties;
 import com.nnm.bot.core.plugin.constant.CommandDeliveryConstants.DeliveryStatus;
-import com.nnm.bot.core.task.coordination.AdminTaskCoordination;
+import com.nnm.bot.core.task.service.AdminTaskCoordination;
 import jakarta.annotation.Resource;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;

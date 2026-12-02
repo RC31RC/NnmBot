@@ -1,9 +1,8 @@
 package com.nnm.bot.core.qqofficial.message.context;
 
-import com.nnm.bot.core.channel.constant.BotChannelCapability;
-import com.nnm.bot.core.qqofficial.constant.QqOfficialChatType;
-import com.nnm.bot.core.channel.constant.BotPlatform;
-import com.nnm.bot.core.messaging.exception.BotChannelCapabilityException;
+import com.nnm.bot.qqsdk.constant.QqOfficialChatType;
+import com.nnm.bot.qqsdk.constant.QqOfficialGatewayEventType;
+import com.nnm.bot.core.messaging.model.BotInboundSource;
 import java.time.Instant;
 
 /**
@@ -18,49 +17,18 @@ import java.time.Instant;
  * @param messageCreatedAt 平台消息创建时间；主动发送或协议未提供时为空
  */
 public record QqOfficialMessageSource(String eventType, QqOfficialChatType chatType, String targetId, String messageId,
-    String appId, String rawEvent, Instant messageCreatedAt) {
+    String appId, String rawEvent, Instant messageCreatedAt) implements BotInboundSource {
 
-    public String messagePath() {
-        return switch (chatType) {
-            case C2C -> "/v2/users/" + targetId + "/messages";
-            case GROUP -> "/v2/groups/" + targetId + "/messages";
-            case CHANNEL -> "/channels/" + targetId + "/messages";
-            case DIRECT -> "/dms/" + targetId + "/messages";
-        };
-    }
-
-    public String mediaPath() {
-        return switch (chatType) {
-            case C2C -> "/v2/users/" + targetId + "/files";
-            case GROUP -> "/v2/groups/" + targetId + "/files";
-            case CHANNEL, DIRECT -> throw new BotChannelCapabilityException(BotPlatform.QQ_OFFICIAL,
-                BotChannelCapability.FILE_MESSAGE, "会话类型 " + chatType);
-        };
-    }
-
-    public String mediaPreparePath() {
-        return switch (chatType) {
-            case C2C -> "/v2/users/" + targetId + "/upload_prepare";
-            case GROUP -> "/v2/groups/" + targetId + "/upload_prepare";
-            case CHANNEL, DIRECT -> throw new BotChannelCapabilityException(BotPlatform.QQ_OFFICIAL,
-                BotChannelCapability.FILE_MESSAGE, "会话类型 " + chatType);
-        };
-    }
-
-    public String mediaPartFinishPath() {
-        return switch (chatType) {
-            case C2C -> "/v2/users/" + targetId + "/upload_part_finish";
-            case GROUP -> "/v2/groups/" + targetId + "/upload_part_finish";
-            case CHANNEL, DIRECT -> throw new BotChannelCapabilityException(BotPlatform.QQ_OFFICIAL,
-                BotChannelCapability.FILE_MESSAGE, "会话类型 " + chatType);
-        };
+    @Override
+    public boolean channelOnly() {
+        return QqOfficialGatewayEventType.INTERACTION_CREATE.name().equals(eventType);
     }
 
     public boolean supportsMedia() {
-        return chatType == QqOfficialChatType.C2C || chatType == QqOfficialChatType.GROUP;
+        return chatType.supportsMedia();
     }
 
     public boolean requiresMessageType() {
-        return chatType == QqOfficialChatType.C2C || chatType == QqOfficialChatType.GROUP;
+        return chatType.supportsMedia();
     }
 }

@@ -37,6 +37,14 @@ public class ReplyPlanner {
     @Resource
     private ReplyProperties limits;
 
+    /**
+     * 为命令回复编排一条平台消息，发送额度由路由实际认领时校验。
+     *
+     * @param context 候选会话。
+     * @param configuration 当前命令的呈现配置。
+     * @param result 已完成渲染的命令结果。
+     * @return 可用的单条回复方案，当前会话无法承载时为空。
+     */
     public Optional<List<ResponsePlan>> plan(BotMessageContext context, CommandExecutionConfigurationDTO configuration,
         CommandResult result) {
         ReplyTarget target = target(context, configuration.mentionInvoker());
@@ -50,8 +58,16 @@ public class ReplyPlanner {
         if (blocks.stream().anyMatch(ReplyBlock.HtmlData.class::isInstance))
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID,
                 "HTML data must be rendered before reply planning");
+        if (limits.getMaxLogicalMessages() < 1 || blocks.size() > limits.getMaxBlocks())
+            throw new IllegalArgumentException("Reply message/block limit exceeded");
+        if (limits.getMaxPlatformMessages() < 1)
+            return Optional.empty();
         ReplyMessage reply = new ReplyMessage(blocks, List.of(), CompositionPolicy.REQUIRE_SINGLE);
-        return plan(target, presentation, List.of(reply));
+        return candidates(target, presentation, reply, 0).stream().findFirst().map(candidate -> {
+            List<ResponsePlan> plans = List.of(candidate.plan());
+            validateText(plans);
+            return plans;
+        });
     }
 
     public Optional<List<ResponsePlan>> plan(ReplyTarget target, PresentationPolicy presentation,
@@ -181,67 +197,6 @@ public class ReplyPlanner {
         if (compiled.size() > limits.getMaxPlatformMessages())
             throw new IllegalArgumentException("Platform message limit exceeded");
         return List.copyOf(compiled);
-    }
-
-    public int platformMessageCount(BotMessageContext context, List<ResponsePlan> plans) {
-        return platformMessageCount(target(context, false), plans);
-    }
-
-    public int platformMessageCount(ReplyTarget target, List<ResponsePlan> plans) {
-        return plans.stream().mapToInt(plan -> partition(target, plan).size()).sum();
-    }
-
-    public Optional<ResponsePlan> explicitTextFallback(BotMessageContext context, ResponsePlan rejected,
-        PresentationPolicy presentation) {
-        if (rejected.plainMarkdown() || presentation.interaction() == InteractionPolicy.DISABLED) {
-            return Optional.empty();
-        }
-        boolean hasMarkdown = false;
-        List<ReplyBlock> blocks = new ArrayList<>();
-        for (ReplyBlock block : rejected.blocks()) {
-            if (block instanceof ReplyBlock.Text) {
-                appendText(blocks, ((ReplyBlock.Text)block).content());
-            } else if (block instanceof Markdown markdown) {
-                hasMarkdown = true;
-                appendText(blocks, markdown.plainTextContent());
-                markdown.message().buttons()
-                    .forEach(button -> appendText(blocks, button.label() + "：" + button.value()));
-            } else {
-                return Optional.empty();
-            }
-        }
-        if (!hasMarkdown)
-            return Optional.empty();
-
-        List<PlannedReplyAction> actions = new ArrayList<>();
-        for (PlannedReplyAction action : rejected.actions()) {
-            if (action.presentation() == Presentation.NATIVE) {
-                actions.add(new PlannedReplyAction(action.action(), Presentation.TEXT_FALLBACK));
-                appendText(blocks, action.action().label() + "：" + action.action().value());
-            } else {
-                actions.add(action);
-            }
-        }
-        ReplyTarget target = target(context, false);
-        if (!target.supports(BotChannelCapability.TEXT_MESSAGE) || !target.canReserve(1)) {
-            return Optional.empty();
-        }
-        ResponsePlan fallback = new ResponsePlan(rejected.logicalMessage(), rejected.part(), blocks, actions,
-            rejected.mentionUserId(), rejected.composition(), true);
-        try {
-            validateText(List.of(fallback));
-        } catch (IllegalArgumentException overLimit) {
-            return Optional.empty();
-        }
-        return Optional.of(fallback);
-    }
-
-    private void appendText(List<ReplyBlock> blocks, String value) {
-        if (!blocks.isEmpty() && blocks.getLast() instanceof Text previous) {
-            blocks.set(blocks.size() - 1, new ReplyBlock.Text(previous.content() + "\n" + value));
-        } else {
-            blocks.add(new ReplyBlock.Text(value));
-        }
     }
 
     private boolean single(ReplyTarget target, ResponsePlan plan) {

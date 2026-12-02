@@ -19,16 +19,20 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
+import com.nnm.bot.warframe.runtime.cache.steelincursion.WarframeSteelIncursionSnapshotStore.Snapshot;
 
 /** 只查询本实例已采集的钢铁侵袭快照。 */
 @Service
 public class WarframeSteelIncursionServiceImpl implements WarframeSteelIncursionService {
     private static final int DEFAULT_PAGE_SIZE = 20;
     private static final int MAX_PAGE_SIZE = 100;
+    /** 当前进程保存的钢铁侵袭排期。 */
     @Resource
     private WarframeSteelIncursionSnapshotStore snapshots;
+    /** 来源刷新和展示窗口配置。 */
     @Resource
     private WarframeSteelIncursionProperties properties;
+    /** 用于统一计算上海以外的绝对时间。 */
     @Resource
     private Clock warframeClock;
 
@@ -42,7 +46,7 @@ public class WarframeSteelIncursionServiceImpl implements WarframeSteelIncursion
         BusinessAssert.isTrue(query.from() == null || query.until() == null || query.from().isBefore(query.until()),
             WarframeRuntimeDataErrorCode.TIME_RANGE_INVALID);
         String keyword = CharSequenceUtil.trimToEmpty(query.keyword());
-        var snapshot = snapshots.current();
+        Snapshot snapshot = snapshots.current();
         Instant now = warframeClock.instant();
         Instant defaultFrom = now.truncatedTo(ChronoUnit.DAYS);
         List<SteelIncursionEntryDTO> matches = snapshot.entries().stream()
@@ -61,9 +65,9 @@ public class WarframeSteelIncursionServiceImpl implements WarframeSteelIncursion
         Instant rangeFrom = CollUtil.isEmpty(snapshot.entries()) ? null : snapshot.entries().getFirst().activation();
         Instant rangeUntil = CollUtil.isEmpty(snapshot.entries()) ? null : snapshot.entries().getLast().expiry();
         String notice = "browse.wf 每日钢铁侵袭节点；排期快照每 10 天刷新，任务按每日轮换展示";
-        return new WarframeSteelIncursionManagementVO(fetchedAt != null, stale, properties.getUrl().toString(),
-            fetchedAt, rangeFrom, rangeUntil, PageResult.of(
-                matches.subList(start, Math.min(start + size, matches.size())), current, size, matches.size()),
+        return new WarframeSteelIncursionManagementVO(
+            fetchedAt != null, stale, properties.requestUrl().toString(), fetchedAt, rangeFrom, rangeUntil, PageResult
+                .of(matches.subList(start, Math.min(start + size, matches.size())), current, size, matches.size()),
             notice);
     }
 }

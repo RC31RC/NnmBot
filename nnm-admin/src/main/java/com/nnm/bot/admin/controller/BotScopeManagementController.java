@@ -3,7 +3,7 @@ package com.nnm.bot.admin.controller;
 import com.nnm.bot.admin.pojo.vo.bot.scope.BotScopeVO;
 import com.nnm.bot.admin.pojo.vo.bot.scope.BotScopeMemberVO;
 import com.nnm.bot.admin.pojo.vo.bot.scope.BotScopeDiscoveryVO;
-import com.nnm.bot.admin.controller.assembler.bot.scope.AdminBotScopeViewAssembler;
+import com.nnm.bot.admin.controller.assembler.bot.AdminBotScopeViewAssembler;
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import com.nnm.bot.admin.pojo.dto.bot.scope.BotScopeDTO;
 import com.nnm.bot.admin.pojo.dto.bot.scope.BotScopeMemberDTO;

@@ -25,6 +25,7 @@ import com.nnm.bot.admin.repository.bot.role.BotRobotRoleInstanceRepository;
 import com.nnm.bot.admin.repository.bot.role.BotRobotRoleRepository;
 import com.nnm.bot.admin.service.bot.role.BotRobotRoleManagementService;
 import com.nnm.bot.core.plugin.registry.CommandRegistry;
+import com.nnm.bot.core.plugin.registry.CommandRegistryInvalidator;
 import com.nnm.bot.core.plugin.api.CommandDescriptor;
 import com.nnm.bot.core.plugin.constant.SystemCommandCodes;
 import io.github.rdt.lock.LockKey;
@@ -60,12 +61,14 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
     @Resource
     private CommandRegistry commandRegistry;
     @Resource
+    private CommandRegistryInvalidator commandInvalidator;
+    @Resource
     private DistributedLockManager lockManager;
 
     @Override
     public List<BotRobotRoleDTO> list() {
         List<BotRobotRole> roles =
-            roleRepository.findAll().stream().sorted(Comparator.comparing(BotRobotRole::getCode)).toList();
+            roleRepository.findAll().stream().sorted(Comparator.comparing(BotRobotRole::getId)).toList();
         if (roles.isEmpty())
             return List.of();
         List<Long> roleIds = roles.stream().map(BotRobotRole::getId).toList();
@@ -91,15 +94,12 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
     @Override
     @Transactional
     public long create(BotRobotRoleSaveDTO request) {
-        String code = normalize(request.code());
-        if (roleRepository.findByCodeIgnoreCase(code).isPresent()) {
-            throw new BusinessException(BotManagementErrorCode.ROBOT_ROLE_CODE_CONFLICT);
-        }
         BotRobotRole role = new BotRobotRole();
-        apply(role, request, code);
+        apply(role, request);
         role = roleRepository.save(role);
         saveInstanceBindings(role, request.botInstanceIds());
         saveCommandBindings(role, request.commandCodes());
+        commandInvalidator.invalidateAfterCommit();
         return role.getId();
     }
 
@@ -107,16 +107,12 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
     @Transactional
     public void update(long id, BotRobotRoleSaveDTO request) {
         BotRobotRole role = role(id);
-        String code = normalize(request.code());
-        roleRepository.findByCodeIgnoreCase(code).filter(existing -> !existing.getId().equals(id))
-            .ifPresent(existing -> {
-                throw new BusinessException(BotManagementErrorCode.ROBOT_ROLE_CODE_CONFLICT);
-            });
-        apply(role, request, code);
+        apply(role, request);
         if (ObjUtil.isNotNull(request.botInstanceIds())) {
             saveInstanceBindings(role, request.botInstanceIds());
         }
         saveCommandBindings(role, request.commandCodes());
+        commandInvalidator.invalidateAfterCommit();
     }
 
     @Override
@@ -155,6 +151,8 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
         if (CollUtil.isNotEmpty(missingBindings)) {
             instanceBindingRepository.saveAll(missingBindings);
         }
+        if (CollUtil.isNotEmpty(obsoleteBindings) || CollUtil.isNotEmpty(missingBindings))
+            commandInvalidator.invalidateAfterCommit();
     }
 
     @Override
@@ -168,6 +166,7 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
         commandBindingRepository.deleteAllByRobotRoleId(id);
         commandBindingRepository.flush();
         roleRepository.delete(role);
+        commandInvalidator.invalidateAfterCommit();
     }
 
     private void saveInstanceBindings(BotRobotRole role, List<Long> botInstanceIds) {
@@ -203,8 +202,7 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
     private BotRobotRoleDTO toItem(BotRobotRole role, List<BotRobotRoleInstance> instanceBindings,
         List<BotCommandRobotRole> commandBindings, Map<Long, BotChannelInstance> instances,
         Map<Long, BotCommand> commands) {
-        return new BotRobotRoleDTO(role.getId(), role.getCode(), role.getName(), role.getDescription(),
-            role.isEnabled(),
+        return new BotRobotRoleDTO(role.getId(), role.getName(), role.getDescription(), role.isEnabled(),
             instanceBindings.stream().map(binding -> instances.get(binding.getBotInstanceId()))
                 .filter(ObjUtil::isNotNull).sorted(Comparator.comparing(BotChannelInstance::getId))
                 .map(instance -> new BotRobotRoleDTO.ListItemBindingDTO(instance.getId(), instance.getInstanceId(),
@@ -223,15 +221,14 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.ROBOT_ROLE_NOT_FOUND));
     }
 
-    private void apply(BotRobotRole role, BotRobotRoleSaveDTO request, String code) {
-        role.setCode(code);
+    private void apply(BotRobotRole role, BotRobotRoleSaveDTO request) {
         role.setName(CharSequenceUtil.trim(request.name()));
         role.setDescription(trimToNull(request.description()));
         role.setEnabled(BooleanUtil.isTrue(request.enabled()));
     }
 
     private void saveCommandBindings(BotRobotRole role, List<String> commandCodes) {
-        Set<String> codeSet = new HashSet<>(SystemCommandCodes.ALL);
+        Set<String> codeSet = new HashSet<>(SystemCommandCodes.CAPABILITY_EXEMPT);
         if (!CollUtil.isEmpty(commandCodes)) {
             commandCodes.stream().filter(CharSequenceUtil::isNotBlank)
                 .map(code -> CharSequenceUtil.trim(code).toLowerCase(Locale.ROOT)).forEach(codeSet::add);
@@ -274,13 +271,8 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
         command.setGameCode("system");
         command.setDescription(descriptor.description());
         command.setEnabled(true);
-        command.setShowInHelp(true);
         command.setCooldownSeconds(0);
         return commandRepository.save(command);
-    }
-
-    private String normalize(String value) {
-        return CharSequenceUtil.trim(value).toLowerCase(Locale.ROOT);
     }
 
     private String trimToNull(String value) {

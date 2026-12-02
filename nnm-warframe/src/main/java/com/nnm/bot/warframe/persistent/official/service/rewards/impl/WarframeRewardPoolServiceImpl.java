@@ -16,6 +16,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import org.springframework.stereotype.Service;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialRewardPoolDTO.StagesDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialRewardPoolDTO.StagesItemReferencesDTO;
 
 @Service
 public class WarframeRewardPoolServiceImpl implements WarframeRewardPoolService {
@@ -33,11 +37,12 @@ public class WarframeRewardPoolServiceImpl implements WarframeRewardPoolService 
     public List<EntryVO> find(String keyword, Integer stage) {
         List<EntryVO> result = new ArrayList<>();
         String query = keyword == null ? "" : CharSequenceUtil.trim(keyword).toLowerCase(Locale.ROOT);
-        var keys = catalog.nameIndex(WarframeOfficialDataDomain.REWARD_POOL).items().values().stream()
+        List<String> keys = catalog.nameIndex(WarframeOfficialDataDomain.REWARD_POOL).items().values().stream()
             .filter(row -> (row.bkey() + " " + row.officialName() + " " + row.localizedName()).toLowerCase(Locale.ROOT)
                 .contains(query))
             .map(row -> row.bkey()).toList();
-        for (var root : catalog.records(WarframeOfficialDataDomain.REWARD_POOL, keys).values()) {
+        for (WarframeOfficialRecordReadDTO root : catalog.records(WarframeOfficialDataDomain.REWARD_POOL, keys)
+            .values()) {
             collect(root.bkey(), name(root), (OfficialRewardPoolDTO)root.data(), stage, result);
         }
         return result;
@@ -68,11 +73,12 @@ public class WarframeRewardPoolServiceImpl implements WarframeRewardPoolService 
      */
     private void collect(String key, String name, OfficialRewardPoolDTO value, Integer filter, List<EntryVO> rows) {
         int stage = 0;
-        for (var members : values(value.getStages())) {
+        for (List<StagesDTO> members : values(value.getStages())) {
             if (filter == null || filter.equals(stage))
-                for (var reward : values(members)) {
-                    var references = values(reward.getItemReferences()).stream().filter(Objects::nonNull).toList();
-                    var reference = references.size() == 1 ? references.getFirst() : null;
+                for (StagesDTO reward : values(members)) {
+                    List<StagesItemReferencesDTO> references =
+                        values(reward.getItemReferences()).stream().filter(Objects::nonNull).toList();
+                    StagesItemReferencesDTO reference = references.size() == 1 ? references.getFirst() : null;
                     String itemName = reference == null ? reward.getType()
                         : first(reference.getNameZh(), reference.getNameEn(), reference.getName(), reward.getType());
                     rows.add(new EntryVO(key, name, stage, first(reward.getType()), itemName,

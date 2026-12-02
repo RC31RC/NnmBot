@@ -4,6 +4,7 @@ import cn.hutool.core.text.CharSequenceUtil;
 
 import com.zaxxer.hikari.HikariPoolMXBean;
 import io.github.rdt.spring.config.RdtProperties;
+import io.github.rdt.spring.config.RdtInstanceProperties;
 import io.github.rdt.spring.runtime.DatabasePressureProbe;
 import com.zaxxer.hikari.HikariDataSource;
 import javax.sql.DataSource;
@@ -31,9 +32,9 @@ public class ClusterConfiguration {
             }).max().orElse(-1);
     }
 
-    public ClusterConfiguration(RdtProperties properties) {
-        if (properties.instanceId() == null || CharSequenceUtil.isBlank(properties.instanceId())) {
-            throw new IllegalArgumentException("rdt.instance-id is required for reliable broadcast recovery");
+    public ClusterConfiguration(RdtProperties properties, RdtInstanceProperties instance) {
+        if (instance.id() == null || CharSequenceUtil.isBlank(instance.id())) {
+            throw new IllegalArgumentException("rdt.instance.id is required for reliable broadcast recovery");
         }
         if (!properties.enabled() || !properties.queue().enabled() || !properties.schedule().enabled()) {
             throw new IllegalArgumentException(

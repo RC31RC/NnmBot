@@ -11,7 +11,6 @@ import cn.hutool.core.collection.CollUtil;
 import com.nnm.bot.admin.pojo.entity.bot.command.BotCommand;
 import com.nnm.bot.admin.pojo.entity.bot.command.BotCommandAlias;
 import com.nnm.bot.admin.pojo.entity.bot.command.BotCommandCost;
-import com.nnm.bot.admin.pojo.entity.bot.command.BotCommandTemplate;
 import com.nnm.bot.admin.pojo.entity.bot.command.BotCommandRobotRole;
 import com.nnm.bot.admin.pojo.entity.bot.role.BotRobotRole;
 import com.nnm.bot.admin.pojo.entity.bot.command.BotCommandRole;
@@ -19,6 +18,7 @@ import com.nnm.bot.admin.pojo.entity.system.SysRole;
 import com.nnm.bot.admin.pojo.dto.bot.command.BotCommandCostDTO;
 import com.nnm.bot.admin.pojo.dto.bot.command.BotCommandCostSaveDTO;
 import com.nnm.bot.admin.pojo.dto.bot.command.BotCommandDTO;
+import com.nnm.bot.admin.pojo.dto.bot.command.BotCommandDTO.SystemRoleDTO;
 import com.nnm.bot.admin.pojo.dto.bot.command.BotCommandRoleDTO;
 import com.nnm.bot.admin.pojo.dto.bot.command.BotCommandRoleSaveDTO;
 import com.nnm.bot.admin.pojo.dto.bot.command.BotCommandSaveDTO;
@@ -29,16 +29,15 @@ import com.nnm.bot.admin.repository.bot.command.BotCommandAliasRepository;
 import com.nnm.bot.admin.repository.bot.command.BotCommandCostRepository;
 import com.nnm.bot.admin.repository.bot.command.BotCommandRepository;
 import com.nnm.bot.admin.repository.bot.command.BotCommandRobotRoleRepository;
-import com.nnm.bot.admin.repository.bot.command.BotCommandTemplateRepository;
 import com.nnm.bot.admin.repository.bot.command.BotCommandRoleRepository;
 import com.nnm.bot.admin.repository.system.SysRoleRepository;
 import com.nnm.bot.admin.service.bot.command.BotCommandManagementService;
-import com.nnm.bot.admin.validation.command.BotCommandPresentationValidator;
 import com.nnm.bot.core.plugin.constant.CommandBoundaryPolicy;
 import com.nnm.bot.core.plugin.api.CommandDescriptor;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandMetadataDTO;
 import com.nnm.bot.core.plugin.registry.CommandRegistry;
+import com.nnm.bot.core.plugin.registry.CommandRegistryInvalidator;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 import com.nnm.bot.admin.repository.bot.role.BotRobotRoleRepository;
 import com.nnm.bot.common.validation.BusinessAssert;
@@ -65,6 +64,8 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
     @Resource
     private CommandRegistry commandRegistry;
     @Resource
+    private CommandRegistryInvalidator commandInvalidator;
+    @Resource
     private BotCommandRepository commandRepository;
     @Resource
     private BotCommandAliasRepository aliasRepository;
@@ -73,15 +74,11 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
     @Resource
     private BotCommandCostRepository costRepository;
     @Resource
-    private BotCommandTemplateRepository templateRepository;
-    @Resource
     private BotRobotRoleRepository roleRepository;
     @Resource
     private BotCommandRoleRepository systemRoleBindingRepository;
     @Resource
     private SysRoleRepository systemRoleRepository;
-    @Resource
-    private BotCommandPresentationValidator presentationValidator;
 
     @Override
     public List<BotCommandDTO> commands() {
@@ -94,9 +91,10 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
                     plugin -> plugin, (left, right) -> left, LinkedHashMap::new));
         Set<String> codes = new LinkedHashSet<>(plugins.keySet());
         codes.addAll(configured.keySet());
-        return codes
-            .stream().map(code -> toItem(plugins.get(code), configured.get(code))).sorted(Comparator
-                .comparing(BotCommandDTO::gameCode).thenComparing(BotCommandDTO::code, String.CASE_INSENSITIVE_ORDER))
+        Map<Long, List<SystemRoleDTO>> systemRolesByCommand = loadSystemRolesByCommand();
+        return codes.stream().map(code -> toItem(plugins.get(code), configured.get(code), systemRolesByCommand))
+            .sorted(Comparator.comparing(BotCommandDTO::gameCode).thenComparing(BotCommandDTO::code,
+                String.CASE_INSENSITIVE_ORDER))
             .toList();
     }
 
@@ -116,19 +114,17 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
         command.setGameCode(resolveGameCode(command, descriptor.code(), request.gameCode()));
         command.setDescription(valueOr(request.description(), descriptor.description()));
         command.setEnabled(BooleanUtil.isTrue(request.enabled()));
-        command.setShowInHelp(BooleanUtil.isTrue(request.showInHelp()));
         command
             .setCooldownSeconds(Math.max(0, ObjUtil.isNull(request.cooldownSeconds()) ? 0 : request.cooldownSeconds()));
         command.setMentionInvoker(BooleanUtil.isTrue(request.mentionInvoker()));
         command.setPermissionOverride(request.permissionOverride());
         command.setGroupRoleRequired(normalizeGroupRole(request.groupRoleRequired()));
+        command.setMemberRecordRequired(request.memberRecordRequired());
         BotCommand saved = commandRepository.save(command);
-        updateTemplateSelection(saved, request.templateId());
-        commandRepository.save(saved);
 
         Map<String, BotCommandTriggerSaveDTO> triggers = normalizeTriggers(request.triggers());
         synchronizeTriggers(saved.getId(), triggers);
-        commandRegistry.refreshAfterCommit();
+        commandInvalidator.invalidateAfterCommit();
     }
 
     @Override
@@ -137,8 +133,8 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.COMMAND_NOT_FOUND));
         Map<Long, BotCommandRobotRole> assigned = commandRoleRepository.findAllByCommandId(command.getId()).stream()
             .collect(Collectors.toMap(BotCommandRobotRole::getRobotRoleId, item -> item));
-        return roleRepository.findAll().stream().sorted(Comparator.comparing(BotRobotRole::getCode))
-            .map(role -> new BotCommandRoleDTO(role.getId(), role.getCode(), role.getName(), role.isEnabled(),
+        return roleRepository.findAll().stream().sorted(Comparator.comparing(BotRobotRole::getId))
+            .map(role -> new BotCommandRoleDTO(role.getId(), role.getName(), role.isEnabled(),
                 assigned.containsKey(role.getId())))
             .toList();
     }
@@ -170,6 +166,8 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
         }
         if (!added.isEmpty())
             commandRoleRepository.saveAll(added);
+        if (CollUtil.isNotEmpty(removed) || CollUtil.isNotEmpty(added))
+            commandInvalidator.invalidateAfterCommit();
     }
 
     @Override
@@ -207,8 +205,14 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             binding.setRoleId(roleId);
             added.add(binding);
         }
-        if (!added.isEmpty())
+        if (!added.isEmpty()) {
             systemRoleBindingRepository.saveAll(added);
+            if (current.isEmpty()) {
+                command.setMemberRecordRequired(true);
+            }
+        }
+        if (CollUtil.isNotEmpty(removed) || CollUtil.isNotEmpty(added))
+            commandInvalidator.invalidateAfterCommit();
     }
 
     private void synchronizeTriggers(long commandId, Map<String, BotCommandTriggerSaveDTO> target) {
@@ -257,27 +261,19 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
     public void updateCost(String code, BotCommandCostSaveDTO request) {
         BotCommand command = commandRepository.findByCodeIgnoreCase(code)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.COMMAND_NOT_FOUND));
-        BotCommandCost cost = costRepository.findByCommandId(command.getId()).orElseGet(BotCommandCost::new);
+        BotCommandCost existing = costRepository.findByCommandId(command.getId()).orElse(null);
+        boolean enabled = BooleanUtil.isTrue(request.enabled());
+        if (enabled && (existing == null || !existing.isEnabled())) {
+            command.setMemberRecordRequired(true);
+        }
+        BotCommandCost cost = existing == null ? new BotCommandCost() : existing;
         cost.setCommandId(command.getId());
         cost.setCostPoints(request.costPoints());
-        cost.setEnabled(BooleanUtil.isTrue(request.enabled()));
+        cost.setEnabled(enabled);
         cost.setRewardPoints(request.rewardPoints());
         cost.setRewardEnabled(BooleanUtil.isTrue(request.rewardEnabled()));
         costRepository.save(cost);
-    }
-
-    private void updateTemplateSelection(BotCommand command, Long templateId) {
-        if (templateId == null) {
-            command.setTemplateId(null);
-            return;
-        }
-        BotCommandTemplate template = templateRepository.findById(templateId)
-            .orElseThrow(() -> new BusinessException(BotManagementErrorCode.COMMAND_TEMPLATE_NOT_FOUND));
-        BusinessAssert.isTrue(command.getId() != null && command.getId().equals(template.getCommandId()),
-            BotManagementErrorCode.TEMPLATE_COMMAND_MISMATCH);
-        BusinessAssert.isTrue(template.isEnabled(), BotManagementErrorCode.TEMPLATE_DISABLED);
-        presentationValidator.validate(List.of(template));
-        command.setTemplateId(template.getId());
+        commandInvalidator.invalidateAfterCommit();
     }
 
     private Map<String, BotCommandTriggerSaveDTO> normalizeTriggers(Collection<BotCommandTriggerSaveDTO> triggers) {
@@ -297,7 +293,22 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
         return Collections.unmodifiableMap(normalized);
     }
 
-    private BotCommandDTO toItem(BotPlugin<?, ?> plugin, BotCommand command) {
+    private Map<Long, List<SystemRoleDTO>> loadSystemRolesByCommand() {
+        List<BotCommandRole> bindings = systemRoleBindingRepository.findAll();
+        Set<Long> roleIds = bindings.stream().map(BotCommandRole::getRoleId).collect(Collectors.toSet());
+        Map<Long, SysRole> roles =
+            systemRoleRepository.findAllById(roleIds).stream().collect(Collectors.toMap(SysRole::getId, role -> role));
+        return bindings.stream().sorted(Comparator.comparing(BotCommandRole::getRoleId))
+            .collect(Collectors.groupingBy(BotCommandRole::getCommandId, Collectors.mapping(binding -> {
+                Long roleId = binding.getRoleId();
+                SysRole role = roles.get(roleId);
+                return role == null ? new SystemRoleDTO(roleId, null, false)
+                    : new SystemRoleDTO(roleId, role.getName(), role.isEnabled());
+            }, Collectors.toList())));
+    }
+
+    private BotCommandDTO toItem(BotPlugin<?, ?> plugin, BotCommand command,
+        Map<Long, List<SystemRoleDTO>> systemRolesByCommand) {
         CommandMetadataDTO metadata = ObjUtil.isNull(plugin) ? null : commandRegistry.metadata(plugin);
         String code = ObjUtil.isNull(command) ? metadata.code() : command.getCode();
         String gameCode = gameCode(command, plugin, code);
@@ -308,14 +319,17 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
         return new BotCommandDTO(ObjUtil.isNull(command) ? null : command.getId(), ObjUtil.isNull(command), code,
             ObjUtil.isNull(command) ? metadata.name() : command.getName(), gameCode,
             ObjUtil.isNull(command) ? "" : command.getDescription(), metadata == null ? null : metadata.matchType(),
-            ObjUtil.isNull(command) ? false : command.isEnabled(),
-            ObjUtil.isNull(command) ? false : command.isShowInHelp(), triggers,
+            ObjUtil.isNotNull(command) && command.isEnabled(), triggers,
             ObjUtil.isNull(command) ? 0 : command.getCooldownSeconds(),
             ObjUtil.isNotNull(command) && command.isMentionInvoker(),
             ObjUtil.isNull(command) || ObjUtil.isNull(command.getPermissionOverride()) ? ""
                 : command.getPermissionOverride(),
+            command == null ? List.of() : systemRolesByCommand.getOrDefault(command.getId(), List.of()),
             ObjUtil.isNull(command) ? null : command.getGroupRoleRequired(),
-            ObjUtil.isNull(command) ? null : command.getTemplateId(),
+            command != null && command.isMemberRecordRequired(),
+            plugin == null ? List.of()
+                : commandRegistry.templateScenes(code).stream()
+                    .map(scene -> new BotCommandDTO.TemplateSceneDTO(scene.code(), scene.label())).toList(),
             ObjUtil.isNull(command) ? null : command.getCreatedAt(),
             ObjUtil.isNull(command) ? null : command.getUpdatedAt());
     }
@@ -343,7 +357,7 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             return null;
         }
         String normalized = CharSequenceUtil.trim(role).toUpperCase(Locale.ROOT);
-        if (!Set.of("OWNER", "ADMIN").contains(normalized)) {
+        if (!Set.of("OWNER", "ADMIN", "MEMBER").contains(normalized)) {
             throw new BusinessException(BotManagementErrorCode.GROUP_ROLE_INVALID);
         }
         return normalized;

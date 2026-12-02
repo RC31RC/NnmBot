@@ -9,13 +9,13 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
+/** 官方 PC 周紫卡统计的来源地址、刷新频率与解析预算。 */
 @Getter
 @Setter
-@ConfigurationProperties(prefix = "nnm.warframe.pull.riven-weekly")
+@ConfigurationProperties(prefix = "warframe.pull.riven-weekly")
 public class WarframeRivenWeeklyProperties {
     private Map<String, Source> sources = defaultSources();
     private Duration refreshInterval = Duration.ofHours(4);
@@ -30,15 +30,10 @@ public class WarframeRivenWeeklyProperties {
     public void validate() {
         if (sources == null || !sources.keySet().equals(Set.of("pc")) || invalid(refreshInterval)
             || invalid(retryInterval) || maxRecords < 1 || maxRecords > 100_000) {
-            throw new IllegalArgumentException("Invalid nnm.warframe.pull.riven-weekly configuration");
+            throw new IllegalArgumentException("Invalid warframe.pull.riven-weekly configuration");
         }
         sources.forEach((platform, source) -> {
-            String suffix = platform.toUpperCase(Locale.ROOT);
-            if (source == null || !("WF_RUNTIME_RIVEN_WEEKLY_OFFICIAL_" + suffix).equals(source.sourceCode)
-                || !("repos/weeklyRivens" + suffix + ".json").equals(source.path)
-                || !"Digital Extremes".equals(source.project) || !"GET".equals(source.method)
-                || !"nnm.http".equals(source.httpPolicy) || !"RUNTIME_SNAPSHOT".equals(source.cachePolicy)
-                || !"SHA-256".equals(source.digest) || CollUtil.isEmpty(source.urls)) {
+            if (source == null || CollUtil.isEmpty(source.urls)) {
                 throw new IllegalArgumentException("Invalid official weekly Riven source: " + platform);
             }
             for (URI url : source.urls) {
@@ -51,7 +46,7 @@ public class WarframeRivenWeeklyProperties {
     }
 
     /**
-     * Map 条目由 Binder 单独创建；只覆盖一个平台的地址时仍继承其登记身份和其他平台。
+     * 合并 Binder 创建的地址配置，允许只覆盖已登记来源的 URL。
      *
      * @param sources 来源。
      */
@@ -63,19 +58,8 @@ public class WarframeRivenWeeklyProperties {
         Map<String, Source> merged = defaultSources();
         sources.forEach((platform, source) -> {
             Source defaults = merged.get(platform);
-            if (source != null && defaults != null) {
-                if (source.sourceCode == null) {
-                    source.sourceCode = defaults.sourceCode;
-                }
-                if (source.project == null) {
-                    source.project = defaults.project;
-                }
-                if (source.path == null) {
-                    source.path = defaults.path;
-                }
-                if (source.urls == null) {
-                    source.urls = defaults.urls;
-                }
+            if (source != null && defaults != null && source.urls == null) {
+                source.urls = defaults.urls;
             }
             merged.put(platform, source);
         });
@@ -90,10 +74,7 @@ public class WarframeRivenWeeklyProperties {
     private static Map<String, Source> defaultSources() {
         Map<String, Source> sources = new LinkedHashMap<>();
         Source source = new Source();
-        source.sourceCode = "WF_RUNTIME_RIVEN_WEEKLY_OFFICIAL_PC";
-        source.project = "Digital Extremes";
-        source.path = "repos/weeklyRivensPC.json";
-        source.urls = List.of(URI.create("https://www-static.warframe.com/" + source.path));
+        source.urls = List.of(URI.create("https://www-static.warframe.com/repos/weeklyRivensPC.json"));
         sources.put("pc", source);
         return sources;
     }
@@ -108,16 +89,19 @@ public class WarframeRivenWeeklyProperties {
         return value == null || value.isNegative() || value.isZero();
     }
 
+    /** 已登记的官方 PC 接口及按顺序尝试的地址。 */
     @Getter
     @Setter
     public static class Source {
-        private String sourceCode;
-        private String project;
-        private String path;
-        private String method = "GET";
-        private String httpPolicy = "nnm.http";
-        private String cachePolicy = "RUNTIME_SNAPSHOT";
-        private String digest = "SHA-256";
         private List<URI> urls;
+
+        /**
+         * 返回官方 PC 周统计的来源编码，供快照和响应标记数据来源。
+         *
+         * @return 稳定的官方来源编码
+         */
+        public String getSourceCode() {
+            return "WF_RUNTIME_RIVEN_WEEKLY_OFFICIAL_PC";
+        }
     }
 }

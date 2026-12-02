@@ -9,7 +9,7 @@ import java.net.URI;
 /** oracle.browse.wf 赏金轮换仅作为官方 PHP 缺失任务明细时的补充来源。 */
 @Getter
 @Setter
-@ConfigurationProperties(prefix = "nnm.warframe.pull.bounty-cycle")
+@ConfigurationProperties(prefix = "warframe.pull.bounty-cycle")
 public class WarframeBountyCycleProperties {
     /** 是否允许读取补充接口；关闭后始终保留官方 PHP 原样解析结果。 */
     private boolean enabled = true;
@@ -26,7 +26,7 @@ public class WarframeBountyCycleProperties {
         if (url == null || url.getHost() == null
             || !("https".equalsIgnoreCase(url.getScheme()) || "http".equalsIgnoreCase(url.getScheme())) || maxBytes <= 0
             || maxBytes > 8L * 1024 * 1024) {
-            throw new IllegalArgumentException("Invalid nnm.warframe.pull.bounty-cycle configuration");
+            throw new IllegalArgumentException("Invalid warframe.pull.bounty-cycle configuration");
         }
     }
 }

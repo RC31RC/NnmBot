@@ -7,17 +7,17 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.NestedConfigurationProperty;
 import java.net.URI;
 
-@ConfigurationProperties(prefix = "nnm.warframe.forum")
+@ConfigurationProperties(prefix = "warframe.forum")
 public class ForumProperties {
 
-    /** 附件策略属于论坛业务；对象存储连接仍由 nnm.storage 管理。 */
+    /** 附件策略属于论坛业务；对象存储连接仍由 storage 管理。 */
     @NestedConfigurationProperty
     private final ForumStorageProperties storage = new ForumStorageProperties();
 
     /**
-     * 读取附件策略属于论坛业务；对象存储连接仍由 nnm.storage 管理。。
+     * 读取附件策略属于论坛业务；对象存储连接仍由 storage 管理。。
      *
-     * @return 附件策略属于论坛业务；对象存储连接仍由 nnm.storage 管理。。
+     * @return 附件策略属于论坛业务；对象存储连接仍由 storage 管理。。
      */
     public ForumStorageProperties getStorage() {
         return storage;
@@ -72,11 +72,11 @@ public class ForumProperties {
         if (publicBaseUrl == null || publicBaseUrl.getHost() == null
             || (!"http".equalsIgnoreCase(publicBaseUrl.getScheme())
                 && !"https".equalsIgnoreCase(publicBaseUrl.getScheme()))) {
-            throw new IllegalArgumentException("nnm.warframe.forum.public-base-url must be an absolute HTTP URL");
+            throw new IllegalArgumentException("warframe.forum.public-base-url must be an absolute HTTP URL");
         }
         if (CharSequenceUtil.isBlank(publicDetailPath) || !publicDetailPath.startsWith("/#/warframe/forum/detail")) {
             throw new IllegalArgumentException(
-                "nnm.warframe.forum.public-detail-path must be a hash route under " + "/#/warframe/forum/detail");
+                "warframe.forum.public-detail-path must be a hash route under " + "/#/warframe/forum/detail");
         }
     }
 

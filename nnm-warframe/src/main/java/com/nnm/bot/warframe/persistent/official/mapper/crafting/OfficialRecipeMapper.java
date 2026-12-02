@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.crafting.OfficialRecipeDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.crafting.OfficialDojoRecipeDTO;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
 
 /** 将具体官方字段转换为OfficialRecipeMapper展示结构，不读取字符串 JSON 路径。 */
 @Component
@@ -35,7 +36,7 @@ public class OfficialRecipeMapper {
      */
     private WarframeRecipeVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialRecipeDTO value) {
         List<WarframeRecipeVO.IngredientVO> ingredients = new ArrayList<>();
-        for (var item : values(value.getIngredients())) {
+        for (OfficialRecipeDTO.IngredientsDTO item : values(value.getIngredients())) {
             Long quantity = count(item.getItemCount());
             ingredients.add(new WarframeRecipeVO.IngredientVO(first(item.getItemType()),
                 first(item.getItemNameZh(), item.getItemNameEn(), item.getItemName()),
@@ -58,7 +59,7 @@ public class OfficialRecipeMapper {
      */
     private WarframeRecipeVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialDojoRecipeDTO value) {
         List<WarframeRecipeVO.IngredientVO> ingredients = new ArrayList<>();
-        for (var item : values(value.getIngredients())) {
+        for (OfficialDojoRecipeDTO.IngredientsDTO item : values(value.getIngredients())) {
             Long quantity = count(item.getItemCount());
             ingredients
                 .add(new WarframeRecipeVO.IngredientVO(first(item.getItemType()), "", quantity == null ? 0 : quantity));

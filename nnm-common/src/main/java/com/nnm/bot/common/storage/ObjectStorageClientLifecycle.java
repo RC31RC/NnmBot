@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class ObjectStorageClientLifecycle implements DisposableBean {
 
+    /** 在 Spring 停机时关闭对象存储客户端持有的网络资源。 */
     @Resource
     private OkHttpClient objectStorageHttpClient;
 

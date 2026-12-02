@@ -1,8 +1,7 @@
 package com.nnm.bot.common.ocr;
 
-import cn.hutool.core.util.ObjUtil;
-
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.text.CharSequenceUtil;
 
 import java.util.List;
 
@@ -15,7 +14,7 @@ import java.util.List;
 public record OcrTextResult(String text, List<String> lines) {
 
     public OcrTextResult {
-        text = ObjUtil.isNull(text) ? "" : text;
+        text = CharSequenceUtil.emptyIfNull(text);
         lines = CollUtil.isEmpty(lines) ? List.of() : List.copyOf(lines);
     }
 }

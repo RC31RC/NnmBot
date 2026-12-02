@@ -122,24 +122,6 @@ public class CommandReceiptRegistry implements AutoCloseable {
         }
     }
 
-    public boolean hasEarlierReceiptFromPlatform(String id, BotMessageContext context) {
-        receiptsLock.lock();
-        try {
-            Batch batch = batches.peek(id);
-            if (batch == null)
-                return false;
-            for (int index = 0; index < batch.receipts.size(); index++) {
-                if (sameReceipt(batch.receipts.get(index), context)) {
-                    return batch.receipts.subList(0, index).stream()
-                        .anyMatch(item -> item.platform() == context.platform());
-                }
-            }
-            return false;
-        } finally {
-            receiptsLock.unlock();
-        }
-    }
-
     public boolean isReplay(BotMessageContext context) {
         String nativeId = GroupCommandCoordinator.nativeIdentity(context);
         return nativeId != null && nativeClaims.containsKey(nativeId);

@@ -9,6 +9,8 @@ import org.springframework.stereotype.Component;
 import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.items.OfficialBundleDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.items.OfficialRewardPackDTO;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.items.OfficialRewardPackDTO.RarityWeightsPerRollDTO;
 
 /** 将具体官方字段转换为OfficialBundleMapper展示结构，不读取字符串 JSON 路径。 */
 @Component
@@ -43,7 +45,7 @@ public class OfficialBundleMapper {
         WarframeMaterialVO.EntryVO definition) {
         List<WarframeBundleVO.ComponentVO> components = new ArrayList<>();
         int order = 0;
-        for (var item : values(value.getComponents())) {
+        for (OfficialBundleDTO.ComponentsDTO item : values(value.getComponents())) {
             components.add(new WarframeBundleVO.ComponentVO(order++, "", "", null, ""));
         }
         List<WarframeBundleVO.RollVO> rolls = new ArrayList<>();
@@ -63,12 +65,12 @@ public class OfficialBundleMapper {
         Category dataset, WarframeMaterialVO.EntryVO definition) {
         List<WarframeBundleVO.ComponentVO> components = new ArrayList<>();
         int order = 0;
-        for (var item : values(value.getComponents())) {
+        for (OfficialRewardPackDTO.ComponentsDTO item : values(value.getComponents())) {
             components.add(new WarframeBundleVO.ComponentVO(order++, "", "", null, ""));
         }
         List<WarframeBundleVO.RollVO> rolls = new ArrayList<>();
         int roll = 0;
-        for (var weights : values(value.getRarityWeightsPerRoll())) {
+        for (RarityWeightsPerRollDTO weights : values(value.getRarityWeightsPerRoll())) {
             List<WarframeBundleVO.WeightVO> entries = new ArrayList<>();
             if (weights.getCommon() != null)
                 entries.add(new WarframeBundleVO.WeightVO("COMMON", weights.getCommon()));

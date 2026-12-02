@@ -1,10 +1,11 @@
 package com.nnm.bot.warframe.persistent.curated.service.watch;
 
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeWatchMatchDTO;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
+/** 管理群成员所配置的订阅规则。 */
 public interface WarframeGroupWatchRuleService {
 
     /**
@@ -39,6 +40,14 @@ public interface WarframeGroupWatchRuleService {
     List<WarframeGroupWatchRuleDTO> findEnabledRules();
 
     /**
+     * 投递前复核本轮已经匹配的订阅开关。
+     *
+     * @param ids 本轮匹配的规则主键。
+     * @return 仍启用且允许通知的规则主键。
+     */
+    Set<Long> findActiveNotificationIds(Collection<Long> ids);
+
+    /**
      * 查询当前启用的订阅规则。
      *
      * @param groupId 订阅所属群组的本地主键。
@@ -55,12 +64,4 @@ public interface WarframeGroupWatchRuleService {
      */
     List<WarframeGroupWatchRuleDTO> findEnabledRules(long groupId, long memberId);
 
-    /**
-     * 在订阅规则锁内认领本轮尚未发送的事件身份，避免重复通知。
-     *
-     * @param ruleId 规则标识。
-     * @param matches 匹配集合。
-     * @return 按当前条件筛选或转换后的数据集合。
-     */
-    Set<String> claimMatches(long ruleId, List<WarframeWatchMatchDTO> matches);
 }

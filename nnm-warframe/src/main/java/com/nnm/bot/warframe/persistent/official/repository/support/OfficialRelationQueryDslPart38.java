@@ -30,7 +30,7 @@ final class OfficialRelationQueryDslPart38 {
             case "wf_official_syndicate_titles_items_sacrifice_items_i_e36fee76db" -> {
                 QOfficialSyndicateTitlesItemsSacrificeItemsItemsItemReferencesItems row =
                     new QOfficialSyndicateTitlesItemsSacrificeItemsItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "resolutionState", "resolution", "uniqueNameState",
@@ -43,13 +43,14 @@ final class OfficialRelationQueryDslPart38 {
             }
             case "wf_official_syndicate_weeklychallenges_items" -> {
                 QOfficialSyndicateWeeklyChallengesItems row = new QOfficialSyndicateWeeklyChallengesItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_upgrade_type_root" -> {
                 QOfficialUpgradeTypeRoot row = new QOfficialUpgradeTypeRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "nameState", "name", "nameEnState", "nameEn", "nameZhState",
                         "nameZh"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.nameState, row.name, row.nameEnState,

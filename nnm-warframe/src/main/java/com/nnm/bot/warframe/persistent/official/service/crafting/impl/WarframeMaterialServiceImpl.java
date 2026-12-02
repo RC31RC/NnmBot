@@ -12,6 +12,7 @@ import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialVa
 import com.nnm.bot.warframe.persistent.official.service.crafting.WarframeMaterialService;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.crafting.WarframeMaterialVO;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.crafting.WarframeMaterialVO.EntryVO;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
 
 @Service
 public class WarframeMaterialServiceImpl implements WarframeMaterialService {

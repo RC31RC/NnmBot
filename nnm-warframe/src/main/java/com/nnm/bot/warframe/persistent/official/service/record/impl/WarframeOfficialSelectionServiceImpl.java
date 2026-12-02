@@ -16,6 +16,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialRegionDTO.SystemsDTO;
+import java.util.Optional;
 
 /** 按命令业务类型选择官方资料，数据访问委托给官方目录服务。 */
 @Service
@@ -74,12 +77,13 @@ public class WarframeOfficialSelectionServiceImpl implements WarframeOfficialSel
      * @return 当前独立官方记录的摘要及类型化详情组成的列表。
      */
     private List<WarframeOfficialRecordReadDTO> systems() {
-        var metadata = catalog.record(WarframeOfficialDataDomain.REGION, METADATA_BKEY);
+        Optional<WarframeOfficialRecordReadDTO> metadata =
+            catalog.record(WarframeOfficialDataDomain.REGION, METADATA_BKEY);
         if (metadata.isEmpty())
             return List.of();
-        var root = metadata.get();
+        WarframeOfficialRecordReadDTO root = metadata.get();
         List<WarframeOfficialRecordReadDTO> result = new ArrayList<>();
-        for (var system : values(((OfficialRegionDTO)root.data()).getSystems())) {
+        for (SystemsDTO system : values(((OfficialRegionDTO)root.data()).getSystems())) {
             String key = first(system.getSystemIndex(), system.getIndex());
             if (CharSequenceUtil.isBlank(key))
                 continue;

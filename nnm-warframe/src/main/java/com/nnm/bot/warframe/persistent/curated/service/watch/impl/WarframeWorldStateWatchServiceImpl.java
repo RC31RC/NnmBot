@@ -11,6 +11,7 @@ import com.nnm.bot.core.channel.model.BotChannelInstanceMetadata;
 import com.nnm.bot.core.channel.model.BotChannelInstanceRecord;
 import com.nnm.bot.core.channel.model.BotChannelKey;
 import com.nnm.bot.core.channel.model.BotChannelTarget;
+import com.nnm.bot.core.channel.model.BotChannelSnapshot;
 import com.nnm.bot.core.channel.port.BotChannelInstanceIdentityResolver;
 import com.nnm.bot.core.channel.port.BotChannelInstanceProvider;
 import com.nnm.bot.core.channel.registry.BotChannelRegistry;
@@ -29,18 +30,26 @@ import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeWorldStateW
 import com.nnm.bot.warframe.persistent.curated.config.watch.WarframeSubscriptionProperties;
 import com.nnm.bot.warframe.runtime.constant.ArbitrationConstants.QueryType;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeWatchMatchDTO;
+import com.nnm.bot.warframe.persistent.curated.cache.watch.WarframeSubscriptionEventMemory;
 import com.nnm.bot.warframe.runtime.service.arbitration.WarframeArbitrationService;
 import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateProjector;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateCommandVO;
 import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeGroupWatchRuleService;
-import com.nnm.bot.warframe.persistent.curated.cache.watch.WarframeSubscriptionEventMemory;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeReferenceProjectionEnrichmentService;
+import com.nnm.bot.warframe.runtime.service.vendor.WarframeVendorRotationService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionSpecDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.SyndicateJobDTO;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO.VendorVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO.WeaponVO;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.nio.charset.StandardCharsets;
@@ -65,7 +74,7 @@ import java.util.stream.Collectors;
  * 在 WorldStateDTO 更新后批量检查群组成员的蹲任务规则。
  *
  * <p>
- * 规则先通过数据库行锁认领独立事件身份，再按群组聚合并选择一个在线机器人发送。 单个群组发送失败不会阻断其他群组；发送失败不回滚游标，避免刷新重试造成重复提醒。
+ * 本节点先在内存认领事件，再按群组聚合并选择在线机器人。发送失败保留本次认领，避免下一轮重复提醒。
  * </p>
  */
 @Slf4j
@@ -73,20 +82,9 @@ import java.util.stream.Collectors;
 public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWatchService {
 
     private static final int MAX_LOG_VALUE_LENGTH = 160;
-    private static final Map<String,
-        String> WATCH_TYPE_ALIASES = Map.ofEntries(Map.entry("警报", "alerts"), Map.entry("裂缝", "fissures"),
-            Map.entry("钢铁裂缝", "steel-fissures"), Map.entry("九重天裂缝", "void-storms"), Map.entry("虚空风暴", "void-storms"),
-            Map.entry("仲裁", "arbitration"), Map.entry("每日特惠", "daily-deals"), Map.entry("入侵", "invasions"),
-            Map.entry("突击", "sorties"), Map.entry("执刑官猎杀", "archon-hunts"), Map.entry("奸商", "void-trader"),
-            Map.entry("平原", "cetus-night"), Map.entry("特惠", "daily-deals"), Map.entry("钢精", "steel-path"),
-            Map.entry("活动", "events"), Map.entry("圣所", "cavia"), Map.entry("扎里曼", "holdfasts"),
-            Map.entry("六人组", "hex-bounties"), Map.entry("六人组箱", "hex-caches"), Map.entry("周期", "cycles"),
-            Map.entry("电波", "nightwave"), Map.entry("科研", "archimedeas"), Map.entry("深层科研", "deep-archimedeas"),
-            Map.entry("时光科研", "hex-archimedeas"), Map.entry("希图斯", "ostrons"), Map.entry("索拉里斯", "solaris"),
-            Map.entry("英择谛", "entrati"));
-
     @Resource
     private WarframeGroupWatchRuleService ruleService;
+    /** 在同一进程内防止重复处理已认领的事件。 */
     @Resource
     private WarframeSubscriptionEventMemory eventMemory;
     @Resource
@@ -111,6 +109,9 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
     private WarframeSubscriptionProperties subscriptionProperties;
     @Resource
     private WarframeArbitrationService arbitrationService;
+    /** 订阅与命令、世界数据共用同一套商人轮次。 */
+    @Resource
+    private WarframeVendorRotationService vendorRotations;
     @Resource
     private Clock warframeClock;
 
@@ -124,35 +125,31 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
         if (current == null) {
             return;
         }
-        List<WatchCandidate> candidates = candidates(current);
+        eventMemory.pruneExpired();
         List<WarframeGroupWatchRuleDTO> rules = ruleService.findEnabledRules();
-        Map<Long, Boolean> locallyRoutable = new LinkedHashMap<>();
-        Set<Long> notificationGroups = rules.stream().filter(WarframeGroupWatchRuleDTO::isNotifyEnabled)
-            .map(WarframeGroupWatchRuleDTO::getGroupId).collect(Collectors.toSet());
-        if (CollUtil.isNotEmpty(notificationGroups)) {
-            Map<Long, BotChannelInstanceRecord> instances = loadInstancesByDatabaseId();
-            Map<Long, List<BotGroupBot>> bindings =
-                groupBotRepository.findAllByGroupIdInAndEnabledTrue(notificationGroups).stream()
-                    .collect(Collectors.groupingBy(BotGroupBot::getGroupId));
-            bindings.forEach(
-                (groupId, values) -> locallyRoutable.put(groupId, selectChannel(values, instances).isPresent()));
+        if (rules.isEmpty()) {
+            return;
         }
-        Map<Long, GroupNotification> notifications = new LinkedHashMap<>();
+        Set<String> types = rules.stream().map(rule -> normalizeType(rule.getWatchType())).collect(Collectors.toSet());
+        List<WatchCandidate> candidates = candidates(current, types);
+        if (candidates.isEmpty()) {
+            return;
+        }
+        NotificationRoutes routes = notificationRoutes(rules);
+        List<MatchedSubscription> notifications = new ArrayList<>();
         for (WarframeGroupWatchRuleDTO rule : rules) {
             try {
-                // 没有发送连接的节点不能消费数据库游标。
-                if (rule.isNotifyEnabled() && !locallyRoutable.getOrDefault(rule.getGroupId(), false))
+                boolean local = routes.local().contains(rule.getGroupId());
+                // 远端可发送或状态未知时，保留认领机会给实际持有连接的实例。
+                if (rule.isNotifyEnabled() && !local && !routes.unavailable().contains(rule.getGroupId()))
                     continue;
                 List<WatchCandidate> matches =
                     candidates.stream().filter(candidate -> matches(rule, candidate)).toList();
                 if (CollUtil.isEmpty(matches)) {
                     continue;
                 }
-                List<WarframeWatchMatchDTO> pending = eventMemory.pending(rule.getMatchedEventsJson(), matches.stream()
+                Set<String> claimed = eventMemory.claim(rule.getId(), matches.stream()
                     .map(candidate -> new WarframeWatchMatchDTO(candidate.stableKey(), candidate.expiry())).toList());
-                if (CollUtil.isEmpty(pending))
-                    continue;
-                Set<String> claimed = ruleService.claimMatches(rule.getId(), pending);
                 matches = matches.stream().filter(candidate -> claimed.contains(candidate.stableKey())).toList();
                 if (CollUtil.isEmpty(matches))
                     continue;
@@ -161,16 +158,30 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                         + "notifyEnabled={}, watchType={}, watchKey={}, watchValue={}, matches={}",
                     rule.getGroupId(), rule.getMemberId(), rule.getId(), rule.isNotifyEnabled(), rule.getWatchType(),
                     rule.getWatchKey(), rule.getWatchValue(), matches.stream().map(WatchCandidate::summary).toList());
-                if (rule.isNotifyEnabled()) {
-                    notifications.computeIfAbsent(rule.getGroupId(), GroupNotification::new).add(rule.getMemberId(),
-                        matches);
+                if (rule.isNotifyEnabled() && local) {
+                    notifications.add(new MatchedSubscription(rule, matches));
+                } else if (rule.isNotifyEnabled()) {
+                    log.info("Warframe watch notification skipped without retry: groupId={}, ruleId={}, events={}",
+                        rule.getGroupId(), rule.getId(), claimed.size());
                 }
             } catch (RuntimeException exception) {
                 // 单条规则的数据问题不能阻断其他群组成员继续处理。
                 log.warn("Warframe watch rule processing failed: ruleId={}", rule.getId(), exception);
             }
         }
-        sendNotifications(notifications.values());
+        if (!notifications.isEmpty()) {
+            Set<Long> activeRules = ruleService.findActiveNotificationIds(
+                notifications.stream().map(notification -> notification.rule().getId()).toList());
+            Map<Long, GroupNotification> groups = new LinkedHashMap<>();
+            for (MatchedSubscription notification : notifications) {
+                WarframeGroupWatchRuleDTO rule = notification.rule();
+                if (activeRules.contains(rule.getId())) {
+                    groups.computeIfAbsent(rule.getGroupId(), GroupNotification::new).add(rule.getMemberId(),
+                        notification.matches());
+                }
+            }
+            sendNotifications(groups.values());
+        }
     }
 
     /**
@@ -182,18 +193,21 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
      */
     static boolean matches(WarframeGroupWatchRuleDTO rule, WatchCandidate candidate) {
         String requestedType = normalizeType(rule.getWatchType());
-        String actualType = normalizeType(candidate.type());
-        boolean allFissures = "filter".equals(rule.getWatchKey()) && "fissures".equals(requestedType)
-            && Set.of("fissures", "steel-fissures", "void-storms").contains(actualType);
+        WarframeSubscriptionTopic actualType = candidate.type();
+        boolean allFissures = WarframeSubscriptionSpecDTO.FILTER.equals(rule.getWatchKey())
+            && WarframeSubscriptionTopic.FISSURES.getType().equals(requestedType) && actualType.isFissure();
         if (!"*".equals(requestedType) && CharSequenceUtil.isNotBlank(requestedType)
-            && !requestedType.equals(actualType) && !allFissures)
+            && !requestedType.equals(actualType.getType()) && !allFissures)
             return false;
         String expected = normalize(rule.getWatchValue());
         if (CharSequenceUtil.isBlank(expected))
             return false;
-        if ("filter".equals(rule.getWatchKey())) {
+        if (WarframeSubscriptionSpecDTO.WEAPON_BONUS.equals(rule.getWatchKey())) {
+            return matchesWeaponBonus(expected, candidate);
+        }
+        if (WarframeSubscriptionSpecDTO.FILTER.equals(rule.getWatchKey())) {
             if ("*".equals(expected))
-                return true;
+                return !Boolean.FALSE.equals(candidate.values().get("defaultMatch"));
             for (String alternative : expected.split("\\|")) {
                 if (matchesFilter(alternative, candidate))
                     return true;
@@ -207,6 +221,26 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
         return actual != null && normalize(String.valueOf(actual)).contains(expected);
     }
 
+    private static boolean matchesWeaponBonus(String filter, WatchCandidate candidate) {
+        if (!(candidate.values().get(WarframeSubscriptionSpecDTO.WEAPON_BONUS) instanceof BigDecimal actual)) {
+            return false;
+        }
+        String[] parts = filter.split("\\|", 2);
+        if (!parts[0].matches("\\d{1,3}(?:\\.\\d{1,2})?") || actual.compareTo(new BigDecimal(parts[0])) < 0) {
+            return false;
+        }
+        return parts.length == 1 || containsField(candidate, parts[1], "name", "weaponKey");
+    }
+
+    private static boolean containsField(WatchCandidate candidate, String filter, String... keys) {
+        for (String key : keys) {
+            if (normalize(Objects.toString(candidate.values().get(key), "")).contains(filter)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * 判断是否满足匹配筛选条件。
      *
@@ -215,8 +249,16 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
      * @return 满足本方法说明的业务条件时返回真，否则返回假。
      */
     private static boolean matchesFilter(String filter, WatchCandidate candidate) {
+        if (candidate.type() == WarframeSubscriptionTopic.INVASIONS) {
+            return invasionRewards(candidate).contains(filter);
+        }
+        if (candidate.type().isBounty()) {
+            return containsField(candidate, filter, "missionType", "type", "jobType", "nodeName", "node", "challenge",
+                "title");
+        }
         String remaining = filter;
-        boolean hard = "steel-fissures".equals(candidate.type()) || Boolean.TRUE.equals(candidate.values().get("hard"));
+        boolean hard = candidate.type() == WarframeSubscriptionTopic.STEEL_FISSURES
+            || Boolean.TRUE.equals(candidate.values().get("hard"));
         if (remaining.contains("普通")) {
             if (hard)
                 return false;
@@ -263,10 +305,14 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
      * 按输入条件选择候选记录。
      *
      * @param state 已经解析的当前世界状态。
+     * @param types 启用规则的类型。
      * @return 按当前条件筛选或转换后的数据集合。
      */
-    private List<WatchCandidate> candidates(WorldStateDTO state) {
+    private List<WatchCandidate> candidates(WorldStateDTO state, Set<String> types) {
         List<TypedProjection> projections = new ArrayList<>(projections(state));
+        if (watches(types, WarframeSubscriptionTopic.STEEL_PATH)) {
+            projections.add(new TypedProjection(WarframeSubscriptionTopic.STEEL_PATH, steelPath(state)));
+        }
         Instant now = warframeClock.instant();
         Instant horizon = now.plus(subscriptionProperties.getAdvanceNotice());
         // 仲裁由已采纳排期提供；PHP 可能完全不下发 Arbitration。
@@ -280,27 +326,47 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                         entry.missionType(), "planet", entry.planet(), "activationInstant",
                         entry.activation().toString(), "expiryInstant", entry.expiry().toString()))
                     .toList();
-                projections.add(
-                    new TypedProjection("arbitration", new WarframeWorldStateCommandVO("仲裁", Map.of("items", rows))));
+                projections.add(new TypedProjection(WarframeSubscriptionTopic.ARBITRATION,
+                    new WarframeWorldStateCommandVO("仲裁", Map.of("items", rows))));
             }
         } catch (RuntimeException exception) {
             log.warn("Approved arbitration schedule unavailable for subscription matching", exception);
         }
         // 给投影附加原始协议身份，再执行本地化；显示名或剩余分钟变化不改变事件身份。
-        projections = projections.stream().map(WarframeWorldStateWatchServiceImpl::withEventKeys).toList();
-        List<WarframeWorldStateCommandVO> outputs =
-            projectionEnricher.enrichAll(projections.stream().map(TypedProjection::output).toList());
+        projections = projections.stream().filter(projection -> watches(types, projection.type()))
+            .map(WarframeWorldStateWatchServiceImpl::withEventKeys).toList();
+        List<WarframeWorldStateCommandVO> outputs = projections.isEmpty() ? List.of()
+            : projectionEnricher.enrichAll(projections.stream().map(TypedProjection::output).toList());
         List<WatchCandidate> result = new ArrayList<>();
         for (int index = 0; index < outputs.size(); index++) {
             add(result, projections.get(index).type(), outputs.get(index));
         }
-        if (state.cetusCycle() != null && state.cetusCycle().isDay() && state.cetusCycle().expiry() != null
+        if (watches(types, WarframeSubscriptionTopic.CODA) || watches(types, WarframeSubscriptionTopic.TENET)) {
+            addWeaponBonuses(result, types);
+        }
+        if (watches(types, WarframeSubscriptionTopic.CETUS_NIGHT) && state.cetusCycle() != null
+            && state.cetusCycle().isDay() && state.cetusCycle().expiry() != null
             && state.cetusCycle().expiry().isAfter(now) && !state.cetusCycle().expiry().isAfter(horizon)) {
-            result.add(new WatchCandidate("cetus-night",
+            result.add(new WatchCandidate(WarframeSubscriptionTopic.CETUS_NIGHT,
                 Map.of("node", "夜灵平原", "missionType", "夜晚即将开始", "expiryInstant", state.cetusCycle().expiry().toString(),
                     "eventKey", sha256("cetus-night:" + state.cetusCycle().expiry()))));
         }
-        return result.stream().filter(candidate -> eligible(candidate, now)).toList();
+        return result.stream().filter(candidate -> eligible(candidate, now)).map(this::applyDefaultInvasionFilter)
+            .toList();
+    }
+
+    private static boolean watches(Set<String> types, WarframeSubscriptionTopic type) {
+        return types.contains(type.getType()) || types.contains("*") || types.contains("")
+            || (type.isFissure() && types.contains(WarframeSubscriptionTopic.FISSURES.getType()));
+    }
+
+    private WarframeWorldStateCommandVO steelPath(WorldStateDTO state) {
+        WarframeWorldStateCommandVO projection = vendorRotations.steelPath(state);
+        List<?> items = (List<?>)projection.data().get("items");
+        // 只提醒已确认的本周轮换；未确认候选及每周固定商品不产生提醒。
+        List<?> current = items.stream().filter(item -> item instanceof Map<?, ?> row
+            && (row.get("offeringStatus") == null || "本周轮换".equals(row.get("offeringStatus")))).toList();
+        return new WarframeWorldStateCommandVO(projection.text(), Map.of("items", current));
     }
 
     /**
@@ -313,19 +379,55 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
     private boolean eligible(WatchCandidate candidate, Instant now) {
         if (candidate.expiry() != null && !candidate.expiry().isAfter(now))
             return false;
-        if ("void-trader".equals(candidate.type()) && !Boolean.TRUE.equals(candidate.values().get("active")))
+        if (candidate.type() == WarframeSubscriptionTopic.VOID_TRADER
+            && !Boolean.TRUE.equals(candidate.values().get("active")))
             return false;
-        if ("invasions".equals(candidate.type())) {
-            if (Boolean.TRUE.equals(candidate.values().get("completed")))
-                return false;
-            String rewards = normalize(Objects.toString(candidate.values().get("attackerRewards"), "")
-                + Objects.toString(candidate.values().get("defenderRewards"), "")
-                + Objects.toString(candidate.values().get("attackerReward"), "")
-                + Objects.toString(candidate.values().get("defenderReward"), ""));
-            return subscriptionProperties.getSpecialInvasionRewards().stream()
-                .map(WarframeWorldStateWatchServiceImpl::normalize).anyMatch(rewards::contains);
+        return candidate.type() != WarframeSubscriptionTopic.INVASIONS
+            || !Boolean.TRUE.equals(candidate.values().get("completed"));
+    }
+
+    private WatchCandidate applyDefaultInvasionFilter(WatchCandidate candidate) {
+        if (candidate.type() != WarframeSubscriptionTopic.INVASIONS) {
+            return candidate;
         }
-        return true;
+        String rewards = invasionRewards(candidate);
+        boolean special = subscriptionProperties.getSpecialInvasionRewards().stream()
+            .map(WarframeWorldStateWatchServiceImpl::normalize).anyMatch(rewards::contains);
+        Map<String, Object> fields = new LinkedHashMap<>(candidate.values());
+        fields.put("defaultMatch", special);
+        return new WatchCandidate(candidate.type(), fields);
+    }
+
+    private static String invasionRewards(WatchCandidate candidate) {
+        return normalize(Objects.toString(candidate.values().get("attackerRewards"), "") + " "
+            + Objects.toString(candidate.values().get("defenderRewards"), "") + " "
+            + Objects.toString(candidate.values().get("attackerReward"), "") + " "
+            + Objects.toString(candidate.values().get("defenderReward"), ""));
+    }
+
+    /** 只使用当轮已有实测值，轮次和武器共同标识一次达标事件。 */
+    private void addWeaponBonuses(List<WatchCandidate> result, Set<String> types) {
+        try {
+            WarframeWeaponVendorVO weapons = vendorRotations.weapons();
+            for (VendorVO vendor : weapons.vendors()) {
+                WarframeSubscriptionTopic type = WarframeSubscriptionTopic.find(vendor.code());
+                if (type == null || !watches(types, type)) {
+                    continue;
+                }
+                for (WeaponVO weapon : vendor.weapons()) {
+                    if (weapon.bonusPercent() == null) {
+                        continue;
+                    }
+                    String name = CharSequenceUtil.blankToDefault(weapon.name(), weapon.key());
+                    result.add(new WatchCandidate(type,
+                        Map.of("weaponKey", weapon.key(), "name", name, WarframeSubscriptionSpecDTO.WEAPON_BONUS,
+                            weapon.bonusPercent(), "expiryInstant", vendor.expiry().toString(), "eventKey",
+                            sha256(type.getType() + ":" + vendor.round() + ":" + weapon.key()))));
+                }
+            }
+        } catch (RuntimeException exception) {
+            log.warn("Weapon vendor observations unavailable for subscription matching", exception);
+        }
     }
 
     /**
@@ -346,17 +448,69 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
             source.forEach((key, entry) -> fields.put(String.valueOf(key), entry));
             Map<String, Object> identity = new TreeMap<>();
             for (String key : List.of("id", "node", "location", "item", "reward", "title", "type", "missionType",
-                "activationInstant", "expiryInstant", "hard", "voidStorm", "tier", "challenge")) {
+                "activationInstant", "expiryInstant", "hard", "voidStorm", "tier", "challenge", "jobType",
+                "minEnemyLevel", "maxEnemyLevel", "attackerRewards", "defenderRewards")) {
                 if (fields.containsKey(key))
                     identity.put(key, fields.get(key));
             }
-            fields.put("eventKey", sha256(projection.type() + ":" + identity));
+            if (projection.type() == WarframeSubscriptionTopic.STEEL_PATH
+                && CharSequenceUtil.isNotBlank(Objects.toString(fields.get("expiryInstant"), ""))) {
+                // 同一轮可能先由 Vendor 计算，随后从快照取得同一商品。两者共用周次身份。
+                identity = Map.of("expiryInstant", fields.get("expiryInstant"));
+            }
+            fields.put("eventKey", sha256(projection.type().getType() + ":" + identity));
             items.add(fields);
         }
         Map<String, Object> data = new LinkedHashMap<>(projection.output().data());
         data.put("items", items);
         return new TypedProjection(projection.type(), new WarframeWorldStateCommandVO(projection.output().text(), data,
             projection.output().unresolvedReferences()));
+    }
+
+    /** 只有确认全群无可用渠道时，才将本次事件记为跳过。 */
+    private NotificationRoutes notificationRoutes(List<WarframeGroupWatchRuleDTO> rules) {
+        Set<Long> groupIds = rules.stream().filter(WarframeGroupWatchRuleDTO::isNotifyEnabled)
+            .map(WarframeGroupWatchRuleDTO::getGroupId).collect(Collectors.toSet());
+        if (groupIds.isEmpty()) {
+            return new NotificationRoutes(Set.of(), Set.of());
+        }
+        Map<Long, BotChannelInstanceRecord> instances = loadInstancesByDatabaseId();
+        Map<Long, List<BotGroupBot>> bindings = groupBotRepository.findAllByGroup_IdInAndEnabledTrue(groupIds).stream()
+            .collect(Collectors.groupingBy(BotGroupBot::getGroupId));
+        Set<Long> local = new LinkedHashSet<>();
+        Map<Long, List<BotChannelKey>> nonLocal = new LinkedHashMap<>();
+        for (long groupId : groupIds) {
+            List<BotGroupBot> groupBindings = bindings.getOrDefault(groupId, List.of());
+            if (selectChannel(groupBindings, instances).isPresent()) {
+                local.add(groupId);
+                continue;
+            }
+            List<BotChannelKey> keys = groupBindings.stream().map(binding -> {
+                BotChannelInstanceRecord instance = instances.get(binding.getBotInstanceId());
+                return instance != null && instance.platform().name().equals(binding.getPlatform())
+                    && CharSequenceUtil.isNotBlank(binding.getScopeKey()) ? instance : null;
+            }).filter(Objects::nonNull)
+                .filter(instance -> instance.platform().capabilities().contains(BotChannelCapability.TEXT_MESSAGE))
+                .map(instance -> new BotChannelKey(instance.platform(), instance.botAccountId())).distinct().toList();
+            nonLocal.put(groupId, keys);
+        }
+        List<BotChannelKey> externalKeys = nonLocal.values().stream().flatMap(List::stream).distinct().toList();
+        Map<BotChannelKey, BotChannelSnapshot> shared =
+            externalKeys.isEmpty() ? Map.of() : clusterProvider.getObject().snapshots(externalKeys);
+        Set<Long> unavailable = nonLocal.entrySet().stream()
+            .filter(entry -> entry.getValue().stream().allMatch(key -> knownUnavailable(shared.get(key))))
+            .map(Entry::getKey).collect(Collectors.toSet());
+        return new NotificationRoutes(local, unavailable);
+    }
+
+    private static boolean knownUnavailable(BotChannelSnapshot status) {
+        if (status == null) {
+            return false;
+        }
+        return switch (status.status()) {
+            case DISABLED, STOPPED, START_FAILED, STOPPING, DISCONNECTED, ERROR -> true;
+            case CONNECTING, CONNECTED -> false;
+        };
     }
 
     /**
@@ -374,12 +528,19 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
             .collect(Collectors.toCollection(LinkedHashSet::new));
         Map<Long, BotGroupMember> members = groupMemberRepository.findAllByIdInAndEnabledTrue(memberIds).stream()
             .collect(Collectors.toMap(BotGroupMember::getId, Function.identity()));
-        Map<Long, List<BotGroupBot>> bindingsByGroup = groupBotRepository.findAllByGroupIdInAndEnabledTrue(groupIds)
+        Map<Long, List<BotGroupBot>> bindingsByGroup = groupBotRepository.findAllByGroup_IdInAndEnabledTrue(groupIds)
             .stream().collect(Collectors.groupingBy(BotGroupBot::getGroupId, LinkedHashMap::new, Collectors.toList()));
         Map<Long, BotChannelInstanceRecord> instances = loadInstancesByDatabaseId();
 
         for (GroupNotification notification : notifications) {
             try {
+                List<Long> activeMembers = notification.memberIds().stream().filter(id -> {
+                    BotGroupMember member = members.get(id);
+                    return member != null && Objects.equals(member.getGroupId(), notification.groupId());
+                }).toList();
+                if (activeMembers.isEmpty()) {
+                    continue;
+                }
                 Optional<SelectedChannel> selected =
                     selectChannel(bindingsByGroup.getOrDefault(notification.groupId(), List.of()), instances);
                 if (selected.isEmpty()) {
@@ -388,14 +549,15 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                 }
                 SelectedChannel channel = selected.get();
                 List<String> mentions = channel.platform() == BotPlatform.ONEBOT
-                    ? notification.memberIds().stream().map(members::get).filter(Objects::nonNull)
-                        .map(BotGroupMember::getQqId).filter(CharSequenceUtil::isNotBlank).distinct().toList()
+                    ? activeMembers.stream().map(members::get).map(BotGroupMember::getQqId)
+                        .filter(CharSequenceUtil::isNotBlank).distinct().toList()
                     : List.of();
                 messageSenderRouter.sendGroupText(channel.platform(),
                     new BotProactiveGroupMessage(channel.instance().botAccountId(), channel.binding().getScopeKey(),
-                        notification.message(), mentions));
+                        notification.message(activeMembers), mentions));
             } catch (RuntimeException exception) {
-                log.warn("Warframe watch notification failed: groupId={}", notification.groupId(), exception);
+                log.warn("Warframe watch notification failed and will not be retried: groupId={}",
+                    notification.groupId(), exception);
             }
         }
     }
@@ -456,47 +618,46 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
      * @return 按当前条件筛选或转换后的数据集合。
      */
     private static List<TypedProjection> projections(WorldStateDTO state) {
-        return List.of(new TypedProjection("alerts", WarframeWorldStateProjector.alerts(state)),
-            new TypedProjection("sorties", WarframeWorldStateProjector.sorties(state, false)),
-            new TypedProjection("archon-hunts", WarframeWorldStateProjector.sorties(state, true)),
-            new TypedProjection("void-trader", WarframeWorldStateProjector.voidTrader(state)),
-            new TypedProjection("daily-deals", WarframeWorldStateProjector.dailyDeals(state)),
-            new TypedProjection("events", WarframeWorldStateProjector.events(state)),
-            new TypedProjection("cavia", bountyJobs(state, "EntratiLabSyndicate", false)),
-            new TypedProjection("holdfasts", bountyJobs(state, "ZarimanSyndicate", false)),
-            new TypedProjection("hex-bounties", bountyJobs(state, "HexSyndicate", false)),
-            new TypedProjection("hex-caches", bountyJobs(state, "HexSyndicate", true)),
-            new TypedProjection("invasions", WarframeWorldStateProjector.invasions(state)),
-            new TypedProjection("fissures",
+        return List.of(new TypedProjection(WarframeSubscriptionTopic.ALERTS, WarframeWorldStateProjector.alerts(state)),
+            new TypedProjection(WarframeSubscriptionTopic.SORTIES, WarframeWorldStateProjector.sorties(state, false)),
+            new TypedProjection(WarframeSubscriptionTopic.ARCHON_HUNTS,
+                WarframeWorldStateProjector.sorties(state, true)),
+            new TypedProjection(WarframeSubscriptionTopic.VOID_TRADER, WarframeWorldStateProjector.voidTrader(state)),
+            new TypedProjection(WarframeSubscriptionTopic.DAILY_DEALS, WarframeWorldStateProjector.dailyDeals(state)),
+            new TypedProjection(WarframeSubscriptionTopic.EVENTS, WarframeWorldStateProjector.events(state)),
+            new TypedProjection(WarframeSubscriptionTopic.CAVIA, bountyJobs(state, "EntratiLabSyndicate", false, true)),
+            new TypedProjection(WarframeSubscriptionTopic.HOLDFASTS,
+                bountyJobs(state, "ZarimanSyndicate", false, true)),
+            new TypedProjection(WarframeSubscriptionTopic.HEX_BOUNTIES, bountyJobs(state, "HexSyndicate", false, true)),
+            new TypedProjection(WarframeSubscriptionTopic.HEX_CACHES, bountyJobs(state, "HexSyndicate", true)),
+            new TypedProjection(WarframeSubscriptionTopic.INVASIONS, WarframeWorldStateProjector.invasions(state)),
+            new TypedProjection(WarframeSubscriptionTopic.FISSURES,
                 WarframeWorldStateProjector.fissures(state, mission -> !mission.hard() && !mission.voidStorm(),
                     "fissures")),
-            new TypedProjection("steel-fissures",
+            new TypedProjection(WarframeSubscriptionTopic.STEEL_FISSURES,
                 WarframeWorldStateProjector.fissures(state, mission -> mission.hard() && !mission.voidStorm(),
                     "steel-fissures")),
-            new TypedProjection("void-storms",
+            new TypedProjection(WarframeSubscriptionTopic.VOID_STORMS,
                 WarframeWorldStateProjector.fissures(state, WorldStateDTO.ActiveMissionDTO::voidStorm, "void-storms")),
-            new TypedProjection("steel-path", WarframeWorldStateProjector.steelPath(state)),
-            new TypedProjection("cycles", WarframeWorldStateProjector.cycles(state)),
-            new TypedProjection("nightwave", WarframeWorldStateProjector.nightwave(state)),
-            new TypedProjection("archimedeas", WarframeWorldStateProjector.archimedeas(state, "科研", conquest -> true)),
-            new TypedProjection("deep-archimedeas",
+            new TypedProjection(WarframeSubscriptionTopic.CYCLES, WarframeWorldStateProjector.cycles(state)),
+            new TypedProjection(WarframeSubscriptionTopic.NIGHTWAVE, WarframeWorldStateProjector.nightwave(state)),
+            new TypedProjection(WarframeSubscriptionTopic.ARCHIMEDEAS,
+                WarframeWorldStateProjector.archimedeas(state, "科研", conquest -> true)),
+            new TypedProjection(WarframeSubscriptionTopic.DEEP_ARCHIMEDEAS,
                 WarframeWorldStateProjector.archimedeas(state, "深层科研",
                     conquest -> "CTLAB".equals(normalize(conquest.typeKey())))),
-            new TypedProjection("hex-archimedeas",
+            new TypedProjection(WarframeSubscriptionTopic.HEX_ARCHIMEDEAS,
                 WarframeWorldStateProjector.archimedeas(state, "时光科研",
                     conquest -> "CTHEX".equals(normalize(conquest.typeKey())))),
-            new TypedProjection("descents", WarframeWorldStateProjector.descents(state)),
-            new TypedProjection("global-upgrades", WarframeWorldStateProjector.globalUpgrades(state)),
-            new TypedProjection("flash-sales", WarframeWorldStateProjector.flashSales(state)),
-            new TypedProjection("persistent-enemies", WarframeWorldStateProjector.persistentEnemies(state)),
-            new TypedProjection("ostrons",
-                WarframeWorldStateProjector.syndicate(state, "ostrons",
-                    value -> contains(value, "ostrons", "cetus", "希图斯"))),
-            new TypedProjection("solaris",
-                WarframeWorldStateProjector.syndicate(state, "solaris",
-                    value -> contains(value, "solaris", "vallis", "索拉里斯"))),
-            new TypedProjection("entrati", WarframeWorldStateProjector.syndicate(state, "entrati",
-                value -> contains(value, "entrati", "deimos", "英择谛"))));
+            new TypedProjection(WarframeSubscriptionTopic.DESCENTS, WarframeWorldStateProjector.descents(state)),
+            new TypedProjection(WarframeSubscriptionTopic.GLOBAL_UPGRADES,
+                WarframeWorldStateProjector.globalUpgrades(state)),
+            new TypedProjection(WarframeSubscriptionTopic.FLASH_SALES, WarframeWorldStateProjector.flashSales(state)),
+            new TypedProjection(WarframeSubscriptionTopic.PERSISTENT_ENEMIES,
+                WarframeWorldStateProjector.persistentEnemies(state)),
+            new TypedProjection(WarframeSubscriptionTopic.OSTRONS, openWorldJobs(state, "地球赏金", "CetusSyndicate")),
+            new TypedProjection(WarframeSubscriptionTopic.SOLARIS, openWorldJobs(state, "金星赏金", "SolarisSyndicate")),
+            new TypedProjection(WarframeSubscriptionTopic.ENTRATI, openWorldJobs(state, "火卫赏金", "EntratiSyndicate")));
     }
 
     /**
@@ -508,6 +669,11 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
      * @return 当前命令的标题、状态及展示条目。
      */
     static WarframeWorldStateCommandVO bountyJobs(WorldStateDTO state, String syndicate, boolean caches) {
+        return bountyJobs(state, syndicate, caches, false);
+    }
+
+    private static WarframeWorldStateCommandVO bountyJobs(WorldStateDTO state, String syndicate, boolean caches,
+        boolean includeExplicitFilters) {
         List<Map<String, Object>> items = new ArrayList<>();
         for (SyndicateMissionDTO mission : state.syndicateMissions()) {
             if (!syndicate.equals(mission.syndicate()))
@@ -519,7 +685,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                     : "MT_EXTERMINATION".equals(job.missionTypeKey()) && job.tier() > 0
                         && job.tier() == job.totalTiers();
                 // 未解析的节点和挑战不能凭文字相似度触发订阅。
-                if (!matches || job.nodeName() == null || job.challengeName() == null)
+                if ((!matches && !includeExplicitFilters) || job.nodeName() == null || job.challengeName() == null)
                     continue;
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("id", mission.id());
@@ -529,12 +695,39 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                 row.put("challenge", job.challenge());
                 row.put("title", job.challengeName());
                 row.put("tier", job.tier());
+                row.put("defaultMatch", matches);
                 row.put("activationInstant", mission.activation() == null ? "" : mission.activation().toString());
                 row.put("expiryInstant", mission.expiry() == null ? "" : mission.expiry().toString());
                 items.add(row);
             }
         }
         return new WarframeWorldStateCommandVO(syndicate, Map.of("items", items));
+    }
+
+    /** 开放地形使用当前官方集团轮次的各档任务，允许按具体任务订阅。 */
+    private static WarframeWorldStateCommandVO openWorldJobs(WorldStateDTO state, String title, String syndicate) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (SyndicateMissionDTO mission : state.syndicateMissions()) {
+            if (!syndicate.equals(mission.syndicate())) {
+                continue;
+            }
+            for (SyndicateJobDTO job : mission.jobs()) {
+                Instant expiry = job.expiry() == null ? mission.expiry() : job.expiry();
+                if (expiry == null) {
+                    continue;
+                }
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", mission.id());
+                row.put("node", mission.node());
+                row.put("jobType", job.jobType());
+                row.put("title", CharSequenceUtil.blankToDefault(job.type(), job.jobType()));
+                row.put("minEnemyLevel", job.minEnemyLevel());
+                row.put("maxEnemyLevel", job.maxEnemyLevel());
+                row.put("expiryInstant", expiry.toString());
+                rows.add(row);
+            }
+        }
+        return new WarframeWorldStateCommandVO(title, Map.of("items", rows));
     }
 
     /**
@@ -544,7 +737,8 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
      * @param type 目标业务类型。
      * @param output 需要补全或转换的输出数据。
      */
-    private static void add(List<WatchCandidate> result, String type, WarframeWorldStateCommandVO output) {
+    private static void add(List<WatchCandidate> result, WarframeSubscriptionTopic type,
+        WarframeWorldStateCommandVO output) {
         Object value = output.data().get("items");
         if (!(value instanceof List<?> items)) {
             return;
@@ -557,23 +751,6 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
             source.forEach((key, entry) -> values.put(String.valueOf(key), entry));
             result.add(new WatchCandidate(type, values));
         }
-    }
-
-    /**
-     * 判断文本或集合是否包含指定内容。
-     *
-     * @param value 待校验或规范化的文本。
-     * @param candidates 候选。
-     * @return 满足文本或集合是否包含指定内容时为真，否则为假。
-     */
-    private static boolean contains(String value, String... candidates) {
-        String normalized = normalize(value);
-        for (String candidate : candidates) {
-            if (normalized.contains(normalize(candidate))) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**
@@ -594,7 +771,8 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
      */
     static String normalizeType(String value) {
         String normalized = normalize(value);
-        return WATCH_TYPE_ALIASES.getOrDefault(normalized, normalized);
+        WarframeSubscriptionTopic topic = WarframeSubscriptionTopic.find(normalized);
+        return topic == null ? normalized : topic.getType();
     }
 
     /**
@@ -646,7 +824,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
         }
     }
 
-    record WatchCandidate(String type, Map<String, Object> values) {
+    record WatchCandidate(WarframeSubscriptionTopic type, Map<String, Object> values) {
 
         /**
          * 读取上游显式提供的稳定业务键。
@@ -659,11 +837,11 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
             for (String key : List.of("id", "node", "title", "name", "item", "missionType", "type", "location")) {
                 Object value = values.get(key);
                 if (value != null && CharSequenceUtil.isNotBlank(String.valueOf(value))) {
-                    return sha256(
-                        type + ":" + key + ":" + value + ":" + Objects.toString(values.get("expiryInstant"), ""));
+                    return sha256(type.getType() + ":" + key + ":" + value + ":"
+                        + Objects.toString(values.get("expiryInstant"), ""));
                 }
             }
-            return type + ":" + sha256(values.toString());
+            return type.getType() + ":" + sha256(values.toString());
         }
 
         /**
@@ -702,46 +880,22 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                     parts.add(String.valueOf(value));
                 }
             }
-            return "- " + displayType(type) + "：" + (CollUtil.isEmpty(parts) ? summary() : String.join(" / ", parts));
+            Object bonus = values.get(WarframeSubscriptionSpecDTO.WEAPON_BONUS);
+            if (bonus instanceof BigDecimal percent) {
+                parts.add(percent.stripTrailingZeros().toPlainString() + "%");
+            }
+            return "- " + type.getNotificationLabel() + "："
+                + (CollUtil.isEmpty(parts) ? summary() : String.join(" / ", parts));
         }
     }
 
-    /**
-     * 将订阅类型代码转换为通知使用的中文名称。
-     *
-     * @param type 目标业务类型。
-     * @return 展示类型对应的文本。
-     */
-    private static String displayType(String type) {
-        return switch (type) {
-            case "alerts" -> "警报";
-            case "sorties" -> "突击";
-            case "archon-hunts" -> "执刑官猎杀";
-            case "void-trader" -> "虚空商人";
-            case "arbitration" -> "仲裁";
-            case "daily-deals" -> "每日特惠";
-            case "invasions" -> "入侵";
-            case "fissures" -> "裂缝";
-            case "steel-fissures" -> "钢铁裂缝";
-            case "void-storms" -> "虚空风暴";
-            case "steel-path" -> "钢铁奖励";
-            case "cycles" -> "世界周期";
-            case "cetus-night" -> "平原夜晚预告";
-            case "events" -> "活动";
-            case "cavia" -> "圣所";
-            case "holdfasts" -> "扎里曼";
-            case "hex-bounties" -> "六人组";
-            case "hex-caches" -> "六人组箱";
-            case "nightwave" -> "电波";
-            case "descents" -> "沉沦之地";
-            case "ostrons" -> "希图斯";
-            case "solaris" -> "索拉里斯";
-            case "entrati" -> "英择谛";
-            default -> type;
-        };
+    private record TypedProjection(WarframeSubscriptionTopic type, WarframeWorldStateCommandVO output) {
     }
 
-    private record TypedProjection(String type, WarframeWorldStateCommandVO output) {
+    private record MatchedSubscription(WarframeGroupWatchRuleDTO rule, List<WatchCandidate> matches) {
+    }
+
+    private record NotificationRoutes(Set<Long> local, Set<Long> unavailable) {
     }
 
     private record SelectedChannel(BotGroupBot binding, BotChannelInstanceMetadata instance, BotPlatform platform) {
@@ -750,8 +904,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
     private static final class GroupNotification {
 
         private final long groupId;
-        private final Set<Long> memberIds = new LinkedHashSet<>();
-        private final Map<String, WatchCandidate> candidates = new LinkedHashMap<>();
+        private final Map<Long, List<WatchCandidate>> matchesByMember = new LinkedHashMap<>();
 
         /**
          * 构造分组通知，并保存初始化参数。
@@ -769,8 +922,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
          * @param matches 匹配集合。
          */
         private void add(long memberId, List<WatchCandidate> matches) {
-            memberIds.add(memberId);
-            matches.forEach(candidate -> candidates.putIfAbsent(candidate.stableKey(), candidate));
+            matchesByMember.computeIfAbsent(memberId, ignored -> new ArrayList<>()).addAll(matches);
         }
 
         /**
@@ -788,17 +940,21 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
          * @return 按当前条件筛选或转换后的数据集合。
          */
         private Set<Long> memberIds() {
-            return memberIds;
+            return matchesByMember.keySet();
         }
 
         /**
-         * 组装当前事件对应的通知消息。
+         * 组装仍启用的成员对应的通知消息。
          *
+         * @param activeMembers 发送前仍启用的成员主键。
          * @return 组装当前事件对应的通知消息对应的文本。
          */
-        private String message() {
+        private String message(List<Long> activeMembers) {
+            Map<String, WatchCandidate> unique = new LinkedHashMap<>();
+            activeMembers.stream().flatMap(id -> matchesByMember.get(id).stream())
+                .forEach(candidate -> unique.putIfAbsent(candidate.stableKey(), candidate));
             return "Warframe 蹲任务命中\n"
-                + candidates.values().stream().map(WatchCandidate::messageLine).collect(Collectors.joining("\n"));
+                + unique.values().stream().map(WatchCandidate::messageLine).collect(Collectors.joining("\n"));
         }
     }
 }

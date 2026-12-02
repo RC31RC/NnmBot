@@ -10,18 +10,15 @@ import java.util.Optional;
 /** 查询和维护逻辑群组到机器人实例的绑定。 */
 public interface BotGroupBotRepository extends JpaRepository<BotGroupBot, Long> {
 
-    List<BotGroupBot> findAllByGroupIdOrderByPlatformAscScopeKeyAsc(Long groupId);
+    List<BotGroupBot> findAllByGroup_IdOrderByPlatformAscIdAsc(Long groupId);
 
-    List<BotGroupBot> findAllByGroupIdInAndEnabledTrue(Collection<Long> groupIds);
+    List<BotGroupBot> findAllByGroup_IdInAndEnabledTrue(Collection<Long> groupIds);
 
-    Optional<BotGroupBot> findByGroupIdAndPlatformAndScopeTypeAndScopeKeyAndBotInstanceId(Long groupId, String platform,
-        String scopeType, String scopeKey, Long botInstanceId);
+    Optional<BotGroupBot> findByGroup_IdAndBotInstanceId(Long groupId, Long botInstanceId);
 
-    Optional<BotGroupBot> findByPlatformAndScopeTypeAndScopeKeyAndBotInstanceId(String platform, String scopeType,
-        String scopeKey, Long botInstanceId);
+    boolean existsByGroup_IdAndPlatform(Long groupId, String platform);
 
-    List<BotGroupBot> findAllByPlatformAndScopeTypeAndScopeKeyAndBotInstanceId(String platform, String scopeType,
-        String scopeKey, Long botInstanceId);
+    boolean existsByBotInstanceId(Long instanceId);
 
-    void deleteAllByGroupId(Long groupId);
+    void deleteAllByGroup_Id(Long groupId);
 }

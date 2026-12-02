@@ -2,21 +2,26 @@ package com.nnm.bot.core.jmcomic.config;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
-import cn.hutool.core.text.CharSequenceUtil;
+import cn.hutool.core.util.StrUtil;
 
 import jakarta.annotation.PostConstruct;
+import lombok.Getter;
+import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
  * JMComic 下载和 PDF 压缩限制。
  */
+@Getter
+@Setter
 @ConfigurationProperties(prefix = "nnm.jmcomic")
 public class JmComicProperties {
+    /** 集群清理使用统一上限，允许节点滚动切换较短的索引保留期。 */
+    public static final Duration MAX_ARTIFACT_RETENTION = Duration.ofHours(1);
 
     /** 是否允许执行 JM 下载任务。 */
     private boolean enabled = true;
@@ -24,27 +29,29 @@ public class JmComicProperties {
     private Path temporaryDirectory = Path.of(System.getProperty("user.dir"), "data", "jmcomic");
     /** 元数据请求超时。 */
     private Duration requestTimeout = Duration.ofSeconds(30);
-    /** 单张图片下载超时。 */
-    private Duration imageTimeout = Duration.ofSeconds(60);
-    /** 上游请求重试次数。 */
-    private int retryTimes = 2;
-    /** 是否优先尝试上游整本文件下载接口。 */
-    private boolean wholeFileEnabled = true;
-    /** 是否允许分页下载；关闭时也禁止整本下载失败后的分页兜底。 */
-    private boolean pageDownloadEnabled = true;
+    /** JVM 章节详情缓存的容量，按章节计数。 */
+    private int chapterMetadataCapacity = 4096;
+    /** JVM 章节详情缓存的有效期。 */
+    private Duration chapterMetadataRetention = Duration.ofMinutes(15);
     /** 整本文件下载超时。 */
     private Duration wholeFileTimeout = Duration.ofMinutes(10);
-    /** 可选 JM 账号，用于访问需要登录的整本下载接口。 */
+    /** JM 移动端账号，用于访问需要登录的整包下载接口。 */
     private String username;
     /** 可选 JM 密码，只允许通过外部配置注入。 */
     private String password;
-    /** JMComic 内部图片下载线程数。 */
+    /** 整本文件章节下载线程总数，默认 4，最多 8。 */
     private int downloadThreads = 4;
     /** 同一 JVM 允许同时处理的漫画任务数。 */
     private int maxConcurrentTasks = 2;
-    /** 单个漫画允许的最大页数。 */
-    private int maxPages = 300;
-    /** 单次任务允许下载的图片总字节数。 */
+    /** 本节点等待下载许可及同专辑等待集群处理的最长时间，默认 45 秒。 */
+    private Duration downloadWaitTimeout = Duration.ofSeconds(45);
+    /** 启用 Redis 索引与 MinIO 文件 短期复用。 */
+    private boolean artifactCacheEnabled = true;
+    /** 集群文件索引的保留时间，默认 15 分钟，最长 1 小时。 */
+    private Duration artifactRetention = Duration.ofMinutes(15);
+    /** 单个章节可处理的最大页数，整部 ZIP 的累计页数不受此值限制。 */
+    private int maxChapterPages = 300;
+    /** 单次任务允许下载的上游整包合计字节数。 */
     private long maxDownloadBytes = 300L * 1024 * 1024;
     /** 最终 PDF 最大字节数。 */
     private long maxPdfBytes = 100L * 1024 * 1024;
@@ -54,190 +61,40 @@ public class JmComicProperties {
     private int maxImageWidth = 1600;
     /** JPEG 压缩质量。 */
     private float jpegQuality = 0.72F;
-    /** JMComic 客户端缓存字节数。 */
-    private int clientCacheBytes = 16 * 1024 * 1024;
-    /** 可选 API 域名覆盖列表。 */
-    private List<String> apiDomains = new ArrayList<>();
+    /** 移动端发布源中的可用镜像，按顺序尝试，可通过配置覆盖。 */
+    private List<String> apiDomains = List.of("www.cdnbtd.cc", "www.cdnutc.cc", "www.cdngwc.net", "www.cdngwc.club");
+    /** 移动端域名发布源，设为空列表时仅探测配置的镜像。 */
+    private List<String> apiDiscoveryUrls =
+        List.of("https://rup4a04-c01.tos-ap-southeast-1.bytepluses.com/newsvr-2025.txt",
+            "https://rup4a04-c02.tos-cn-hongkong.bytepluses.com/newsvr-2025.txt");
+    /** 网页目录、搜索与分类使用的镜像，可由部署配置覆盖。 */
+    private List<String> webDomains = List.of("18comic.vip", "18comic.org");
+    /** 镜像发布源读取及单个匿名探活的超时。 */
+    private Duration mirrorProbeTimeout = Duration.ofSeconds(3);
+    /** 本应用实例的主动镜像刷新周期。 */
+    private Duration mirrorRefreshInterval = Duration.ofMinutes(15);
+    /** 登录请求使用的客户端协议版本。 */
+    private String appVersion = "2.1.14";
     /** 可选 HTTP 代理主机。 */
     private String proxyHost;
     /** 可选 HTTP 代理端口。 */
     private Integer proxyPort;
 
-    public boolean isEnabled() {
-        return enabled;
-    }
-
-    public void setEnabled(boolean enabled) {
-        this.enabled = enabled;
-    }
-
-    public Path getTemporaryDirectory() {
-        return temporaryDirectory;
-    }
-
-    public void setTemporaryDirectory(Path temporaryDirectory) {
-        this.temporaryDirectory = temporaryDirectory;
-    }
-
-    public Duration getRequestTimeout() {
-        return requestTimeout;
-    }
-
-    public void setRequestTimeout(Duration requestTimeout) {
-        this.requestTimeout = requestTimeout;
-    }
-
-    public Duration getImageTimeout() {
-        return imageTimeout;
-    }
-
-    public void setImageTimeout(Duration imageTimeout) {
-        this.imageTimeout = imageTimeout;
-    }
-
-    public int getRetryTimes() {
-        return retryTimes;
-    }
-
-    public void setRetryTimes(int retryTimes) {
-        this.retryTimes = retryTimes;
-    }
-
-    public boolean isWholeFileEnabled() {
-        return wholeFileEnabled;
-    }
-
-    public void setWholeFileEnabled(boolean wholeFileEnabled) {
-        this.wholeFileEnabled = wholeFileEnabled;
-    }
-
-    public boolean isPageDownloadEnabled() {
-        return pageDownloadEnabled;
-    }
-
-    public void setPageDownloadEnabled(boolean pageDownloadEnabled) {
-        this.pageDownloadEnabled = pageDownloadEnabled;
-    }
-
-    public Duration getWholeFileTimeout() {
-        return wholeFileTimeout;
-    }
-
-    public void setWholeFileTimeout(Duration wholeFileTimeout) {
-        this.wholeFileTimeout = wholeFileTimeout;
-    }
-
-    public String getUsername() {
-        return username;
-    }
-
     public void setUsername(String username) {
-        this.username = CharSequenceUtil.trimToNull(username);
-    }
-
-    public String getPassword() {
-        return password;
+        this.username = StrUtil.trimToNull(username);
     }
 
     public void setPassword(String password) {
-        this.password = CharSequenceUtil.isEmpty(password) ? null : password;
-    }
-
-    public int getDownloadThreads() {
-        return downloadThreads;
-    }
-
-    public void setDownloadThreads(int downloadThreads) {
-        this.downloadThreads = downloadThreads;
-    }
-
-    public int getMaxConcurrentTasks() {
-        return maxConcurrentTasks;
-    }
-
-    public void setMaxConcurrentTasks(int maxConcurrentTasks) {
-        this.maxConcurrentTasks = maxConcurrentTasks;
-    }
-
-    public int getMaxPages() {
-        return maxPages;
-    }
-
-    public void setMaxPages(int maxPages) {
-        this.maxPages = maxPages;
-    }
-
-    public long getMaxDownloadBytes() {
-        return maxDownloadBytes;
-    }
-
-    public void setMaxDownloadBytes(long maxDownloadBytes) {
-        this.maxDownloadBytes = maxDownloadBytes;
-    }
-
-    public long getMaxPdfBytes() {
-        return maxPdfBytes;
-    }
-
-    public void setMaxPdfBytes(long maxPdfBytes) {
-        this.maxPdfBytes = maxPdfBytes;
-    }
-
-    public long getMaxImagePixels() {
-        return maxImagePixels;
-    }
-
-    public void setMaxImagePixels(long maxImagePixels) {
-        this.maxImagePixels = maxImagePixels;
-    }
-
-    public int getMaxImageWidth() {
-        return maxImageWidth;
-    }
-
-    public void setMaxImageWidth(int maxImageWidth) {
-        this.maxImageWidth = maxImageWidth;
-    }
-
-    public float getJpegQuality() {
-        return jpegQuality;
-    }
-
-    public void setJpegQuality(float jpegQuality) {
-        this.jpegQuality = jpegQuality;
-    }
-
-    public int getClientCacheBytes() {
-        return clientCacheBytes;
-    }
-
-    public void setClientCacheBytes(int clientCacheBytes) {
-        this.clientCacheBytes = clientCacheBytes;
-    }
-
-    public List<String> getApiDomains() {
-        return List.copyOf(apiDomains);
+        this.password = StrUtil.isEmpty(password) ? null : password;
     }
 
     public void setApiDomains(List<String> apiDomains) {
-        this.apiDomains = CollUtil.isEmpty(apiDomains) ? new ArrayList<>()
-            : apiDomains.stream().filter(CharSequenceUtil::isNotBlank).map(CharSequenceUtil::trim).toList();
-    }
-
-    public String getProxyHost() {
-        return proxyHost;
+        this.apiDomains = CollUtil.isEmpty(apiDomains) ? List.of()
+            : apiDomains.stream().filter(StrUtil::isNotBlank).map(StrUtil::trim).toList();
     }
 
     public void setProxyHost(String proxyHost) {
-        this.proxyHost = CharSequenceUtil.trimToNull(proxyHost);
-    }
-
-    public Integer getProxyPort() {
-        return proxyPort;
-    }
-
-    public void setProxyPort(Integer proxyPort) {
-        this.proxyPort = proxyPort;
+        this.proxyHost = StrUtil.trimToNull(proxyHost);
     }
 
     @PostConstruct
@@ -248,30 +105,42 @@ public class JmComicProperties {
         if (ObjUtil.isNull(this.requestTimeout) || this.requestTimeout.isNegative() || this.requestTimeout.isZero()) {
             throw new IllegalStateException("nnm.jmcomic.request-timeout must be positive");
         }
-        if (ObjUtil.isNull(this.imageTimeout) || this.imageTimeout.isNegative() || this.imageTimeout.isZero()) {
-            throw new IllegalStateException("nnm.jmcomic.image-timeout must be positive");
-        }
         if (ObjUtil.isNull(this.wholeFileTimeout) || this.wholeFileTimeout.isNegative()
             || this.wholeFileTimeout.isZero()) {
             throw new IllegalStateException("nnm.jmcomic.whole-file-timeout must be positive");
         }
-        if (this.retryTimes < 0 || this.downloadThreads <= 0 || this.maxConcurrentTasks <= 0) {
+        if (downloadThreads < 1 || downloadThreads > 8 || maxConcurrentTasks < 1 || maxConcurrentTasks > 8) {
             throw new IllegalStateException("nnm.jmcomic concurrency settings are invalid");
         }
-        if (this.maxPages <= 0 || this.maxDownloadBytes <= 0 || this.maxPdfBytes <= 0 || this.maxImagePixels <= 0
-            || this.maxImageWidth <= 0 || this.clientCacheBytes < 0) {
+        if (chapterMetadataCapacity < 1 || chapterMetadataRetention == null
+            || chapterMetadataRetention.toMillis() < 1) {
+            throw new IllegalStateException("nnm.jmcomic chapter metadata cache settings must be positive");
+        }
+        if (downloadWaitTimeout == null || downloadWaitTimeout.toMillis() < 1 || artifactRetention == null
+            || artifactRetention.toSeconds() < 1 || artifactRetention.compareTo(MAX_ARTIFACT_RETENTION) > 0) {
+            throw new IllegalStateException("nnm.jmcomic 下载等待须为正数，产物保留时间须在 1 秒到 1 小时之间");
+        }
+        if (this.maxChapterPages <= 0 || this.maxDownloadBytes <= 0 || this.maxPdfBytes <= 0 || this.maxImagePixels <= 0
+            || this.maxImageWidth <= 0) {
             throw new IllegalStateException("nnm.jmcomic resource limits must be positive");
         }
         if (this.jpegQuality <= 0 || this.jpegQuality > 1) {
             throw new IllegalStateException("nnm.jmcomic.jpeg-quality must be in (0, 1]");
         }
-        if (CharSequenceUtil.isBlank(this.proxyHost) != ObjUtil.isNull(this.proxyPort)) {
+        if (StrUtil.isBlank(this.proxyHost) != ObjUtil.isNull(this.proxyPort)) {
             throw new IllegalStateException("nnm.jmcomic proxy-host and proxy-port must be configured together");
         }
         if (ObjUtil.isNotNull(this.proxyPort) && (this.proxyPort <= 0 || this.proxyPort > 65535)) {
             throw new IllegalStateException("nnm.jmcomic.proxy-port is invalid");
         }
-        if (CharSequenceUtil.isBlank(this.username) != CharSequenceUtil.isBlank(this.password)) {
+        if (ObjUtil.hasNull(mirrorProbeTimeout, mirrorRefreshInterval) || mirrorProbeTimeout.toMillis() < 1
+            || mirrorRefreshInterval.toMillis() < 1) {
+            throw new IllegalStateException("nnm.jmcomic mirror timings must be positive");
+        }
+        if (enabled && (CollUtil.isEmpty(apiDomains) || StrUtil.isBlank(appVersion))) {
+            throw new IllegalStateException("nnm.jmcomic requires API domains and an app version");
+        }
+        if (StrUtil.isBlank(this.username) != StrUtil.isBlank(this.password)) {
             throw new IllegalStateException("nnm.jmcomic username and password must be configured together");
         }
     }

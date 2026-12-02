@@ -12,6 +12,7 @@ import com.nnm.bot.warframe.runtime.client.worldstate.WarframeWorldStateApiClien
 import com.nnm.bot.warframe.runtime.event.worldstate.WorldStateUpdatedEvent;
 import com.nnm.bot.warframe.runtime.mapper.worldstate.OfficialWorldStateMapper;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.InvasionDTO;
 import com.nnm.bot.warframe.runtime.rawdata.worldstate.OfficialWorldStateRawData;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeBountyCycleService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeInvasionEnrichmentService;
@@ -20,8 +21,13 @@ import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateService
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.task.AsyncTaskExecutor;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.stereotype.Service;
+import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -52,6 +58,9 @@ public class WarframeWorldStateServiceImpl implements WarframeWorldStateService 
     /** 只补全匹配官方轮次的双方入侵任务；失败仍发布官方结果。 */
     @Resource
     private WarframeInvasionEnrichmentService invasionEnrichmentService;
+    /** 独立运行入侵读取，避免刷新从自己的执行器提交再阻塞等待。 */
+    @Resource(name = "worldStateSupplementExecutor")
+    private AsyncTaskExecutor supplementExecutor;
     /** 最近一次完整的本机快照，所有分区必须一起替换。 */
     private final AtomicReference<WorldStateRuntimeSnapshot> currentSnapshot = new AtomicReference<>();
 
@@ -116,8 +125,8 @@ public class WarframeWorldStateServiceImpl implements WarframeWorldStateService 
                 throw new SystemException(WarframeManagementErrorCode.WORLD_STATE_REFRESH_FAILED, "官方世界状态字段绑定失败",
                     exception);
             }
-            WorldStateDTO state = cycleService.resolve(invasionEnrichmentService
-                .enrich(bountyCycleService.enrich(worldStateMapper.map(rawData, source, result.body()))));
+            WorldStateDTO official = worldStateMapper.map(rawData, source, result.body());
+            WorldStateDTO state = cycleService.resolve(enrich(official));
             applySnapshot(new WorldStateRuntimeSnapshot(rawData, state, source, state.metadata().contentDigest(),
                 state.metadata().fetchedAt()));
             progress.complete("Warframe 世界数据已更新");
@@ -127,4 +136,39 @@ public class WarframeWorldStateServiceImpl implements WarframeWorldStateService 
         }
     }
 
+    /** 两个分区读取同一官方轮次；汇合时只应用入侵分区，保留已补全的赏金。 */
+    private WorldStateDTO enrich(WorldStateDTO official) {
+        if (official.invasions().isEmpty()) {
+            return bountyCycleService.enrich(official);
+        }
+        Future<List<InvasionDTO>> invasion;
+        try {
+            invasion = supplementExecutor.submit(() -> invasionEnrichmentService.enrich(official).invasions());
+        } catch (TaskRejectedException rejected) {
+            log.debug("入侵补充执行器繁忙，按顺序完成本轮补充", rejected);
+            return invasionEnrichmentService.enrich(bountyCycleService.enrich(official));
+        }
+        try {
+            WorldStateDTO bounties = bountyCycleService.enrich(official);
+            List<InvasionDTO> updated = awaitInvasions(invasion, official.invasions());
+            return updated == official.invasions() ? bounties : bounties.withInvasions(updated);
+        } finally {
+            if (!invasion.isDone()) {
+                invasion.cancel(true);
+            }
+        }
+    }
+
+    private List<InvasionDTO> awaitInvasions(Future<List<InvasionDTO>> invasion, List<InvasionDTO> official) {
+        try {
+            return invasion.get();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new SystemException(WarframeManagementErrorCode.WORLD_STATE_REFRESH_FAILED, "等待世界状态补充时被中断",
+                interrupted);
+        } catch (ExecutionException failure) {
+            log.warn("入侵分区补充失败，使用本轮官方入侵", failure.getCause());
+            return official;
+        }
+    }
 }

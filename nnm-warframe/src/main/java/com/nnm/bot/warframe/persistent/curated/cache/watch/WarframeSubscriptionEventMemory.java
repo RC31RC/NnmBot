@@ -1,168 +1,88 @@
 package com.nnm.bot.warframe.persistent.curated.cache.watch;
 
-import com.nnm.bot.common.error.SystemException;
-import com.nnm.bot.warframe.persistent.curated.constant.WarframeWatchErrorCode;
-import cn.hutool.core.text.CharSequenceUtil;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nnm.bot.warframe.constant.WarframeCacheNames;
-import com.nnm.bot.warframe.runtime.cache.WarframeCacheReader;
 import com.nnm.bot.warframe.persistent.curated.config.watch.WarframeSubscriptionProperties;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeWatchMatchDTO;
 import jakarta.annotation.Resource;
-import org.springframework.stereotype.Component;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
-import java.util.Optional;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.locks.ReentrantLock;
+import org.springframework.stereotype.Component;
 
-/** 规则匹配和成员合并共用的有界事件记忆；持久化原子性由调用方的行锁事务保证。 */
+/** 保存当前进程处理过的订阅事件，进程重启后重新匹配。 */
 @Component
 public class WarframeSubscriptionEventMemory {
-    @Resource
-    private WarframeCacheReader cacheReader;
+
+    private final Map<Long, Map<String, Instant>> remembered = new HashMap<>();
+    /** 保护当前 JVM 内的事件认领窗口。 */
+    private final ReentrantLock memoryLock = new ReentrantLock();
+
+    /** 每条规则的容量与事件退场后的记忆期限。 */
     @Resource
     private WarframeSubscriptionProperties properties;
-    @Resource
-    private ObjectMapper objectMapper;
+
+    /** 与订阅快照使用同一时间基准。 */
     @Resource
     private Clock warframeClock;
 
     /**
-     * 高频轮询先读取有界内存记忆，仅新身份进入数据库行锁事务；数据库仍是最终认领边界。
+     * 认领指定规则本进程内的新事件。
      *
-     * @param json 待绑定的 JSON 文本。
-     * @param matches 匹配集合。
-     * @return 按当前条件筛选或转换后的数据集合。
+     * @param ruleId 持久化的订阅规则主键。
+     * @param matches 当前快照命中的事件身份和截止时间。
+     * @return 本次首次认领的事件身份。
      */
-    public List<WarframeWatchMatchDTO> pending(String json, List<WarframeWatchMatchDTO> matches) {
-        if (CharSequenceUtil.isBlank(json))
-            return matches;
-        Map<String,
-            Long> remembered = cacheReader
-                .get(WarframeCacheNames.SUBSCRIPTION_MEMORY, digest(json), () -> Optional.of(Map.copyOf(decode(json))))
-                .orElseThrow();
-        long now = warframeClock.millis();
-        return matches.stream().filter(match -> remembered.getOrDefault(match.key(), 0L) <= now).toList();
-    }
-
-    /**
-     * 计算输入内容的稳定摘要。
-     *
-     * @param json 待绑定的 JSON 文本。
-     * @return 计算输入内容的稳定摘要对应的文本。
-     */
-    private static String digest(String json) {
+    public Set<String> claim(long ruleId, List<WarframeWatchMatchDTO> matches) {
+        memoryLock.lock();
         try {
-            return HexFormat.of()
-                .formatHex(MessageDigest.getInstance("SHA-256").digest(json.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("SHA-256 unavailable", exception);
-        }
-    }
-
-    /**
-     * 认领当前规则或事件，避免重复处理。
-     *
-     * @param json 待绑定的 JSON 文本。
-     * @param matches 匹配集合。
-     * @return 认领对象。
-     */
-    public Claim claim(String json, List<WarframeWatchMatchDTO> matches) {
-        Instant now = warframeClock.instant();
-        Map<String, Long> remembered = read(json, now);
-        Set<String> claimed = new LinkedHashSet<>();
-        for (WarframeWatchMatchDTO match : matches) {
-            if (match.key() == null || !match.key().matches("[a-f0-9]{64}")) {
-                throw new IllegalArgumentException("Subscription event key must be a SHA-256 digest");
+            if (matches.isEmpty()) {
+                return Set.of();
             }
-            if (remembered.containsKey(match.key()))
-                continue;
-            // 容量不足时不发送无法记住的事件，不驱逐仍有效的身份而导致下一次轮询重复通知。
-            if (remembered.size() >= properties.getMaxRememberedMatches())
-                break;
-            Instant expiry = match.expiry() == null || match.expiry().isBefore(now) ? now : match.expiry();
-            remembered.put(match.key(), expiry.plus(properties.getMatchRetention()).toEpochMilli());
-            claimed.add(match.key());
-        }
-        return new Claim(write(remembered), Set.copyOf(claimed));
-    }
-
-    /**
-     * 按当前业务优先级合并数据，保留明确的缺省状态。
-     *
-     * @param left 参与比较的左侧数据。
-     * @param right 参与比较的右侧数据。
-     * @return 按当前业务优先级合并数据，保留明确的缺省状态对应的文本。
-     */
-    public String merge(String left, String right) {
-        Instant now = warframeClock.instant();
-        Map<String, Long> values = read(left, now);
-        read(right, now).forEach((key, expiry) -> values.merge(key, expiry, Math::max));
-        if (values.size() > properties.getMaxRememberedMatches()) {
-            // 不截断合并后的活跃记忆，否则合并本身会重新触发已推送通知。
-            throw new SystemException(WarframeWatchErrorCode.MATCH_MEMORY_CAPACITY, "合并订阅事件记忆超过配置容量");
-        }
-        return write(values);
-    }
-
-    /**
-     * 读取输入并生成类型化数据。
-     *
-     * @param json 待绑定的 JSON 文本。
-     * @param now 本次操作使用的当前时间。
-     * @return 以本方法约定的业务键组织的数据映射。
-     */
-    private Map<String, Long> read(String json, Instant now) {
-        Map<String, Long> values = new LinkedHashMap<>(decode(json));
-        values.entrySet().removeIf(entry -> entry.getValue() <= now.toEpochMilli());
-        return values;
-    }
-
-    /**
-     * 将已保存的字段恢复为具体对象。
-     *
-     * @param json 待绑定的 JSON 文本。
-     * @return 以本方法约定的业务键组织的数据映射。
-     */
-    private Map<String, Long> decode(String json) {
-        if (CharSequenceUtil.isBlank(json))
-            return Map.of();
-        try {
-            Map<String, Long> values = objectMapper.readValue(json, new TypeReference<>() {});
-            if (values == null || values.entrySet().stream()
-                .anyMatch(entry -> !entry.getKey().matches("[a-f0-9]{64}") || entry.getValue() == null)) {
-                throw new SystemException(WarframeWatchErrorCode.MATCH_MEMORY_INVALID, "订阅事件记忆内容不合法");
+            Instant now = warframeClock.instant();
+            Map<String, Instant> events = remembered.computeIfAbsent(ruleId, ignored -> new HashMap<>());
+            removeExpired(events, now);
+            Set<String> claimed = new HashSet<>();
+            for (WarframeWatchMatchDTO match : matches) {
+                Instant expires = match.expiry();
+                if (events.containsKey(match.key())) {
+                    // 入侵等无截止时间的事件持续出现时，延长已有认领。
+                    if (expires == null) {
+                        events.put(match.key(), now.plus(properties.getMatchRetention()));
+                    }
+                    continue;
+                }
+                // 容量满时保留仍有效的身份，下一轮仍可识别已经提醒过的事件。
+                if (events.size() < properties.getMaxRememberedMatches()) {
+                    Instant retainFrom = expires != null && expires.isAfter(now) ? expires : now;
+                    events.put(match.key(), retainFrom.plus(properties.getMatchRetention()));
+                    claimed.add(match.key());
+                }
             }
-            return values;
-        } catch (JsonProcessingException exception) {
-            throw new SystemException(WarframeWatchErrorCode.MATCH_MEMORY_INVALID, "读取订阅事件记忆失败", exception);
+            return claimed;
+        } finally {
+            memoryLock.unlock();
         }
     }
 
-    /**
-     * 将本次处理结果写入目标存储。
-     *
-     * @param values 待处理的值集合。
-     * @return 将本次处理结果写入目标存储对应的文本。
-     */
-    private String write(Map<String, Long> values) {
+    /** 每轮刷新清理失效事件，包括已停用或删除规则名下的历史事件。 */
+    public void pruneExpired() {
+        memoryLock.lock();
         try {
-            return objectMapper.writeValueAsString(values);
-        } catch (JsonProcessingException exception) {
-            throw new SystemException(WarframeWatchErrorCode.MATCH_MEMORY_INVALID, "写入订阅事件记忆失败", exception);
+            Instant now = warframeClock.instant();
+            remembered.values().removeIf(events -> {
+                removeExpired(events, now);
+                return events.isEmpty();
+            });
+        } finally {
+            memoryLock.unlock();
         }
     }
 
-    public record Claim(String json, Set<String> keys) {
+    private void removeExpired(Map<String, Instant> events, Instant now) {
+        events.values().removeIf(expiry -> !expiry.isAfter(now));
     }
 }

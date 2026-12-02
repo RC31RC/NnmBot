@@ -1,48 +1,116 @@
-# Warframe 业务配置按子系统绑定；动态快照仅保存在各实例内存中。
-# forum.storage 管理附件，pull 管理上游来源和拉取周期；未在此覆盖的 query/cache 配置使用属性类默认值。
-# 上游地址和刷新周期支持环境变量覆盖；HTTP 通用策略使用 nnm.http 配置。
-# 人工白名单来源通过管理端配置，上传和拉取统一审核。
-nnm:
-  warframe:
-    forum:
-      public-base-url: ${NNM_WARFRAME_FORUM_PUBLIC_BASE_URL:http://localhost:3006}
-      storage:
-        # 存储连接统一在 application.yml 的 nnm.storage；这里仅管理论坛附件行为。
-        max-file-bytes: ${NNM_WARFRAME_FORUM_MAX_FILE_BYTES:52428800}
-    pull:
-      polling:
-        interval: ${NNM_WARFRAME_POLLING_INTERVAL:2m}
-      dataset:
-        source-mode: ${NNM_WARFRAME_DATASET_SOURCE_MODE:REMOTE}
-        # 可选；CDN 按 tag 逐文件下载失败后，GitHub Contents API 作为回退来源。
-        github-token: ${NNM_WARFRAME_DATASET_GITHUB_TOKEN:}
-        # 清单和业务文件均保存 gzip 原件，仅限制单个压缩文件大小。
-        max-file-bytes: ${NNM_WARFRAME_DATASET_MAX_FILE_BYTES:20000000}
-        local-data-directory: ${NNM_WARFRAME_DATASET_DIRECTORY:${user.dir}/../warframe-datasource-nnm/data/latest}
-        local-ref: ${NNM_WARFRAME_DATASET_LOCAL_REF:local}
-        local-commit: ${NNM_WARFRAME_DATASET_LOCAL_COMMIT:}
-        local-version-timeout: ${NNM_WARFRAME_DATASET_LOCAL_VERSION_TIMEOUT:5s}
-      market-api:
-        version: ${NNM_WARFRAME_MARKET_API_VERSION:v2}
-        api-key: ${NNM_WARFRAME_MARKET_API_KEY:}
-        user-agent: ${NNM_WARFRAME_MARKET_USER_AGENT:NnmBot/1.0}
-      bounty-cycle:
-        enabled: ${NNM_WARFRAME_BOUNTY_CYCLE_ENABLED:true}
-      arbitration:
-        # retry-interval 驱动定时检查与失败重试；refresh-interval 到期才请求上游。
-        url: ${NNM_WARFRAME_ARBITRATION_URL:https://browse.wf/arbys.txt}
-        refresh-interval: ${NNM_WARFRAME_ARBITRATION_REFRESH_INTERVAL:10d}
-        retry-interval: ${NNM_WARFRAME_ARBITRATION_RETRY_INTERVAL:1m}
-        data-window: ${NNM_WARFRAME_ARBITRATION_DATA_WINDOW:20d}
-        max-records: ${NNM_WARFRAME_ARBITRATION_MAX_RECORDS:50000}
-        max-response-bytes: ${NNM_WARFRAME_ARBITRATION_MAX_RESPONSE_BYTES:5242880}
-      kuva-missions:
-        interval: ${NNM_WARFRAME_KUVA_MISSIONS_INTERVAL:2m}
-        url: ${NNM_WARFRAME_KUVA_MISSIONS_URL:https://10o.io/kuvalog.json}
-        max-bytes: ${NNM_WARFRAME_KUVA_MISSIONS_MAX_BYTES:4194304}
-      steel-incursions:
-        url: ${NNM_WARFRAME_STEEL_INCURSIONS_URL:https://browse.wf/sp-incursions.txt}
-        refresh-interval: ${NNM_WARFRAME_STEEL_INCURSIONS_REFRESH_INTERVAL:10d}
-        retry-interval: ${NNM_WARFRAME_STEEL_INCURSIONS_RETRY_INTERVAL:1m}
-        data-window: ${NNM_WARFRAME_STEEL_INCURSIONS_DATA_WINDOW:5d}
-        max-response-bytes: ${NNM_WARFRAME_STEEL_INCURSIONS_MAX_RESPONSE_BYTES:5242880}
+# Warframe 业务配置由 application.yml 自动导入。时长带单位（如 2m、4h、1d），大小按字节填写。
+# 通用网络超时、重试及响应限制在 nnm.system.http，对象存储连接在 storage。
+# 官方仓库、协议地址及轮换锚点使用各属性类的默认值，有明确需要时再覆盖。
+warframe:
+  forum:
+    # 机器人回复中公开文章链接的前端地址。
+    public-base-url: ${NNM_WARFRAME_FORUM_PUBLIC_BASE_URL:http://localhost:3006}
+    storage:
+      # 论坛单个附件的上限（50 MiB），还受 spring.servlet.multipart 的上传限制。
+      max-file-bytes: ${NNM_WARFRAME_FORUM_MAX_FILE_BYTES:52428800}
+      # 未随文章发布的临时附件达到此年龄后，可由周期任务回收。
+      temporary-retention: 2h
+
+  # 上游请求、运行时刷新和官方静态资料导入。
+  pull:
+    # 官方 URL 和请求语言使用 WarframeOfficialApiProperties 默认值，可由 warframe.pull.official-api 覆盖。
+    polling:
+      # 每个实例独立按固定延迟刷新官方 WorldState 快照。
+      interval: ${NNM_WARFRAME_POLLING_INTERVAL:2m}
+
+    dataset:
+      # REMOTE 按选定 tag 拉取清单及文件，LOCAL 从本地数据仓库读取相同格式的成品。
+      source-mode: ${NNM_WARFRAME_DATASET_SOURCE_MODE:REMOTE}
+      # GitHub API 请求可选凭据，供版本查询和 CDN 下载失败后的逐文件回退使用。
+      github-token: ${NNM_WARFRAME_DATASET_GITHUB_TOKEN:}
+      # LOCAL 模式的成品目录和管理端版本标识。提交号留空时读取目录所在 Git 仓库的 HEAD。
+      local-data-directory: ${NNM_WARFRAME_DATASET_DIRECTORY:${user.dir}/../warframe-datasource-nnm/data/latest}
+      local-ref: ${NNM_WARFRAME_DATASET_LOCAL_REF:local}
+      local-commit: ${NNM_WARFRAME_DATASET_LOCAL_COMMIT:}
+      # Git 版本探测允许等待 1ms～1m。
+      local-version-timeout: ${NNM_WARFRAME_DATASET_LOCAL_VERSION_TIMEOUT:5s}
+      # 清单和业务文件均按单个 gzip 原件限长，允许范围为 1～20,000,000 字节。
+      max-file-bytes: ${NNM_WARFRAME_DATASET_MAX_FILE_BYTES:20000000}
+      # 发布清单允许的文件数，范围 1～1024。
+      max-files: 128
+      # 远程 tag 查询最多翻 10 页，每次 GitHub API 响应上限 1 MiB。
+      max-tag-pages: 10
+      max-version-response-bytes: 1048576
+      # 活跃刷新任务标记的保留期。待审核批次到期后不可采纳，上限不能大于 max-files。
+      active-task-retention: 3h
+      preview-ttl: 30m
+      max-pending-previews: 128
+      # 部分失败批次的原件保留期。重试沿用原截止时间。
+      failed-retention: 24h
+      # 下载与采纳使用 JVM 本地暂存目录。
+      # staging-directory: ${user.dir}/data/warframe/dataset-staging
+      # 孤立暂存达到此年龄后由集群回收任务检查，最小 1h。
+      stale-staging-ttl: 1d
+      # 每个实例以固定延迟检查待采纳文件。文件按租约认领，超时可恢复。
+      # 租约最小 1m，自动认领次数上限范围 1～100。
+      apply-poll-interval: 5s
+      apply-lease-ttl: 30m
+      max-apply-attempts: 3
+
+    market-api:
+      # 普通订单协议版本，使用 v2 或 v1。拍卖和统计按各自的接口协议调用。
+      version: ${NNM_WARFRAME_MARKET_API_VERSION:v2}
+      api-key: ${NNM_WARFRAME_MARKET_API_KEY:}
+      user-agent: ${NNM_WARFRAME_MARKET_USER_AGENT:NnmBot/1.0}
+      language: zh-hans
+      platform: pc
+      # 普通订单每页 1～10 条。金币推荐按统计时段分别取前 1～50 条。
+      order-page-size: 5
+      ducats-limit: 10
+
+    # 赏金轮换补充，仅使用通过身份及轮次校验的数据，失败时保留官方快照。
+    bounty-cycle:
+      enabled: ${NNM_WARFRAME_BOUNTY_CYCLE_ENABLED:true}
+      max-bytes: 1048576
+    # 入侵补充默认启用，仅补双方任务类型。可通过 warframe.pull.invasion-missions 覆盖。
+
+    steam-item-store:
+      # 仅给限时促销中确认身份的 TennoGen 单品补 Steam 国区实时报价。
+      enabled: ${NNM_WARFRAME_STEAM_ITEM_STORE_ENABLED:true}
+      # 各实例独立刷新。查询页面或命令读取本机快照，超期后隐藏报价。
+      refresh-interval: 15m
+      retry-interval: 1m
+      max-age: 30m
+
+    arbitration:
+      # 留空使用内置排期地址。retry-interval 同时控制检查频率和失败后的再次尝试。
+      url: ${NNM_WARFRAME_ARBITRATION_URL:}
+      refresh-interval: ${NNM_WARFRAME_ARBITRATION_REFRESH_INTERVAL:10d}
+      retry-interval: ${NNM_WARFRAME_ARBITRATION_RETRY_INTERVAL:1m}
+      # 只保留 UTC 当日起的排期窗口，最长 60 天，并限制记录数及输入字节数。
+      data-window: ${NNM_WARFRAME_ARBITRATION_DATA_WINDOW:20d}
+      max-records: ${NNM_WARFRAME_ARBITRATION_MAX_RECORDS:50000}
+      max-response-bytes: ${NNM_WARFRAME_ARBITRATION_MAX_RESPONSE_BYTES:5242880}
+
+    kuva-missions:
+      # 独立赤毒任务流。自动轮询已暂停，interval 用于判断已有快照是否陈旧。
+      interval: ${NNM_WARFRAME_KUVA_MISSIONS_INTERVAL:2m}
+      # 留空使用内置来源，响应上限 4 MiB。
+      url: ${NNM_WARFRAME_KUVA_MISSIONS_URL:}
+      max-bytes: ${NNM_WARFRAME_KUVA_MISSIONS_MAX_BYTES:4194304}
+
+    steel-incursions:
+      # 仅供每日钢铁侵袭节点排期使用。泰辛本周商品由 WorldState 和已采纳的 Vendor 计算。
+      # 留空使用内置钢铁侵袭排期地址，覆盖时使用 HTTPS。
+      url: ${NNM_WARFRAME_STEEL_INCURSIONS_URL:}
+      # 成功后按 refresh-interval 等待重拉。到期检查和失败重试采用 retry-interval。
+      refresh-interval: ${NNM_WARFRAME_STEEL_INCURSIONS_REFRESH_INTERVAL:10d}
+      retry-interval: ${NNM_WARFRAME_STEEL_INCURSIONS_RETRY_INTERVAL:1m}
+      # 排期窗口使用整天，范围 1～30 天。响应上限默认 5 MiB。
+      data-window: ${NNM_WARFRAME_STEEL_INCURSIONS_DATA_WINDOW:5d}
+      max-response-bytes: ${NNM_WARFRAME_STEEL_INCURSIONS_MAX_RESPONSE_BYTES:5242880}
+
+    # 紫卡周成交的启用、重试和陈旧判定由 WarframeRivenWeeklyProperties 提供，可用 warframe.pull.riven-weekly 覆盖。
+
+    # image-data 的 URL 模板和主机白名单由 WarframeImageDataProperties 提供。
+    # 配置模板时，保留其必需占位符，并确保模板主机在 allowed-hosts 中。
+
+  # 展示语言、周期、仲裁与订阅查询默认值由 warframe.query 下各属性类提供。
+
+  # warframe.cache 的各区容量及写入过期时间使用 WarframeCacheProperties 默认值，允许按区覆盖。
+  # 社区资料导入限制与预览期限见 WarframeCommunityProperties，可用 warframe.community 覆盖。

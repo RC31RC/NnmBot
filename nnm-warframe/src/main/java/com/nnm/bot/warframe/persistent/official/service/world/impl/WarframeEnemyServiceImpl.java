@@ -16,6 +16,7 @@ import com.nnm.bot.warframe.persistent.official.pojo.vo.world.WarframeEnemyVO;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.world.WarframeEnemyVO.*;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.reference.WarframeDefinitionVO.FactVO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
 
 @Service
 public class WarframeEnemyServiceImpl implements WarframeEnemyService {
@@ -54,7 +55,7 @@ public class WarframeEnemyServiceImpl implements WarframeEnemyService {
             case AI_WEAPONS -> "aiWeapons/";
         };
         List<EntryVO> result = new ArrayList<>();
-        for (var root : catalog.records(WarframeOfficialDataDomain.ENEMY)) {
+        for (WarframeOfficialRecordReadDTO root : catalog.records(WarframeOfficialDataDomain.ENEMY)) {
             if (!root.bkey().startsWith(prefix) || !data.matches(root, keyword))
                 continue;
             List<FactVO> facts = OfficialFactMapper.facts(root.data(), root.bkey());

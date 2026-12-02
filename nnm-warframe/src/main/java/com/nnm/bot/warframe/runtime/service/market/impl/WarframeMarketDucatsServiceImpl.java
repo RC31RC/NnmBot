@@ -29,6 +29,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData.PayloadRawData;
 
 /** 仅成交统计来自市场动态 API，静态商品名称从审核成品关联；不为每条推荐联网查物品。 */
 @Service
@@ -87,7 +89,7 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
         try {
             MarketResponseRawData<Void> root = objectMapper.readValue(response.body(),
                 objectMapper.getTypeFactory().constructParametricType(MarketResponseRawData.class, Void.class));
-            var payload = root.getPayload();
+            PayloadRawData payload = root.getPayload();
             if (payload == null || payload.getPreviousHour() == null || payload.getPreviousDay() == null) {
                 throw new SystemException(MarketErrorCode.RESPONSE_INVALID, "杜卡德统计缺少小时或日统计分区");
             }
@@ -125,7 +127,7 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
      */
     private Map<String, CatalogItem> catalog() {
         Map<String, CatalogItem> values = new LinkedHashMap<>();
-        for (var record : officialCatalog.records(WarframeOfficialDataDomain.MARKET_ITEM)) {
+        for (WarframeOfficialRecordReadDTO record : officialCatalog.records(WarframeOfficialDataDomain.MARKET_ITEM)) {
             OfficialMarketItemDTO item = (OfficialMarketItemDTO)record.data();
             String name = record.localizedName() == null ? record.officialName() : record.localizedName();
             values.put(item.getId(), new CatalogItem(name, item.getSlug()));

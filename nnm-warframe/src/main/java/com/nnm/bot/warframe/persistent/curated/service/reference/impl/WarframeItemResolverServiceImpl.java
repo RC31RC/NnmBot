@@ -38,7 +38,7 @@ import org.apache.commons.text.similarity.LevenshteinDistance;
 import org.springframework.stereotype.Service;
 
 /**
- * 按“已选官方/自维护名称 -> 人工别名 -> 术语跳板 -> 高置信模糊候选”解析物品。
+ * 按“社区白名单 -> 官方名称/译名 -> 高置信模糊候选”解析物品。
  *
  * <p>
  * 名称快照按官方独立主表保存，社区名称跳板分别保存；每次查询只组合只读视图。命中缓存不读取数据库，启动不强制加载全部数据。
@@ -100,7 +100,7 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
     }
 
     /**
-     * 精确名称优先于黑话，歧义不得被后续别名或模糊匹配掩盖。
+     * 社区映射优先于官方名称，歧义不得被后续匹配掩盖。
      *
      * @param index 本次解析或查找使用的业务索引；按已经确认的业务身份组织。
      * @param input 待解析或校验的输入。
@@ -113,15 +113,17 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
             return resolveKeys(index, index.names().getOrDefault(normalized, List.of()).stream()
                 .filter(key -> raw.equals(index.items().get(key).bkey())).toList());
         }
-        WarframeItemResolutionDTO names = resolveKeys(index, index.names().get(normalized));
-        return names.found() || names.ambiguous() ? names : resolveKeys(index, index.aliases().get(normalized));
+        WarframeItemResolutionDTO aliases = resolveKeys(index, index.aliases().get(normalized));
+        if (aliases.found() || aliases.ambiguous())
+            return aliases;
+        return resolveKeys(index, index.names().get(normalized));
     }
 
     /**
      * 结合官方名称、译名与社区别名生成市场查询候选词。
      *
      * <p>
-     * Warframe Market 的词库不是官方导出表的简单别名表。参考项目会先把 玩家黑话解析为标准英文，再把部件词作为第二个词参与商品词库匹配。 这里保留原始输入，并补充黑话跳板和常见部件英文词，供 WM 目录做候选评分。
+     * Warframe Market 的词库不是官方导出表的简单别名表。这里保留原始输入，并补充物品别名、Prime 变体和常见部件英文词，供 WM 目录做候选评分；Wiki 专用术语不参与该链路。
      * </p>
      *
      * @param input 待解析或校验的输入。
@@ -251,7 +253,8 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
     private SearchIndex searchIndex() {
         List<WarframeOfficialNameIndexDTO> official = Arrays.stream(WarframeOfficialDataDomain.values())
             .filter(WarframeOfficialDataDomain::itemIndex).map(officialLookup::nameIndex).toList();
-        var localizations = officialLookup.nameIndex(WarframeOfficialDataDomain.ITEM_LOCALIZATION);
+        WarframeOfficialNameIndexDTO localizations =
+            officialLookup.nameIndex(WarframeOfficialDataDomain.ITEM_LOCALIZATION);
         Map<String, WarframeOfficialNameDTO> items =
             view(() -> official.stream().flatMap(index -> index.items().keySet().stream()),
                 key -> official.stream().map(index -> index.items().get(key)).filter(Objects::nonNull)
@@ -265,15 +268,17 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
                         localizedKeys(official, localizations, key))
                     .distinct().toList());
         Map<String, List<String>> aliasTargets = communityCatalogService.aliasTargets();
-        Map<String, List<String>> termTargets = communityCatalogService.termTargets();
-        Map<String,
-            List<String>> aliases = view(
-                () -> Stream.concat(aliasTargets.keySet().stream(), termTargets.keySet().stream()),
-                key -> Stream.concat(aliasTargets.getOrDefault(key, List.of()).stream(),
-                    termTargets.getOrDefault(key, List.of()).stream())
-                    .flatMap(target -> names.getOrDefault(WarframeNameNormalizer.item(target), List.of()).stream())
-                    .distinct().toList());
+        Map<String, List<String>> aliases = targets(aliasTargets, names);
         return new SearchIndex(items, names, aliases);
+    }
+
+    /** 将社区目标名称映射到官方身份，保留多目标歧义。 */
+    private static Map<String, List<String>> targets(Map<String, List<String>> source,
+        Map<String, List<String>> names) {
+        return view(() -> source.keySet().stream(),
+            key -> source.getOrDefault(key, List.of()).stream()
+                .flatMap(target -> names.getOrDefault(WarframeNameNormalizer.item(target), List.of()).stream())
+                .distinct().toList());
     }
 
     /**
@@ -309,7 +314,7 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
         if (WarframeNameNormalizer.hasChinese(row.localizedName()))
             return row;
         for (String bkey : WarframeOfficialReferenceKeys.candidates(row.bkey())) {
-            var text = localizations.items().get(
+            WarframeOfficialNameDTO text = localizations.items().get(
                 WarframeOfficialNameIndexDTO.identity(WarframeOfficialDataDomain.ITEM_LOCALIZATION.domainCode(), bkey));
             if (text != null && CharSequenceUtil.isNotBlank(text.localizedName()))
                 return new WarframeOfficialNameDTO(row.databaseId(), row.bkey(), row.domainCode(), row.officialName(),

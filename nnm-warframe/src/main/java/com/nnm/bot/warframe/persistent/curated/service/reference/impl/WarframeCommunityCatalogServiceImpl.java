@@ -14,6 +14,8 @@ import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeComm
 import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeCommunityRivenAliasRepository;
 import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeCommunityTermRepository;
 import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeCommunityReferenceMappingRepository;
+import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeCommunityRivenSpliceRepository;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO.RivenSpliceDTO;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
 import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
 import jakarta.annotation.Resource;
@@ -24,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import org.springframework.stereotype.Service;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityReferenceMappingDTO;
 
 /** 查询社区维护资料，在各自数据集的缓存代际中保留用途与真实候选。 */
 @Service
@@ -36,6 +39,9 @@ public class WarframeCommunityCatalogServiceImpl implements WarframeCommunityCat
     private WarframeCommunityTermRepository terms;
     @Resource
     private WarframeCommunityReferenceMappingRepository mappings;
+    /** 读取独立融合配方，不经过世界状态解析映射。 */
+    @Resource
+    private WarframeCommunityRivenSpliceRepository splices;
     @Resource
     private WarframeCommunityArbitrationEssenceRepository essence;
     @Resource
@@ -49,6 +55,16 @@ public class WarframeCommunityCatalogServiceImpl implements WarframeCommunityCat
     @Override
     public List<WarframeCommunityRecordDTO<AliasDTO>> aliases() {
         return aliasesIndex().records();
+    }
+
+    @Override
+    public List<RivenSpliceDTO> rivenSplices() {
+        return cache.snapshot(WarframeDatasetCacheNames.community(WarframeCommunityDataset.RIVEN_SPLICE),
+            WarframeDatasetCacheNames.CATALOG,
+            () -> splices.findAllProjectedByOrderByRecordKeyAsc().stream()
+                .map(row -> new RivenSpliceDTO(row.getWeaponFamily(), row.getFirstAttribute(), row.getSecondAttribute(),
+                    row.getResultAttribute()))
+                .toList());
     }
 
     /** @return 当前社区表独立的不可变名称跳板。 */
@@ -77,10 +93,13 @@ public class WarframeCommunityCatalogServiceImpl implements WarframeCommunityCat
     private WarframeCommunityNameIndexDTO<TermDTO> termsIndex() {
         return cache.snapshot(WarframeDatasetCacheNames.community(WarframeCommunityDataset.TERM),
             WarframeDatasetCacheNames.CATALOG,
-            () -> index(terms.findAllProjectedByOrderByRecordKeyAsc().stream()
-                .map(row -> new WarframeCommunityRecordDTO<>(row.getId(), row.getRecordKey(),
-                    new TermDTO(row.getTermGroup(), row.getEnglishText(), row.getChineseText())))
-                .toList(), TermDTO::chineseText, TermDTO::englishText));
+            () -> index(
+                terms.findAllProjectedByOrderByRecordKeyAsc().stream()
+                    .filter(row -> WarframeCommunityDataset.WIKI_TERM_GROUP.equalsIgnoreCase(row.getTermGroup()))
+                    .map(row -> new WarframeCommunityRecordDTO<>(row.getId(), row.getRecordKey(),
+                        new TermDTO(row.getTermGroup(), row.getEnglishText(), row.getChineseText())))
+                    .toList(),
+                TermDTO::chineseText, TermDTO::englishText));
     }
 
     @Override
@@ -89,9 +108,9 @@ public class WarframeCommunityCatalogServiceImpl implements WarframeCommunityCat
             WarframeDatasetCacheNames.CATALOG, () -> {
                 Map<WarframeCommunityMappingScope, Map<String, List<String>>> index =
                     new EnumMap<>(WarframeCommunityMappingScope.class);
-                for (var row : mappings.findAllProjectedByOrderByRecordKeyAsc())
-                    WarframeCommunityMappingScope.fromCode(row.getMappingScope()).ifPresent(scope ->
-                        index.computeIfAbsent(scope, ignored -> new LinkedHashMap<>())
+                for (WarframeCommunityReferenceMappingDTO row : mappings.findAllProjectedByOrderByRecordKeyAsc())
+                    WarframeCommunityMappingScope.fromCode(row.getMappingScope())
+                        .ifPresent(scope -> index.computeIfAbsent(scope, ignored -> new LinkedHashMap<>())
                             .computeIfAbsent(scope.normalize(row.getSourceKey()), ignored -> new ArrayList<>())
                             .add(row.getTargetKey()));
                 index.replaceAll((scope, targets) -> freeze(targets));
@@ -155,7 +174,7 @@ public class WarframeCommunityCatalogServiceImpl implements WarframeCommunityCat
     private static <T> WarframeCommunityNameIndexDTO<T> index(List<WarframeCommunityRecordDTO<T>> rows,
         Function<T, String> name, Function<T, String> target) {
         Map<String, List<String>> targets = new LinkedHashMap<>();
-        for (var row : rows) {
+        for (WarframeCommunityRecordDTO<T> row : rows) {
             String key = WarframeNameNormalizer.item(name.apply(row.details()));
             String value = target.apply(row.details());
             if (CharSequenceUtil.isBlank(key) || value == null || CharSequenceUtil.isBlank(value))

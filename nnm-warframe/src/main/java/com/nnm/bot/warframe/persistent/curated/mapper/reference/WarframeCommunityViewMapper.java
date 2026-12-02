@@ -10,6 +10,8 @@ import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeCommuni
 import java.util.LinkedHashMap;
 import java.util.Map;
 import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeCommunityImportIssueVO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityOperationDTO;
+import java.util.List;
 
 /** 冻结的社区预览快照只作为 DTO 流转，前端只接收分页 VO。 */
 public final class WarframeCommunityViewMapper {
@@ -36,8 +38,8 @@ public final class WarframeCommunityViewMapper {
      * @return 供管理端审核使用的预览页。
      */
     public static WarframeCommunityPreviewPageVO preview(WarframeCommunityPreviewPageDTO value) {
-        var operations = value.operations();
-        var records = operations.records().stream().map(operation -> {
+        PageResult<WarframeCommunityOperationDTO> operations = value.operations();
+        List<WarframeCommunityOperationVO> records = operations.records().stream().map(operation -> {
             Map<String, WarframeCommunityFieldChangeVO> fields = new LinkedHashMap<>();
             operation.fields().forEach(
                 (key, field) -> fields.put(key, new WarframeCommunityFieldChangeVO(field.before(), field.after())));

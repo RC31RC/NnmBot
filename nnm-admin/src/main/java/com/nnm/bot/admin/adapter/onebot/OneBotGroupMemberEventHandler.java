@@ -1,17 +1,13 @@
 package com.nnm.bot.admin.adapter.onebot;
 
-import cn.hutool.core.text.CharSequenceUtil;
-
 import com.mikuac.shiro.annotation.GroupDecreaseHandler;
 import com.mikuac.shiro.annotation.GroupIncreaseHandler;
 import com.mikuac.shiro.annotation.common.Shiro;
 import com.mikuac.shiro.core.Bot;
-import com.mikuac.shiro.dto.action.common.ActionData;
-import com.mikuac.shiro.dto.action.response.GroupMemberInfoResp;
 import com.mikuac.shiro.dto.event.notice.GroupDecreaseNoticeEvent;
 import com.mikuac.shiro.dto.event.notice.GroupIncreaseNoticeEvent;
 import com.nnm.bot.core.channel.model.BotDiscoveredMember;
-import com.nnm.bot.core.channel.port.BotGroupMemberEventSink;
+import com.nnm.bot.core.channel.port.BotGroupMemberEventHandler;
 import com.nnm.bot.core.channel.constant.BotPlatform;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -24,7 +20,7 @@ import org.springframework.stereotype.Component;
 public class OneBotGroupMemberEventHandler {
 
     @Resource
-    private BotGroupMemberEventSink memberEvents;
+    private BotGroupMemberEventHandler memberEvents;
 
     @GroupIncreaseHandler
     public void onIncrease(Bot bot, GroupIncreaseNoticeEvent event) {
@@ -35,9 +31,9 @@ public class OneBotGroupMemberEventHandler {
             return;
         }
         try {
-            BotDiscoveredMember member = queryMember(bot, event.getGroupId(), event.getUserId());
             memberEvents.handleMemberJoined(BotPlatform.ONEBOT, String.valueOf(bot.getSelfId()),
-                String.valueOf(event.getGroupId()), member);
+                String.valueOf(event.getGroupId()),
+                new BotDiscoveredMember(String.valueOf(event.getUserId()), null, null));
         } catch (RuntimeException exception) {
             log.warn("OneBot 入群成员同步失败: groupId={}, userId={}", event.getGroupId(), event.getUserId(), exception);
         }
@@ -59,30 +55,4 @@ public class OneBotGroupMemberEventHandler {
         }
     }
 
-    private BotDiscoveredMember queryMember(Bot bot, long groupId, long userId) {
-        try {
-            ActionData<GroupMemberInfoResp> response = bot.getGroupMemberInfo(groupId, userId, true);
-            GroupMemberInfoResp data = response == null ? null : response.getData();
-            if (data != null) {
-                return new BotDiscoveredMember(String.valueOf(userId), firstText(data.getCard(), data.getNickname()),
-                    normalizeRole(data.getRole()));
-            }
-        } catch (RuntimeException exception) {
-            log.debug("OneBot 入群成员详情查询失败，使用默认成员信息: groupId={}, userId={}", groupId, userId, exception);
-        }
-        return new BotDiscoveredMember(String.valueOf(userId), null, "MEMBER");
-    }
-
-    private String firstText(String first, String second) {
-        return first != null && !CharSequenceUtil.isBlank(first) ? first
-            : second == null || CharSequenceUtil.isBlank(second) ? null : second;
-    }
-
-    private String normalizeRole(String role) {
-        return switch (role == null ? "" : CharSequenceUtil.trim(role).toLowerCase()) {
-            case "owner" -> "OWNER";
-            case "admin" -> "ADMIN";
-            default -> "MEMBER";
-        };
-    }
 }

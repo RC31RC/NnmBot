@@ -11,11 +11,14 @@ import com.nnm.bot.warframe.runtime.config.market.WarframeMarketApiProperties;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeOfficialApiProperties;
 import com.nnm.bot.warframe.persistent.official.config.WarframeOfficialImportProperties;
 import com.nnm.bot.warframe.runtime.config.riven.WarframeRivenWeeklyProperties;
+import com.nnm.bot.warframe.runtime.config.riven.WarframeRivenDpsProperties;
+import com.nnm.bot.warframe.runtime.config.riven.WarframeRivenMarketProperties;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeBountyCycleProperties;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeInvasionProperties;
 import com.nnm.bot.warframe.runtime.config.kuva.WarframeKuvaMissionProperties;
 import com.nnm.bot.warframe.runtime.config.steelincursion.WarframeSteelIncursionProperties;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeCycleProperties;
+import com.nnm.bot.warframe.runtime.config.worldstate.WarframeSteamItemStoreProperties;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframePollingProperties;
 import com.nnm.bot.warframe.persistent.curated.config.watch.WarframeSubscriptionProperties;
 import com.nnm.bot.warframe.persistent.official.config.worldstate.WarframeWorldStateDataProperties;
@@ -136,6 +139,18 @@ public class WarframePropertiesConfiguration {
         return new WarframeRivenWeeklyProperties();
     }
 
+    /** @return WFSim 参考榜单的来源配置。 */
+    @Bean
+    public WarframeRivenDpsProperties warframeRivenDpsProperties() {
+        return new WarframeRivenDpsProperties();
+    }
+
+    /** @return 紫卡市场热门榜的平台和缓存配置。 */
+    @Bean
+    public WarframeRivenMarketProperties warframeRivenMarketProperties() {
+        return new WarframeRivenMarketProperties();
+    }
+
     /**
      * 注册图片数据配置，前缀由属性类声明。
      *
@@ -164,6 +179,12 @@ public class WarframePropertiesConfiguration {
     @Bean
     public WarframeWorldStateDataProperties warframeWorldStateDataProperties() {
         return new WarframeWorldStateDataProperties();
+    }
+
+    /** @return Steam 国区报价采集配置。 */
+    @Bean
+    public WarframeSteamItemStoreProperties warframeSteamItemStoreProperties() {
+        return new WarframeSteamItemStoreProperties();
     }
 
     /**

@@ -2,6 +2,10 @@ package com.nnm.bot.core.config;
 
 import com.nnm.bot.common.concurrent.BoundedTaskExecutor;
 import com.nnm.bot.core.config.ExecutorProperties.Task;
+import com.nnm.bot.core.qqofficial.config.QqMediaUploadProperties;
+import com.nnm.bot.qqsdk.api.QqOfficialMediaPartExecutor;
+import com.nnm.bot.qqsdk.gateway.QqOfficialGatewayExecutor;
+import com.nnm.bot.qqsdk.config.QqOfficialGatewayProperties;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -13,21 +17,33 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 import com.nnm.bot.core.jmcomic.config.JmComicProperties;
 import java.util.concurrent.ThreadPoolExecutor;
+import com.nnm.bot.qqsdk.config.QqOfficialGatewayProperties.Inbound;
 
 /** 装配有界平台线程池、背压虚拟线程执行器及计算任务门面。 */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(ExecutorProperties.class)
+@EnableConfigurationProperties({ExecutorProperties.class, QqMediaUploadProperties.class,
+    QqOfficialGatewayProperties.class})
 public class ExecutorConfig {
 
-    /** 图片下载与解码独立限流；队列满时由调用方承担工作，避免无界积压图片任务。 */
+    /**
+     * 为同一 JVM 的 QQ 实例共享分片网络工作线程，超出容量时立即拒绝。
+     *
+     * @param properties 分片并发与排队预算
+     * @return 由 Spring 管理生命周期的分片执行器
+     */
+    @Bean
+    public QqOfficialMediaPartExecutor qqMediaPartExecutor(QqMediaUploadProperties properties) {
+        return new QqOfficialMediaPartExecutor(properties.partWorkers(), properties.partQueueCapacity());
+    }
+
+    /** 整包章节下载独立限流；排队任务数受作品并发数和章节线程数约束。 */
     @Bean
     public ThreadPoolTaskExecutor jmDownloadExecutor(JmComicProperties properties) {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
         executor.setCorePoolSize(properties.getDownloadThreads());
         executor.setMaxPoolSize(properties.getDownloadThreads());
-        executor.setQueueCapacity(properties.getMaxPages());
+        executor.setQueueCapacity(properties.getMaxConcurrentTasks() * properties.getDownloadThreads());
         executor.setThreadNamePrefix("nnm-jm-download-");
-        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds(30);
         return executor;
@@ -39,7 +55,7 @@ public class ExecutorConfig {
     @Bean(name = "cpuTaskExecutor")
     public ThreadPoolTaskExecutor cpuTaskExecutor(ExecutorProperties properties) {
         properties.validate();
-        Task task = properties.getTask();
+        Task task = properties.getPlatform().getTask();
 
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
         executor.setCorePoolSize(task.getCoreSize());
@@ -60,7 +76,7 @@ public class ExecutorConfig {
         @Qualifier("cpuTaskExecutor") AsyncTaskExecutor cpuExecutor) {
         properties.validate();
         return computationExecutor(cpuExecutor, properties,
-            properties.getTask().getMaxSize() + properties.getTask().getQueueCapacity());
+            properties.getPlatform().getTask().getMaxSize() + properties.getPlatform().getTask().getQueueCapacity());
     }
 
     /**
@@ -93,7 +109,21 @@ public class ExecutorConfig {
     @Bean(name = {"applicationTaskExecutor", "taskExecutor"}, destroyMethod = "close")
     public AsyncTaskExecutor applicationTaskExecutor(ExecutorProperties properties) {
         properties.validate();
-        return virtualExecutor("nnm-io-", properties.getApplicationConcurrency(), properties);
+        return virtualExecutor("nnm-io-", properties.getVirtual().getApplicationConcurrency(), properties);
+    }
+
+    /**
+     * 为每轮世界状态补充提供一个独立虚拟线程。另一分区由刷新线程处理。
+     *
+     * @param properties 应用的执行器关闭预算
+     * @return 不排队的分区补充执行器
+     */
+    @Bean(destroyMethod = "close")
+    public AsyncTaskExecutor worldStateSupplementExecutor(ExecutorProperties properties) {
+        properties.validate();
+        SimpleAsyncTaskExecutor executor = virtualExecutor("nnm-world-supplement-", 1, properties);
+        executor.setRejectTasksWhenLimitReached(true);
+        return executor;
     }
 
     /** 创建容量受配置约束的本地定时任务执行器。 */
@@ -102,7 +132,7 @@ public class ExecutorConfig {
         properties.validate();
 
         ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
-        scheduler.setPoolSize(properties.getScheduler().getPoolSize());
+        scheduler.setPoolSize(properties.getPlatform().getScheduler().getPoolSize());
         scheduler.setThreadNamePrefix("nnm-scheduler-");
         scheduler.setWaitForTasksToCompleteOnShutdown(true);
         scheduler.setAwaitTerminationSeconds(Math.toIntExact(properties.getAwaitTermination().toSeconds()));
@@ -110,32 +140,33 @@ public class ExecutorConfig {
         return scheduler;
     }
 
-    @Bean(name = "memberDiscoveryExecutor", destroyMethod = "close")
-    public AsyncTaskExecutor memberDiscoveryExecutor(ExecutorProperties properties) {
-        properties.validate();
-        return virtualExecutor("nnm-discovery-", properties.getDiscoveryConcurrency(), properties);
-    }
-
-    /** 只执行建连工作，不承载业务消息处理或底层网络协议调度。 */
+    /** 满载时由各渠道的重连策略重试，防止建连提交占住公共调度线程。 */
     @Bean(name = "webSocketConnectExecutor", destroyMethod = "close")
     public AsyncTaskExecutor webSocketConnectExecutor(ExecutorProperties properties) {
         properties.validate();
-        return virtualExecutor("nnm-connect-", properties.getConnectionConcurrency(), properties);
+        SimpleAsyncTaskExecutor executor =
+            virtualExecutor("nnm-connect-", properties.getVirtual().getConnectionConcurrency(), properties);
+        executor.setRejectTasksWhenLimitReached(true);
+        return executor;
     }
 
-    /** 群组观察和成员同步不占命令回调；满载明确拒绝，禁止调用者补跑。 */
-    @Bean
-    public ThreadPoolTaskExecutor qqGatewayEventExecutor(ExecutorProperties properties) {
+    /** QQ Gateway 入站事件统一经过此执行器，满载明确拒绝，禁止协议回调线程补跑。 */
+    @Bean(name = "qqOfficialInboundExecutor", destroyMethod = "close")
+    public QqOfficialGatewayExecutor qqOfficialInboundExecutor(ExecutorProperties properties,
+        QqOfficialGatewayProperties gatewayProperties) {
         properties.validate();
-        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(properties.getGatewayEvents().getConcurrency());
-        executor.setMaxPoolSize(properties.getGatewayEvents().getConcurrency());
-        executor.setQueueCapacity(properties.getGatewayEvents().getQueueCapacity());
-        executor.setThreadNamePrefix("nnm-qq-event-");
-        executor.setVirtualThreads(true);
-        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
-        executor.setWaitForTasksToCompleteOnShutdown(true);
-        executor.setAwaitTerminationSeconds(Math.toIntExact(properties.getAwaitTermination().toSeconds()));
+        Inbound inbound = gatewayProperties.inbound();
+        return new QqOfficialGatewayExecutor("nnm-qq-inbound-", inbound.concurrency(), inbound.queueCapacity(),
+            properties.getAwaitTermination().toMillis());
+    }
+
+    /** 各页面 SSE 写入独立执行；达到并发预算时断开超额连接并由浏览器重试。 */
+    @Bean(destroyMethod = "close")
+    public AsyncTaskExecutor botStatusSseExecutor(ExecutorProperties properties) {
+        properties.validate();
+        SimpleAsyncTaskExecutor executor =
+            virtualExecutor("nnm-bot-status-sse-", properties.getVirtual().getStatusSseConcurrency(), properties);
+        executor.setRejectTasksWhenLimitReached(true);
         return executor;
     }
 

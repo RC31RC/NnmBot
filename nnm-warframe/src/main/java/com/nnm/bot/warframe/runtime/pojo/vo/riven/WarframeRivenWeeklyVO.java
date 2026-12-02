@@ -2,6 +2,7 @@ package com.nnm.bot.warframe.runtime.pojo.vo.riven;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
+import com.nnm.bot.core.plugin.annotation.CommandTextHidden;
 import com.nnm.bot.warframe.runtime.mapper.WarframeTimeDisplay;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -43,12 +44,14 @@ public record WarframeRivenWeeklyVO(@JsonPropertyDescription("查询") String qu
         @JsonPropertyDescription("武器英文名") String compatibility, @JsonPropertyDescription("紫卡类型") String itemType,
         @JsonPropertyDescription("未洗紫卡周成交统计") StatisticsVO unrolled,
         @JsonPropertyDescription("已洗紫卡周成交统计") StatisticsVO rerolled,
-        @JsonPropertyDescription("匹配成功的静态武器 uniqueName；未匹配或歧义时为空") String weaponUniqueName) {
+        @JsonPropertyDescription("匹配成功的静态武器 uniqueName；未匹配或歧义时为空") String weaponUniqueName,
+        @CommandTextHidden String imageUrl) {
     }
 
     public record StatisticsVO(@JsonPropertyDescription("均价") BigDecimal avg,
         @JsonPropertyDescription("中位价") BigDecimal median, @JsonPropertyDescription("最低价") BigDecimal min,
         @JsonPropertyDescription("最高价") BigDecimal max, @JsonPropertyDescription("价格标准差") BigDecimal stddev,
-        @JsonPropertyDescription("相对交易热度") BigDecimal pop) {
+        @JsonPropertyDescription("相对交易热度") BigDecimal pop, @CommandTextHidden String currencyKey,
+        @CommandTextHidden String currencyIconUrl) {
     }
 }

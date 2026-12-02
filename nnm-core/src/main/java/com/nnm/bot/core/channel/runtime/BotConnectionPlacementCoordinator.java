@@ -63,12 +63,10 @@ public class BotConnectionPlacementCoordinator {
         Map<String, String> placement = resolver.resolve(current.instances(), proposed, enabled);
         Map<String, String> previous = resolver.resolve(current.instances(), existing, enabled);
         String revision = candidate.getGroupId() + ":" + candidate.getId() + ":" + candidate.getBotInstanceId() + ":"
-            + candidate.getPlatform() + ":" + candidate.getScopeType() + ":" + candidate.getScopeKey() + ":"
-            + candidate.isEnabled();
+            + candidate.getPlatform() + ":" + candidate.getScopeKey() + ":" + candidate.isEnabled();
         BotChannelInstanceRecord instance = current.instances().get(candidate.getBotInstanceId());
-        List<String> touched = candidate.isEnabled() && "GROUP".equals(candidate.getScopeType())
-            && enabled.contains(candidate.getGroupId()) && instance != null
-                ? Stream.of(placement.get(instance.instanceId())).filter(Objects::nonNull).toList() : List.of();
+        List<String> touched = candidate.isEnabled() && enabled.contains(candidate.getGroupId()) && instance != null
+            ? Stream.of(placement.get(instance.instanceId())).filter(Objects::nonNull).toList() : List.of();
         return preview(revision, List.copyOf(current.instances().values()), placement, previous, touched);
     }
 

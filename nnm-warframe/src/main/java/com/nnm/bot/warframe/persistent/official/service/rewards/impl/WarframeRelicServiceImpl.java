@@ -19,6 +19,11 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialRelicDTO.LocationsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialRelicDTO.StatesKeyRewardsDTO;
+import java.util.Map;
 
 @Service
 public class WarframeRelicServiceImpl implements WarframeRelicService {
@@ -43,25 +48,26 @@ public class WarframeRelicServiceImpl implements WarframeRelicService {
         String query = keyword == null ? "" : CharSequenceUtil.trim(keyword);
         List<WarframeRelicDetailsDTO> result = new ArrayList<>();
         List<Long> candidateIds = relics.findPreferredRelicIds(query);
-        var loaded = catalog.recordsByIds(WarframeOfficialDataDomain.RELIC, candidateIds);
+        Map<Long, WarframeOfficialRecordReadDTO> loaded =
+            catalog.recordsByIds(WarframeOfficialDataDomain.RELIC, candidateIds);
         for (Long id : candidateIds) {
-            var root = loaded.get(id);
+            WarframeOfficialRecordReadDTO root = loaded.get(id);
             if (root == null)
                 continue;
-            var source = (OfficialRelicDTO)root.data();
+            OfficialRelicDTO source = (OfficialRelicDTO)root.data();
             if (source.getStates() == null)
                 continue;
             source.getStates().forEach((quality, value) -> {
                 List<RewardDTO> rewards = new ArrayList<>();
                 List<DropDTO> drops = new ArrayList<>();
-                for (var reward : values(value.getRewards())) {
+                for (StatesKeyRewardsDTO reward : values(value.getRewards())) {
                     rewards.add(new RewardDTO(
                         first(reward.getItemNameZh(), reward.getItemNameEn(), reward.getItemName(),
                             reward.getRewardName()),
                         first(reward.getRarity()),
                         probability(reward.getDropChancePercent(), reward.getProbability())));
                 }
-                for (var drop : values(source.getLocations())) {
+                for (LocationsDTO drop : values(source.getLocations())) {
                     drops.add(new DropDTO(first(drop.getSourceZh(), drop.getSource()), first(drop.getRarity()),
                         probability(drop.getDropChancePercent(), drop.getProbability())));
                 }

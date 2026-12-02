@@ -2,17 +2,18 @@ package com.nnm.bot.core.plugin.execution;
 
 import com.nnm.bot.common.error.ExceptionCause;
 import com.nnm.bot.core.resource.ResourceScope;
-import com.nnm.bot.core.plugin.response.DeliveryReport;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.core.channel.model.BotChannelKey;
 import com.nnm.bot.core.channel.runtime.ClusterBotRuntime;
 import com.nnm.bot.core.plugin.registry.CommandRegistry;
 import com.nnm.bot.core.plugin.response.CommandResponseDispatcher;
-import com.nnm.bot.core.plugin.response.ReplyDeliveryException;
+import com.nnm.bot.core.plugin.CommandLog;
 import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.core.plugin.api.ReplyBlock;
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandInputMode;
 import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.FailurePropagation;
+import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
+import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.core.plugin.execution.advice.BotExceptionResolver;
 import com.nnm.bot.core.plugin.execution.advice.BotFailureDecision;
 import com.nnm.bot.core.plugin.execution.advice.BotFailureReply;
@@ -24,7 +25,9 @@ import org.springframework.util.Assert;
 
 import java.util.Objects;
 import java.util.List;
-import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import com.nnm.bot.core.plugin.execution.CommandMatch;
+import java.util.Optional;
 
 /**
  * 机器人消息的命令入口。
@@ -37,16 +40,22 @@ import java.util.Map;
 @Component
 public class CommandDispatcher {
 
+    /** 执行前重新读取命令配置，避免排队中的任务继续使用过期规则。 */
     @Resource
     private CommandRegistry registry;
+    /** 承担准入检查、输入准备、积分处理及命令调用。 */
     @Resource
     private CommandExecutionPipeline executionPipeline;
+    /** 接收业务结果，负责展示、选路和投递。 */
     @Resource
     private CommandResponseDispatcher responseDispatcher;
+    /** 将可预期的执行失败转换为可回送的命令提示。 */
     @Resource
     private BotExceptionResolver exceptionResolver;
+    /** 处理同一逻辑群中的跨渠道命令认领。 */
     @Resource
     private GroupCommandCoordinator coordinator;
+    /** 在执行和回复前检查当前进程是否仍拥有来源连接。 */
     @Resource
     private ClusterBotRuntime cluster;
 
@@ -67,70 +76,87 @@ public class CommandDispatcher {
     private void dispatch(CommandCall<?, ?> call, ResourceScope resources) {
         Objects.requireNonNull(call, "call must not be null");
         CommandMatch match = call.match();
-        // 只按稳定命令码读取最新配置，不重新匹配消息；排队期间禁用/删除必须立即生效。
-        RuntimeCommand current = registry.command(match.invocation().commandCode()).orElse(null);
-        if (current == null)
-            return;
-        match = new CommandMatch(current, match.invocation());
         BotMessageContext context = match.invocation().context();
+        String trace = context.traceId();
+        String command = match.invocation().commandCode();
         long started = System.nanoTime();
-        String command = match.command().descriptor().code();
-        log.info("Command received platform={} account={} scope={} conversation={} messageId={} command={}",
-            context.platform(), context.botAccountId(), context.scope(), context.conversationId(), context.messageId(),
-            command);
+        // 只按稳定命令码读取最新配置，不重新匹配消息；排队期间禁用/删除必须立即生效。
+        RuntimeCommand current = registry.command(command).orElse(null);
+        if (current == null) {
+            log.info("命令未执行 trace={} 命令={} 原因=命令配置已移除", trace, command);
+            return;
+        }
+        match = new CommandMatch(current, match.invocation());
+        log.info("命令准入检查 trace={} 命令={}", trace, command);
         CommandExecutionOutcome outcome;
+        long businessStarted;
         try {
             // 本地排队期间连接可能失去所有权，开始执行前必须再次校验。
             if (!cluster.isLocalOwner(new BotChannelKey(context.platform(), context.botAccountId()))) {
-                log.warn("Command skipped: owner lost platform={} account={} messageId={} command={}",
-                    context.platform(), context.botAccountId(), context.messageId(), command);
+                log.warn("命令未执行 trace={} 命令={} 原因=本节点已失去机器人连接所有权", trace, command);
                 return;
             }
             if (coordinator != null) {
                 if (coordinator.isReplay(context)) {
-                    log.info("Command skipped: replay messageId={} command={}", context.messageId(), command);
+                    log.info("命令未执行 trace={} 命令={} 原因=重复收到同一平台消息", trace, command);
                     return;
                 }
-                match = coordinator.prepare(match);
+                Optional<CommandMatch> preparedMatch = coordinator.prepare(match);
+                if (preparedMatch.isEmpty()) {
+                    log.info("命令未执行 trace={} 命令={} 原因=来源群组未绑定启用的逻辑群组", trace, command);
+                    return;
+                }
+                match = preparedMatch.get();
                 if (coordinator.shouldIgnore(match)) {
-                    log.info(
-                        "Command skipped: cross-channel identity incomplete or binding receipt invalid messageId={} command={}",
-                        context.messageId(), command);
+                    log.info("命令未执行 trace={} 命令={} 原因=跨平台身份或群组绑定回执无效", trace, command);
                     return;
                 }
                 match = coordinator.observe(match);
             }
-            if (match.command().plugin().shouldShowFunctionDescription(match.invocation())) {
-                var descriptionTemplate = match.command().configuration().functionDescriptionTemplate();
-                if (descriptionTemplate != null) {
-                    if (!executionPipeline.canShowFunctionDescription(match))
-                        return;
-                    RuntimeCommand descriptionCommand =
-                        new RuntimeCommand(match.command().plugin(), match.command().descriptor(),
-                            match.command().configuration().withTemplate(descriptionTemplate));
-                    CommandResult description = CommandResult.of(List.of(new ReplyBlock.HtmlData<>(Map.of())));
-                    responseDispatcher.dispatch(context, descriptionCommand, description, resources);
+            if (call.input().mode() == CommandInputMode.TEXT
+                && match.command().descriptor().matchType() == MatchType.PREFIX
+                && registry.templateScenes(command).contains(Common.USAGE)
+                && match.command().plugin().shouldShowFunctionDescription(match.invocation())) {
+                if (!executionPipeline.admitFunctionDescription(match))
                     return;
-                }
+                CommandResult description = match.command().plugin().functionDescription(match.invocation());
+                log.info("发送命令功能说明 trace={} 命令={}", trace, command);
+                responseDispatcher.dispatch(match.invocation().context(), match.command(), description, resources);
+                return;
             }
             if (!executionPipeline.admit(match))
                 return;
-            PreparedCommand<?, ?> prepared = PreparedCommand.prepare(call.withMatch(match));
-            if (prepared.input() instanceof AutoCloseable resource)
+            long preparationStarted = System.nanoTime();
+            log.info("准备命令参数 trace={} 命令={} 输入方式={}", trace, command, call.input().mode());
+            CommandMatch admitted = match;
+            PreparedCommand<?, ?> prepared =
+                PreparedCommand.prepare(call.withMatch(admitted), () -> executionPipeline.checkPreparation(admitted));
+            if (prepared.input() instanceof AutoCloseable resource) {
                 resources.add(resource);
+            } else if (prepared.input() instanceof CommandResult result) {
+                result.resources().forEach(resources::add);
+            }
             // 准备期间连接可能转移；丢失所有权时不进入扣费及业务写事务。
-            if (!cluster.isLocalOwner(new BotChannelKey(context.platform(), context.botAccountId())))
+            if (!cluster.isLocalOwner(new BotChannelKey(context.platform(), context.botAccountId()))) {
+                log.warn("命令未执行 trace={} 命令={} 原因=参数准备期间连接所有权已转移", trace, command);
                 return;
+            }
+            businessStarted = System.nanoTime();
+            log.info("开始执行业务 trace={} 命令={} 执行前置任务={} 准备阶段耗时ms={}", trace, command, prepared.taskExecuted(),
+                TimeUnit.NANOSECONDS.toMillis(businessStarted - preparationStarted));
             outcome = this.executionPipeline.execute(prepared, resources);
         } catch (RuntimeException failure) {
             handleExecutionFailure(match, resources, failure);
             return;
         }
-        // Pipeline 的事务代理已完成提交；渲染、平台 I/O 和投递补偿不占用业务事务。
-        if (outcome != null)
-            dispatchResult(match, outcome, resources);
-        log.info("Command completed platform={} account={} messageId={} command={} elapsedMs={}", context.platform(),
-            context.botAccountId(), context.messageId(), command, (System.nanoTime() - started) / 1_000_000);
+        // Pipeline 的事务代理已完成提交；渲染、平台 I/O 和回执处理在事务之外。
+        if (outcome == null)
+            return;
+        log.info("业务处理完成，交给回复处理器 trace={} 命令={} 回复段数={} 业务耗时ms={}", trace, command, outcome.result().blocks().size(),
+            TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - businessStarted));
+        responseDispatcher.dispatch(match.invocation().context(), outcome.command(), outcome.result(), resources);
+        log.info("命令流程结束 trace={} 命令={} 总耗时ms={}", trace, command,
+            TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
     }
 
     /** 业务事务代理退出后才映射回复；是否向外传播由异常语义决定，不由回复形态决定。 */
@@ -140,14 +166,15 @@ public class CommandDispatcher {
             throw fatal;
         if (!(cause instanceof Exception exception))
             throw failure;
+        String trace = match.invocation().context().traceId();
+        log.warn("命令处理未完成 trace={} 命令={} 原因={}", trace, match.invocation().commandCode(), CommandLog.reason(exception));
         BotFailureDecision decision;
         try {
             decision = exceptionResolver.resolve(exception);
         } catch (RuntimeException resolverFailure) {
             if (resolverFailure != failure)
                 failure.addSuppressed(resolverFailure);
-            log.error("命令异常回复映射失败 command={} messageId={}", match.invocation().commandCode(),
-                match.invocation().context().messageId(), resolverFailure);
+            log.error("命令异常回复映射失败 trace={} 命令={}", trace, match.invocation().commandCode(), resolverFailure);
             throw failure;
         }
         BotFailureReply reply = decision.reply();
@@ -161,34 +188,14 @@ public class CommandDispatcher {
             throw failure;
     }
 
-    private void dispatchResult(CommandMatch match, CommandExecutionOutcome outcome, ResourceScope resources) {
-        DeliveryReport delivery;
-        try {
-            delivery =
-                responseDispatcher.dispatch(match.invocation().context(), match.command(), outcome.result(), resources);
-        } catch (ReplyDeliveryException failure) {
-            if (failure.report().definitelyUnsent()) {
-                try {
-                    executionPipeline.refundUnsentCommandCost(outcome.reservation(), failure);
-                } catch (RuntimeException refundFailure) {
-                    failure.addSuppressed(refundFailure);
-                }
-            }
-            // 可能已经发送了部分内容，不再补发通用失败提示或重试整个业务。
-            throw failure;
-        }
-        if (delivery.definitelyUnsent()) {
-            executionPipeline.refundUnsentCommandCost(outcome.reservation(), null);
-        }
-    }
-
     private void dispatchFailureNotice(CommandMatch match, String message, RuntimeException executionFailure) {
         try {
             this.responseDispatcher.dispatchNotice(match.invocation().context(), message);
         } catch (RuntimeException noticeFailure) {
             if (noticeFailure != executionFailure)
                 executionFailure.addSuppressed(noticeFailure);
-            log.warn("Plugin [{}] failure notice dispatch failed", match.command().descriptor().code(), noticeFailure);
+            log.warn("命令失败提示未送达 trace={} 命令={} 原因={}", match.invocation().context().traceId(),
+                match.invocation().commandCode(), CommandLog.reason(noticeFailure));
         }
     }
 }

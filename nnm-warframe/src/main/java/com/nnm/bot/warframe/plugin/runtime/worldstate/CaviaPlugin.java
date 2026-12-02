@@ -2,30 +2,14 @@ package com.nnm.bot.warframe.plugin.runtime.worldstate;
 
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
+import com.nnm.bot.warframe.runtime.constant.WarframeBountyCycleConstants.Syndicate;
 import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateProjector;
-import java.util.Arrays;
-import java.util.Locale;
 
-/** 科维兽赏金命令。 */
+/** 查询科维兽本轮赏金和候选奖池。 */
 @BotPluginCommand(code = WarframeCommandCodes.CAVIA)
-// 官方快照 syndicateMissions；过滤 Cavia 集团。任务文本/奖励引用由 WorldStateDTO 代码簿及社区数据补全。
-public class CaviaPlugin extends AbstractWorldStateCommandPlugin {
-    /**
-     * 构造科维兽插件，并保存初始化参数。
-     */
+public final class CaviaPlugin extends AbstractWorldStateCommandPlugin {
+    /** 使用与世界数据页面一致的本轮任务和奖池。 */
     public CaviaPlugin() {
-        super(state -> WarframeWorldStateProjector.syndicate(state, "科维兽赏金", value -> contains(value, "cavia", "科维")));
-    }
-
-    /**
-     * 判断文本或集合是否包含指定内容。
-     *
-     * @param value 待校验或规范化的文本。
-     * @param candidates 候选。
-     * @return 满足文本或集合是否包含指定内容时为真，否则为假。
-     */
-    private static boolean contains(String value, String... candidates) {
-        String normalized = value == null ? "" : value.toLowerCase(Locale.ROOT);
-        return Arrays.stream(candidates).anyMatch(candidate -> normalized.contains(candidate.toLowerCase(Locale.ROOT)));
+        super(state -> WarframeWorldStateProjector.bountyCycle(state, Syndicate.ENTRATI_LAB));
     }
 }

@@ -154,7 +154,7 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
             && !warframeClock.instant().isBefore(fetchedAt.plus(sourceProperties.getRefreshInterval()));
         Instant from = CollUtil.isEmpty(snapshot.entries()) ? null : snapshot.entries().getFirst().activation();
         Instant until = CollUtil.isEmpty(snapshot.entries()) ? null : snapshot.entries().getLast().expiry();
-        return new WarframeArbitrationManagementVO(fetchedAt != null, stale, sourceProperties.getUrl().toString(),
+        return new WarframeArbitrationManagementVO(fetchedAt != null, stale, sourceProperties.requestUrl().toString(),
             fetchedAt, from, until, PageResult.of(records, current, size, matches.size()),
             "第三方预测排期，以游戏内实际任务为准；当前页面只查询本实例快照。");
     }

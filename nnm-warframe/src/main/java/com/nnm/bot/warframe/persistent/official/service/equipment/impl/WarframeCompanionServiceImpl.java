@@ -15,6 +15,7 @@ import com.nnm.bot.warframe.persistent.official.pojo.vo.equipment.WarframeCompan
 import com.nnm.bot.warframe.persistent.official.pojo.vo.equipment.WarframeCompanionVO.EntryVO;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.equipment.WarframeCompanionVO.ReferenceVO;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.equipment.WarframeCompanionVO.UpgradeVO;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
 
 @Service
 public class WarframeCompanionServiceImpl implements WarframeCompanionService {

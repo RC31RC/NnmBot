@@ -1,5 +1,6 @@
 package com.nnm.bot.core.qqofficial.config;
 
+import com.nnm.bot.core.qqofficial.api.QqOfficialMediaCache;
 import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -10,6 +11,12 @@ import org.springframework.context.annotation.Primary;
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(QqReplyProperties.class)
 public class QqReplyConfiguration {
+    /** @param properties 富媒体引用缓存配置；@return 该节点的缓存 */
+    @Bean(destroyMethod = "close")
+    public QqOfficialMediaCache qqOfficialMediaCache(QqMediaUploadProperties properties) {
+        return new QqOfficialMediaCache(properties);
+    }
+
     @Bean
     @Primary
     public Clock qqReplyClock() {

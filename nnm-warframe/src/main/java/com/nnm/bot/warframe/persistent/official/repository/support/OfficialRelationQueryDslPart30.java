@@ -34,7 +34,7 @@ final class OfficialRelationQueryDslPart30 {
         return switch (table) {
             case "wf_official_keys_itemreferences_items" -> {
                 QOfficialKeysItemReferencesItems row = new QOfficialKeysItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "nameState", "name", "nameEnState", "nameEn", "nameZhState",
                         "nameZh", "probabilityUnitState", "probabilityUnit", "referenceKindState", "referenceKind",
@@ -49,14 +49,14 @@ final class OfficialRelationQueryDslPart30 {
             case "wf_official_keys_itemreferences_items_rotations_items" -> {
                 QOfficialKeysItemReferencesItemsRotationsItems row =
                     new QOfficialKeysItemReferencesItemsRotationsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState));
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
+                    List.of("id", "bkey", "rootState"), List.<Expression<?>>of(row.id, row.bkey, row.rootState));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_keys_itemreferences_items_rotations_items_items" -> {
                 QOfficialKeysItemReferencesItemsRotationsItemsItems row =
                     new QOfficialKeysItemReferencesItemsRotationsItemsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "itemDomainState", "itemDomain", "itemIconStatusState",
                         "itemIconStatus", "itemIconUrlState", "itemIconUrl", "itemNameState", "itemName",
                         "itemNameEnState", "itemNameEn", "itemNameZhState", "itemNameZh", "itemResolutionState",
@@ -72,7 +72,7 @@ final class OfficialRelationQueryDslPart30 {
             }
             case "wf_official_keys_missionreward_counteditems_items" -> {
                 QOfficialKeysMissionRewardCountedItemsItems row = new QOfficialKeysMissionRewardCountedItemsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "itemCountState", "itemCount", "itemReferencesState",
                         "itemTypeState", "itemType"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.itemCountState, row.itemCount,
@@ -82,7 +82,7 @@ final class OfficialRelationQueryDslPart30 {
             case "wf_official_keys_missionreward_counteditems_items_it_61068887b8" -> {
                 QOfficialKeysMissionRewardCountedItemsItemsItemReferencesItems row =
                     new QOfficialKeysMissionRewardCountedItemsItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "referenceKindState", "referenceKind", "resolutionState",
@@ -96,7 +96,7 @@ final class OfficialRelationQueryDslPart30 {
             case "wf_official_keys_missionreward_countedstoreitems_items" -> {
                 QOfficialKeysMissionRewardCountedStoreItemsItems row =
                     new QOfficialKeysMissionRewardCountedStoreItemsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "itemCountState", "itemCount", "itemReferencesState",
                         "storeItemState", "storeItem"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.itemCountState, row.itemCount,
@@ -106,7 +106,7 @@ final class OfficialRelationQueryDslPart30 {
             case "wf_official_keys_missionreward_countedstoreitems_ite_4e2205c8cc" -> {
                 QOfficialKeysMissionRewardCountedStoreItemsItemsItemReferencesItems row =
                     new QOfficialKeysMissionRewardCountedStoreItemsItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "resolutionState", "resolution", "uniqueNameState",
@@ -120,7 +120,7 @@ final class OfficialRelationQueryDslPart30 {
             case "wf_official_keys_missionreward_itemreferences_items" -> {
                 QOfficialKeysMissionRewardItemReferencesItems row =
                     new QOfficialKeysMissionRewardItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "fieldState", "field", "iconStatusState", "iconStatus",
                         "nameState", "name", "nameEnState", "nameEn", "nameZhState", "nameZh", "probabilityUnitState",
                         "probabilityUnit", "referenceKindState", "referenceKind", "resolutionState", "resolution",

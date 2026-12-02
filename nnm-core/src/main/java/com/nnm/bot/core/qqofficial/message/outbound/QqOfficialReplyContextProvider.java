@@ -1,13 +1,14 @@
 package com.nnm.bot.core.qqofficial.message.outbound;
 
 import cn.hutool.core.text.CharSequenceUtil;
+import cn.hutool.core.util.ObjUtil;
 
 import com.nnm.bot.core.qqofficial.message.context.QqOfficialMessageSource;
 import com.nnm.bot.core.channel.model.BotChannelInstanceMetadata;
 import com.nnm.bot.core.channel.port.BotReplyContextProvider;
 import com.nnm.bot.core.messaging.constant.BotMessageScope;
 import com.nnm.bot.core.channel.constant.BotPlatform;
-import com.nnm.bot.core.qqofficial.constant.QqOfficialChatType;
+import com.nnm.bot.qqsdk.constant.QqOfficialChatType;
 import com.nnm.bot.core.group.domain.BotGroupBot;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import java.util.Optional;
@@ -31,14 +32,15 @@ public class QqOfficialReplyContextProvider implements BotReplyContextProvider {
     @Override
     public Optional<BotMessageContext> create(BotChannelInstanceMetadata instance, BotGroupBot binding,
         BotMessageContext origin, String senderId) {
-        if (!"GROUP".equals(binding.getScopeType())) {
-            return Optional.empty();
-        }
         QqOfficialMessageSource source = new QqOfficialMessageSource("PROACTIVE_GROUP_MESSAGE",
             QqOfficialChatType.GROUP, binding.getScopeKey(), null, instance.botAccountId(), null, null);
+        String effectiveSenderId = CharSequenceUtil.blankToDefault(senderId, "system");
         BotMessageContext context = BotMessageContext.of(BotPlatform.QQ_OFFICIAL, BotMessageScope.GROUP,
-            instance.botAccountId(), senderId == null || CharSequenceUtil.isBlank(senderId) ? "system" : senderId,
-            binding.getScopeKey(), null, origin.rawMessage(), origin.message(), source, origin.attachments());
-        return Optional.of(origin.dispatchId() == null ? context : context.withDispatchId(origin.dispatchId()));
+            instance.botAccountId(), effectiveSenderId, binding.getScopeKey(), null, origin.rawMessage(),
+            origin.message(), source, origin.attachments());
+        if (ObjUtil.isNull(origin.dispatchId())) {
+            return Optional.of(context);
+        }
+        return Optional.of(context.withDispatchId(origin.dispatchId()));
     }
 }

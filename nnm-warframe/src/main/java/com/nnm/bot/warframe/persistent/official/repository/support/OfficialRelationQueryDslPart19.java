@@ -35,7 +35,7 @@ final class OfficialRelationQueryDslPart19 {
             case "wf_official_relic_states_entries_itemreferences_item_29f51a750c" -> {
                 QOfficialRelicStatesEntriesItemReferencesItemsRotationsItemsItems row =
                     new QOfficialRelicStatesEntriesItemReferencesItemsRotationsItemsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "itemDomainState", "itemDomain", "itemIconStatusState",
                         "itemIconStatus", "itemIconUrlState", "itemIconUrl", "itemNameState", "itemName",
                         "itemNameEnState", "itemNameEn", "itemNameZhState", "itemNameZh", "itemResolutionState",
@@ -51,7 +51,7 @@ final class OfficialRelationQueryDslPart19 {
             }
             case "wf_official_relic_states_entries_rewards_items" -> {
                 QOfficialRelicStatesEntriesRewardsItems row = new QOfficialRelicStatesEntriesRewardsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "dropChancePercentState", "dropChancePercent", "dropRarityState",
                         "dropRarity", "dropTableEntriesState", "itemIconStatusState", "itemIconStatus",
                         "itemIconUrlState", "itemIconUrl", "itemMarketSlugState", "itemMarketSlug", "itemNameState",
@@ -73,7 +73,7 @@ final class OfficialRelationQueryDslPart19 {
             case "wf_official_relic_states_entries_rewards_items_dropt_5dab4ce4aa" -> {
                 QOfficialRelicStatesEntriesRewardsItemsDropTableEntriesItems row =
                     new QOfficialRelicStatesEntriesRewardsItemsDropTableEntriesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "categoryState", "category", "chanceResolutionState",
                         "chanceResolution", "dropChancePercentState", "dropChancePercent", "groupsState",
                         "itemIconStatusState", "itemIconStatus", "itemIconUrlState", "itemIconUrl",
@@ -94,14 +94,14 @@ final class OfficialRelationQueryDslPart19 {
             case "wf_official_relic_states_entries_rewards_items_dropt_0252b10b41" -> {
                 QOfficialRelicStatesEntriesRewardsItemsDropTableEntriesItemsGroupsItems row =
                     new QOfficialRelicStatesEntriesRewardsItemsDropTableEntriesItemsGroupsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState));
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
+                    List.of("id", "bkey", "rootState"), List.<Expression<?>>of(row.id, row.bkey, row.rootState));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_relic_states_entries_rewards_items_itemr_8a9c8ba3ab" -> {
                 QOfficialRelicStatesEntriesRewardsItemsItemReferencesItems row =
                     new QOfficialRelicStatesEntriesRewardsItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "resolutionState", "resolution", "uniqueNameState",
@@ -115,20 +115,20 @@ final class OfficialRelationQueryDslPart19 {
             case "wf_official_relic_states_entries_unresolveddroprewards_items" -> {
                 QOfficialRelicStatesEntriesUnresolvedDropRewardsItems row =
                     new QOfficialRelicStatesEntriesUnresolvedDropRewardsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState));
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
+                    List.of("id", "bkey", "rootState"), List.<Expression<?>>of(row.id, row.bkey, row.rootState));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_relic_unresolveddroprows_items" -> {
                 QOfficialRelicUnresolvedDropRowsItems row = new QOfficialRelicUnresolvedDropRowsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState));
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
+                    List.of("id", "bkey", "rootState"), List.<Expression<?>>of(row.id, row.bkey, row.rootState));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_relic_unresolvedlocationrows_items" -> {
                 QOfficialRelicUnresolvedLocationRowsItems row = new QOfficialRelicUnresolvedLocationRowsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState));
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
+                    List.of("id", "bkey", "rootState"), List.<Expression<?>>of(row.id, row.bkey, row.rootState));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             default -> throw new IllegalArgumentException("Unsupported official relation table: " + table);

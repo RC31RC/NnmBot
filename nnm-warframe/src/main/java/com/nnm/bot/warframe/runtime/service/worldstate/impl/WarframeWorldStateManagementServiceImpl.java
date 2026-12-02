@@ -31,7 +31,6 @@ import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateSection
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeReferenceProjectionEnrichmentService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeCycleService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateManagementService;
-import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateRecordEnrichmentService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -93,19 +92,22 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
         Map.entry("solaris", binding("SyndicateMissions", "syndicateMissions")),
         Map.entry("entrati", binding("SyndicateMissions", "syndicateMissions")));
 
+    /** 提供最近一次可用的运行时世界状态快照。 */
     @Resource
     private WarframeWorldStateService worldStateService;
     /** 用同一份协议快照为字段视图计算当前周期。 */
     @Resource
     private WarframeCycleService cycleService;
+    /** 为管理端状态分区补齐受管名称、图标及字段解析状态。 */
     @Resource
     private WarframeReferenceProjectionEnrichmentService projectionEnricher;
-    @Resource
-    private WarframeWorldStateRecordEnrichmentService recordEnricher;
+    /** 将运行时投影转换为管理接口的结构化展示对象。 */
     @Resource
     private ObjectMapper objectMapper;
+    /** 读取当前沉沦之地挑战的确认信息与受管候选。 */
     @Resource
     private WarframeDescendiaService descendiaService;
+    /** 统一提供钢铁商人本周商品及玄骸武器轮换。 */
     @Resource
     private WarframeVendorRotationService vendorRotation;
 
@@ -135,8 +137,7 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
             objectMapper.convertValue(state, new TypeReference<LinkedHashMap<String, Object>>() {});
         List<SectionProjection> projections = orderedProjections(projections(state), modeledFields);
         List<WarframeWorldStateCommandVO> originals = projections.stream().map(SectionProjection::output).toList();
-        List<WarframeWorldStateCommandVO> outputs =
-            recordEnricher.enrich(originals, projectionEnricher.enrichAll(originals));
+        List<WarframeWorldStateCommandVO> outputs = projectionEnricher.enrichForDisplay(originals);
         List<WarframeWorldStateSectionVO> sections = new ArrayList<>(outputs.size());
         for (int index = 0; index < outputs.size(); index++) {
             add(sections, projections.get(index).key(), outputs.get(index));
@@ -170,8 +171,8 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
             String syndicateCode = syndicateCode(section.key());
             Predicate<String> researchFilter = researchTypeFilter(section.key());
             boolean syndicateOverview = WarframeCommandCodes.SYNDICATE_MISSIONS.equals(section.key());
-            var roundIds = section.items().stream().map(row -> stringValue(row, "id")).filter(StrUtil::isNotBlank)
-                .collect(Collectors.toSet());
+            Set<String> roundIds = section.items().stream().map(row -> stringValue(row, "id"))
+                .filter(StrUtil::isNotBlank).collect(Collectors.toSet());
             if ((cycle != null || syndicateCode != null || syndicateOverview)
                 && roundIds.size() == section.items().size()) {
                 protocolFields = filterRows(protocolFields, "SyndicateMissions", "_id", roundIds::contains);

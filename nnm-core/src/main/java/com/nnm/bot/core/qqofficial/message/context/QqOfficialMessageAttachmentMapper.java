@@ -1,11 +1,12 @@
 package com.nnm.bot.core.qqofficial.message.context;
 
 import cn.hutool.core.text.CharSequenceUtil;
+import cn.hutool.core.util.ObjUtil;
 
 import com.nnm.bot.core.messaging.constant.BotMessageConstants.BotIncomingAttachmentType;
 import com.nnm.bot.core.messaging.model.BotIncomingAttachment;
-import com.nnm.bot.core.qqofficial.gateway.dto.QqOfficialGatewayEventDTO;
-import com.nnm.bot.core.qqofficial.gateway.dto.QqOfficialGatewayEventDTO.AttachmentDTO;
+import com.nnm.bot.qqsdk.gateway.dto.QqOfficialGatewayEventDTO;
+import com.nnm.bot.qqsdk.gateway.dto.QqOfficialGatewayEventDTO.AttachmentDTO;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -16,7 +17,10 @@ public final class QqOfficialMessageAttachmentMapper {
     private QqOfficialMessageAttachmentMapper() {}
 
     public static List<BotIncomingAttachment> from(QqOfficialGatewayEventDTO event) {
-        return event == null ? List.of() : from(event.attachments());
+        if (ObjUtil.isNull(event)) {
+            return List.of();
+        }
+        return from(event.attachments());
     }
 
     public static List<BotIncomingAttachment> from(List<AttachmentDTO> nodes) {
@@ -35,7 +39,7 @@ public final class QqOfficialMessageAttachmentMapper {
                 isImage(type, contentType, fileName) ? BotIncomingAttachmentType.IMAGE : BotIncomingAttachmentType.FILE;
             attachments.add(new BotIncomingAttachment(attachmentType, fileName, contentType, url, fileId,
                 positiveLong(node.size(), node.fileSize()), positiveInt(node.width()), positiveInt(node.height()),
-                Map.of("platformType", type == null ? "unknown" : type)));
+                Map.of("platformType", ObjUtil.defaultIfNull(type, "unknown"))));
         }
         return List.copyOf(attachments);
     }

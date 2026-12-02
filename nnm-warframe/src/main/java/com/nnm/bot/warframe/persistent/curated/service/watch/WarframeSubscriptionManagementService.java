@@ -2,9 +2,25 @@ package com.nnm.bot.warframe.persistent.curated.service.watch;
 
 import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeMemberSubscriptionVO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionUpdateDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionCreateDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeSubscriptionTopicVO;
 import java.util.List;
 
+/** 面向后台管理群成员的世界事件订阅。 */
 public interface WarframeSubscriptionManagementService {
+
+    /** @return 管理端可配置的主题和筛选约束。 */
+    List<WarframeSubscriptionTopicVO> topics();
+
+    /**
+     * 添加主题订阅，重复条件沿用已有规则与投递记录。
+     *
+     * @param groupId 逻辑群组主键。
+     * @param memberId 当前群成员主键。
+     * @param request 主题与筛选条件。
+     */
+    void create(long groupId, long memberId, WarframeSubscriptionCreateDTO request);
+
     /**
      * 查询并返回当前条件下的业务列表。
      *

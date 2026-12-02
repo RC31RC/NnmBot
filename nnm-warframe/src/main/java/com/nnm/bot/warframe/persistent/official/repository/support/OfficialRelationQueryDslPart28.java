@@ -34,7 +34,7 @@ final class OfficialRelationQueryDslPart28 {
         return switch (table) {
             case "wf_official_enemy_stages_items" -> {
                 QOfficialEnemyStagesItems row = new QOfficialEnemyStagesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "activationProbabilityState", "activationProbability",
                         "drawCountState", "drawCount", "drawModeState", "drawMode", "itemsState",
                         "probabilityUnitState", "probabilityUnit", "typeState", "type"),
@@ -45,7 +45,7 @@ final class OfficialRelationQueryDslPart28 {
             }
             case "wf_official_enemy_stages_items_items_items" -> {
                 QOfficialEnemyStagesItemsItemsItems row = new QOfficialEnemyStagesItemsItemsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "itemReferencesState", "probabilityState", "probability",
                         "typeState", "type"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.itemReferencesState,
@@ -55,7 +55,7 @@ final class OfficialRelationQueryDslPart28 {
             case "wf_official_enemy_stages_items_items_items_itemreferences_items" -> {
                 QOfficialEnemyStagesItemsItemsItemsItemReferencesItems row =
                     new QOfficialEnemyStagesItemsItemsItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "referenceKindState", "referenceKind", "resolutionState",
@@ -68,13 +68,14 @@ final class OfficialRelationQueryDslPart28 {
             }
             case "wf_official_enemy_unhandledproctypes_items" -> {
                 QOfficialEnemyUnhandledProcTypesItems row = new QOfficialEnemyUnhandledProcTypesItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_inbox_root" -> {
                 QOfficialInboxRoot row = new QOfficialInboxRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "displayNameEnState", "displayNameEn", "displayNameZhState",
                         "displayNameZh", "messageAttachmentsState", "messageBodyState", "messageBody",
                         "messageBodyEnState", "messageBodyEn", "messageBodyZhState", "messageBodyZh",
@@ -104,20 +105,21 @@ final class OfficialRelationQueryDslPart28 {
             }
             case "wf_official_inbox_message_attachments_items" -> {
                 QOfficialInboxMessageAttachmentsItems row = new QOfficialInboxMessageAttachmentsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_inbox_message_countedattachments_items" -> {
                 QOfficialInboxMessageCountedAttachmentsItems row =
                     new QOfficialInboxMessageCountedAttachmentsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState));
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
+                    List.of("id", "bkey", "rootState"), List.<Expression<?>>of(row.id, row.bkey, row.rootState));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_inbox_message_itemreferences_items" -> {
                 QOfficialInboxMessageItemReferencesItems row = new QOfficialInboxMessageItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "fieldState", "field", "iconStatusState", "iconStatus",
                         "nameState", "name", "nameEnState", "nameEn", "nameZhState", "nameZh", "referenceKindState",
                         "referenceKind", "resolutionState", "resolution", "uniqueNameState", "uniqueName"),

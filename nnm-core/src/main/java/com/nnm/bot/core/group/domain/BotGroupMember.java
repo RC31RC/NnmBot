@@ -36,27 +36,11 @@ public class BotGroupMember {
     @Column(name = "member_openid", length = 160)
     private String memberOpenid;
 
-    /** 未来 KOOK 渠道提供的用户 ID。 */
-    @Column(name = "kook_id", length = 160)
-    private String kookId;
-
-    /** QQ 号是否已通过 OneBot 等可信渠道核验。 */
-    @Column(name = "qq_id_verified", nullable = false)
-    private boolean qqIdVerified;
-
-    /** QQ 号绑定时间。 */
+    /** QQ 号和 OpenID 的关联时间。 */
     @Column(name = "qq_bound_at")
     private LocalDateTime qqBoundAt;
 
-    /** 平台侧昵称快照。 */
-    @Column(name = "display_name", length = 160)
-    private String displayName;
-
-    /** 成员在逻辑群组中的角色。 */
-    @Column(name = "member_role", nullable = false, length = 20)
-    private String memberRole = "MEMBER";
-
-    /** 是否允许该成员参与群组功能。 */
+    /** 是否允许该成员参与群组功能；OneBot 离群事件会自动停用。 */
     @Column(nullable = false)
     private boolean enabled = true;
 
@@ -76,4 +60,9 @@ public class BotGroupMember {
     @Version
     @Column(nullable = false)
     private int version;
+
+    /** @return 当前 QQ 号和 OpenID 已经建立关联时为真 */
+    public boolean hasQqBinding() {
+        return qqBoundAt != null && qqId != null && memberOpenid != null;
+    }
 }

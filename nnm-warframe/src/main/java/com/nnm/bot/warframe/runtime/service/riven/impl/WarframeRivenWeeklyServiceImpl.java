@@ -9,6 +9,10 @@ import com.nnm.bot.warframe.runtime.pojo.query.riven.WarframeRivenWeeklyQuery;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenWeeklyManagementVO;
 import static com.nnm.bot.warframe.runtime.constant.WarframeRuntimeQueryConstants.*;
 import com.nnm.bot.warframe.runtime.constant.WarframeRivenErrorCode;
+import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityMappingScope;
+import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
+import com.nnm.bot.warframe.persistent.official.service.image.WarframeImageResolver;
 import com.nnm.bot.common.error.BusinessException;
 import cn.hutool.core.collection.CollUtil;
 import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
@@ -43,6 +47,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
+import com.nnm.bot.warframe.runtime.constant.WarframeRuntimeQueryConstants;
 
 @Service
 @Slf4j
@@ -63,6 +68,11 @@ public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyServic
     private WarframeItemNameService itemNameService;
     @Resource
     private WarframeRivenWeaponService weaponCatalog;
+    /** 提供已核对的官方币种图标引用。 */
+    @Resource
+    private WarframeCommunityCatalogService communityCatalog;
+    @Resource
+    private WarframeImageResolver imageResolver;
 
     /**
      * 按给定业务条件查询周紫卡成交统计。
@@ -141,6 +151,9 @@ public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyServic
             itemNameService.resolveAll(snapshot.entries().stream().map(RivenWeeklyEntryDTO::compatibility)
                 .filter(Objects::nonNull).map(WarframeTranslationKey::name).distinct().toList());
         Map<String, WarframeRivenWeaponDTO> weapons = weaponCatalog.index();
+        String platinumIcon = WarframeCommunityMappingScope.WORLD_STATE_IMAGE
+            .target(communityCatalog.mappingTargets(), PLATINUM_CURRENCY_KEY)
+            .map(reference -> imageResolver.resolve(reference, null)).orElse(null);
         List<EntryWithFilter> prepared = snapshot.entries().stream().map(entry -> {
             WarframeReferenceResolutionDTO translated =
                 entry.compatibility() == null ? null : names.get(WarframeTranslationKey.name(entry.compatibility()));
@@ -149,10 +162,13 @@ public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyServic
                 : translated != null && translated.resolved() ? translated.displayName()
                     : entry.compatibility() == null ? entry.itemType() : entry.compatibility();
             boolean hasSelectedVariant = rerolled == null || (rerolled ? entry.rerolled() : entry.unrolled()) != null;
-            StatisticsVO unrolled = BooleanUtil.isTrue(rerolled) ? null : statistics(entry.unrolled());
-            StatisticsVO rerolledStatistics = BooleanUtil.isFalse(rerolled) ? null : statistics(entry.rerolled());
-            return new EntryWithFilter(new EntryVO(name, entry.compatibility(), entry.itemType(), unrolled,
-                rerolledStatistics, weapon == null ? null : weapon.uniqueName()), hasSelectedVariant);
+            StatisticsVO unrolled = BooleanUtil.isTrue(rerolled) ? null : statistics(entry.unrolled(), platinumIcon);
+            StatisticsVO rerolledStatistics =
+                BooleanUtil.isFalse(rerolled) ? null : statistics(entry.rerolled(), platinumIcon);
+            return new EntryWithFilter(
+                new EntryVO(name, entry.compatibility(), entry.itemType(), unrolled, rerolledStatistics,
+                    weapon == null ? null : weapon.uniqueName(), weapon == null ? null : weapon.iconUrl()),
+                hasSelectedVariant);
         }).toList();
         return prepared.stream().filter(EntryWithFilter::hasSelectedVariant).map(EntryWithFilter::entry)
             .filter(entry -> CharSequenceUtil.isEmpty(keyword) || contains(entry.weaponName(), keyword)
@@ -160,9 +176,9 @@ public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyServic
             .sorted(Comparator.comparing(EntryVO::weaponName).thenComparing(EntryVO::itemType)).toList();
     }
 
-    private static StatisticsVO statistics(RivenWeeklyStatisticsDTO value) {
-        return value == null ? null
-            : new StatisticsVO(value.avg(), value.median(), value.min(), value.max(), value.stddev(), value.pop());
+    private static StatisticsVO statistics(RivenWeeklyStatisticsDTO value, String platinumIcon) {
+        return value == null ? null : new StatisticsVO(value.avg(), value.median(), value.min(), value.max(),
+            value.stddev(), value.pop(), PLATINUM_CURRENCY_KEY, platinumIcon);
     }
 
     /**

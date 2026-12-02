@@ -7,8 +7,6 @@ import java.util.List;
 public record BotRobotRoleDTO(
     /** 能力角色主键。 */
     Long id,
-    /** 能力角色编码。 */
-    String code,
     /** 能力角色名称。 */
     String name,
     /** 能力角色说明。 */

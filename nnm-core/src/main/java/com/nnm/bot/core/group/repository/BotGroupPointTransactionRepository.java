@@ -13,13 +13,15 @@ public interface BotGroupPointTransactionRepository extends JpaRepository<BotGro
 
     void deleteAllByGroupId(Long groupId);
 
+    void deleteAllByGroupIdAndMemberId(Long groupId, Long memberId);
+
     Optional<BotGroupPointTransaction> findByIdempotencyKey(String idempotencyKey);
 
     boolean existsByIdempotencyKey(String idempotencyKey);
 
     boolean existsByMemberId(Long memberId);
 
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Modifying(flushAutomatically = true)
     @Query("update BotGroupPointTransaction t set t.memberId = :targetMemberId "
         + "where t.groupId = :groupId and t.memberId = :sourceMemberId")
     int updateMemberId(@Param("groupId") Long groupId, @Param("sourceMemberId") Long sourceMemberId,

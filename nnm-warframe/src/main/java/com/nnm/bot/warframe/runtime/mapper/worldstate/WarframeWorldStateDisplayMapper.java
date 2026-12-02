@@ -3,6 +3,7 @@ package com.nnm.bot.warframe.runtime.mapper.worldstate;
 import cn.hutool.core.text.CharSequenceUtil;
 
 import cn.hutool.core.collection.CollUtil;
+import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WarframeWorldStateUnresolvedReferenceDTO;
 import com.nnm.bot.warframe.runtime.constant.WarframeBountySupplementStatus;
@@ -23,15 +24,17 @@ import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.Cons
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.CycleVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.DealVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.FlashSaleVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldPriceVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.InvasionVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.JobVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.MissionVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.NewsVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.MarketCategoryVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.CommunityActivityVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.OfferingVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.OutpostVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.DescendiaFloorVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.DescendiaWeekVO;
-import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.PersistentEnemyVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.ProductVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.RewardVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.SortieVO;
@@ -40,8 +43,8 @@ import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.Vari
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.VaultProductVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.VaultTraderVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.WorldStateEntryVO;
-import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.WorldTimestampVO;
 import java.math.BigDecimal;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +53,7 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import java.util.ArrayList;
 
 /**
  * 在引用解析完成后按命令选择展示字段；不改变管理端、订阅匹配使用的完整内部投影。 仲裁图片预热也调用此入口，防止缓存图片与实时文字使用不同的数据协议。
@@ -85,6 +89,8 @@ public final class WarframeWorldStateDisplayMapper {
         List<WarframeWorldStateUnresolvedReferenceDTO> unresolved) {
         Map<String, Object> cleanData = sanitize(data);
         List<Map<?, ?>> rows = rows(cleanData.get("items"));
+        if ("invasions".equals(command))
+            rows = rows.stream().filter(row -> !Boolean.TRUE.equals(row.get("completed"))).toList();
         List<?> items = switch (command) {
             case "alerts" -> map(rows,
                 row -> new AlertVO(readable(text(row, "node"), "未知节点"), readable(text(row, "mission"), "未知任务"),
@@ -106,20 +112,19 @@ public final class WarframeWorldStateDisplayMapper {
                         readable(first(text(row, "missionType"), text(row, "type")), "未知任务"),
                         readable(text(row, "tier"), "未知裂缝"), readable(text(row, "essence"), null), text(row, "expiry"),
                         text(row, "remaining")));
-            case "cycles", "duviri-cycle" -> map(rows.stream()
-                .filter(row -> !command.equals("duviri-cycle") || "双衍王境".equals(text(row, "name"))).toList(), row -> {
-                    Map<?, ?> cycle = row.get("value") instanceof Map<?, ?> value ? value : Map.of();
-                    return new CycleVO(readable(text(row, "name"), "未知区域"),
-                        readable(first(text(cycle, "value"), text(row, "value")), "未知状态"), text(cycle, "expiry"),
-                        text(cycle, "remaining"));
-                });
+            case "cycles" -> map(rows, row -> {
+                Map<?, ?> cycle = row.get("value") instanceof Map<?, ?> value ? value : Map.of();
+                return new CycleVO(readable(text(row, "name"), "未知区域"),
+                    readable(first(text(cycle, "value"), text(row, "value")), "未知状态"), text(cycle, "expiry"),
+                    text(cycle, "remaining"));
+            });
             case "void-trader" -> map(rows, row -> new TraderVO(readable(text(row, "location"), "未知地点"),
                 Boolean.TRUE.equals(row.get("active")) ? "已到达" : "未到达", text(row, "activation"), text(row, "expiry"),
                 map(rows(row.get("inventory")), product -> new ProductVO(readable(text(product, "item"), "未知物品"),
                     text(product, "ducats"), text(product, "credits")))));
-            case "daily-deals" -> map(rows, row -> new DealVO(readable(text(row, "item"), "未知物品"), text(row, "credits"),
-                text(row, "platinum"), text(row, "stock"), text(row, "sold"), text(row, "remaining")));
-            case "invasions" -> map(rows.stream().filter(row -> !Boolean.TRUE.equals(row.get("completed"))).toList(),
+            case "daily-deals" -> map(rows, row -> new DealVO(readable(text(row, "item"), "未知物品"),
+                text(row, "discount"), prices(row), text(row, "stock"), text(row, "sold"), text(row, "remaining")));
+            case "invasions" -> map(rows,
                 row -> new InvasionVO(readable(text(row, "node"), "未知节点"), text(row, "completion"),
                     reward(row, "attackerReward", "attackerRewards"), reward(row, "defenderReward", "defenderRewards"),
                     String.join("、", values(row.get("attackerMissions")).stream().map(Object::toString).toList()),
@@ -159,24 +164,17 @@ public final class WarframeWorldStateDisplayMapper {
                         text(reward, "count"), text(reward, "points"), text(reward, "claimed")))));
             case "circuit-normal", "circuit-hard" ->
                 map(rows, row -> new CircuitRewardVO(readable(text(row, "item"), "未知选项")));
-            case "calendar" -> map(rows, row -> new CalendarDayVO(text(row, "date"), calendarEvents(row)));
+            case WarframeCommandCodes.CALENDAR_1999 ->
+                map(rows, row -> new CalendarDayVO(text(row, "date"), calendarEvents(row)));
             case "vault-trader" -> map(rows,
                 row -> new VaultTraderVO(readable(text(row, "location"), "未知地点"), text(row, "activation"),
                     text(row, "expiry"),
                     map(rows(row.get("inventory")),
                         product -> new VaultProductVO(readable(text(product, "item"), "未知物品"),
-                            text(product, "primePrice"), text(product, "regularPrice")))));
-            case "timestamp" -> map(rows, row -> new WorldTimestampVO(text(row, "timestamp")));
-            case "flash-sales" -> map(rows,
-                row -> new FlashSaleVO(readable(text(row, "item"), "未知物品"), text(row, "discount"),
-                    text(row, "regularOverride"), text(row, "premiumOverride"), text(row, "expiry"),
-                    text(row, "remaining")));
-            case "persistent-enemies" -> map(rows,
-                row -> new PersistentEnemyVO(readable(text(row, "agentType"), "未知敌人"), text(row, "rank"),
-                    text(row, "healthPercent"),
-                    readable(first(text(row, "lastDiscoveredLocation"), text(row, "locationTag")), "未知地点"),
-                    text(row, "lastDiscoveredTime"), row.get("discovered") instanceof Boolean value ? value : null));
-            case "archimedeas", "deep-archimedeas",
+                            text(product, "ayaPrice"), text(product, "regalAyaPrice")))));
+            case "flash-sales" -> map(rows, row -> new FlashSaleVO(readable(text(row, "item"), "未知物品"),
+                text(row, "discount"), prices(row), text(row, "expiry"), text(row, "remaining")));
+            case "deep-archimedeas",
                 "hex-archimedeas" -> map(rows,
                     row -> new ArchimedeaVO(readable(first(text(row, "type"), text(row, "typeKey")), "未知科研"),
                         text(row, "expiry"), text(row, "remaining"),
@@ -201,14 +199,28 @@ public final class WarframeWorldStateDisplayMapper {
                         map(rows(row.get("rewards")), reward -> new RewardVO(readable(text(reward, "item"), "未知奖励"),
                             text(reward, "count"), null, null, null)),
                         null, text(row, "expiry"), text(row, "remaining")));
+            case WarframeCommandCodes.IN_GAME_MARKET ->
+                map(rows, row -> new MarketCategoryVO(first(text(row, "title"), text(row, "categoryCode")),
+                    map(rows(row.get("inventory")), product -> text(product, "item"))));
+            case WarframeCommandCodes.TEMPORARY_ACTIVITIES ->
+                map(rows, row -> new CommunityActivityVO(text(row, "title"), text(row, "description"),
+                    text(row, "item"), text(row, "current"), text(row, "goalCount"), text(row, "publishedAt")));
             case "global-upgrades" -> map(rows, row -> new WorldStateEntryVO(readable(text(row, "upgradeType"), "未知增益"),
                 readable(text(row, "operationType"), null), null, null, null, List.of(),
                 first(text(row, "formattedValue"), text(row, "value")), text(row, "expiry"), text(row, "remaining")));
             default -> throw new IllegalArgumentException("Missing world state display: " + command);
         };
+        // 模板条目保持与可视化分区一致，文字摘要可单独缩减和格式化。
+        List<Map<?, ?>> visualItems =
+            data == null ? List.of() : rows(WarframeWorldStateMarkupCleaner.cleanValue(data.get("items")));
         return new WarframeWorldStateVO(items,
             first(text(cleanData, "notice"), Boolean.TRUE.equals(cleanData.get("stale")) ? "上游刷新暂未成功，当前为缓存数据" : null),
-            WarframeWorldStateResolutionMapper.pending(cleanData, unresolved));
+            WarframeWorldStateResolutionMapper.pending(cleanData, unresolved), visualItems);
+    }
+
+    private static List<WarframeWorldPriceVO> prices(Map<?, ?> row) {
+        return row.get("prices") instanceof List<?> prices ? prices.stream()
+            .filter(WarframeWorldPriceVO.class::isInstance).map(WarframeWorldPriceVO.class::cast).toList() : List.of();
     }
 
     /**
@@ -218,7 +230,7 @@ public final class WarframeWorldStateDisplayMapper {
      * @return 当日有效事件；没有原始内部物品键的假译名。
      */
     private static List<CalendarEventVO> calendarEvents(Map<?, ?> day) {
-        List<CalendarEventVO> events = new java.util.ArrayList<>();
+        List<CalendarEventVO> events = new ArrayList<>();
         for (Map<?, ?> challenge : rows(day.get("challenges"))) {
             String title = text(challenge, "title");
             if ("未收录数据".equals(title))
@@ -267,7 +279,7 @@ public final class WarframeWorldStateDisplayMapper {
                 .flatMap(stage -> rows(stage.get("rewards")).stream()
                     .map(reward -> bountyReward(reward, first(text(stage, "stageLabel"), text(stage, "stage")))))
                 .toList();
-        var rewards = phaseRewards.isEmpty()
+        List<RewardVO> rewards = phaseRewards.isEmpty()
             ? map(rows(row.get("rewards")), reward -> bountyReward(reward, text(reward, "stage"))) : phaseRewards;
         return new JobVO(readable(text(row, "type"), "赏金任务"), readable(text(row, "description"), null), level(row),
             text(row, "minMR"), values(row.get("standingStages")), readable(text(row, "locationTag"), "未知区域"),
@@ -425,9 +437,12 @@ public final class WarframeWorldStateDisplayMapper {
             Map<String, Object> result = new LinkedHashMap<>();
             map.forEach((key, entry) -> {
                 String name = String.valueOf(key);
+                // 图片模板消费展示字段，内部匹配和快照时间仍由原始投影维护。
+                if ("id".equals(name) || name.endsWith("Instant"))
+                    return;
                 result.put(name, sanitizeValue(resolvedRewardSummary(map, name, entry), name));
             });
-            return result;
+            return Collections.unmodifiableMap(result);
         }
         if (value instanceof List<?> list)
             return list.stream().map(entry -> sanitizeValue(entry, field)).toList();

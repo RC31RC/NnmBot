@@ -6,7 +6,7 @@ import com.nnm.bot.core.qqofficial.constant.QqReplyConstants.SlotStatus;
 import io.github.rdt.lock.LockScope;
 import io.github.rdt.lock.LockKey;
 import io.github.rdt.lock.RdtLock;
-import com.nnm.bot.core.qqofficial.constant.QqOfficialChatType;
+import com.nnm.bot.qqsdk.constant.QqOfficialChatType;
 import com.nnm.bot.core.messaging.exception.BotMessageNotSentException;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.core.messaging.model.BotMessageSendPermit;

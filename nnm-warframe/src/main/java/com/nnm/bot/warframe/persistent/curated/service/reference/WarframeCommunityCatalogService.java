@@ -38,6 +38,9 @@ public interface WarframeCommunityCatalogService {
      */
     List<WarframeCommunityRecordDTO<RivenAliasDTO>> rivenAliases();
 
+    /** @return 独立融合配方表的当前快照。 */
+    List<RivenSpliceDTO> rivenSplices();
+
     /** @return 社区别名到目标名称，保留多目标候选。 */
     Map<String, List<String>> aliasTargets();
 

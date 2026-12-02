@@ -17,6 +17,7 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashSet;
@@ -25,6 +26,7 @@ import java.util.Set;
 @Getter
 @Setter
 @Entity
+@DynamicUpdate
 @Table(name = "sys_user")
 @NamedEntityGraphs({@NamedEntityGraph(name = SysUser.GRAPH_ROLES, attributeNodes = @NamedAttributeNode("roles")),
     @NamedEntityGraph(name = SysUser.GRAPH_AUTHORITIES,
@@ -69,9 +71,17 @@ public class SysUser {
     @Column(length = 20)
     private String gender;
 
-    /** 头像地址。 */
-    @Column(length = 500)
+    /** 头像 Data URL，经过后端校验后直接存储在数据库。 */
+    @Column(columnDefinition = "text")
     private String avatar;
+
+    /** 名片背景 Data URL，经过后端校验后直接存储在数据库。 */
+    @Column(name = "card_background", columnDefinition = "text")
+    private String cardBackground;
+
+    /** 管理端配置的 QQ 号，用于匹配逻辑群组中已确认的成员身份。 */
+    @Column(length = 20, unique = true)
+    private String qqNumber;
 
     /** 用户被授予的系统角色。 */
     @ManyToMany

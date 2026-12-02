@@ -35,6 +35,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.util.Optional;
 
 /** 单个 JSON 主表及必要子孙的维护状态转换，与上游版本状态分离。 */
 @Service
@@ -162,8 +163,9 @@ public class WarframeOfficialMaintenanceServiceImpl implements WarframeOfficialM
             .orElseThrow(() -> new BusinessException(WarframeManagementErrorCode.ITEM_NOT_FOUND));
         BusinessAssert.isTrue(source.getMaintenanceType() == MaintenanceType.OFFICIAL,
             WarframeManagementErrorCode.OFFICIAL_CONVERSION_CONFIRM_REQUIRED);
-        var existing = records.findForMaintenance(new OfficialRecordIdentityQuery(MaintenanceType.SELF_MAINTAINED,
-            models.domain(source.getClass()).domainCode(), source.getBkey()));
+        Optional<OfficialRecord> existing =
+            records.findForMaintenance(new OfficialRecordIdentityQuery(MaintenanceType.SELF_MAINTAINED,
+                models.domain(source.getClass()).domainCode(), source.getBkey()));
         BusinessAssert.isTrue(existing.isEmpty() || replaceExisting,
             WarframeManagementErrorCode.SELF_MAINTAINED_OVERWRITE_CONFIRM_REQUIRED);
         OfficialRecord self =

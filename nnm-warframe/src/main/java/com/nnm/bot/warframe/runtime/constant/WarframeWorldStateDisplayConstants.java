@@ -16,9 +16,9 @@ public final class WarframeWorldStateDisplayConstants {
 
     private WarframeWorldStateDisplayConstants() {}
 
-    /** 官方制作配方的完整游戏路径前缀。 */
-
     private static final String CREDIT_CACHE_PREFIX = "/Lotus/Types/PickUps/Credits/";
+    /** 世界数据公用的商城白金币种与受管图片角色。 */
+    public static final String PLATINUM_CURRENCY_KEY = "platinum";
     private static final String CREDIT_BUNDLE_PREFIX = "/Lotus/Types/StoreItems/CreditBundles/";
     private static final Pattern CREDIT_AMOUNT_NAME = Pattern.compile("[1-9][0-9]*Credits");
 
@@ -35,6 +35,13 @@ public final class WarframeWorldStateDisplayConstants {
             : key.startsWith(CREDIT_BUNDLE_PREFIX) ? CREDIT_BUNDLE_PREFIX : null;
         return prefix != null && CREDIT_AMOUNT_NAME.matcher(key.substring(prefix.length())).matches();
     }
+
+    /** 官方遗物随机包的封面缺失时，展示层只从遗物候选选取图层。 */
+    public static final Set<String> RELIC_PACK_KEYS =
+        Set.of("/Lotus/Types/BoosterPacks/RandomProjection", "/Lotus/Types/BoosterPacks/LoginRewardRandomProjection");
+
+    /** 真实虚空遗物的官方物品路径，和候选池内的阿耶精华等其他物品区分。 */
+    public static final String RELIC_ITEM_PREFIX = "/Lotus/Types/Game/Projections/";
 
     /** WFCD 外部日志中标识赤毒任务的类型前缀。 */
     public static final String KUVA_MISSION_PREFIX = "KuvaMission";
@@ -73,7 +80,7 @@ public final class WarframeWorldStateDisplayConstants {
             Map.entry("hex-archimedeas", "时光科研"), Map.entry("other-archimedeas", "其他科研"), Map.entry("descents", "沉沦之地"),
             Map.entry("events", "世界事件"), Map.entry("news", "新闻"), Map.entry("construction-progress", "舰队建造进度"),
             Map.entry("sentient-outposts", "感知者先遣舰"), Map.entry("clan-initiative", "氏族周任务"),
-            Map.entry("circuit-normal", "普通回廊"), Map.entry("circuit-hard", "灵化轮换"), Map.entry("calendar", "实时日历"),
+            Map.entry("circuit-normal", "普通回廊"), Map.entry("circuit-hard", "灵化轮换"), Map.entry("calendar", "1999日历"),
             Map.entry("vault-trader", "Prime 宝库商人"), Map.entry("syndicate-missions", "集团任务"),
             Map.entry("ostrons", "希图斯"), Map.entry("solaris", "索拉里斯"), Map.entry("entrati", "英择谛"));
 

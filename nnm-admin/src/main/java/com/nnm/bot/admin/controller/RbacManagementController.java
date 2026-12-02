@@ -2,7 +2,7 @@ package com.nnm.bot.admin.controller;
 
 import com.nnm.bot.admin.pojo.dto.system.RoleGrantSaveDTO;
 import com.nnm.bot.admin.pojo.vo.system.RoleGrantVO;
-import com.nnm.bot.admin.controller.assembler.system.AdminSystemViewAssembler;
+import com.nnm.bot.admin.controller.assembler.AdminSystemViewAssembler;
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import cn.dev33.satoken.stp.StpUtil;
 import com.nnm.bot.admin.pojo.dto.system.MenuSaveDTO;

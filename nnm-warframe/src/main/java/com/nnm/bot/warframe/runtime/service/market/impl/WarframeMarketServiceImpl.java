@@ -6,7 +6,6 @@ import cn.hutool.core.util.BooleanUtil;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.MarketErrorCode;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.AuctionType;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.PresenceStatus;
-import com.nnm.bot.warframe.runtime.exception.market.WarframeMarketDataException;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketOrderPageDTO;
 import com.nnm.bot.common.http.HttpClient.HttpResult;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionEntryDTO.AttributeDTO;
@@ -22,7 +21,6 @@ import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData.UserRaw
 import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData.AuctionRawData;
 import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData.AuctionItemRawData;
 import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData.ItemSetRawData;
-import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData.StatisticsDataRawData;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nnm.bot.common.response.PageResult;
 import com.nnm.bot.warframe.constant.WarframeCacheNames;
@@ -42,6 +40,9 @@ import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketOrderQuery;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketOrderSnapshotDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketOrderEntryDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketStatisticsDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenPriceSampleDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketSampleDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketSampleDTO.ListingDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.MarketStatisticDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketUserDTO;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketService;
@@ -52,6 +53,10 @@ import org.springframework.cache.CacheManager;
 import org.springframework.stereotype.Service;
 import java.util.*;
 import java.util.function.Supplier;
+import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData.PayloadRawData;
+import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData.StatisticRawData;
+import java.util.List;
+import java.time.Instant;
 
 /**
  * Warframe Market 统一业务服务：接收查询对象，完成缓存、响应解析、筛选和分页。 HTTP 地址及请求头仅由 ApiClient 管理，命令语法和摘要仅由 Plugin 处理。
@@ -59,7 +64,8 @@ import java.util.function.Supplier;
 @Slf4j
 @Service
 public class WarframeMarketServiceImpl implements WarframeMarketService {
-    private static final int AUCTION_PAGE_SIZE = 10;
+    /** 拍卖命令每页最多展示五单，避免 QQ 消息和图片过长。 */
+    private static final int AUCTION_PAGE_SIZE = 5;
 
     @Resource
     private WarframeMarketApiClient apiClient;
@@ -182,7 +188,7 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
             return Optional.empty();
         MarketResponseRawData<List<OrderRawData>> root = readResponse(response,
             objectMapper.getTypeFactory().constructCollectionType(List.class, OrderRawData.class), slug);
-        var payload = root.getPayload();
+        PayloadRawData payload = root.getPayload();
         ItemRawData item = payload == null ? root.getItem() : payload.getItem();
         List<OrderRawData> values = payload == null ? root.getData() : payload.getOrders();
         if (values == null)
@@ -359,11 +365,82 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
         if (root.getPayload() == null || root.getPayload().getAuctions() == null) {
             throw new WarframeMarketDataException("市场响应缺少拍卖数组：" + w, null);
         }
-        var auctions = root.getPayload().getAuctions().stream()
+        List<WarframeMarketAuctionEntryDTO> auctions = root.getPayload().getAuctions().stream()
             .filter(
                 value -> value.getOwner() == null || PresenceStatus.fromCode(value.getOwner().getStatus()).isVisible())
             .map(this::parseAuction).toList();
         return Optional.of(new WarframeMarketAuctionSnapshotDTO(t, w, auctions, p, n, response.body()));
+    }
+
+    @Override
+    public Optional<WarframeRivenMarketSampleDTO> rivenSample(String weaponSlug, String platform, boolean high) {
+        String slug = norm(weaponSlug);
+        HttpResult response = apiClient.fetchRivenAnalysisResult(slug, platform, high);
+        if (!success(response))
+            return Optional.empty();
+        MarketResponseRawData<Void> root = readResponse(response, objectMapper.constructType(Void.class), slug);
+        if (root.getPayload() == null || root.getPayload().getAuctions() == null)
+            throw new WarframeMarketDataException("市场响应缺少拍卖数组", null);
+        List<AuctionRawData> auctions = root.getPayload().getAuctions();
+        Map<String, ListingDTO> rows = new LinkedHashMap<>();
+        for (AuctionRawData auction : auctions) {
+            if (!activeDirectAuction(auction))
+                continue;
+            AuctionItemRawData item = auction.getItem();
+            if (item == null || !slug.equals(item.getWeaponUrlName())
+                || !AuctionType.RIVEN.getCode().equals(item.getType()) || CollUtil.isEmpty(item.getAttributes()))
+                continue;
+            Set<String> positive = new LinkedHashSet<>();
+            Set<String> negative = new LinkedHashSet<>();
+            item.getAttributes().stream()
+                .filter(
+                    attribute -> attribute != null && !blank(attribute.getUrlName()) && attribute.getPositive() != null)
+                .forEach(attribute -> (attribute.getPositive() ? positive : negative).add(attribute.getUrlName()));
+            if (positive.size() + negative.size() == item.getAttributes().size()
+                && (positive.size() == 2 || positive.size() == 3) && negative.size() == 1) {
+                rows.putIfAbsent(auction.getId(), new ListingDTO(auction.getId(), auction.getBuyoutPrice(),
+                    item.getModRank(), item.getRerolls(), Set.copyOf(positive), Set.copyOf(negative)));
+            }
+        }
+        return Optional
+            .of(new WarframeRivenMarketSampleDTO(platform, Instant.now(), auctions.size(), List.copyOf(rows.values())));
+    }
+
+    private static boolean activeDirectAuction(AuctionRawData auction) {
+        if (auction == null || !BooleanUtil.isTrue(auction.getVisible()) || !BooleanUtil.isFalse(auction.getClosed())
+            || !BooleanUtil.isFalse(auction.getPrivateListing()) || !BooleanUtil.isTrue(auction.getDirectSell())
+            || blank(auction.getId()) || auction.getBuyoutPrice() == null || auction.getBuyoutPrice() <= 0
+            || auction.getOwner() == null)
+            return false;
+        PresenceStatus status = PresenceStatus.fromCode(auction.getOwner().getStatus());
+        return status == PresenceStatus.ONLINE || status == PresenceStatus.IN_GAME;
+    }
+
+    @Override
+    public String platform() {
+        return apiClient.configuredMarketPlatform();
+    }
+
+    @Override
+    public Optional<WarframeRivenPriceSampleDTO> rivenPriceSample(String weaponSlug) {
+        String slug = norm(weaponSlug);
+        HttpResult response =
+            apiClient.fetchAuctionSearchResult(AuctionType.RIVEN.getCode(), slug, List.of(), List.of());
+        if (!success(response))
+            return Optional.empty();
+        MarketResponseRawData<Void> root = readResponse(response, objectMapper.constructType(Void.class), slug);
+        if (root.getPayload() == null || root.getPayload().getAuctions() == null)
+            return Optional.empty();
+        Map<String, Integer> prices = new LinkedHashMap<>();
+        for (AuctionRawData auction : root.getPayload().getAuctions()) {
+            if (!activeDirectAuction(auction))
+                continue;
+            AuctionItemRawData item = auction.getItem();
+            if (item != null && AuctionType.RIVEN.getCode().equals(item.getType())
+                && slug.equals(item.getWeaponUrlName()))
+                prices.putIfAbsent(auction.getId(), auction.getBuyoutPrice());
+        }
+        return Optional.of(new WarframeRivenPriceSampleDTO(Instant.now(), prices.values().stream().sorted().toList()));
     }
 
     /**
@@ -390,21 +467,21 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
         HttpResult response = apiClient.fetchMarketStatisticsResult(CharSequenceUtil.trim(slug));
         if (!success(response))
             return Optional.empty();
-        MarketResponseRawData<StatisticsDataRawData> root =
-            readResponse(response, objectMapper.constructType(StatisticsDataRawData.class), slug);
-        var payload = root.getPayload();
-        var values =
-            payload == null || payload.getStatisticsLive() == null ? null : payload.getStatisticsLive().getDays90();
-        if (values == null && root.getData() != null)
-            values = root.getData().getStatistics();
-        return Optional.of(new WarframeMarketStatisticsDTO(CharSequenceUtil.trim(slug),
-            CollUtil.isEmpty(values) ? List.of()
-                : values.stream()
-                    .map(value -> new MarketStatisticDTO(value.getDatetime(), value.getVolume(), value.getOrderType(),
-                        value.getMinimum(), value.getMaximum(), value.getAverage(), value.getWeightedAverage(),
-                        value.getMedian(), value.getModRank()))
-                    .toList(),
-            response.body()));
+        MarketResponseRawData<Void> root = readResponse(response, objectMapper.constructType(Void.class), slug);
+        PayloadRawData payload = root.getPayload();
+        if (payload == null || payload.getStatisticsClosed() == null)
+            return Optional.empty();
+        return Optional.of(new WarframeMarketStatisticsDTO(slug, apiClient.configuredMarketPlatform(),
+            statisticsRows(payload.getStatisticsClosed().getHours48()),
+            statisticsRows(payload.getStatisticsClosed().getDays90())));
+    }
+
+    private static List<MarketStatisticDTO> statisticsRows(List<StatisticRawData> values) {
+        return CollUtil.emptyIfNull(values).stream().filter(Objects::nonNull)
+            .map(value -> new MarketStatisticDTO(value.getDatetime(), value.getVolume(), value.getOrderType(),
+                value.getMinimum(), value.getMaximum(), value.getAverage(), value.getWeightedAverage(),
+                value.getMedian(), value.getModRank()))
+            .toList();
     }
 
     /**

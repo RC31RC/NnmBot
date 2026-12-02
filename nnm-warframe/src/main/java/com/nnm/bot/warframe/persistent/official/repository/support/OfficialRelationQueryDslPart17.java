@@ -34,7 +34,7 @@ final class OfficialRelationQueryDslPart17 {
         return switch (table) {
             case "wf_official_drop_table_groups_items" -> {
                 QOfficialDropTableGroupsItems row = new QOfficialDropTableGroupsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "groupsState", "nameState", "name", "nameEnState", "nameEn",
                         "nameZhState", "nameZh", "rewardsState"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.groupsState, row.nameState, row.name,
@@ -43,13 +43,13 @@ final class OfficialRelationQueryDslPart17 {
             }
             case "wf_official_drop_table_groups_items_groups_items" -> {
                 QOfficialDropTableGroupsItemsGroupsItems row = new QOfficialDropTableGroupsItemsGroupsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState));
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
+                    List.of("id", "bkey", "rootState"), List.<Expression<?>>of(row.id, row.bkey, row.rootState));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_drop_table_groups_items_rewards_items" -> {
                 QOfficialDropTableGroupsItemsRewardsItems row = new QOfficialDropTableGroupsItemsRewardsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "chanceResolutionState", "chanceResolution",
                         "dropChancePercentState", "dropChancePercent", "itemCandidatesState", "itemCountState",
                         "itemCount", "itemCurrencyState", "itemCurrency", "itemDisplayNameState", "itemDisplayName",
@@ -76,7 +76,7 @@ final class OfficialRelationQueryDslPart17 {
             case "wf_official_drop_table_groups_items_rewards_items_it_bafb9689bd" -> {
                 QOfficialDropTableGroupsItemsRewardsItemsItemCandidatesItems row =
                     new QOfficialDropTableGroupsItemsRewardsItemsItemCandidatesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "iconStatusState", "iconStatus", "iconUrlState", "iconUrl",
                         "nameState", "name", "nameEnState", "nameEn", "nameZhState", "nameZh", "uniqueNameState",
                         "uniqueName"),
@@ -87,7 +87,7 @@ final class OfficialRelationQueryDslPart17 {
             }
             case "wf_official_drop_table_resources_items" -> {
                 QOfficialDropTableResourcesItems row = new QOfficialDropTableResourcesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "itemIconStatusState", "itemIconStatus", "itemIconUrlState",
                         "itemIconUrl", "itemNameState", "itemName", "itemNameEnState", "itemNameEn", "itemNameZhState",
                         "itemNameZh", "itemResolutionState", "itemResolution", "itemUniqueNameState", "itemUniqueName",
@@ -104,7 +104,7 @@ final class OfficialRelationQueryDslPart17 {
             case "wf_official_drop_table_resources_items_itemreferences_items" -> {
                 QOfficialDropTableResourcesItemsItemReferencesItems row =
                     new QOfficialDropTableResourcesItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "referenceKindState", "referenceKind", "resolutionState",
@@ -117,7 +117,7 @@ final class OfficialRelationQueryDslPart17 {
             }
             case "wf_official_drop_table_rewards_items" -> {
                 QOfficialDropTableRewardsItems row = new QOfficialDropTableRewardsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "chanceResolutionState", "chanceResolution",
                         "dropChancePercentState", "dropChancePercent", "itemCandidatesState", "itemCountState",
                         "itemCount", "itemCurrencyState", "itemCurrency", "itemDisplayNameState", "itemDisplayName",
@@ -153,7 +153,7 @@ final class OfficialRelationQueryDslPart17 {
             case "wf_official_drop_table_rewards_items_item_candidates_items" -> {
                 QOfficialDropTableRewardsItemsItemCandidatesItems row =
                     new QOfficialDropTableRewardsItemsItemCandidatesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "iconStatusState", "iconStatus", "iconUrlState", "iconUrl",
                         "nameState", "name", "nameEnState", "nameEn", "nameZhState", "nameZh", "uniqueNameState",
                         "uniqueName"),

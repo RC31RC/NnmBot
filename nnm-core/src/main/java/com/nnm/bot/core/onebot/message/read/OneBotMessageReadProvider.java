@@ -9,6 +9,7 @@ import com.mikuac.shiro.dto.action.common.ActionData;
 import com.mikuac.shiro.dto.action.response.MsgResp;
 import com.mikuac.shiro.handler.ActionHandler;
 import com.nnm.bot.common.error.BusinessException;
+import com.nnm.bot.common.http.HttpClient;
 import com.nnm.bot.core.channel.port.BotMessageReadProvider;
 import com.nnm.bot.core.channel.constant.BotChannelErrorCode;
 import com.nnm.bot.core.channel.constant.BotPlatform;
@@ -28,6 +29,8 @@ public class OneBotMessageReadProvider implements BotMessageReadProvider {
     private static final String GET_IMAGE = "get_image";
     @Resource
     private ActionHandler actions;
+    @Resource
+    private HttpClient http;
 
     @Override
     public BotPlatform platform() {
@@ -58,7 +61,15 @@ public class OneBotMessageReadProvider implements BotMessageReadProvider {
     }
 
     @Override
-    public BotIncomingAttachment resolveAttachment(BotMessageContext context, BotIncomingAttachment attachment) {
+    public byte[] readImage(BotMessageContext context, BotIncomingAttachment attachment, long maxBytes) {
+        String url = attachment.url();
+        if (!isHttpUrl(url)) {
+            url = resolveImageUrl(context, attachment);
+        }
+        return http.getLimitedBytes(url, Map.of("Accept", "image/*"), maxBytes);
+    }
+
+    private String resolveImageUrl(BotMessageContext context, BotIncomingAttachment attachment) {
         if (attachment.fileId() == null)
             throw unavailable();
         Bot bot = context.nativeSource(OneBotMessageSource.class).bot();
@@ -67,12 +78,15 @@ public class OneBotMessageReadProvider implements BotMessageReadProvider {
         if (response == null || !ResponseStatus.fromCode(response.getString("status")).isSuccess())
             throw unavailable();
         // SDK 使用 Jackson 3，保留协议库类型在适配器内，不泄漏到核心模型。
-        var data = response.raw().path("data");
+        tools.jackson.databind.JsonNode data = response.raw().path("data");
         String url = data.path("url").asString("");
-        if (!url.startsWith("http://") && !url.startsWith("https://"))
+        if (!isHttpUrl(url))
             throw unavailable();
-        return new BotIncomingAttachment(attachment.type(), attachment.fileName(), attachment.contentType(), url,
-            attachment.fileId(), attachment.size(), attachment.width(), attachment.height(), attachment.metadata());
+        return url;
+    }
+
+    private boolean isHttpUrl(String url) {
+        return url != null && (url.startsWith("http://") || url.startsWith("https://"));
     }
 
     /** 不把远端文件系统路径当作当前服务器的本地路径读取。 */

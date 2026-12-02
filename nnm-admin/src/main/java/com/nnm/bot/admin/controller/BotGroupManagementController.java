@@ -1,37 +1,25 @@
 package com.nnm.bot.admin.controller;
 
-import com.nnm.bot.admin.pojo.vo.bot.scope.BotScopeDiscoveryVO;
 import com.nnm.bot.admin.pojo.vo.bot.notification.BotNotificationPreviewVO;
 import com.nnm.bot.admin.pojo.vo.bot.notification.BotNotificationJobVO;
 import com.nnm.bot.admin.pojo.vo.bot.group.BotGroupVO;
 import com.nnm.bot.admin.pojo.vo.bot.group.BotGroupMemberVO;
 import com.nnm.bot.admin.pojo.vo.bot.group.BotGroupBindingPreviewVO;
-import com.nnm.bot.admin.pojo.vo.task.AdminTaskSubmissionVO;
-import com.nnm.bot.admin.controller.assembler.bot.scope.AdminBotScopeViewAssembler;
-import com.nnm.bot.admin.controller.assembler.bot.notification.AdminBotNotificationViewAssembler;
-import com.nnm.bot.admin.controller.assembler.bot.group.AdminBotGroupViewAssembler;
-import com.nnm.bot.core.task.service.AdminTaskService.AdminTaskWork;
+import com.nnm.bot.admin.controller.assembler.bot.AdminBotNotificationViewAssembler;
+import com.nnm.bot.admin.controller.assembler.bot.AdminBotGroupViewAssembler;
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import cn.dev33.satoken.stp.StpUtil;
-import com.nnm.bot.admin.pojo.dto.bot.notification.BotNotificationPreviewDTO;
 import com.nnm.bot.admin.pojo.dto.bot.group.BotGroupBotSaveDTO;
-import com.nnm.bot.admin.pojo.dto.bot.group.BotGroupBindingPreviewDTO;
 import com.nnm.bot.admin.pojo.dto.bot.group.BotGroupBotUpdateDTO;
 import com.nnm.bot.admin.pojo.dto.bot.group.BotGroupCreateDTO;
-import com.nnm.bot.admin.pojo.dto.bot.group.BotGroupDTO;
 import com.nnm.bot.admin.pojo.dto.bot.notification.BotGroupNotificationDTO;
 import com.nnm.bot.admin.service.bot.notification.BotGroupNotificationService;
 import com.nnm.bot.admin.service.bot.notification.BotNotificationJobService;
-import com.nnm.bot.admin.pojo.dto.bot.notification.BotNotificationJobDTO;
-import com.nnm.bot.admin.pojo.dto.bot.group.BotGroupMemberDTO;
 import com.nnm.bot.admin.pojo.dto.bot.group.BotGroupMemberPointsUpdateDTO;
 import com.nnm.bot.admin.pojo.dto.bot.group.BotGroupMemberUpdateDTO;
 import com.nnm.bot.admin.pojo.dto.bot.group.BotGroupUpdateDTO;
-import com.nnm.bot.admin.pojo.dto.bot.scope.BotScopeDiscoveryDTO;
 import com.nnm.bot.admin.service.bot.group.BotGroupManagementService;
 import com.nnm.bot.common.response.ApiResponse;
-import com.nnm.bot.core.task.service.AdminTaskService;
-import com.nnm.bot.core.task.pojo.dto.AdminTaskSubmissionDTO;
 import com.nnm.bot.common.web.EmptyDTO;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
@@ -52,8 +40,6 @@ public class BotGroupManagementController {
     @Resource
     private BotGroupManagementService service;
     @Resource
-    private AdminTaskService taskService;
-    @Resource
     private BotGroupNotificationService notifications;
     @Resource
     private BotNotificationJobService notificationJobs;
@@ -62,37 +48,6 @@ public class BotGroupManagementController {
     @SaCheckPermission("bot:group:view")
     public ApiResponse<List<BotGroupVO>> list(@RequestBody(required = false) EmptyDTO ignored) {
         return ApiResponse.ok(AdminBotGroupViewAssembler.toBotGroupVO(service.list()));
-    }
-
-    @PostMapping("/discovery/query")
-    @SaCheckPermission("bot:group:view")
-    public ApiResponse<List<BotScopeDiscoveryVO>> discovery(@RequestBody(required = false) EmptyDTO ignored) {
-        return ApiResponse.ok(AdminBotScopeViewAssembler.toBotScopeDiscoveryVO(service.discover()));
-    }
-
-    @PostMapping("/discovery")
-    @SaCheckPermission("bot:group:update")
-    public ApiResponse<AdminTaskSubmissionVO> discoverAndSynchronize() {
-        return ApiResponse.ok(toVO(submitTask("BOT_GROUP_DISCOVERY", "bot:group:update",
-            reporter -> service.discoverAndSynchronize(reporter))));
-    }
-
-    @PostMapping("/{id}/members/refresh")
-    @SaCheckPermission("bot:group:update")
-    public ApiResponse<AdminTaskSubmissionVO> refreshMembers(@PathVariable long id) {
-        return ApiResponse.ok(toVO(submitTask("BOT_GROUP_MEMBER_REFRESH:" + id, "bot:group:update", reporter -> {
-            service.refreshMembers(id, reporter);
-            return service.members(id);
-        })));
-    }
-
-    private AdminTaskSubmissionDTO submitTask(String taskType, String permission, AdminTaskWork work) {
-        return taskService.findActive(taskType).map(existing -> new AdminTaskSubmissionDTO(existing, taskType))
-            .orElseGet(() -> taskService.submit(taskType, permission, work));
-    }
-
-    private static AdminTaskSubmissionVO toVO(AdminTaskSubmissionDTO task) {
-        return new AdminTaskSubmissionVO(task.taskId(), task.taskType());
     }
 
     @PostMapping("/notifications")
@@ -202,6 +157,13 @@ public class BotGroupManagementController {
     public ApiResponse<Void> updateMember(@PathVariable long groupId, @PathVariable long memberId,
         @Valid @RequestBody BotGroupMemberUpdateDTO request) {
         service.updateMember(groupId, memberId, request);
+        return ApiResponse.ok();
+    }
+
+    @PostMapping("/{groupId}/members/{memberId}/delete")
+    @SaCheckPermission("bot:group:delete")
+    public ApiResponse<Void> deleteMember(@PathVariable long groupId, @PathVariable long memberId) {
+        service.deleteMember(groupId, memberId);
         return ApiResponse.ok();
     }
 

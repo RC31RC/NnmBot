@@ -22,6 +22,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyStageDTO;
 
 @Service
 public class WarframeBountyDefinitionServiceImpl implements WarframeBountyDefinitionService {
@@ -47,14 +50,14 @@ public class WarframeBountyDefinitionServiceImpl implements WarframeBountyDefini
      */
     @Override
     public Map<String, WarframeBountyDefinitionDetailsDTO> findAll(Collection<String> jobTypes) {
-        var keys = jobTypes.stream().filter(value -> value != null && !CharSequenceUtil.isBlank(value))
+        List<String> keys = jobTypes.stream().filter(value -> value != null && !CharSequenceUtil.isBlank(value))
             .flatMap(value -> Stream.of("definitions/" + value, value)).distinct().toList();
-        var rows = catalog.records(WarframeOfficialDataDomain.BOUNTY, keys);
+        Map<String, WarframeOfficialRecordReadDTO> rows = catalog.records(WarframeOfficialDataDomain.BOUNTY, keys);
         Map<String, WarframeBountyDefinitionDetailsDTO> result = new LinkedHashMap<>();
         for (String jobType : jobTypes) {
             if (jobType == null || CharSequenceUtil.isBlank(jobType))
                 continue;
-            var root = rows.get(("definitions/" + jobType).toLowerCase(Locale.ROOT));
+            WarframeOfficialRecordReadDTO root = rows.get(("definitions/" + jobType).toLowerCase(Locale.ROOT));
             if (root == null)
                 root = rows.get(jobType.toLowerCase(Locale.ROOT));
             if (root != null)
@@ -74,7 +77,7 @@ public class WarframeBountyDefinitionServiceImpl implements WarframeBountyDefini
     public WarframeBountyVO page(String keyword, int page) {
         List<WarframeBountyVO.EntryVO> result = new ArrayList<>();
         String query = keyword == null ? "" : CharSequenceUtil.trim(keyword).toLowerCase(Locale.ROOT);
-        var keys = catalog.nameIndex(WarframeOfficialDataDomain.BOUNTY).items().values().stream()
+        List<String> keys = catalog.nameIndex(WarframeOfficialDataDomain.BOUNTY).items().values().stream()
             .filter(row -> row.bkey().startsWith("definitions/")
                 && (row.bkey() + " " + row.officialName() + " " + row.localizedName()).toLowerCase(Locale.ROOT)
                     .contains(query))
@@ -82,13 +85,14 @@ public class WarframeBountyDefinitionServiceImpl implements WarframeBountyDefini
         int totalPages = Math.max(1, (int)((keys.size() + (long)BOUNTY_PAGE_SIZE - 1) / BOUNTY_PAGE_SIZE));
         int currentPage = Math.max(1, Math.min(page, totalPages));
         int from = (currentPage - 1) * BOUNTY_PAGE_SIZE;
-        var pageKeys = keys.subList(from, Math.min(from + BOUNTY_PAGE_SIZE, keys.size()));
-        var rows = catalog.records(WarframeOfficialDataDomain.BOUNTY, pageKeys);
+        List<String> pageKeys = keys.subList(from, Math.min(from + BOUNTY_PAGE_SIZE, keys.size()));
+        Map<String, WarframeOfficialRecordReadDTO> rows = catalog.records(WarframeOfficialDataDomain.BOUNTY, pageKeys);
         for (String key : pageKeys) {
-            var root = rows.get(key.toLowerCase(Locale.ROOT));
+            WarframeOfficialRecordReadDTO root = rows.get(key.toLowerCase(Locale.ROOT));
             if (root == null)
                 continue;
-            var value = details((OfficialBountyDTO)root.data(), root.bkey().substring("definitions/".length()));
+            WarframeBountyDefinitionDetailsDTO value =
+                details((OfficialBountyDTO)root.data(), root.bkey().substring("definitions/".length()));
             result.add(new WarframeBountyVO.EntryVO(value.jobType(), name(root), description(root.data()),
                 first(((OfficialBountyDTO)root.data()).getIcon()), "", OFFICIAL_SOURCE_CODE, "ROOT_SELECTED",
                 value.stages()));
@@ -106,7 +110,7 @@ public class WarframeBountyDefinitionServiceImpl implements WarframeBountyDefini
     private WarframeBountyDefinitionDetailsDTO details(OfficialBountyDTO root, String key) {
         List<StageOptionDTO> stages = new ArrayList<>();
         int stage = 0;
-        for (var choices : values(root.getStages())) {
+        for (OfficialBountyStageDTO choices : values(root.getStages())) {
             int option = 0;
             for (String choice : values(choices.references()))
                 stages.add(new StageOptionDTO(stage, option++, choice));

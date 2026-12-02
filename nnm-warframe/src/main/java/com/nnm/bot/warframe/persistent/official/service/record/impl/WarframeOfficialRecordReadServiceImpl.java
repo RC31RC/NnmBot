@@ -94,8 +94,8 @@ public class WarframeOfficialRecordReadServiceImpl implements WarframeOfficialRe
         Collection<String> keys) {
         if (keys.isEmpty())
             return List.of();
-        var roots = repositories.require(domain).findPreferredSummariesByKeys(keys);
-        var details =
+        List<WarframeOfficialRecordDTO> roots = repositories.require(domain).findPreferredSummariesByKeys(keys);
+        Map<Long, OfficialRecordDTO> details =
             relations.load(domain.domainCode(), roots.stream().map(WarframeOfficialRecordDTO::getId).toList());
         return roots.stream().map(root -> toRecord(root, details.get(root.getId()))).toList();
     }

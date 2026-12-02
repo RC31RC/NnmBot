@@ -1,7 +1,7 @@
 package com.nnm.bot.admin.controller;
 
 import com.nnm.bot.admin.pojo.vo.bot.notification.BotNotificationResourceVO;
-import com.nnm.bot.admin.controller.assembler.bot.notification.AdminBotNotificationViewAssembler;
+import com.nnm.bot.admin.controller.assembler.bot.AdminBotNotificationViewAssembler;
 import java.io.InputStream;
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import cn.dev33.satoken.stp.StpUtil;

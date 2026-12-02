@@ -26,6 +26,12 @@ import java.util.Locale;
 @BotPluginCommand(code = WarframeCommandCodes.FORUM_LOADOUT, matchType = MatchType.PREFIX)
 // wf_forum_article：按标题、分类和标签检索文章 URL；正文只保留在文章页面，不作为机器人数据返回。
 public class ForumLoadoutPlugin extends BotPlugin<Void, ForumLoadoutCommandDTO> {
+
+    @Override
+    protected String usageText(CommandInvocation invocation) {
+        return "格式：%s 关键词，也可以按分类或标签查询，例如：%s 分类:钓鱼攻略".formatted(invocation.matchedAlias(), invocation.matchedAlias());
+    }
+
     /**
      * 取得已匹配的命令参数，供业务命令解析。
      *
@@ -55,7 +61,7 @@ public class ForumLoadoutPlugin extends BotPlugin<Void, ForumLoadoutCommandDTO> 
     @Override
     public CommandResult handle(CommandInvocation invocation, Void prepared, ForumLoadoutCommandDTO parsed) {
         if (parsed == null) {
-            return CommandResult.text("wf配装命令格式：wf配装 关键词");
+            return CommandResult.text(usageText(invocation));
         }
         List<ForumArticleVO> articles = articleService.searchEnabled(parsed.query());
         if (CollUtil.isEmpty(articles)) {

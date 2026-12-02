@@ -16,6 +16,8 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
 import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 
 /** 静态商品定义与运行时库存分开；价格范围保留固定值和区间形态。 */
 @Service
@@ -38,7 +40,7 @@ public class WarframeVendorDefinitionServiceImpl implements WarframeVendorDefini
     public WarframeVendorDefinitionVO query(String keyword, VendorSection section, int page) {
         List<EntryVO> result = new ArrayList<>();
         List<String> vendors = new ArrayList<>();
-        for (var root : catalog.records(WarframeOfficialDataDomain.VENDOR)) {
+        for (WarframeOfficialRecordReadDTO root : catalog.records(WarframeOfficialDataDomain.VENDOR)) {
             OfficialVendorDTO value = (OfficialVendorDTO)root.data();
             VendorDTO vendor = new VendorDTO(bool(value.getIsDynamic()), bool(value.getIsOneBinPerCycle()),
                 count(value.getNumItemsMinValue()), count(value.getNumItemsMaxValue()), null,

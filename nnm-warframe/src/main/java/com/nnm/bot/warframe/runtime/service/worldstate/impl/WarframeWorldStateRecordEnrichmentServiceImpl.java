@@ -1,5 +1,7 @@
 package com.nnm.bot.warframe.runtime.service.worldstate.impl;
 
+import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY;
+
 import static com.nnm.bot.warframe.normalization.WarframeNameNormalizer.hasChinese;
 import static com.nnm.bot.warframe.runtime.service.worldstate.impl.WarframeWorldStateProjectionFields.first;
 import static com.nnm.bot.warframe.runtime.service.worldstate.impl.WarframeWorldStateProjectionFields.normalize;
@@ -15,6 +17,9 @@ import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommuni
 
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.crafting.OfficialRecipeDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.items.OfficialBundleDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.items.OfficialRewardPackDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.items.OfficialSkinDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialRegionDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.OfficialBossDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.progression.OfficialNightwaveDTO;
@@ -23,11 +28,13 @@ import com.nnm.bot.warframe.persistent.official.service.worldstate.WarframeWorld
 import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialReferenceKeys;
 import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
 import com.nnm.bot.warframe.persistent.official.service.image.WarframeImageResolver;
+import com.nnm.bot.warframe.runtime.constant.WarframeFlashSaleConstants;
 import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateCommandVO;
+import com.nnm.bot.warframe.runtime.service.worldstate.WarframeSteamPriceService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateRecordEnrichmentService;
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
@@ -41,8 +48,15 @@ import java.util.Objects;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameIndexDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WarframeWorldStateUnresolvedReferenceDTO;
+import com.nnm.bot.warframe.runtime.service.worldstate.impl.WarframeWorldStateActivityProjection;
+import com.nnm.bot.warframe.runtime.service.worldstate.impl.WarframeWorldStatePriceProjection;
+import java.util.Map.Entry;
 
 /** 使用已采纳官方／自维护记录补全管理端图片、科研条件与星图基础语境，不猜测歧义身份。 */
 @Service
@@ -59,20 +73,37 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
             WarframeOfficialDataDomain.MISSION_TYPE, "modifier", WarframeOfficialDataDomain.FISSURE_MODIFIER,
             "upgradeType", WarframeOfficialDataDomain.UPGRADE_TYPE);
     private static final String SYNDICATE_MISSIONS_TITLE = "集团任务";
-    private static final String CREDIT_BUNDLE_ART = "credit-bundle";
+    private static final String WORKSHOP_PATH_SEGMENT = "/steamworkshop/";
+    private static final Pattern CREATOR_CREDIT =
+        Pattern.compile("(?i)\\b(?:designed|created) by \\S|由\\s*[^。\\r\\n]{1,120}设计");
+    private static final CurrencyImage CREDITS_IMAGE = new CurrencyImage("credit-bundle", "creditsImageUrl");
+    private static final CurrencyImage PLATINUM_IMAGE = new CurrencyImage(PLATINUM_CURRENCY_KEY, "platinumImageUrl");
+    private static final Map<String, CurrencyImage> CURRENCY_IMAGES = Map.of("credits", CREDITS_IMAGE, "rewardCredits",
+        CREDITS_IMAGE, "platinum", PLATINUM_IMAGE, WarframeWorldStatePriceProjection.CREDITS_OVERRIDE, CREDITS_IMAGE,
+        WarframeWorldStatePriceProjection.PREMIUM_OVERRIDE, PLATINUM_IMAGE,
+        WarframeWorldStatePriceProjection.ORIGINAL_PRICE, PLATINUM_IMAGE, WarframeWorldStatePriceProjection.SALE_PRICE,
+        PLATINUM_IMAGE, "ducats", new CurrencyImage("ducats", "ducatsImageUrl"), "ayaPrice",
+        new CurrencyImage("aya", "ayaImageUrl"), "regalAyaPrice", new CurrencyImage("regal-aya", "regalAyaImageUrl"));
     private static final List<WarframeOfficialDataDomain> UNKEYED_REWARD_DOMAINS =
         List.of(WarframeOfficialDataDomain.FUSION_BUNDLES, WarframeOfficialDataDomain.RESOURCES);
 
+    /** 从已采纳数据中解析运行时字段引用的唯一官方身份。 */
     @Resource
     private WarframeOfficialLookupService officialLookup;
 
+    /** 取得已确认物品身份对应的展示素材。 */
     @Resource
     private WarframeImageResolver imageResolver;
 
+    /** 提供人工维护的运行时键与官方身份映射。 */
     @Resource
     private WarframeWorldStateCodebookService codebookService;
 
-    /** 只提供经人工核对的奖励身份和借图关系，不直接提供图标地址。 */
+    /** 读取已采集的 Steam 国区报价，页面和命令共享这一份快照。 */
+    @Resource
+    private WarframeSteamPriceService steamPrices;
+
+    /** 提供经核对的奖励身份与图片引用，图片解析服务统一校验资源来源。 */
     @Resource
     private WarframeCommunityCatalogService communityCatalog;
 
@@ -126,17 +157,23 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
             Map<String, WarframeOfficialRecordReadDTO> found = officialLookup.records(domain, values);
             references.put(domain, found == null ? Map.of() : found);
         });
-        var activities = new WarframeWorldStateActivityProjection(originals, officialLookup, codebookService);
+        WarframeWorldStateActivityProjection activities =
+            new WarframeWorldStateActivityProjection(originals, officialLookup, codebookService);
         Set<String> nodeKeys = new LinkedHashSet<>();
         originals.forEach(output -> collectNodes(output.data(), nodeKeys));
         boolean hasCycles =
             imageResolver != null && originals.stream().anyMatch(output -> "平原".equals(output.data().get("title")));
-        if (keys.isEmpty() && unkeyedItems.isEmpty() && !activities.requested() && nodeKeys.isEmpty()
-            && referenceKeys.isEmpty() && !hasCycles) {
+        Set<CurrencyImage> requestedCurrencyImages = new LinkedHashSet<>();
+        if (imageResolver != null)
+            displays.forEach(output -> collectCurrencyImages(output.data(), requestedCurrencyImages));
+        boolean needsAssets =
+            hasCycles || !requestedCurrencyImages.isEmpty() || !keys.isEmpty() || !unkeyedItems.isEmpty();
+        if (!needsAssets && !activities.requested() && nodeKeys.isEmpty() && referenceKeys.isEmpty()) {
             return displays;
         }
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> assetMappings =
-            keys.isEmpty() && unkeyedItems.isEmpty() && !hasCycles ? Map.of() : readAssetMappings();
+            needsAssets ? readAssetMappings() : Map.of();
+        String creditsIcon = imageResolver == null ? null : approvedImage(assetMappings, CREDITS_IMAGE.role());
         Map<String, WarframeOfficialRecordReadDTO> nodes =
             nodeKeys.isEmpty() ? Map.of() : officialLookup.records(WarframeOfficialDataDomain.REGION, nodeKeys);
         Map<String, List<WarframeOfficialNameDTO>> matches = new LinkedHashMap<>();
@@ -145,7 +182,7 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
                 || (!domain.itemIndex() && domain != WarframeOfficialDataDomain.ITEM_LOCALIZATION)) {
                 continue;
             }
-            var index = officialLookup.nameIndex(domain);
+            WarframeOfficialNameIndexDTO index = officialLookup.nameIndex(domain);
             for (String key : keys) {
                 for (String identity : index.matches(domain, key)) {
                     WarframeOfficialNameDTO name = index.items().get(identity);
@@ -209,38 +246,90 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         }
         if (imageResolver != null && !creditBundles.isEmpty()) {
             // 仅给真实存在于已采纳 CREDIT_BUNDLE 表、且本身仍缺图的现金商品补通用图标。
-            var bundles = officialLookup.records(WarframeOfficialDataDomain.CREDIT_BUNDLE,
-                new LinkedHashSet<>(creditBundles.values()));
-            if (bundles != null && !bundles.isEmpty()) {
-                String icon = approvedImage(assetMappings, CREDIT_BUNDLE_ART);
-                if (StrUtil.startWith(icon, "https://")) {
-                    creditBundles.forEach((key, candidate) -> {
-                        if (!bundles.containsKey(normalize(candidate)))
-                            return;
-                        var existing = presentations.get(key);
-                        if (existing == null || existing.imageUrl() == null)
-                            presentations.put(key, new RecordPresentation(existing == null ? null : existing.name(),
-                                icon, existing == null ? null : existing.description()));
-                    });
-                }
+            Map<String, WarframeOfficialRecordReadDTO> bundles = officialLookup
+                .records(WarframeOfficialDataDomain.CREDIT_BUNDLE, new LinkedHashSet<>(creditBundles.values()));
+            if (bundles != null && StrUtil.startWith(creditsIcon, "https://")) {
+                creditBundles.forEach((key, candidate) -> {
+                    if (!bundles.containsKey(normalize(candidate)))
+                        return;
+                    RecordPresentation existing = presentations.get(key);
+                    if (existing == null || existing.imageUrl() == null)
+                        presentations.put(key, new RecordPresentation(existing == null ? null : existing.name(),
+                            creditsIcon, existing == null ? null : existing.description()));
+                });
             }
         }
         addRelatedItemIcons(keys, assetMappings, presentations);
+        addPackageIcons(keys, presentations);
+        Map<CurrencyImage, String> currencyIcons = new LinkedHashMap<>();
+        requestedCurrencyImages.forEach(image -> {
+            String url = image.equals(CREDITS_IMAGE) ? creditsIcon : approvedImage(assetMappings, image.role());
+            if (StrUtil.startWith(url, "https://"))
+                currencyIcons.put(image, url);
+        });
+        Map<String, String> tennoGenNames = flashSaleCreatorItems(originals);
+        WarframeWorldStatePriceProjection prices =
+            new WarframeWorldStatePriceProjection(creditsIcon, currencyIcons.get(PLATINUM_IMAGE),
+                tennoGenNames.keySet(), tennoGenNames.isEmpty() ? Map.of() : steamPrices.prices(tennoGenNames));
+        PresentationAssets assets = new PresentationAssets(presentations, currencyIcons, prices);
         List<WarframeWorldStateCommandVO> result = new ArrayList<>(displays.size());
         for (int index = 0; index < displays.size(); index++) {
-            var display = displays.get(index);
+            WarframeWorldStateCommandVO display = displays.get(index);
             Set<String> handledReferenceFields = new LinkedHashSet<>();
             Map<String, Object> enriched =
-                decorate(originals.get(index).data(), display.data(), presentations, activities, nodes, references,
+                decorate(originals.get(index).data(), display.data(), assets, activities, nodes, references,
                     String.valueOf(originals.get(index).data().get("title")), null, "", handledReferenceFields);
             if ("平原".equals(originals.get(index).data().get("title")) && imageResolver != null) {
                 enriched = addCycleImages(enriched, assetMappings);
             }
-            var unresolved = display.unresolvedReferences().stream()
+            List<WarframeWorldStateUnresolvedReferenceDTO> unresolved = display.unresolvedReferences().stream()
                 .filter(reference -> !handledReferenceFields.contains(reference.fieldPath())).toList();
             result.add(new WarframeWorldStateCommandVO(display.text(), enriched, unresolved));
         }
         return result;
+    }
+
+    private Map<String, String> flashSaleCreatorItems(List<WarframeWorldStateCommandVO> originals) {
+        Set<String> keys = new LinkedHashSet<>();
+        for (WarframeWorldStateCommandVO original : originals) {
+            if (!WarframeFlashSaleConstants.SECTION_TITLE.equals(original.data().get("title"))
+                || !(original.data().get("items") instanceof Collection<?> rows))
+                continue;
+            for (Object row : rows) {
+                if (row instanceof Map<?, ?> item && item.get("item") instanceof String key && key.startsWith("/"))
+                    keys.add(key);
+            }
+        }
+        if (keys.isEmpty())
+            return Map.of();
+        Set<String> candidates = new LinkedHashSet<>();
+        keys.forEach(key -> candidates.addAll(WarframeOfficialReferenceKeys.candidates(key)));
+        Map<String, WarframeOfficialRecordReadDTO> skins =
+            officialLookup.records(WarframeOfficialDataDomain.SKIN, candidates);
+        Map<String, String> creatorItems = new LinkedHashMap<>();
+        for (String key : keys) {
+            boolean workshop = normalize(key).contains(WORKSHOP_PATH_SEGMENT);
+            List<WarframeOfficialRecordReadDTO> matches = WarframeOfficialReferenceKeys.candidates(key).stream()
+                .map(candidate -> skins.get(normalize(candidate))).filter(Objects::nonNull).distinct().toList();
+            if (matches.size() == 1) {
+                WarframeOfficialRecordReadDTO record = matches.getFirst();
+                // 署名只限定可匹配的外观范围。金额必须来自 Steam 上唯一对应的商品。
+                OfficialSkinDTO skin = record.data() instanceof OfficialSkinDTO data ? data : null;
+                if (workshop || isCreatorCredit(record.description()) || (skin != null
+                    && (isCreatorCredit(skin.getDescriptionEn()) || isCreatorCredit(skin.getDescriptionZh())))) {
+                    String englishName =
+                        skin == null ? record.officialName() : first(skin.getNameEn(), record.officialName());
+                    creatorItems.put(key, CharSequenceUtil.emptyIfNull(englishName));
+                }
+            } else if (workshop) {
+                creatorItems.put(key, "");
+            }
+        }
+        return Map.copyOf(creatorItems);
+    }
+
+    private static boolean isCreatorCredit(String description) {
+        return description != null && CREATOR_CREDIT.matcher(description).find();
     }
 
     private Map<WarframeCommunityMappingScope, Map<String, List<String>>> readAssetMappings() {
@@ -252,7 +341,8 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         }
     }
 
-    private void addUnkeyedRewardIcons(Set<String> labels, Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings,
+    private void addUnkeyedRewardIcons(Set<String> labels,
+        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings,
         Map<String, RecordPresentation> presentations) {
         Map<String, String> targets = new LinkedHashMap<>();
         labels.forEach(label -> WarframeCommunityMappingScope.REWARD_IDENTITY.target(mappings, label)
@@ -260,10 +350,10 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         if (targets.isEmpty())
             return;
         Set<String> keys = new LinkedHashSet<>(targets.values());
-        for (var domain : UNKEYED_REWARD_DOMAINS) {
-            var records = officialLookup.records(domain, keys);
+        for (WarframeOfficialDataDomain domain : UNKEYED_REWARD_DOMAINS) {
+            Map<String, WarframeOfficialRecordReadDTO> records = officialLookup.records(domain, keys);
             targets.forEach((label, target) -> {
-                var record = records.get(normalize(target));
+                WarframeOfficialRecordReadDTO record = records.get(normalize(target));
                 String icon = record == null ? null : adoptedIcon(record);
                 if (StrUtil.isNotBlank(icon))
                     presentations.putIfAbsent(label, new RecordPresentation(label, icon, null));
@@ -271,11 +361,12 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         }
     }
 
-    private void addRelatedItemIcons(Set<String> keys, Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings,
+    private void addRelatedItemIcons(Set<String> keys,
+        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings,
         Map<String, RecordPresentation> presentations) {
         Map<String, String> targets = new LinkedHashMap<>();
         for (String key : keys) {
-            var presentation = presentations.get(key);
+            RecordPresentation presentation = presentations.get(key);
             if (key.startsWith("/") && (presentation == null || StrUtil.isBlank(presentation.imageUrl()))) {
                 String canonical = WarframeOfficialReferenceKeys.candidates(key).getLast();
                 WarframeCommunityMappingScope.ITEM_ICON.target(mappings, canonical)
@@ -284,13 +375,13 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         }
         if (targets.isEmpty())
             return;
-        var records =
+        Map<String, WarframeOfficialRecordReadDTO> records =
             officialLookup.records(WarframeOfficialDataDomain.ITEM_LOCALIZATION, new LinkedHashSet<>(targets.values()));
         targets.forEach((key, target) -> {
-            var record = records.get(normalize(target));
+            WarframeOfficialRecordReadDTO record = records.get(normalize(target));
             String icon = record == null ? null : adoptedIcon(record);
             if (StrUtil.isNotBlank(icon)) {
-                var original = presentations.get(key);
+                RecordPresentation original = presentations.get(key);
                 presentations.put(key, new RecordPresentation(original == null ? null : original.name(), icon,
                     original == null ? null : original.description()));
             }
@@ -301,7 +392,7 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
     private void addRecipeIcons(Set<String> keys, Map<String, RecordPresentation> presentations) {
         Map<String, String> recipeKeys = new LinkedHashMap<>();
         for (String key : keys) {
-            var existing = presentations.get(key);
+            RecordPresentation existing = presentations.get(key);
             if (existing != null && existing.imageUrl() != null)
                 continue;
             if (key.startsWith("/"))
@@ -309,14 +400,14 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         }
         if (recipeKeys.isEmpty())
             return;
-        var recipes =
+        Map<String, WarframeOfficialRecordReadDTO> recipes =
             officialLookup.records(WarframeOfficialDataDomain.RECIPE, new LinkedHashSet<>(recipeKeys.values()));
         Map<String, String> products = new LinkedHashMap<>();
         recipeKeys.forEach((key, recipeKey) -> {
-            var row = recipes.get(normalize(recipeKey));
+            WarframeOfficialRecordReadDTO row = recipes.get(normalize(recipeKey));
             if (row == null || !(row.data() instanceof OfficialRecipeDTO recipe))
                 return;
-            var existing = presentations.get(key);
+            RecordPresentation existing = presentations.get(key);
             String icon = adoptedIcon(row);
             if (icon == null && StrUtil.startWith(recipe.getResultItemIconUrl(), "https://"))
                 icon = recipe.getResultItemIconUrl();
@@ -329,16 +420,94 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         });
         if (products.isEmpty())
             return;
-        var records = officialLookup.records(WarframeOfficialDataDomain.ITEM_LOCALIZATION,
-            new LinkedHashSet<>(products.values()));
+        Map<String, WarframeOfficialRecordReadDTO> records = officialLookup
+            .records(WarframeOfficialDataDomain.ITEM_LOCALIZATION, new LinkedHashSet<>(products.values()));
         products.forEach((key, product) -> {
-            var row = records.get(normalize(product));
+            WarframeOfficialRecordReadDTO row = records.get(normalize(product));
             String icon = row == null ? null : adoptedIcon(row);
             if (icon != null) {
-                var original = presentations.get(key);
+                RecordPresentation original = presentations.get(key);
                 presentations.put(key, new RecordPresentation(original.name(), icon, original.description()));
             }
         });
+    }
+
+    /** 包封面缺失时，仅使用官方组成物品图标生成展示图层。随机包图层不代表当轮抽取结果。 */
+    private void addPackageIcons(Set<String> keys, Map<String, RecordPresentation> presentations) {
+        Map<String, List<String>> packageKeys = new LinkedHashMap<>();
+        for (String key : keys) {
+            RecordPresentation current = presentations.get(key);
+            if (key.startsWith("/") && (current == null || current.imageUrl() == null))
+                packageKeys.put(key, WarframeOfficialReferenceKeys.candidates(key).reversed());
+        }
+        if (packageKeys.isEmpty())
+            return;
+        List<String> candidates = packageKeys.values().stream().flatMap(Collection::stream).distinct().toList();
+        Map<String, WarframeOfficialRecordReadDTO> packs =
+            officialLookup.records(WarframeOfficialDataDomain.REWARD_PACK, candidates);
+        Map<String, WarframeOfficialRecordReadDTO> bundles =
+            officialLookup.records(WarframeOfficialDataDomain.BUNDLE, candidates);
+        packageKeys.forEach((key, identities) -> {
+            WarframeOfficialRecordReadDTO row = identities.stream().map(id -> packs.get(normalize(id)))
+                .filter(Objects::nonNull).findFirst().orElseGet(() -> identities.stream()
+                    .map(id -> bundles.get(normalize(id))).filter(Objects::nonNull).findFirst().orElse(null));
+            if (row == null)
+                return;
+            RecordPresentation current = presentations.get(key);
+            String name = first(current == null ? null : current.name(), row.localizedName(), row.officialName());
+            String description = first(current == null ? null : current.description(), row.description());
+            String image = adoptedIcon(row);
+            List<String> layers = List.of();
+            if (image == null) {
+                boolean relicPack =
+                    identities.stream().anyMatch(WarframeWorldStateDisplayConstants.RELIC_PACK_KEYS::contains);
+                List<String> icons = componentIcons(row, relicPack).filter(url -> StrUtil.startWith(url, "https://"))
+                    .distinct().limit(2).toList();
+                if (!icons.isEmpty()) {
+                    image = icons.getFirst();
+                    layers = List.of(image, icons.getLast());
+                }
+            }
+            presentations.put(key, new RecordPresentation(name, image, description, layers));
+        });
+    }
+
+    private static Stream<String> componentIcons(WarframeOfficialRecordReadDTO row, boolean relicPack) {
+        return switch (row.data()) {
+            case OfficialRewardPackDTO pack when pack.getComponents() != null -> pack.getComponents().stream().flatMap(
+                component -> component == null || component.getItemReferences() == null ? Stream.empty() : component
+                    .getItemReferences().stream().filter(Objects::nonNull)
+                    .filter(ref -> matchesComponent(component.getItem(), ref.getUniqueName()))
+                    .filter(ref -> !relicPack
+                        || StrUtil.startWith(ref.getUniqueName(), WarframeWorldStateDisplayConstants.RELIC_ITEM_PREFIX))
+                    .map(OfficialRewardPackDTO.ComponentsItemReferencesDTO::getIconUrl));
+            case OfficialBundleDTO bundle when bundle.getComponents() != null -> bundle.getComponents().stream()
+                .flatMap(component -> component == null || component.getItemReferences() == null ? Stream.empty()
+                    : component.getItemReferences().stream().filter(Objects::nonNull)
+                        .filter(ref -> matchesComponent(component.getTypeName(), ref.getUniqueName()))
+                        .map(OfficialBundleDTO.ComponentsItemReferencesDTO::getIconUrl));
+            case null, default -> Stream.empty();
+        };
+    }
+
+    private static boolean matchesComponent(String item, String reference) {
+        return WarframeOfficialReferenceKeys.candidates(item).stream().anyMatch(key -> key.equalsIgnoreCase(reference));
+    }
+
+    private static void collectCurrencyImages(Object value, Set<CurrencyImage> images) {
+        if (value instanceof Map<?, ?> map) {
+            CURRENCY_IMAGES.forEach((amountField, image) -> {
+                if (hasCurrencyAmount(map, amountField))
+                    images.add(image);
+            });
+            map.values().forEach(child -> collectCurrencyImages(child, images));
+        } else if (value instanceof Collection<?> collection) {
+            collection.forEach(child -> collectCurrencyImages(child, images));
+        }
+    }
+
+    private static boolean hasCurrencyAmount(Map<?, ?> row, String field) {
+        return row.get(field) instanceof Number amount && amount.doubleValue() > 0;
     }
 
     private String approvedImage(Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings, String role) {
@@ -353,7 +522,8 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
      * @param mappings 查库获得的周期图片身份。
      * @return 附带能够核实的图片地址的展示副本。
      */
-    private Map<String, Object> addCycleImages(Map<String, Object> data, Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
+    private Map<String, Object> addCycleImages(Map<String, Object> data,
+        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
         Map<String, Object> result = new LinkedHashMap<>(data);
         if (!(data.get("items") instanceof List<?> entries))
             return result;
@@ -497,7 +667,7 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
      *
      * @param original 翻译前的字段。
      * @param display 名称解析后的字段。
-     * @param presentations 已核实身份的可展示资料。
+     * @param assets 已核实的物品及通用货币图片。
      * @param activities 已采纳的科研和下降条件说明。
      * @param nodes 与动态节点同键的官方星图记录。
      * @param references 按数据集和原始代码确定的静态业务引用。
@@ -508,24 +678,24 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
      * @return 不可变的展示字段副本。
      */
     private static Map<String, Object> decorate(Map<String, Object> original, Map<String, Object> display,
-        Map<String, RecordPresentation> presentations, WarframeWorldStateActivityProjection activities,
+        PresentationAssets assets, WarframeWorldStateActivityProjection activities,
         Map<String, WarframeOfficialRecordReadDTO> nodes,
         Map<WarframeOfficialDataDomain, Map<String, WarframeOfficialRecordReadDTO>> references, String section,
         String inheritedType, String path, Set<String> handledReferenceFields) {
         Map<String, Object> copy = new LinkedHashMap<>();
         String type = WarframeWorldStateActivityProjection.conquestTypeKey(original);
         String researchType = type == null ? inheritedType : type;
-        for (var field : display.entrySet()) {
+        for (Entry<String, Object> field : display.entrySet()) {
             String fieldPath = path.isEmpty() ? field.getKey() : path + "." + field.getKey();
-            copy.put(field.getKey(), decorateValue(original.get(field.getKey()), field.getValue(), presentations,
-                activities, nodes, references, section, researchType, fieldPath, handledReferenceFields));
+            copy.put(field.getKey(), decorateValue(original.get(field.getKey()), field.getValue(), assets, activities,
+                nodes, references, section, researchType, fieldPath, handledReferenceFields));
         }
         for (String key : ITEM_FIELDS) {
             Object identity =
                 "itemKey".equals(key) && copy.get(key) instanceof String pathKey && pathKey.startsWith("/")
                     ? copy.get(key) : original.get(key);
             if (identity instanceof String reference) {
-                RecordPresentation record = presentations.get(reference);
+                RecordPresentation record = assets.items().get(reference);
                 if (record == null) {
                     continue;
                 }
@@ -537,6 +707,8 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
                     copy.put("displayName", record.name());
                 if (record.imageUrl() != null && (copy.get("imageUrl") == null || "".equals(copy.get("imageUrl")))) {
                     copy.put("imageUrl", record.imageUrl());
+                    if (!record.imageLayers().isEmpty())
+                        copy.put("imageLayers", record.imageLayers());
                 }
                 if (record.description() != null && !CharSequenceUtil.isBlank(record.description())
                     && (copy.get("description") == null || "".equals(copy.get("description")))) {
@@ -544,10 +716,16 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
                 }
             }
         }
+        if (!assets.currencyIcons().isEmpty()) {
+            CURRENCY_IMAGES.forEach((amountField, image) -> {
+                if (hasCurrencyAmount(copy, amountField))
+                    putIfAbsent(copy, image.outputField(), assets.currencyIcons().get(image));
+            });
+        }
         // 奖励表以 displayName 保存无物品路径的货币名称，不能把同名但有路径的物品替换掉。
         if (text(copy.get("imageUrl")) == null && text(original.get("itemKey")) == null
             && copy.get("displayName") instanceof String label) {
-            RecordPresentation record = presentations.get(label);
+            RecordPresentation record = assets.items().get(label);
             if (record != null && record.imageUrl() != null)
                 copy.put("imageUrl", record.imageUrl());
         }
@@ -584,14 +762,14 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         });
         if ("新闻".equals(section) && original.get("title") instanceof String title
             && title.startsWith("/Lotus/Language/")) {
-            var row =
+            WarframeOfficialRecordReadDTO row =
                 references.getOrDefault(WarframeOfficialDataDomain.LANGUAGE_STRING, Map.of()).get(normalize(title));
             if (row != null && row.data() instanceof OfficialLanguageStringDTO language
                 && hasChinese(language.getZhText()))
                 copy.put("title", language.getZhText());
         }
         if (NIGHTWAVE_TITLES.contains(section) && original.get("challenge") instanceof String challenge) {
-            var row = references.getOrDefault(WarframeOfficialDataDomain.NIGHTWAVE, Map.of())
+            WarframeOfficialRecordReadDTO row = references.getOrDefault(WarframeOfficialDataDomain.NIGHTWAVE, Map.of())
                 .get(normalize(NIGHTWAVE_PREFIX + challenge));
             if (row != null && row.data() instanceof OfficialNightwaveDTO nightwave) {
                 String name =
@@ -614,6 +792,7 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
                     putIfAbsent(copy, "imageUrl", icon);
             }
         }
+        assets.prices().decorate(copy, section, original.get("item"));
         activities.decorate(original, copy, section, type, researchType, path, handledReferenceFields);
         if (original.get("node") instanceof String node) {
             WarframeOfficialRecordReadDTO record = nodes.get(normalize(node));
@@ -646,7 +825,7 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
      *
      * @param original 原始字段值。
      * @param display 已解析的字段值。
-     * @param presentations 仅确认身份的资料。
+     * @param assets 已核实的物品及通用货币图片。
      * @param activities 当前查得的科研与下降条件定义。
      * @param nodes 当前查得的星图节点。
      * @param references 按源代码查得的静态业务定义。
@@ -656,7 +835,7 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
      * @param handledReferenceFields 本轮已解析或已由所属资料域诊断的字段。
      * @return 当前字段的展示副本。
      */
-    private static Object decorateValue(Object original, Object display, Map<String, RecordPresentation> presentations,
+    private static Object decorateValue(Object original, Object display, PresentationAssets assets,
         WarframeWorldStateActivityProjection activities, Map<String, WarframeOfficialRecordReadDTO> nodes,
         Map<WarframeOfficialDataDomain, Map<String, WarframeOfficialRecordReadDTO>> references, String section,
         String researchType, String path, Set<String> handledReferenceFields) {
@@ -664,14 +843,14 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         if (original == null && (display instanceof Map<?, ?> || display instanceof List<?>))
             original = display;
         if (original instanceof Map<?, ?> originalMap && display instanceof Map<?, ?> displayMap) {
-            return decorate(toStringKeys(originalMap), toStringKeys(displayMap), presentations, activities, nodes,
-                references, section, researchType, path, handledReferenceFields);
+            return decorate(toStringKeys(originalMap), toStringKeys(displayMap), assets, activities, nodes, references,
+                section, researchType, path, handledReferenceFields);
         }
         if (original instanceof List<?> originalList && display instanceof List<?> displayList) {
             List<Object> result = new ArrayList<>(displayList.size());
             for (int index = 0; index < displayList.size(); index++) {
                 result.add(decorateValue(index < originalList.size() ? originalList.get(index) : null,
-                    displayList.get(index), presentations, activities, nodes, references, section, researchType,
+                    displayList.get(index), assets, activities, nodes, references, section, researchType,
                     path + "[" + index + "]", handledReferenceFields));
             }
             return Collections.unmodifiableList(result);
@@ -695,7 +874,18 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         }
     }
 
-    private record RecordPresentation(String name, String imageUrl, String description) {
+    /** 金额字段对应的社区配图角色与展示字段。 */
+    private record CurrencyImage(String role, String outputField) {
+    }
+
+    private record PresentationAssets(Map<String, RecordPresentation> items, Map<CurrencyImage, String> currencyIcons,
+        WarframeWorldStatePriceProjection prices) {
+    }
+
+    private record RecordPresentation(String name, String imageUrl, String description, List<String> imageLayers) {
+        private RecordPresentation(String name, String imageUrl, String description) {
+            this(name, imageUrl, description, List.of());
+        }
     }
 
 }

@@ -48,7 +48,7 @@ public class WarframeDescendiaRewardCatalogServiceImpl implements WarframeDescen
             if (record == null || !(record.data() instanceof OfficialDropTableDTO pool)
                 || !row.getExpectedPoolName().equals(pool.getSourceName()) || CollUtil.isEmpty(pool.getRewards()))
                 continue;
-            var options =
+            List<RewardOptionDTO> options =
                 pool.getRewards().stream().map(reward -> officialOption(reward, row.getItemCountOverride())).toList();
             result.add(new DescendiaRewardGroupDTO(row.getFloorNumber(), row.getDifficulty(), row.getLabel(), options,
                 row.getNote(), row.isGuaranteed(), row.getSourceUrl()));

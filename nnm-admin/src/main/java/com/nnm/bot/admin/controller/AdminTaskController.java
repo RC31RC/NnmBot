@@ -88,6 +88,7 @@ public class AdminTaskController {
             if (closed.get())
                 cleanup.run();
 
+            // 终态由订阅回调先写入再关闭，避免二次查询抢先关闭连接。
             TaskSubscription registered = taskService.subscribe(taskId, event -> {
                 boolean sent = send(emitter, taskId, sendLock, SseEmitter.event().id(String.valueOf(event.sequence()))
                     .name(event.status().name().toLowerCase()).data(toVO(event)), cleanup, "事件发送失败");
@@ -98,11 +99,6 @@ public class AdminTaskController {
             subscription.set(registered);
             if (closed.get())
                 cleanup.run();
-            AdminTaskDTO current = taskService.find(taskId).orElse(null);
-            if (current != null && isTerminal(current)) {
-                cleanup.run();
-                emitter.complete();
-            }
         } catch (RuntimeException exception) {
             cleanup.run();
             emitter.completeWithError(exception);

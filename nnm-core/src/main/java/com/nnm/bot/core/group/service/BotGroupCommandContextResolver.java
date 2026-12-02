@@ -1,13 +1,14 @@
 package com.nnm.bot.core.group.service;
 
-import com.nnm.bot.core.group.context.BotGroupCommandContext;
 import com.nnm.bot.core.channel.topology.BotTopologySnapshot.Binding;
 import com.nnm.bot.core.channel.model.BotChannelKey;
+import com.nnm.bot.core.channel.registry.BotChannelRegistry;
+import com.nnm.bot.core.channel.constant.BotChannelStatus;
+import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.channel.topology.BotTopologyStore;
 import com.nnm.bot.core.channel.topology.BotTopologySnapshot.Scope;
 import com.nnm.bot.core.channel.topology.BotTopologySnapshot;
 import com.nnm.bot.core.plugin.execution.CommandExecutionContext;
-import com.nnm.bot.core.group.domain.BotGroupBot;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Component;
@@ -23,6 +24,8 @@ public class BotGroupCommandContextResolver {
 
     @Resource
     private BotTopologyStore topology;
+    @Resource
+    private BotChannelRegistry channels;
 
     public Optional<BotGroupCommandContext> resolve(BotMessageContext context) {
         if (context == null || !context.isGroupMessage()) {
@@ -33,16 +36,37 @@ public class BotGroupCommandContextResolver {
         return resolve(context, topology.snapshot());
     }
 
+    /**
+     * 从最新拓扑校验入站来源。已关联的命令必须仍属于同一条群绑定。
+     *
+     * @param context 入站消息，可能已携带关联所用的执行视图。
+     * @return 非群消息或拓扑有效且仍属于启用群组和绑定时为真。
+     */
+    public boolean isSourceAllowed(BotMessageContext context) {
+        if (!context.isGroupMessage())
+            return true;
+        Binding current = topology.freshSnapshot().map(snapshot -> activeBinding(context, snapshot)).orElse(null);
+        if (current == null)
+            return false;
+        if (context.execution() == null)
+            return true;
+        Binding expected = context.execution().bindingView();
+        return expected != null && current.id() == expected.id() && current.groupId() == expected.groupId();
+    }
+
     private Optional<BotGroupCommandContext> resolve(BotMessageContext context, BotTopologySnapshot snapshot) {
-        Long instanceId = snapshot.instanceIds().get(new BotChannelKey(context.platform(), context.botAccountId()));
-        if (instanceId == null)
-            return Optional.empty();
-        Binding binding =
-            snapshot.scopes().get(new Scope(instanceId, context.platform().name(), "GROUP", context.conversationId()));
-        if (binding == null || !binding.enabled() || !snapshot.enabled(binding.groupId()))
-            return Optional.empty();
-        return Optional
+        Binding binding = activeBinding(context, snapshot);
+        return binding == null ? Optional.empty() : Optional
             .of(new BotGroupCommandContext(snapshot.groups().get(binding.groupId()).entity(), binding.entity()));
+    }
+
+    private Binding activeBinding(BotMessageContext context, BotTopologySnapshot snapshot) {
+        Long instanceId = snapshot.instanceIds().get(new BotChannelKey(context.platform(), context.botAccountId()));
+        if (instanceId == null || !snapshot.metadata().get(instanceId).enabled())
+            return null;
+        Binding binding =
+            snapshot.scopes().get(new Scope(instanceId, context.platform().name(), context.conversationId()));
+        return binding != null && binding.enabled() && snapshot.enabled(binding.groupId()) ? binding : null;
     }
 
     public CommandExecutionContext executionView(BotMessageContext context) {
@@ -50,19 +74,26 @@ public class BotGroupCommandContextResolver {
         BotGroupCommandContext group = context.isGroupMessage() ? resolve(context, snapshot).orElse(null) : null;
         if (group == null)
             return new CommandExecutionContext(null, null, List.of(), null);
-        return new CommandExecutionContext(BotTopologySnapshot.Group.of(group.group()),
-            BotTopologySnapshot.Binding.of(group.binding()),
-            snapshot.bindings().getOrDefault(group.group().getId(), List.of()).stream()
-                .filter(binding -> binding.enabled() && "GROUP".equals(binding.scopeType())).toList(),
+        return new CommandExecutionContext(
+            BotTopologySnapshot.Group.of(group.group()), BotTopologySnapshot.Binding.of(group.binding()), snapshot
+                .bindings().getOrDefault(group.group().getId(), List.of()).stream().filter(Binding::enabled).toList(),
             null);
     }
 
     /**
-     * 返回当前逻辑群组启用的群绑定，供入站关联和身份模式判断复用同一边界。
+     * 读取当前节点上已连接的群绑定。群组实例由拓扑放在同一节点。
+     *
+     * @param groupId 逻辑群组
+     * @return 已连接实例的平台列表，保留同平台多个实例
      */
-    public List<BotGroupBot> enabledBindings(long groupId) {
-        return topology.snapshot().groupBindings(groupId).stream().filter(BotGroupBot::isEnabled)
-            .filter(binding -> "GROUP".equals(binding.getScopeType())).toList();
+    public List<BotPlatform> connectedPlatforms(long groupId) {
+        BotTopologySnapshot snapshot = topology.snapshot();
+        return snapshot.bindings().getOrDefault(groupId, List.of()).stream().filter(Binding::enabled)
+            .map(binding -> snapshot.metadata().get(binding.botInstanceId()))
+            .filter(instance -> instance != null && instance.enabled())
+            .filter(instance -> channels.find(new BotChannelKey(instance.platform(), instance.botAccountId()))
+                .filter(channel -> channel.status() == BotChannelStatus.CONNECTED).isPresent())
+            .map(instance -> instance.platform()).toList();
     }
 
 }

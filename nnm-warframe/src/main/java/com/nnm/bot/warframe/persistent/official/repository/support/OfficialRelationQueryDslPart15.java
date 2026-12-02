@@ -34,7 +34,7 @@ final class OfficialRelationQueryDslPart15 {
         return switch (table) {
             case "wf_official_bounty_root" -> {
                 QOfficialBountyRoot row = new QOfficialBountyRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "descriptionState", "descriptionValue", "descriptionEnState",
                         "descriptionEn", "descriptionZhState", "descriptionZh", "iconState", "icon", "iconAssetState",
                         "iconAsset", "iconStatusState", "iconStatus", "nameState", "name", "nameEnState", "nameEn",
@@ -48,13 +48,13 @@ final class OfficialRelationQueryDslPart15 {
             }
             case "wf_official_bounty_stagereferences_items" -> {
                 QOfficialBountyStageReferencesItems row = new QOfficialBountyStageReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState));
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
+                    List.of("id", "bkey", "rootState"), List.<Expression<?>>of(row.id, row.bkey, row.rootState));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_bounty_stagereferences_items_items" -> {
                 QOfficialBountyStageReferencesItemsItems row = new QOfficialBountyStageReferencesItemsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "iconStatusState", "iconStatus", "resolutionState", "resolution",
                         "uniqueNameState", "uniqueName"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.iconStatusState, row.iconStatus,
@@ -63,7 +63,7 @@ final class OfficialRelationQueryDslPart15 {
             }
             case "wf_official_bounty_stages_items" -> {
                 QOfficialBountyStagesItems row = new QOfficialBountyStagesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "activationProbabilityState", "activationProbability",
                         "categoryState", "category", "drawCountState", "drawCount", "drawModeState", "drawMode",
                         "groupsState", "poolIdState", "poolId", "rewardsState", "sourceIdentityResolutionState",
@@ -79,7 +79,7 @@ final class OfficialRelationQueryDslPart15 {
             }
             case "wf_official_bounty_stages_items_groups_items" -> {
                 QOfficialBountyStagesItemsGroupsItems row = new QOfficialBountyStagesItemsGroupsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "groupsState", "nameState", "name", "nameEnState", "nameEn",
                         "nameZhState", "nameZh", "rewardsState"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.groupsState, row.nameState, row.name,
@@ -89,7 +89,7 @@ final class OfficialRelationQueryDslPart15 {
             case "wf_official_bounty_stages_items_groups_items_groups_items" -> {
                 QOfficialBountyStagesItemsGroupsItemsGroupsItems row =
                     new QOfficialBountyStagesItemsGroupsItemsGroupsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "groupsState", "nameState", "name", "nameEnState", "nameEn",
                         "nameZhState", "nameZh", "rewardsState"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.groupsState, row.nameState, row.name,
@@ -99,7 +99,7 @@ final class OfficialRelationQueryDslPart15 {
             case "wf_official_bounty_stages_items_groups_items_groups__20e875307f" -> {
                 QOfficialBountyStagesItemsGroupsItemsGroupsItemsGroupsItems row =
                     new QOfficialBountyStagesItemsGroupsItemsGroupsItemsGroupsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "groupsState", "nameState", "name", "nameEnState", "nameEn",
                         "nameZhState", "nameZh", "rewardsState"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.groupsState, row.nameState, row.name,
@@ -109,7 +109,7 @@ final class OfficialRelationQueryDslPart15 {
             case "wf_official_bounty_stages_items_groups_items_groups__575ef48c93" -> {
                 QOfficialBountyStagesItemsGroupsItemsGroupsItemsGroupsItemsGroupsItems row =
                     new QOfficialBountyStagesItemsGroupsItemsGroupsItemsGroupsItemsGroupsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "groupsState", "nameState", "name", "nameEnState", "nameEn",
                         "nameZhState", "nameZh", "rewardsState"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.groupsState, row.nameState, row.name,

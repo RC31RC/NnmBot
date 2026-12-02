@@ -5,6 +5,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import jakarta.persistence.LockModeType;
 
 import java.util.Collection;
 import java.util.List;
@@ -24,6 +27,13 @@ public interface SysUserRepository extends JpaRepository<SysUser, Long> {
 
     @EntityGraph(SysUser.GRAPH_ROLES)
     Optional<SysUser> findWithRolesById(Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from SysUser u where u.id = :id")
+    Optional<SysUser> lockById(long id);
+
+    @EntityGraph(SysUser.GRAPH_ROLES)
+    Optional<SysUser> findWithRolesByQqNumber(String qqNumber);
 
     boolean existsByIdAndEnabledTrue(Long id);
 

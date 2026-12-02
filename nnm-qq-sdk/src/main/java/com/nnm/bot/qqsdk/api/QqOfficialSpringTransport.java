@@ -1,0 +1,210 @@
+package com.nnm.bot.qqsdk.api;
+
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nnm.bot.qqsdk.config.QqOfficialRequestPolicy;
+import com.nnm.bot.qqsdk.constant.QqOfficialErrorCode;
+import com.nnm.bot.qqsdk.constant.QqOfficialHttpMethod;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.DateTimeException;
+import java.time.Duration;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.io.InputStream;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.ClientHttpRequest;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.http.StreamingHttpOutputMessage;
+import org.springframework.web.client.RestClientException;
+import java.io.OutputStream;
+
+/** 基于 Spring {@code HttpExchange} 和 ClientHttpRequestFactory 的 QQ 官方传输。 */
+public final class QqOfficialSpringTransport implements QqOfficialTransport {
+
+    /** JSON 端点代理，保留上游状态码与响应头供协议层判断。 */
+    private final QqOfficialHttpExchange exchange;
+    /** 直接向签名地址流式写入素材时使用的请求工厂。 */
+    private final ClientHttpRequestFactory requestFactory;
+    /** 将 QQ 原始响应绑定为接入方指定的类型。 */
+    private final ObjectMapper mapper;
+    /** 约束读取字节数与 GET 重试次数。 */
+    private final QqOfficialRequestPolicy policy;
+
+    /**
+     * 创建声明式 JSON 调用和流式签名上传共用的传输。
+     *
+     * @param exchange 保留错误 HTTP 响应的 JSON 接口代理
+     * @param requestFactory 创建签名 PUT 请求的工厂
+     * @param mapper 响应反序列化器
+     * @param policy 响应容量与重试配置
+     */
+    public QqOfficialSpringTransport(QqOfficialHttpExchange exchange, ClientHttpRequestFactory requestFactory,
+        ObjectMapper mapper, QqOfficialRequestPolicy policy) {
+        this.exchange = Objects.requireNonNull(exchange);
+        this.requestFactory = Objects.requireNonNull(requestFactory);
+        this.mapper = Objects.requireNonNull(mapper);
+        this.policy = Objects.requireNonNull(policy);
+    }
+
+    @Override
+    public <T> T request(QqOfficialHttpMethod method, URI uri, Map<String, String> headers, Object body,
+        Class<T> responseType) {
+        int attempts = method == QqOfficialHttpMethod.GET ? policy.getAttempts() : 1;
+        for (int attempt = 1;; attempt++) {
+            try {
+                ResponseEntity<String> response = execute(method, uri, headers, body);
+                if (!response.getStatusCode().is2xxSuccessful()) {
+                    QqOfficialHttpException failure = new QqOfficialHttpException(response.getStatusCode().value(),
+                        response.getBody(), response.getHeaders().getFirst("X-Tps-trace-ID"), null);
+                    if (attempt < attempts && retryable(failure.status())) {
+                        pause(retryAfter(response));
+                        continue;
+                    }
+                    throw failure;
+                }
+                return decode(responseBody(response), responseType);
+            } catch (QqOfficialHttpException failure) {
+                if (attempt < attempts && retryable(failure.status())) {
+                    pause(policy.retryDelay());
+                    continue;
+                }
+                throw failure;
+            } catch (RestClientException failure) {
+                if (attempt < attempts) {
+                    pause(policy.retryDelay());
+                    continue;
+                }
+                throw new QqOfficialException(QqOfficialErrorCode.TRANSPORT_FAILED, failure);
+            }
+        }
+    }
+
+    @Override
+    public String upload(URI uri, String contentType, long length, Body body) {
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null) {
+            throw new IllegalArgumentException("QQ 素材上传需要有效的 HTTPS 签名地址");
+        }
+        if (length < 0) {
+            throw new IllegalArgumentException("QQ 素材上传长度不能为负数");
+        }
+        Objects.requireNonNull(body, "body must not be null");
+        try {
+            ClientHttpRequest request = requestFactory.createRequest(uri, HttpMethod.PUT);
+            request.getHeaders().setContentType(MediaType.parseMediaType(contentType));
+            request.getHeaders().setContentLength(length);
+            if (request instanceof StreamingHttpOutputMessage streaming) {
+                streaming.setBody(output -> writeBody(body, output));
+            } else {
+                try (InputStream input = body.open()) {
+                    input.transferTo(request.getBody());
+                }
+            }
+            try (ClientHttpResponse response = request.execute()) {
+                String responseBody = readResponseBody(response);
+                int status = response.getStatusCode().value();
+                if (status < 200 || status >= 300) {
+                    throw new QqOfficialHttpException(status, responseBody,
+                        response.getHeaders().getFirst("X-Tps-trace-ID"), null);
+                }
+                return response.getHeaders().getETag();
+            }
+        } catch (QqOfficialHttpException failure) {
+            throw failure;
+        } catch (IOException | RuntimeException failure) {
+            if (failure instanceof QqOfficialException exception) {
+                throw exception;
+            }
+            throw new QqOfficialException(QqOfficialErrorCode.TRANSPORT_FAILED, failure);
+        }
+    }
+
+    private void writeBody(Body body, OutputStream output) throws IOException {
+        try (InputStream input = body.open()) {
+            input.transferTo(output);
+        }
+    }
+
+    private String readResponseBody(ClientHttpResponse response) throws IOException {
+        byte[] body = response.getBody().readNBytes(policy.maxResponseBytes() + 1);
+        if (body.length > policy.maxResponseBytes()) {
+            throw new QqOfficialException(QqOfficialErrorCode.RESPONSE_INVALID);
+        }
+        return new String(body, StandardCharsets.UTF_8);
+    }
+
+    private ResponseEntity<String> execute(QqOfficialHttpMethod method, URI uri, Map<String, String> headers,
+        Object body) {
+        return switch (method) {
+            case GET -> exchange.get(uri, headers);
+            case POST -> exchange.post(uri, headers, body);
+            case PUT -> exchange.put(uri, headers, body);
+            case PATCH -> exchange.patch(uri, headers, body);
+            case DELETE -> exchange.delete(uri, headers);
+        };
+    }
+
+    private <T> T decode(String body, Class<T> responseType) {
+        if (body == null || body.isBlank() || responseType == Void.class) {
+            return null;
+        }
+        try {
+            JsonNode payload = mapper.readTree(body);
+            JsonNode error = payload.path("err_code");
+            if (!error.isMissingNode() && error.asInt() != 0) {
+                throw new QqOfficialHttpException(200, body, payload.path("trace_id").asText(null), null);
+            }
+            return mapper.readerFor(responseType).without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .readValue(payload);
+        } catch (IOException failure) {
+            throw new QqOfficialException(QqOfficialErrorCode.RESPONSE_INVALID, failure);
+        }
+    }
+
+    private String responseBody(ResponseEntity<String> response) {
+        String body = response.getBody();
+        if (body != null && body.getBytes(StandardCharsets.UTF_8).length > policy.maxResponseBytes()) {
+            throw new QqOfficialException(QqOfficialErrorCode.RESPONSE_INVALID);
+        }
+        return body;
+    }
+
+    private boolean retryable(int status) {
+        return status == 429 || status >= 500 && status < 600;
+    }
+
+    private Duration retryAfter(ResponseEntity<String> response) {
+        String value = response.getHeaders().getFirst("Retry-After");
+        if (value == null || value.isBlank()) {
+            return policy.retryDelay();
+        }
+        try {
+            if (value.matches("[0-9]{1,12}")) {
+                return Duration.ofSeconds(Long.parseLong(value));
+            }
+            Duration delay =
+                Duration.between(ZonedDateTime.now(), ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME));
+            return delay.isNegative() ? Duration.ZERO
+                : delay.compareTo(policy.maxRetryDelay()) > 0 ? policy.maxRetryDelay() : delay;
+        } catch (DateTimeException invalid) {
+            return policy.retryDelay();
+        }
+    }
+
+    private void pause(Duration delay) {
+        try {
+            TimeUnit.NANOSECONDS.sleep(delay.toNanos());
+        } catch (InterruptedException failure) {
+            Thread.currentThread().interrupt();
+            throw new QqOfficialException(QqOfficialErrorCode.TRANSPORT_FAILED, failure);
+        }
+    }
+}

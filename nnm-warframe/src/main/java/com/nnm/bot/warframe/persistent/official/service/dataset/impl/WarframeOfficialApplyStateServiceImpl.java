@@ -40,6 +40,9 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.transaction.annotation.Transactional;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.OfficialFileDigestDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.WarframeOfficialPreviewDTO.FileChangeDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.entity.snapshot.WarframeOfficialImportHead;
 
 /** 审批、认领与终态只写短事务；分类入库事务由审批服务单独管理。 */
 @Service
@@ -68,7 +71,7 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
     @Override
     @Transactional
     public void freeze(String batchId, WarframeOfficialApplyDTO selection) {
-        var head = heads.findFirstById(IMPORT_HEAD_ID).orElseThrow();
+        WarframeOfficialImportHead head = heads.findFirstById(IMPORT_HEAD_ID).orElseThrow();
         BusinessAssert.isTrue(!batches.existsByStatus(ImportStatus.APPLYING.name()),
             OfficialApprovalErrorCode.OTHER_APPLY_IN_PROGRESS);
         WarframeOfficialImportBatch batch = batches.lockById(batchId).orElse(null);
@@ -100,7 +103,7 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
     @Transactional
     public void prepared(String batchId, OfficialFilteredChangesDTO plan) {
         // 冻结选择只占短准入锁；分类事务按冻结差异独立提交。
-        var head = heads.findFirstById(IMPORT_HEAD_ID).orElseThrow();
+        WarframeOfficialImportHead head = heads.findFirstById(IMPORT_HEAD_ID).orElseThrow();
         WarframeOfficialImportBatch batch = batches.lockById(batchId).orElseThrow();
         if (!ImportStatus.APPLYING.name().equals(batch.getStatus()) || batch.getApplyPlanJson() != null)
             return;
@@ -108,9 +111,9 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
             batch.getParserContractVersion() == WarframeOfficialSnapshotParser.CONTRACT_VERSION
                 && (batch.getProductPath() != null || Objects.equals(head.getBatchId(), batch.getBaselineId())),
             WarframeManagementErrorCode.DATASET_PREVIEW_CONFLICT);
-        var selection = read(batch.getApplySelectionJson(), WarframeOfficialApplyDTO.class);
+        WarframeOfficialApplyDTO selection = read(batch.getApplySelectionJson(), WarframeOfficialApplyDTO.class);
         WarframeOfficialManifest manifest = read(batch.getManifestJson(), WarframeOfficialManifest.class);
-        var files = parser.parseFileDigests(manifest).stream()
+        List<OfficialFileDigestDTO> files = parser.parseFileDigests(manifest).stream()
             .filter(file -> batch.getProductPath() == null || file.path().equals(batch.getProductPath())).toList();
         Set<String> paths = files.stream().map(file -> file.path()).collect(Collectors.toSet());
         BusinessAssert.isTrue(
@@ -124,7 +127,7 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
                 .collect(Collectors.toMap(WarframeOfficialPreviewDTO.FileChangeDTO::path, item -> item));
         // 把将写入的文件行先锁住，避免比较原预览后、记录各文件基线前人工写入。
         files.stream().filter(file -> {
-            var preview = previews.get(file.path());
+            FileChangeDTO preview = previews.get(file.path());
             return selected(selection, file.path(), ChangeType.ADDED)
                 || selected(selection, file.path(), ChangeType.CHANGED)
                 || selected(selection, file.path(), ChangeType.REMOVED) || preview == null
@@ -134,9 +137,9 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
             () -> new SystemException(OfficialApprovalErrorCode.APPLY_STATE_INCONSISTENT, "官方文件行不存在：" + path)));
         List<WarframeOfficialApplyFile> created = new ArrayList<>();
         Instant now = Instant.now();
-        for (var file : files) {
+        for (OfficialFileDigestDTO file : files) {
             String path = file.path();
-            var preview = previews.get(path);
+            FileChangeDTO preview = previews.get(path);
             boolean explicitlySelected = selected(selection, path, ChangeType.ADDED)
                 || selected(selection, path, ChangeType.CHANGED) || selected(selection, path, ChangeType.REMOVED);
             if (preview != null && !explicitlySelected && (preview.addedRecords() > 0 || preview.changedRecords() > 0
@@ -172,10 +175,10 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
     @Transactional
     public Optional<WarframeOfficialApplyFile> claim() {
         Instant now = Instant.now();
-        var candidates = jobs.findClaimableIds(ImportStatus.APPLYING.name(), ApplyFileStatus.READY.name(),
+        List<UUID> candidates = jobs.findClaimableIds(ImportStatus.APPLYING.name(), ApplyFileStatus.READY.name(),
             ApplyFileStatus.RUNNING.name(), now, PageRequest.of(0, properties.getMaxFiles()));
         for (UUID candidate : candidates) {
-            var locked = jobs.tryLockById(candidate);
+            Optional<WarframeOfficialApplyFile> locked = jobs.tryLockById(candidate);
             if (locked.isEmpty())
                 continue;
             WarframeOfficialApplyFile job = locked.get();

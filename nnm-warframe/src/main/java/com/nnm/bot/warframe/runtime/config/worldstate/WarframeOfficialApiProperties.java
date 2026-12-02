@@ -11,7 +11,7 @@ import java.net.URI;
 /** 官方实时 PHP；静态成品由固定版本的数据源通道管理。 */
 @Getter
 @Setter
-@ConfigurationProperties(prefix = "nnm.warframe.pull.official-api")
+@ConfigurationProperties(prefix = "warframe.pull.official-api")
 public class WarframeOfficialApiProperties {
     private URI worldStateUrl = URI.create("https://api.warframe.com/cdn/worldState.php");
     private String language = "zh";
@@ -25,7 +25,7 @@ public class WarframeOfficialApiProperties {
             || !("https".equalsIgnoreCase(worldStateUrl.getScheme())
                 || "http".equalsIgnoreCase(worldStateUrl.getScheme()))
             || CharSequenceUtil.isBlank(language)) {
-            throw new IllegalArgumentException("Invalid nnm.warframe.pull.official-api configuration");
+            throw new IllegalArgumentException("Invalid warframe.pull.official-api configuration");
         }
     }
 }

@@ -10,7 +10,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @Getter
 @Setter
-@ConfigurationProperties(prefix = "nnm.warframe.community")
+@ConfigurationProperties(prefix = "warframe.community")
 public class WarframeCommunityProperties {
     private int maxBytes = 4 * 1024 * 1024;
     private int maxRecords = 20_000;
@@ -25,7 +25,7 @@ public class WarframeCommunityProperties {
         if (maxBytes < 1 || maxBytes > 16 * 1024 * 1024 || maxRecords < 1 || maxRecords > 50_000
             || maxValidationIssues < 1 || maxValidationIssues > 1000 || invalid(previewTtl)) {
             throw new SystemException(WarframeManagementErrorCode.COMMUNITY_CONFIGURATION_INVALID,
-                "Invalid nnm.warframe.community import limits");
+                "Invalid warframe.community import limits");
         }
     }
 

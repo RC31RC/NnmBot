@@ -14,6 +14,7 @@ import java.util.Map;
 @Component
 public class AdminForumUserAuthorityProvider implements ForumUserAuthorityProvider {
 
+    /** 判断论坛操作所需的后台用户角色层级。 */
     @Resource
     private RbacHierarchyService hierarchyService;
 

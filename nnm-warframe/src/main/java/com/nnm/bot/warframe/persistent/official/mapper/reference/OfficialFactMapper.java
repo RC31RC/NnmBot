@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.support.OfficialObjectDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.reference.WarframeDefinitionVO.FactVO;
 import com.nnm.bot.warframe.persistent.official.parser.input.OfficialObjectFields;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -25,7 +26,7 @@ public final class OfficialFactMapper {
         List<FactVO> result = new ArrayList<>();
         if (value == null)
             return result;
-        for (var field : OfficialObjectFields.fields(value.getClass())) {
+        for (Field field : OfficialObjectFields.fields(value.getClass())) {
             String key = field.getAnnotation(JsonProperty.class).value();
             Object item = OfficialObjectFields.get(value, key);
             if (item instanceof String || item instanceof Number || item instanceof Boolean) {

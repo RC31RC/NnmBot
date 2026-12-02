@@ -10,7 +10,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
 /** 独立读取社区解析映射，运行时按作用域建立索引。 */
-public interface WarframeCommunityReferenceMappingRepository extends JpaRepository<WarframeCommunityReferenceMapping, Long>,
+public interface WarframeCommunityReferenceMappingRepository
+    extends JpaRepository<WarframeCommunityReferenceMapping, Long>,
     JpaSpecificationExecutor<WarframeCommunityReferenceMapping> {
     List<WarframeCommunityReferenceMapping> findAllByRecordKeyIn(Collection<String> keys);
 

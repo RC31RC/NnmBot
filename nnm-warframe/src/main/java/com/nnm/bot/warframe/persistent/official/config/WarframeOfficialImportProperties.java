@@ -12,10 +12,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 
-/** 固定 tag 的逐文件导入配置；大小仅限制压缩原件，网络超时与重试统一使用 nnm.http。 */
+/** 固定 tag 的逐文件导入配置；大小仅限制压缩原件，网络超时与重试统一使用 nnm.system.http。 */
 @Getter
 @Setter
-@ConfigurationProperties("nnm.warframe.pull.dataset")
+@ConfigurationProperties("warframe.pull.dataset")
 public class WarframeOfficialImportProperties {
 
     private SourceMode sourceMode = SourceMode.REMOTE;
@@ -68,7 +68,7 @@ public class WarframeOfficialImportProperties {
             || previewTtl == null || previewTtl.isNegative() || previewTtl.isZero() || failedRetention == null
             || failedRetention.isNegative() || failedRetention.isZero() || activeTaskRetention == null
             || activeTaskRetention.isNegative() || activeTaskRetention.isZero()) {
-            throw new IllegalArgumentException("Invalid nnm.warframe.pull.dataset configuration");
+            throw new IllegalArgumentException("Invalid warframe.pull.dataset configuration");
         }
     }
 

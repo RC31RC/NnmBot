@@ -12,7 +12,7 @@
 
     <artifactId>nnm-core</artifactId>
     <name>nnm-core</name>
-    <description>Bot core: runtime, system commands, groups and JMComic</description>
+    <description>Bot core: runtime, channel adapters, image rendering, system commands, groups and JMComic</description>
 
     <dependencies>
         <dependency>
@@ -23,6 +23,10 @@
             <groupId>com.nnm</groupId>
             <artifactId>nnm-common</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.nnm</groupId>
+            <artifactId>nnm-qq-sdk</artifactId>
+        </dependency>
 
         <!-- OneBot SDK -->
         <dependency>
@@ -32,6 +36,10 @@
         <dependency>
             <groupId>cn.hutool</groupId>
             <artifactId>hutool-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -48,17 +56,35 @@
             <scope>runtime</scope>
         </dependency>
 
+        <dependency>
+            <groupId>org.jsoup</groupId>
+            <artifactId>jsoup</artifactId>
+        </dependency>
+
+        <!-- 图片渲染实现与 QQ 官方协议 SDK 同属核心运行时，避免形成反向模块依赖。 -->
+        <dependency>
+            <groupId>com.openhtmltopdf</groupId>
+            <artifactId>openhtmltopdf-pdfbox</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.openhtmltopdf</groupId>
+            <artifactId>openhtmltopdf-svg-support</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-thymeleaf</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.microsoft.playwright</groupId>
+            <artifactId>playwright</artifactId>
+            <optional>true</optional>
+        </dependency>
+
         <!-- JMComic 下载、WebP 解码与 PDF 生成 -->
         <dependency>
-            <groupId>io.github.jukomu</groupId>
-            <artifactId>jmcomic-core</artifactId>
-            <exclusions>
-                <!-- 上游版本仅包含 macOS x86_64 原生库，Apple Silicon 无法加载。 -->
-                <exclusion>
-                    <groupId>org.sejda.imageio</groupId>
-                    <artifactId>webp-imageio</artifactId>
-                </exclusion>
-            </exclusions>
+            <groupId>com.ibm.icu</groupId>
+            <artifactId>icu4j</artifactId>
+            <version>76.1</version>
         </dependency>
         <dependency>
             <groupId>io.github.darkxanter</groupId>

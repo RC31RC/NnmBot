@@ -13,4 +13,5 @@ public interface GroupCommandService {
     GroupCommandOutcomeDTO currentPoints(BotMessageContext context);
 
     GroupCommandOutcomeDTO bindQq(BotMessageContext context, String qqUserId);
+
 }

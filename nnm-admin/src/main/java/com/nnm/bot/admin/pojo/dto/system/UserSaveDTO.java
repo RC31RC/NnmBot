@@ -2,6 +2,7 @@ package com.nnm.bot.admin.pojo.dto.system;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.util.Set;
@@ -20,8 +21,8 @@ public record UserSaveDTO(
     @Email @Size(max = 120) String userEmail,
     /** 性别。 */
     @Size(max = 20) String userGender,
-    /** 头像地址。 */
-    @Size(max = 500) String avatar,
+    /** 由有权编辑此用户的管理员配置，空字符串清除。 */
+    @Pattern(regexp = "(?:[0-9]{5,20})?") String qqNumber,
     /** 是否启用。 */
     Boolean enabled,
     /** 要分配的角色编码。 */

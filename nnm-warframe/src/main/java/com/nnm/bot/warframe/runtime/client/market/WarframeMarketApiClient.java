@@ -161,11 +161,31 @@ public class WarframeMarketApiClient {
      */
     public HttpClient.HttpResult fetchAuctionSearchResult(String type, String weaponUrlName, List<String> positiveStats,
         List<String> negativeStats) {
+        return searchAuctions(type, weaponUrlName, positiveStats, negativeStats, "price_asc");
+    }
+
+    /**
+     * 读取指定平台及价格方向的在线紫卡分析窗口。
+     *
+     * @param slug 已确认的市场武器
+     * @param platform 独立的平台样本
+     * @param high 是否优先读取高价
+     * @return 市场拍卖响应
+     */
+    public HttpResult fetchRivenAnalysisResult(String slug, String platform, boolean high) {
+        return executeV1("/auctions/search", "riven market analysis " + slug,
+            () -> v1HttpExchange.searchAuctions(AuctionType.RIVEN.getCode(), slug, "any", "direct",
+                high ? "price_desc" : "price_asc", null, "has", platform, properties.getLanguage(),
+                properties.getUserAgent(), authorization()));
+    }
+
+    private HttpResult searchAuctions(String type, String weaponUrlName, List<String> positiveStats,
+        List<String> negativeStats, String sort) {
         String positiveStatsValue = joinStats(positiveStats);
         String negativeStatsValue = joinStats(negativeStats);
         UriComponentsBuilder builder = UriComponentsBuilder.fromUri(properties.getV1BaseUrl()).path("/auctions/search")
             .queryParam("type", type).queryParam("weapon_url_name", weaponUrlName).queryParam("polarity", "any")
-            .queryParam("buyout_policy", "direct").queryParam("sort_by", "price_asc");
+            .queryParam("buyout_policy", "direct").queryParam("sort_by", sort);
         if (positiveStatsValue != null) {
             builder.queryParam("positive_stats", positiveStatsValue);
         }
@@ -174,7 +194,7 @@ public class WarframeMarketApiClient {
         }
         String url = builder.build().encode().toUriString();
         return execute(url, "v1", "auction search " + weaponUrlName,
-            () -> v1HttpExchange.searchAuctions(type, weaponUrlName, "any", "direct", "price_asc", positiveStatsValue,
+            () -> v1HttpExchange.searchAuctions(type, weaponUrlName, "any", "direct", sort, positiveStatsValue,
                 negativeStatsValue, properties.getPlatform(), properties.getLanguage(), properties.getUserAgent(),
                 authorization()));
     }

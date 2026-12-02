@@ -48,6 +48,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -96,7 +97,7 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
                         case Markdown ignored -> "MARKDOWN";
                         default -> throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID,
                             "Unsupported notification preview block");
-                    }).toList(), plan.text(),
+                    }).toList(), plan.text(), markdownContent(plan),
                     plan.actions().stream()
                         .map(action -> new BotNotificationPreviewDTO.ActionDTO(action.action().label(),
                             action.action().value(), action.presentation()))
@@ -167,8 +168,7 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
         Map<Long, BotGroup> selected =
             groups.findAllById(ids).stream().collect(Collectors.toMap(BotGroup::getId, Function.identity()));
         BusinessAssert.isTrue(selected.size() == ids.size(), BotManagementErrorCode.GROUP_SELECTION_MISSING);
-        List<BotGroupBot> candidates = bindings.findAllByGroupIdInAndEnabledTrue(ids).stream()
-            .filter(binding -> "GROUP".equals(binding.getScopeType()))
+        List<BotGroupBot> candidates = bindings.findAllByGroup_IdInAndEnabledTrue(ids).stream()
             .sorted(Comparator.comparingInt(BotGroupBot::getReplyPriority).thenComparing(BotGroupBot::getId)).toList();
         Map<Long, BotChannelInstance> bots =
             instances.findAllById(candidates.stream().map(BotGroupBot::getBotInstanceId).distinct().toList()).stream()
@@ -206,6 +206,13 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
     private DeliveryDTO outcome(DeliveryDTO target, GroupDeliveryStatus status, String message, DeliveryReport report) {
         return new DeliveryDTO(target.groupId(), target.groupName(), target.platform(), target.conversationId(), status,
             message, report);
+    }
+
+    /** 保留同一平台消息中所有 Markdown 块，供管理端预览表格和完整正文。 */
+    private static String markdownContent(ResponsePlan plan) {
+        String markdown = plan.blocks().stream().filter(Markdown.class::isInstance).map(Markdown.class::cast)
+            .map(block -> block.message().content()).filter(Objects::nonNull).collect(Collectors.joining("\n\n"));
+        return markdown.isBlank() ? null : markdown;
     }
 
     /** @param status 消费端结果；@return 管理端逐群投递状态。 */

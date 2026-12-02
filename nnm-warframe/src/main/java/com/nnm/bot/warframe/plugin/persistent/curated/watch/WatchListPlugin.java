@@ -2,7 +2,7 @@ package com.nnm.bot.warframe.plugin.persistent.curated.watch;
 
 import cn.hutool.core.collection.CollUtil;
 import com.nnm.bot.core.group.domain.BotGroupMember;
-import com.nnm.bot.core.group.context.BotGroupCommandContext;
+import com.nnm.bot.core.group.service.BotGroupCommandContext;
 import java.util.Optional;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.core.group.service.BotGroupCommandContextResolver;
@@ -42,13 +42,9 @@ public final class WatchListPlugin extends BotPlugin<Void, Void> {
         if (group.isEmpty()) {
             return CommandResult.rejected("蹲任务只能在已绑定逻辑群组的群聊中使用");
         }
-        Optional<BotGroupMember> member =
-            memberResolver.findByContext(group.get().group().getId(), invocation.context());
-        if (member.isEmpty()) {
-            return CommandResult.rejected("当前用户还未加入该逻辑群组");
-        }
+        BotGroupMember member = memberResolver.requireMember(group.get().group().getId(), invocation.context());
         List<WarframeGroupWatchRuleDTO> rules =
-            ruleService.findEnabledRules(group.get().group().getId(), member.get().getId());
+            ruleService.findEnabledRules(group.get().group().getId(), member.getId());
         if (CollUtil.isEmpty(rules)) {
             return CommandResult.text("当前没有启用的蹲任务");
         }

@@ -44,14 +44,6 @@ public class BotCommand {
     @Column(nullable = false)
     private boolean enabled = true;
 
-    /** 是否显示在帮助菜单中。 */
-    @Column(name = "show_in_help", nullable = false)
-    private boolean showInHelp = true;
-
-    /** 当前命令选用的 HTML 图片模板；候选模板通过模板表的 command_id 归属。 */
-    @Column(name = "template_id")
-    private Long templateId;
-
     /** 覆盖插件默认权限的系统权限码。 */
     @Column(name = "permission_override", length = 100)
     private String permissionOverride;
@@ -59,6 +51,10 @@ public class BotCommand {
     /** 群组内最低角色要求：OWNER、ADMIN；为空表示不限制群组角色。 */
     @Column(name = "group_role_required", length = 20)
     private String groupRoleRequired;
+
+    /** 命令准入是否要求可用的逻辑群成员。 */
+    @Column(nullable = false)
+    private boolean memberRecordRequired;
 
     /** 同一调用者重复执行命令的冷却秒数。 */
     @Column(name = "cooldown_seconds", nullable = false)

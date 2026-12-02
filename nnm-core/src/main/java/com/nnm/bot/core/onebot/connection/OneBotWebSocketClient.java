@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
@@ -208,7 +209,13 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
             if (!running || !ownership.getAsBoolean() || connected.get() || !connecting.compareAndSet(false, true)) {
                 return;
             }
-            connectionFuture = client.execute(new ConnectionHandler(), headers, uri);
+            try {
+                connectionFuture = client.execute(new ConnectionHandler(), headers, uri);
+            } catch (RejectedExecutionException busy) {
+                // 当前提交未开始握手，释放标志供下一次定时重连。
+                connecting.set(false);
+                return;
+            }
             connectionFuture.whenComplete((connectedSession, error) -> {
                 connecting.set(false);
                 if (!ownership.getAsBoolean()) {

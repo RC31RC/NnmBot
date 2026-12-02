@@ -31,7 +31,7 @@ public interface CommandAccessPolicy {
      */
     default CommandAccessDecision checkInstance(BotPlatform platform, String botAccountId,
         CommandDescriptor descriptor) {
-        return SystemCommandCodes.ALL.contains(descriptor.code().strip().toLowerCase(Locale.ROOT))
+        return SystemCommandCodes.CAPABILITY_EXEMPT.contains(descriptor.code().strip().toLowerCase(Locale.ROOT))
             ? CommandAccessDecision.permit() : CommandAccessDecision.denied("未提供机器人命令能力校验");
     }
 

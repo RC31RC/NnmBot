@@ -7,7 +7,6 @@ import com.nnm.bot.common.http.HttpClient.TextResult;
 import com.nnm.bot.common.http.HttpDiagnostics;
 import com.nnm.bot.common.http.NnmRestClientFactory;
 import com.nnm.bot.warframe.constant.WarframeManagementErrorCode;
-import com.nnm.bot.warframe.runtime.client.exchange.WarframeRuntimeDataHttpExchange;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -17,6 +16,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import com.nnm.bot.common.http.HttpClient.HttpResult;
 
 /** 按容量上限拉取运行时原文；来源选择与快照生命周期由调用业务管理。 */
 @Component
@@ -37,7 +37,7 @@ public class WarframeRuntimeDataClient {
     public TextResult getText(URI url, Map<String, String> headers) {
         WarframeRuntimeDataHttpExchange exchange =
             restClientFactory.createClient(url, WarframeRuntimeDataHttpExchange.class);
-        var result = httpClient.executeGetOrThrow(url.toString(), () -> exchange.fetch(headers));
+        HttpResult result = httpClient.executeGetOrThrow(url.toString(), () -> exchange.fetch(headers));
         String body = result.body() == null ? null : decodeUtf8(result.body());
         long bytes = body == null ? 0 : body.getBytes(StandardCharsets.UTF_8).length;
         return new TextResult(result.statusCode(), body, result.headers(), bytes, result.error());

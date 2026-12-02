@@ -1,251 +1,226 @@
 package com.nnm.bot.core.jmcomic.service.impl;
 
-import cn.hutool.core.text.CharSequenceUtil;
-
-import java.util.Optional;
-import cn.hutool.core.collection.CollUtil;
-import cn.hutool.core.util.ObjUtil;
-
+import cn.hutool.core.util.StrUtil;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.validation.BusinessAssert;
+import com.nnm.bot.core.jmcomic.client.JmComicArchiveDownloader;
+import com.nnm.bot.core.jmcomic.client.JmComicArchiveDownloader.Budget;
+import com.nnm.bot.core.jmcomic.client.JmComicCatalogClient;
+import com.nnm.bot.core.jmcomic.client.JmComicClient;
 import com.nnm.bot.core.jmcomic.config.JmComicProperties;
 import com.nnm.bot.core.jmcomic.constant.JmComicErrorCode;
-import com.nnm.bot.core.jmcomic.exception.JmComicWholeFileException;
+import com.nnm.bot.core.jmcomic.model.JmComicAlbumDTO;
 import com.nnm.bot.core.jmcomic.model.JmComicDocument;
+import com.nnm.bot.core.jmcomic.model.JmComicDownloadLinkVO;
+import com.nnm.bot.core.jmcomic.model.JmComicDownloadTarget;
 import com.nnm.bot.core.jmcomic.service.JmComicDownloadService;
-import com.nnm.bot.core.jmcomic.service.JmComicPdfService;
-import com.nnm.bot.core.jmcomic.service.JmComicWholeFileService;
-import io.github.jukomu.jmcomic.api.download.DownloadResult;
-import io.github.jukomu.jmcomic.api.model.JmAlbum;
-import io.github.jukomu.jmcomic.core.client.AbstractJmClient;
+import com.nnm.bot.core.jmcomic.storage.JmComicArtifactCache;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.stereotype.Service;
-
 import java.io.IOException;
-import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.SimpleFileVisitor;
-import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
+import java.util.regex.Pattern;
+import lombok.extern.slf4j.Slf4j;
+import okhttp3.HttpUrl;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.stereotype.Service;
+import org.springframework.util.FileSystemUtils;
 
-/**
- * JMComic 上游适配层。每个任务拥有独立目录，并受 JVM 级并发和文件大小限制。
- */
+/** 在命令准备阶段执行专辑查询、章节并发下载、校验和成品发布。 */
+@Slf4j
 @Service
 public class DefaultJmComicDownloadService implements JmComicDownloadService {
+    private static final Pattern ID = Pattern.compile("[0-9]{1,12}");
 
-    private static final String ALBUM_ID_PATTERN = "\\d{1,12}";
-    private static final Logger log = LoggerFactory.getLogger(DefaultJmComicDownloadService.class);
-
+    /** 本地下载、暂存及资源预算。 */
     @Resource
     private JmComicProperties properties;
+    /** 移动端签发各章文件地址。 */
     @Resource
-    private JmComicPdfService pdfService;
+    private JmComicClient client;
+    /** 提供经过校验的章节目录，支持网页读取。 */
     @Resource
-    private JmComicWholeFileService wholeFileService;
+    private JmComicCatalogClient catalog;
+    /** 目录展示补查章名，不影响整包下载所需的编号解析。 */
     @Resource
-    private ObjectProvider<AbstractJmClient> jmClientProvider;
+    private JmComicChapterDirectory directory;
+    /** 流式传输上游章节文件。 */
+    @Resource
+    private JmComicArchiveDownloader downloader;
+    /** 全部章节就绪后按上游顺序校验和合成。 */
+    @Resource
+    private JmComicArchiveAssembler assembler;
+    /** 同作品同格式在集群内复用已校验成品。 */
+    @Resource
+    private JmComicArtifactCache artifacts;
+    /** 各任务共享的章节下载线程池。 */
+    @Resource(name = "jmDownloadExecutor")
+    private ThreadPoolTaskExecutor executor;
 
-    private final ReentrantLock loginLock = new ReentrantLock();
-    private volatile boolean loggedIn;
     private Semaphore taskPermits;
 
     @PostConstruct
     void initialize() {
-        this.taskPermits = new Semaphore(this.properties.getMaxConcurrentTasks(), true);
+        taskPermits = new Semaphore(properties.getMaxConcurrentTasks(), true);
     }
 
     @Override
-    public JmComicDocument downloadAsPdf(String albumId) {
-        BusinessAssert.isTrue(this.properties.isEnabled(), JmComicErrorCode.DISABLED);
-        String normalizedAlbumId = CharSequenceUtil.trim(albumId);
-        if (CharSequenceUtil.isBlank(normalizedAlbumId) || !normalizedAlbumId.matches(ALBUM_ID_PATTERN)) {
-            throw new BusinessException(JmComicErrorCode.INVALID_ALBUM_ID);
-        }
-        boolean acquired = false;
+    public JmComicAlbumDTO findAlbum(String albumId) {
+        return directory.complete(catalog.album(normalizeAlbumId(albumId)));
+    }
+
+    @Override
+    public JmComicDownloadLinkVO downloadAlbum(String albumId, String traceId) {
+        JmComicDownloadTarget target = new JmComicDownloadTarget(normalizeAlbumId(albumId), null);
+        // 只有缓存未命中才分配下载许可和目录，ZIP 上传后立即清理本地文件。
+        return artifacts.resolveAlbum(target, traceId, () -> prepareDownload(target, traceId, false, workspace -> {
+            JmComicAlbumDTO album = catalog.album(target.albumId());
+            return artifacts
+                .storeAlbum(downloadFromUpstream(target, album.title(), album.chapterIds(), workspace, traceId));
+        }));
+    }
+
+    @Override
+    public JmComicDocument downloadChapter(String albumId, int chapterNumber, String traceId) {
+        String id = normalizeAlbumId(albumId);
+        BusinessAssert.isTrue(chapterNumber > 0, JmComicErrorCode.INVALID_CHAPTER_NUMBER);
+        JmComicAlbumDTO album = catalog.album(id);
+        List<String> chapterIds = album.chapterIds();
+        BusinessAssert.isTrue(chapterNumber <= chapterIds.size(), JmComicErrorCode.CHAPTER_NUMBER_OUT_OF_RANGE);
+        String chapter = chapterIds.get(chapterNumber - 1);
+        JmComicDownloadTarget target = new JmComicDownloadTarget(id, chapter);
+        // 发送器接管单章 PDF 路径，等消息渠道发送完毕再清理。
+        return prepareDownload(target, traceId, true, workspace -> artifacts.resolveChapter(target, workspace, traceId,
+            () -> downloadFromUpstream(target, album.title(), List.of(chapter), workspace, traceId)));
+    }
+
+    private <T> T prepareDownload(JmComicDownloadTarget target, String traceId, boolean retainOnSuccess,
+        Function<Path, T> prepare) {
+        acquireTaskPermit();
         Path workspace = null;
+        boolean retained = false;
         try {
-            try {
-                this.taskPermits.acquire();
-                acquired = true;
-            } catch (InterruptedException exception) {
-                Thread.currentThread().interrupt();
-                throw new BusinessException(JmComicErrorCode.DOWNLOAD_QUEUE_INTERRUPTED, exception);
-            }
-            BusinessAssert.isTrue(this.properties.isWholeFileEnabled() || this.properties.isPageDownloadEnabled(),
-                JmComicErrorCode.DOWNLOAD_METHODS_DISABLED);
-            workspace = this.createWorkspace(normalizedAlbumId);
-            Path downloadDirectory = workspace.resolve("images");
-            Files.createDirectories(downloadDirectory);
-
-            // 客户端构造会触发上游域名探活，只在真正执行 JM 下载时创建。
-            AbstractJmClient client = this.jmClientProvider.getObject();
-            this.loginIfConfigured(client);
-            JmAlbum album = client.getAlbum(normalizedAlbumId);
-            this.validateAlbum(album);
-            JmComicWholeFileException wholeFileFailure = null;
-            if (this.properties.isWholeFileEnabled()) {
-                try {
-                    Optional<JmComicDocument> wholeFile =
-                        this.wholeFileService.download(client, normalizedAlbumId, album.getTitle(), workspace);
-                    if (wholeFile.isPresent()) {
-                        return wholeFile.get();
-                    }
-                } catch (JmComicWholeFileException exception) {
-                    wholeFileFailure = exception;
-                    log.warn("JM whole-file download unavailable for album {}, page download enabled: {}",
-                        normalizedAlbumId, this.properties.isPageDownloadEnabled(), exception);
-                }
-            }
-            if (!this.properties.isPageDownloadEnabled()) {
-                throw new BusinessException(JmComicErrorCode.WHOLE_DOWNLOAD_UNAVAILABLE, wholeFileFailure);
-            }
-            try {
-                return this.downloadImagesAsPdf(client, album, normalizedAlbumId, downloadDirectory, workspace);
-            } catch (RuntimeException exception) {
-                if (ObjUtil.isNotNull(wholeFileFailure)) {
-                    exception.addSuppressed(wholeFileFailure);
-                }
-                throw exception;
-            }
-        } catch (BusinessException exception) {
-            cleanupAfterFailure(workspace, exception);
-            throw exception;
-        } catch (IOException exception) {
-            cleanupAfterFailure(workspace, exception);
-            throw new BusinessException(JmComicErrorCode.TEMP_WORKSPACE_FAILED, exception);
-        } catch (RuntimeException exception) {
-            cleanupAfterFailure(workspace, exception);
-            throw new BusinessException(JmComicErrorCode.ALBUM_DOWNLOAD_FAILED, exception);
+            Path root = Files.createDirectories(properties.getTemporaryDirectory().toAbsolutePath().normalize());
+            workspace = Files.createTempDirectory(root, "album-" + target.albumId() + "-");
+            T result = prepare.apply(workspace);
+            retained = retainOnSuccess;
+            return result;
+        } catch (IOException failure) {
+            throw new BusinessException(JmComicErrorCode.TEMP_WORKSPACE_FAILED, failure);
         } finally {
-            if (acquired) {
-                this.taskPermits.release();
+            taskPermits.release();
+            if (!retained && workspace != null) {
+                cleanup(workspace, traceId);
             }
         }
     }
 
-    private JmComicDocument downloadImagesAsPdf(AbstractJmClient client, JmAlbum album, String albumId,
-        Path downloadDirectory, Path workspace) {
-        DownloadResult result = client.download(album).withPath(downloadDirectory).execute();
-        List<Path> imageFiles;
+    private JmComicDocument downloadFromUpstream(JmComicDownloadTarget target, String title, List<String> chapterIds,
+        Path workspace, String traceId) {
+        long started = System.nanoTime();
+        List<Path> files = downloadChapters(chapterIds, workspace);
+        long downloaded = System.nanoTime();
+        JmComicDocument document = assembler.assemble(target, title, chapterIds, files, workspace);
+        log.info("JM 文件就绪 trace={} 格式={} 章节数={} 原始页数={} 下载ms={} 组装ms={}", traceId, target.format(), files.size(),
+            document.pageCount(), TimeUnit.NANOSECONDS.toMillis(downloaded - started),
+            TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - downloaded));
+        return document;
+    }
+
+    private List<Path> downloadChapters(List<String> ids, Path workspace) {
+        Budget budget = new Budget(properties.getMaxDownloadBytes());
+        Set<String> links = ConcurrentHashMap.newKeySet();
+        Set<String> digests = ConcurrentHashMap.newKeySet();
+        AtomicInteger next = new AtomicInteger();
+        AtomicReference<RuntimeException> firstFailure = new AtomicReference<>();
+        Path[] files = new Path[ids.size()];
+        List<CompletableFuture<Void>> tasks = new ArrayList<>();
         try {
-            imageFiles = this.validateDownload(result);
-        } catch (IOException exception) {
-            throw new BusinessException(JmComicErrorCode.IMAGE_VALIDATION_FAILED, exception);
-        }
-        Path pdf = workspace.resolve(this.safeFileName(album.getTitle(), albumId));
-        this.pdfService.createCompressedPdf(imageFiles, pdf);
-        return new JmComicDocument(albumId, CharSequenceUtil.blankToDefault(album.getTitle(), albumId),
-            imageFiles.size(), pdf, workspace);
-    }
-
-    private void loginIfConfigured(AbstractJmClient client) {
-        if (this.loggedIn || CharSequenceUtil.isBlank(this.properties.getUsername())) {
-            return;
-        }
-        this.loginLock.lock();
-        try {
-            if (this.loggedIn) {
-                return;
-            }
-            client.login(this.properties.getUsername(), this.properties.getPassword());
-            this.loggedIn = true;
-        } finally {
-            this.loginLock.unlock();
-        }
-    }
-
-    private Path createWorkspace(String albumId) throws IOException {
-        Path root = this.properties.getTemporaryDirectory().toAbsolutePath().normalize();
-        Files.createDirectories(root);
-        Path workspace = Files.createTempDirectory(root, "album-" + albumId + "-").toAbsolutePath().normalize();
-        if (!workspace.startsWith(root)) {
-            throw new IOException("JM task workspace escaped configured root");
-        }
-        return workspace;
-    }
-
-    private void validateAlbum(JmAlbum album) {
-        if (ObjUtil.isNull(album)) {
-            throw new BusinessException(JmComicErrorCode.ALBUM_RESPONSE_MISSING);
-        }
-        if (album.getPageCount() > this.properties.getMaxPages()) {
-            throw new BusinessException(JmComicErrorCode.ALBUM_PAGE_LIMIT, JmComicErrorCode.ALBUM_PAGE_LIMIT
-                .getMessage().formatted(album.getPageCount(), this.properties.getMaxPages()));
-        }
-    }
-
-    private List<Path> validateDownload(DownloadResult result) throws IOException {
-        if (ObjUtil.isNull(result) || CollUtil.isEmpty(result.getSuccessfulFiles())) {
-            throw new BusinessException(JmComicErrorCode.IMAGE_DOWNLOAD_EMPTY);
-        }
-        if (!result.isAllSuccess()) {
-            Throwable firstFailure =
-                result.getFailedTasks().values().stream().filter(ObjUtil::isNotNull).findFirst().orElse(null);
-            throw new BusinessException(JmComicErrorCode.IMAGE_DOWNLOAD_FAILURES,
-                JmComicErrorCode.IMAGE_DOWNLOAD_FAILURES.getMessage().formatted(result.getFailedTasks().size()),
-                firstFailure);
-        }
-        List<Path> imageFiles = result.getSuccessfulFiles().stream().filter(ObjUtil::isNotNull)
-            .map(path -> path.toAbsolutePath().normalize()).distinct()
-            .sorted((left, right) -> JmPageOrder.compare(left.toString(), right.toString())).toList();
-        if (imageFiles.size() > this.properties.getMaxPages()) {
-            throw new BusinessException(JmComicErrorCode.ALBUM_TOO_LARGE);
-        }
-        long totalBytes = 0;
-        for (Path imageFile : imageFiles) {
-            if (!Files.isRegularFile(imageFile) || !Files.isReadable(imageFile)) {
-                throw new BusinessException(JmComicErrorCode.IMAGE_DOWNLOAD_UNREADABLE);
-            }
-            totalBytes = Math.addExact(totalBytes, Files.size(imageFile));
-            if (totalBytes > this.properties.getMaxDownloadBytes()) {
-                throw new BusinessException(JmComicErrorCode.IMAGE_TOTAL_TOO_LARGE,
-                    JmComicErrorCode.IMAGE_TOTAL_TOO_LARGE.getMessage()
-                        .formatted(this.properties.getMaxDownloadBytes()));
-            }
-        }
-        return imageFiles;
-    }
-
-    private String safeFileName(String title, String albumId) {
-        String safeTitle = CharSequenceUtil
-            .trim(CharSequenceUtil.blankToDefault(title, "jm-" + albumId).replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_"));
-        if (safeTitle.length() > 100) {
-            safeTitle = safeTitle.substring(0, 100);
-        }
-        return safeTitle + "-" + albumId + ".pdf";
-    }
-
-    private static void cleanupAfterFailure(Path workspace, Throwable original) {
-        if (ObjUtil.isNull(workspace) || !Files.exists(workspace)) {
-            return;
-        }
-        try {
-            Files.walkFileTree(workspace, new SimpleFileVisitor<>() {
-                @Override
-                public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException {
-                    Files.deleteIfExists(file);
-                    return FileVisitResult.CONTINUE;
-                }
-
-                @Override
-                public FileVisitResult postVisitDirectory(Path directory, IOException exception) throws IOException {
-                    if (ObjUtil.isNotNull(exception)) {
-                        throw exception;
+            for (int slot = 0; slot < Math.min(ids.size(), properties.getDownloadThreads()); slot++) {
+                tasks.add(CompletableFuture.runAsync(() -> {
+                    int index;
+                    while (firstFailure.get() == null && (index = next.getAndIncrement()) < ids.size()) {
+                        String id = ids.get(index);
+                        Path target = workspace.resolve("chapter-" + id + ".part");
+                        try {
+                            HttpUrl url = client.archive(id);
+                            requireDistinct(links, url.toString(), id);
+                            requireDistinct(digests, downloader.download(url, target, budget), id);
+                            files[index] = target;
+                        } catch (IOException failure) {
+                            firstFailure.compareAndSet(null, chapterFailure(id, failure));
+                        } catch (RuntimeException failure) {
+                            firstFailure.compareAndSet(null, describeChapterFailure(id, failure));
+                        }
                     }
-                    Files.deleteIfExists(directory);
-                    return FileVisitResult.CONTINUE;
-                }
-            });
-        } catch (IOException cleanupFailure) {
-            original.addSuppressed(cleanupFailure);
+                }, executor));
+            }
+        } catch (RejectedExecutionException failure) {
+            firstFailure.compareAndSet(null, new BusinessException(JmComicErrorCode.BUSY, failure));
+        }
+        // 失败后停止领取后续章节，已领取的工作退出后才清理，避免后台线程继续写入被删除的目录。
+        CompletableFuture.allOf(tasks.toArray(CompletableFuture[]::new)).join();
+        if (firstFailure.get() != null) {
+            throw firstFailure.get();
+        }
+        return List.of(files);
+    }
+
+    private void requireDistinct(Set<String> observed, String key, String chapterId) {
+        if (!observed.add(key)) {
+            JmComicErrorCode error = JmComicErrorCode.DUPLICATE_CHAPTER_ARCHIVE;
+            throw new BusinessException(error, error.getMessage().formatted(chapterId));
+        }
+    }
+
+    private RuntimeException describeChapterFailure(String id, RuntimeException failure) {
+        if (failure instanceof BusinessException business
+            && business.getCode() == JmComicErrorCode.ARCHIVE_UNAVAILABLE.getCode()) {
+            return chapterFailure(id, business);
+        }
+        return failure;
+    }
+
+    private BusinessException chapterFailure(String id, Exception cause) {
+        JmComicErrorCode error = JmComicErrorCode.CHAPTER_DOWNLOAD_FAILED;
+        return new BusinessException(error, error.getMessage().formatted(id), cause);
+    }
+
+    private String normalizeAlbumId(String albumId) {
+        BusinessAssert.isTrue(properties.isEnabled(), JmComicErrorCode.DISABLED);
+        String id = StrUtil.trimToEmpty(albumId);
+        BusinessAssert.isTrue(ID.matcher(id).matches(), JmComicErrorCode.INVALID_ALBUM_ID);
+        return id.replaceFirst("^0+(?!$)", "");
+    }
+
+    private void acquireTaskPermit() {
+        try {
+            BusinessAssert.isTrue(
+                taskPermits.tryAcquire(properties.getDownloadWaitTimeout().toMillis(), TimeUnit.MILLISECONDS),
+                JmComicErrorCode.BUSY);
+        } catch (InterruptedException failure) {
+            Thread.currentThread().interrupt();
+            throw new BusinessException(JmComicErrorCode.DOWNLOAD_QUEUE_INTERRUPTED, failure);
+        }
+    }
+
+    private void cleanup(Path workspace, String traceId) {
+        try {
+            FileSystemUtils.deleteRecursively(workspace);
+        } catch (IOException failure) {
+            log.warn("JM 临时目录清理失败 trace={}", traceId, failure);
         }
     }
 }

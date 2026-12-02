@@ -64,44 +64,13 @@ public class PointAccountServiceImpl implements PointAccountService {
         if (!member.isEnabled())
             throw new BusinessException(PointErrorCode.ACCOUNT_UNAVAILABLE);
         if (member.getPoints() < operation.amount()) {
-            return PointChangeResultDTO.denied("积分不足，需要 " + operation.amount() + " 分", snapshot(member));
+            return PointChangeResultDTO.denied(
+                PointErrorCode.INSUFFICIENT_POINTS.getMessage().formatted(operation.amount()), snapshot(member));
         }
         member.setPoints(member.getPoints() - operation.amount());
         member.setTotalSpent(Math.addExact(member.getTotalSpent(), operation.amount()));
         memberRepository.save(member);
         BotGroupPointTransaction transaction = saveTransaction(operation, member, -operation.amount());
-        return PointChangeResultDTO.applied(snapshot(member), transaction.getId());
-    }
-
-    @Override
-    @Transactional
-    public PointChangeResultDTO refund(String originalIdempotencyKey, String description) {
-        BotGroupPointTransaction original = transactionRepository.findByIdempotencyKey(originalIdempotencyKey)
-            .orElseThrow(() -> new SystemException(PointErrorCode.LEDGER_INCONSISTENT, "原积分扣费流水不存在"));
-        if (!TransactionType.COMMAND_COST.name().equals(original.getTransactionType()) || original.getAmount() >= 0) {
-            throw new SystemException(PointErrorCode.LEDGER_INCONSISTENT, "只有命令扣费流水允许退款");
-        }
-        BotGroupMember member = lockedMember(original.getGroupId(), original.getMemberId());
-        String refundKey = "REFUND:" + original.getId();
-        if (existsByIdempotencyKey(refundKey)) {
-            return repeated(refundKey, member);
-        }
-        long refund = Math.abs(original.getAmount());
-        member.setPoints(Math.addExact(member.getPoints(), refund));
-        member.setTotalSpent(Math.max(0, member.getTotalSpent() - refund));
-        memberRepository.save(member);
-
-        BotGroupPointTransaction transaction = new BotGroupPointTransaction();
-        transaction.setGroupId(original.getGroupId());
-        transaction.setMemberId(member.getId());
-        transaction.setCommandCode(original.getCommandCode());
-        transaction.setTransactionType(TransactionType.REFUND.name());
-        transaction.setAmount(refund);
-        transaction.setBalanceAfter(member.getPoints());
-        transaction.setIdempotencyKey(refundKey);
-        transaction.setDescription(CharSequenceUtil.blankToDefault(description, "命令执行失败退款"));
-        transaction.setCreatedAt(LocalDateTime.now());
-        transactionRepository.save(transaction);
         return PointChangeResultDTO.applied(snapshot(member), transaction.getId());
     }
 
@@ -151,7 +120,7 @@ public class PointAccountServiceImpl implements PointAccountService {
     private BotGroupMember lockedMember(long groupId, long memberId) {
         long canonical = canonicalMemberId(groupId, memberId);
         for (int attempt = 0; attempt < CanonicalMemberResolver.MAX_RESOLUTION_DEPTH; attempt++) {
-            var lockedId = memberRepository.lockIdByIdAndGroupId(canonical, groupId);
+            Optional<Long> lockedId = memberRepository.lockIdByIdAndGroupId(canonical, groupId);
             if (lockedId.isPresent()) {
                 // 先以标量查询取锁，再刷新旧实体，避免锁查询自身触发一级缓存版本冲突。
                 BotGroupMember member = memberRepository.findById(lockedId.get())

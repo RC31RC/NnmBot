@@ -35,28 +35,31 @@ final class OfficialRelationQueryDslPart34 {
             case "wf_official_tileset_missiondefinitions_items_advance_5b88cc826b" -> {
                 QOfficialTilesetMissionDefinitionsItemsAdvancedSpawnersItems row =
                     new QOfficialTilesetMissionDefinitionsItemsAdvancedSpawnersItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_tileset_missiondefinitions_items_enemyspecs_items" -> {
                 QOfficialTilesetMissionDefinitionsItemsEnemySpecsItems row =
                     new QOfficialTilesetMissionDefinitionsItemsEnemySpecsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_tileset_missiondefinitions_items_extraen_5acf4c8d13" -> {
                 QOfficialTilesetMissionDefinitionsItemsExtraEnemySpecsItems row =
                     new QOfficialTilesetMissionDefinitionsItemsExtraEnemySpecsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_tileset_missiondefinitions_items_itemref_fd49f61252" -> {
                 QOfficialTilesetMissionDefinitionsItemsItemReferencesItems row =
                     new QOfficialTilesetMissionDefinitionsItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "nameState", "name", "nameEnState", "nameEn", "nameZhState",
                         "nameZh", "referenceKindState", "referenceKind", "resolutionState", "resolution",
@@ -69,7 +72,7 @@ final class OfficialRelationQueryDslPart34 {
             }
             case "wf_official_vendor_root" -> {
                 QOfficialVendorRoot row = new QOfficialVendorRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "isDynamicState", "isDynamic", "isOneBinPerCycleState",
                         "isOneBinPerCycle", "itemsState", "numItemsMaxValueState", "numItemsMaxValue",
                         "numItemsMinValueState", "numItemsMinValue", "numItemsPerBinState",
@@ -84,7 +87,7 @@ final class OfficialRelationQueryDslPart34 {
             }
             case "wf_official_vendor_items_items" -> {
                 QOfficialVendorItemsItems row = new QOfficialVendorItemsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "alwaysOfferedState", "alwaysOffered", "binState", "bin",
                         "creditsState", "credits", "creditsMaxValueState", "creditsMaxValue", "creditsMinValueState",
                         "creditsMinValue", "creditsStepState", "creditsStep", "duplicatesState", "duplicates",
@@ -119,7 +122,7 @@ final class OfficialRelationQueryDslPart34 {
             }
             case "wf_official_vendor_items_items_itemprices_items" -> {
                 QOfficialVendorItemsItemsItemPricesItems row = new QOfficialVendorItemsItemsItemPricesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "itemCountState", "itemCount", "itemReferencesState",
                         "itemTypeState", "itemType"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.itemCountState, row.itemCount,
@@ -129,7 +132,7 @@ final class OfficialRelationQueryDslPart34 {
             case "wf_official_vendor_items_items_itemprices_items_item_1d5b0c9f7b" -> {
                 QOfficialVendorItemsItemsItemPricesItemsItemReferencesItems row =
                     new QOfficialVendorItemsItemsItemPricesItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "resolutionState", "resolution", "uniqueNameState",

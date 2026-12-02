@@ -1,14 +1,18 @@
 package com.nnm.bot.core.plugin.api;
 
+import cn.hutool.core.util.StrUtil;
+import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
 import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandInputMode;
-
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * 机器人命令实现基类。
  *
  * <p>
- * 插件转换命令参数、调用业务 Service 并组装 CommandResult，不承担命令顶层事务。 稳定元数据通过 {@code @BotPluginCommand} 声明，可运行时修改的配置由数据库维护。
+ * 插件转换命令参数、调用业务 Service 并组装 CommandResult。命令编码关联模块目录，运行配置由数据库维护。
  * </p>
  *
  * @param <P> 事务外准备结果的类型；无需准备时使用 Void
@@ -27,23 +31,54 @@ public abstract class BotPlugin<P, A> {
     }
 
     /**
-     * 判断无参数调用是否应直接显示数据库维护的功能说明模板。
+     * 已声明说明场景的命令在此判断当前文本是否需要显示说明。插件可扩展到不完整的参数。
      *
      * @param invocation 当前命令及其参数。
      * @return 当前命令需要说明模板时为真。
      */
     public boolean shouldShowFunctionDescription(CommandInvocation invocation) {
-        return false;
+        return StrUtil.isBlank(invocation.arguments());
     }
 
     /**
-     * 在写事务外准备机器人消息或附件；结构化 DTO 输入跳过此步骤，普通命令沿用默认实现即可。
+     * 组装功能说明的展示数据，供静态模板以及通用文字格式化器使用。
+     *
+     * @param invocation 当前命令调用
+     * @return 无需业务准备的说明回复
+     */
+    public final CommandResult functionDescription(CommandInvocation invocation) {
+        return CommandResult.html(Common.USAGE, null, functionDescriptionData(invocation));
+    }
+
+    /**
+     * 提供说明模板所需的数据。含多条示例的命令可为同一场景提供结构化内容。
+     *
+     * @param invocation 当前命令调用
+     * @return 可渲染为说明图片或文字的数据
+     */
+    protected Object functionDescriptionData(CommandInvocation invocation) {
+        return Map.of("使用说明", usageText(invocation));
+    }
+
+    /**
+     * 返回说明场景展示数据中的用法内容。
+     *
+     * @param invocation 当前命令调用
+     * @return 适合用户阅读的用法
+     */
+    protected String usageText(CommandInvocation invocation) {
+        return "请补全「" + invocation.matchedAlias() + "」命令参数。";
+    }
+
+    /**
+     * 描述需要在业务事务外执行的准备任务；构造任务时不读取附件或访问上游。
      *
      * @param invocation 当前命令及本条附件、引用元数据
-     * @return 准备结果；Void 命令的 null 仅表示无额外输入，不表示业务拒绝
+     * @param input 文本或已绑定的结构化输入；插件按来源决定是否读取原消息
+     * @return 准入后运行的类型化任务；普通命令无需提供任务
      */
-    public P prepare(CommandInvocation invocation) {
-        return null;
+    public Optional<Supplier<P>> preparation(CommandInvocation invocation, CommandInput<A> input) {
+        return Optional.empty();
     }
 
     /**

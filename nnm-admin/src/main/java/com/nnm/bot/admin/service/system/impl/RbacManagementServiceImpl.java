@@ -18,6 +18,7 @@ import com.nnm.bot.admin.pojo.dto.system.RoleGrantDTO;
 import com.nnm.bot.admin.pojo.dto.system.RoleSaveDTO;
 import com.nnm.bot.admin.pojo.dto.system.UserRoleDTO;
 import com.nnm.bot.admin.pojo.dto.system.UserSaveDTO;
+import com.nnm.bot.admin.constant.AdminAuthErrorCode;
 import com.nnm.bot.admin.pojo.dto.system.UserStatusDTO;
 import com.nnm.bot.admin.repository.system.SysMenuRepository;
 import com.nnm.bot.admin.repository.system.SysPermissionRepository;
@@ -28,6 +29,7 @@ import com.nnm.bot.admin.service.system.RbacHierarchyService;
 import com.nnm.bot.admin.service.system.RbacManagementService;
 import com.nnm.bot.admin.service.system.RbacQueryService;
 import com.nnm.bot.common.error.BusinessException;
+import com.nnm.bot.common.transaction.AfterCommitExecutor;
 import com.nnm.bot.common.validation.BusinessAssert;
 import jakarta.annotation.Resource;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -62,6 +64,9 @@ public class RbacManagementServiceImpl implements RbacManagementService {
     private OperationAuditService auditService;
     @Resource
     private RbacHierarchyService hierarchyService;
+    /** 在用户的修改提交后撤销登录会话。 */
+    @Resource
+    private AfterCommitExecutor afterCommit;
 
     @Override
     @Transactional
@@ -96,8 +101,11 @@ public class RbacManagementServiceImpl implements RbacManagementService {
                 throw new BusinessException(RbacErrorCode.USERNAME_CONFLICT);
             });
 
+        boolean passwordChanged = CharSequenceUtil.isNotBlank(request.password());
+        boolean disabling = Boolean.FALSE.equals(request.enabled());
+        BusinessAssert.isFalse(operatorId == userId && disabling, RbacErrorCode.CANNOT_DISABLE_SELF);
         user.setUsername(username);
-        if (CharSequenceUtil.isNotBlank(request.password())) {
+        if (passwordChanged) {
             user.setPassword(passwordEncoder.encode(request.password()));
         }
         applyUser(user, request);
@@ -108,6 +116,9 @@ public class RbacManagementServiceImpl implements RbacManagementService {
             user.getRoles().addAll(roles);
         }
         userRepository.save(user);
+        if (passwordChanged || disabling) {
+            revokeSessionsAfterCommit(userId);
+        }
         auditService.record("USER_UPDATE", "USER", userId, "修改用户 " + username);
     }
 
@@ -121,10 +132,14 @@ public class RbacManagementServiceImpl implements RbacManagementService {
         user.setEnabled(request.enabled());
         userRepository.save(user);
         if (!request.enabled()) {
-            StpUtil.getStpLogic().logout(userId);
+            revokeSessionsAfterCommit(userId);
         }
         auditService.record(request.enabled() ? "USER_ENABLE" : "USER_DISABLE", "USER", userId,
             request.enabled() ? "启用用户" : "禁用用户");
+    }
+
+    private void revokeSessionsAfterCommit(long userId) {
+        afterCommit.execute(() -> StpUtil.getStpLogic().logout(userId));
     }
 
     @Override
@@ -311,7 +326,17 @@ public class RbacManagementServiceImpl implements RbacManagementService {
         user.setPhone(trimToNull(request.userPhone()));
         user.setEmail(trimToNull(request.userEmail()));
         user.setGender(trimToNull(request.userGender()));
-        user.setAvatar(trimToNull(request.avatar()));
+        if (request.qqNumber() != null) {
+            String number = trimToNull(request.qqNumber());
+            if (number != null) {
+                BusinessAssert
+                    .isTrue(
+                        userRepository.findWithRolesByQqNumber(number)
+                            .filter(other -> !other.getId().equals(user.getId())).isEmpty(),
+                        AdminAuthErrorCode.QQ_IDENTITY_ALREADY_BOUND);
+            }
+            user.setQqNumber(number);
+        }
         if (ObjUtil.isNotNull(request.enabled())) {
             user.setEnabled(request.enabled());
         }

@@ -63,29 +63,32 @@ final class WarframeOpenWorldBountyProjection {
      */
     List<WarframeWorldStateCommandVO> enrich(List<WarframeWorldStateCommandVO> outputs,
         List<WarframeStateTranslationDetailsDTO> translations) {
-        var jobs = outputs.stream().flatMap(output -> rows(output.data().get("items")).stream())
+        List<Map<String, Object>> jobs = outputs.stream().flatMap(output -> rows(output.data().get("items")).stream())
             .flatMap(region -> rows(region.get("jobs")).stream()).toList();
-        var jobKeys =
+        List<String> jobKeys =
             jobs.stream().map(job -> text(job.get("jobType"))).filter(StrUtil::isNotBlank).distinct().toList();
-        var poolKeys = jobs.stream().flatMap(job -> poolReferences(job).stream()).distinct().toList();
-        var definitions = new LinkedHashMap<>(bountyDefinitionService.findAll(jobKeys));
-        var stageKeys = definitions.values().stream().flatMap(definition -> definition.stages().stream())
+        List<String> poolKeys = jobs.stream().flatMap(job -> poolReferences(job).stream()).distinct().toList();
+        LinkedHashMap<String, WarframeBountyDefinitionDetailsDTO> definitions =
+            new LinkedHashMap<>(bountyDefinitionService.findAll(jobKeys));
+        List<String> stageKeys = definitions.values().stream().flatMap(definition -> definition.stages().stream())
             .map(WarframeBountyDefinitionDetailsDTO.StageOptionDTO::jobReference)
             .filter(key -> !definitions.containsKey(key)).distinct().toList();
         if (!stageKeys.isEmpty())
             definitions.putAll(bountyDefinitionService.findAll(stageKeys));
-        var pools = rewardPoolService.findAll(poolKeys).stream()
+        Map<String, List<EntryVO>> pools = rewardPoolService.findAll(poolKeys).stream()
             .collect(Collectors.groupingBy(entry -> normalize(entry.poolKey())));
         Map<String, WarframeStateTranslationDetailsDTO> rules = new LinkedHashMap<>();
         translations.forEach(rule -> rules.putIfAbsent(normalize(rule.uniqueName()), rule));
-        var vaults = jobs.stream().anyMatch(job -> Boolean.TRUE.equals(job.get("isVault")))
-            ? communityCatalog.mappingTargets() : Map.<WarframeCommunityMappingScope, Map<String, List<String>>>of();
+        Map<WarframeCommunityMappingScope,
+            Map<String, List<String>>> vaults = jobs.stream().anyMatch(job -> Boolean.TRUE.equals(job.get("isVault")))
+                ? communityCatalog.mappingTargets()
+                : Map.<WarframeCommunityMappingScope, Map<String, List<String>>>of();
         return outputs.stream().map(output -> {
             if (!hasJobs(output))
                 return output;
             Map<String, Object> display = toStringKeys(output.data());
             display.put("items", rows(display.get("items")).stream().map(region -> {
-                var copy = toStringKeys(region);
+                Map<String, Object> copy = toStringKeys(region);
                 if (region.containsKey("jobs"))
                     copy.put("jobs", rows(region.get("jobs")).stream()
                         .map(job -> projectJob(job, definitions, rules, pools, vaults)).toList());
@@ -99,18 +102,18 @@ final class WarframeOpenWorldBountyProjection {
         Map<String, WarframeBountyDefinitionDetailsDTO> definitions,
         Map<String, WarframeStateTranslationDetailsDTO> rules, Map<String, List<EntryVO>> pools,
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> vaults) {
-        var job = toStringKeys(input);
+        Map<String, Object> job = toStringKeys(input);
         String jobKey = text(job.remove("jobType"));
-        var definition = jobKey == null ? null : definitions.get(jobKey);
+        WarframeBountyDefinitionDetailsDTO definition = jobKey == null ? null : definitions.get(jobKey);
         if (jobKey != null) {
             job.putIfAbsent("typeKey", jobKey);
             putDefinition(job, jobKey, definition, rules.get(normalize(jobKey)));
         }
-        var poolKeys = poolReferences(job);
-        var missingPools = poolKeys.stream().filter(key -> !pools.containsKey(normalize(key))).toList();
-        var directRewards = rows(job.get("rewards"));
+        List<String> poolKeys = poolReferences(job);
+        List<String> missingPools = poolKeys.stream().filter(key -> !pools.containsKey(normalize(key))).toList();
+        List<Map<String, Object>> directRewards = rows(job.get("rewards"));
         List<Map<String, Object>> groups = rewardGroups(poolKeys, pools);
-        var rewards = directRewards.isEmpty()
+        List<Map<String, Object>> rewards = directRewards.isEmpty()
             ? groups.stream().flatMap(group -> rows(group.get("rewards")).stream()).toList() : directRewards;
         job.put("rewards", rewards);
         if (!missingPools.isEmpty() && directRewards.isEmpty())
@@ -118,7 +121,7 @@ final class WarframeOpenWorldBountyProjection {
         Map<Integer, List<Map<String, Object>>> buckets = new LinkedHashMap<>();
         // 仅有一个确切的入库奖池时，分组序号才可用于分配阶段。
         if (poolKeys.size() == 1 && directRewards.isEmpty()) {
-            for (var group : groups)
+            for (Map<String, Object> group : groups)
                 buckets.put((Integer)group.get("group") - 1, rows(group.get("rewards")));
         }
         String poolKey = poolKeys.size() == 1 ? poolKeys.getFirst() : null;
@@ -129,13 +132,13 @@ final class WarframeOpenWorldBountyProjection {
         if (poolKeys.isEmpty() && directRewards.isEmpty())
             job.putIfAbsent("rewardNotice", "上游未提供本轮奖池");
         WarframeBountyRewardPhase.rotation(poolKey).ifPresent(rotation -> job.put("rewardRotation", rotation));
-        var standing = list(job.get("standingStages"));
+        List<?> standing = list(job.get("standingStages"));
         boolean phaseRewards = !Boolean.TRUE.equals(job.get("endless"))
             && WarframeBountyRewardPhase.supports(poolKey, standing.size(), buckets.keySet());
         if (!phaseRewards && !rewards.isEmpty())
             job.put("unassignedRewardGroups",
                 directRewards.isEmpty() ? groups : List.of(Map.of("group", 1, "rewards", directRewards)));
-        var staticStages = staticStages(definition, definitions, rules);
+        List<Map<String, Object>> staticStages = staticStages(definition, definitions, rules);
         // 动态阶段数与静态定义不一致时保留全部定义，包括末尾目标，避免用静态下标冒充当轮阶段。
         boolean aligned = !standing.isEmpty() && staticStages.size() == standing.size()
             && staticStages.getLast().get("stage").equals(standing.size());
@@ -162,7 +165,7 @@ final class WarframeOpenWorldBountyProjection {
     private static List<Map<String, Object>> rewardGroups(List<String> poolKeys, Map<String, List<EntryVO>> pools) {
         List<Map<String, Object>> result = new ArrayList<>();
         for (String key : poolKeys) {
-            var buckets =
+            TreeMap<Integer, List<Map<String, Object>>> buckets =
                 pools.getOrDefault(normalize(key), List.of()).stream().collect(Collectors.groupingBy(EntryVO::stage,
                     TreeMap::new, Collectors.mapping(WarframeOpenWorldBountyProjection::reward, Collectors.toList())));
             buckets.forEach(
@@ -202,12 +205,12 @@ final class WarframeOpenWorldBountyProjection {
         definition.stages().forEach(option -> candidates.computeIfAbsent(option.stage(), key -> new LinkedHashSet<>())
             .add(option.jobReference()));
         return candidates.entrySet().stream().<Map<String, Object>>map(entry -> {
-            var stage = new LinkedHashMap<String, Object>();
+            LinkedHashMap<String, Object> stage = new LinkedHashMap<String, Object>();
             stage.put("stage", entry.getKey() + 1);
             stage.put("missions", entry.getValue().stream().map(key -> {
                 Map<String, Object> mission = new LinkedHashMap<>();
-                var candidate = definitions.get(key);
-                var rule = rules.get(normalize(key));
+                WarframeBountyDefinitionDetailsDTO candidate = definitions.get(key);
+                WarframeStateTranslationDetailsDTO rule = rules.get(normalize(key));
                 mission.put("missionKey", key);
                 mission.put("mission", first(rule == null ? null : rule.displayName(),
                     candidate == null ? null : candidate.nameKey(), key));
@@ -220,9 +223,11 @@ final class WarframeOpenWorldBountyProjection {
     }
 
     private static void projectVault(Map<String, Object> job, String poolKey,
-        Map<Integer, List<Map<String, Object>>> buckets, Map<WarframeCommunityMappingScope, Map<String, List<String>>> vaults) {
+        Map<Integer, List<Map<String, Object>>> buckets,
+        Map<WarframeCommunityMappingScope, Map<String, List<String>>> vaults) {
         String location = text(job.get("locationTag"));
-        var names = WarframeCommunityMappingScope.BOUNTY_STAGE.targets(vaults).getOrDefault(WarframeNameNormalizer.phrase(location), List.of());
+        List<String> names = WarframeCommunityMappingScope.BOUNTY_STAGE.targets(vaults)
+            .getOrDefault(WarframeNameNormalizer.phrase(location), List.of());
         if (names.size() == 1) {
             String name = names.getFirst();
             job.put("type", name);
@@ -232,16 +237,18 @@ final class WarframeOpenWorldBountyProjection {
             job.put("locationTagKey", location);
             job.put("locationTagResolutionStatus", WarframeWorldStateResolutionStatus.DIRECT.code());
         }
-        var completion = WarframeCommunityMappingScope.ISOLATION_VAULT_REWARD.target(vaults, poolKey)
-            .filter(NumberUtil::isInteger).map(Integer::valueOf).map(buckets::get).orElse(List.of());
+        List<Map<String, Object>> completion =
+            WarframeCommunityMappingScope.ISOLATION_VAULT_REWARD.target(vaults, poolKey).filter(NumberUtil::isInteger)
+                .map(Integer::valueOf).map(buckets::get).orElse(List.of());
         // 命令与可视化共用已核实的完成奖池；xpAmounts 和协议原数组保留在原始快照。
         job.put("rewards", completion);
         job.remove("standingStages");
         if (completion.isEmpty())
             job.putIfAbsent("rewardNotice", "本轮隔离库完成奖励尚未核实");
         List<Map<String, Object>> stages = new ArrayList<>();
-        for (var phase : WarframeIsolationVaultPhase.values()) {
-            var labels = WarframeCommunityMappingScope.ISOLATION_VAULT_PHASE.targets(vaults).getOrDefault(WarframeNameNormalizer.phrase(phase.name()), List.of());
+        for (WarframeIsolationVaultPhase phase : WarframeIsolationVaultPhase.values()) {
+            List<String> labels = WarframeCommunityMappingScope.ISOLATION_VAULT_PHASE.targets(vaults)
+                .getOrDefault(WarframeNameNormalizer.phrase(phase.name()), List.of());
             if (labels.size() != 1)
                 continue;
             Map<String, Object> stage = new LinkedHashMap<>();

@@ -1,13 +1,16 @@
 package com.nnm.bot.warframe.runtime.config;
 
 import com.nnm.bot.common.http.NnmRestClientFactory;
-import com.nnm.bot.warframe.runtime.client.arbitration.exchange.WarframeArbitrationHttpExchange;
-import com.nnm.bot.warframe.runtime.client.kuva.exchange.WarframeKuvaMissionHttpExchange;
+import com.nnm.bot.warframe.runtime.client.arbitration.WarframeArbitrationHttpExchange;
+import com.nnm.bot.warframe.runtime.client.kuva.WarframeKuvaMissionHttpExchange;
 import com.nnm.bot.warframe.runtime.client.market.exchange.WarframeMarketV1HttpExchange;
 import com.nnm.bot.warframe.runtime.client.market.exchange.WarframeMarketV2HttpExchange;
-import com.nnm.bot.warframe.runtime.client.steelincursion.exchange.WarframeSteelIncursionHttpExchange;
+import com.nnm.bot.warframe.runtime.client.riven.WarframeRivenDpsHttpExchange;
+import com.nnm.bot.warframe.runtime.config.riven.WarframeRivenDpsProperties;
+import com.nnm.bot.warframe.runtime.client.steelincursion.WarframeSteelIncursionHttpExchange;
 import com.nnm.bot.warframe.runtime.client.worldstate.exchange.WarframeBountyCycleHttpExchange;
 import com.nnm.bot.warframe.runtime.client.worldstate.exchange.WarframeInvasionHttpExchange;
+import com.nnm.bot.warframe.runtime.client.worldstate.exchange.WarframeSteamItemStoreHttpExchange;
 import com.nnm.bot.warframe.runtime.client.worldstate.exchange.WarframeWorldStateHttpExchange;
 import com.nnm.bot.warframe.runtime.config.arbitration.WarframeArbitrationSourceProperties;
 import com.nnm.bot.warframe.runtime.config.kuva.WarframeKuvaMissionProperties;
@@ -18,10 +21,34 @@ import com.nnm.bot.warframe.runtime.config.worldstate.WarframeInvasionProperties
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeOfficialApiProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import java.net.URI;
 import java.time.Clock;
 
 @Configuration(proxyBeanMethods = false)
 public class WarframeClientConfiguration {
+    /**
+     * @param factory 共享 HTTP 代理工厂
+     * @param properties 榜单来源及响应容量
+     * @return 有界 WFSim 协议代理
+     */
+    @Bean
+    public WarframeRivenDpsHttpExchange warframeRivenDpsHttpExchange(NnmRestClientFactory factory,
+        WarframeRivenDpsProperties properties) {
+        return factory.createClient(properties.getBaseUrl(), WarframeRivenDpsHttpExchange.class,
+            properties.getMaxResponseBytes());
+    }
+
+    /**
+     * 创建带 2 MiB 单页上限的 Steam 商店 HTTP 代理。
+     *
+     * @param clientFactory 应用声明式 HTTP 工厂
+     * @return 可读取 Steam 国区 TennoGen 目录的代理
+     */
+    @Bean
+    public WarframeSteamItemStoreHttpExchange warframeSteamItemStoreHttpExchange(NnmRestClientFactory clientFactory) {
+        return clientFactory.createClient(URI.create(WarframeSteamItemStoreHttpExchange.BASE_URL),
+            WarframeSteamItemStoreHttpExchange.class, 2 * 1024 * 1024L);
+    }
 
     /**
      * 注册统一使用 UTC 的业务时钟，供运行时刷新与过期判断使用。
@@ -82,7 +109,7 @@ public class WarframeClientConfiguration {
     @Bean
     public WarframeKuvaMissionHttpExchange warframeKuvaMissionHttpExchange(NnmRestClientFactory clientFactory,
         WarframeKuvaMissionProperties properties) {
-        return clientFactory.createClient(properties.getUrl(), WarframeKuvaMissionHttpExchange.class,
+        return clientFactory.createClient(properties.requestUrl(), WarframeKuvaMissionHttpExchange.class,
             properties.getMaxBytes());
     }
 
@@ -96,7 +123,7 @@ public class WarframeClientConfiguration {
     @Bean
     public WarframeArbitrationHttpExchange warframeArbitrationHttpExchange(NnmRestClientFactory clientFactory,
         WarframeArbitrationSourceProperties properties) {
-        return clientFactory.createClient(properties.getUrl(), WarframeArbitrationHttpExchange.class,
+        return clientFactory.createClient(properties.requestUrl(), WarframeArbitrationHttpExchange.class,
             properties.getMaxResponseBytes());
     }
 
@@ -110,7 +137,7 @@ public class WarframeClientConfiguration {
     @Bean
     public WarframeSteelIncursionHttpExchange warframeSteelIncursionHttpExchange(NnmRestClientFactory clientFactory,
         WarframeSteelIncursionProperties properties) {
-        return clientFactory.createClient(properties.getUrl(), WarframeSteelIncursionHttpExchange.class,
+        return clientFactory.createClient(properties.requestUrl(), WarframeSteelIncursionHttpExchange.class,
             properties.getMaxResponseBytes());
     }
 

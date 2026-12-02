@@ -13,6 +13,8 @@ import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.Locale;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import java.util.List;
 
 @Service
 public class WarframeTranslationServiceImpl implements WarframeTranslationService {
@@ -28,13 +30,14 @@ public class WarframeTranslationServiceImpl implements WarframeTranslationServic
     @Override
     public WarframeTranslationCommandVO translations(String keyword) {
         String query = keyword == null ? "" : CharSequenceUtil.trim(keyword).toLowerCase(Locale.ROOT);
-        var selected = catalog.records(WarframeOfficialDataDomain.LANGUAGE_STRING).stream()
-            .filter(item -> CharSequenceUtil.isBlank(query)
-                || (item.bkey() + " " + first(((OfficialLanguageStringDTO)item.data()).getText()) + " "
-                    + first(((OfficialLanguageStringDTO)item.data()).getZhText())).toLowerCase(Locale.ROOT)
-                    .contains(query))
-            .limit(21).toList();
-        var entries = new ArrayList<TranslationVO>();
+        List<WarframeOfficialRecordReadDTO> selected =
+            catalog.records(WarframeOfficialDataDomain.LANGUAGE_STRING).stream()
+                .filter(item -> CharSequenceUtil.isBlank(query)
+                    || (item.bkey() + " " + first(((OfficialLanguageStringDTO)item.data()).getText()) + " "
+                        + first(((OfficialLanguageStringDTO)item.data()).getZhText())).toLowerCase(Locale.ROOT)
+                        .contains(query))
+                .limit(21).toList();
+        ArrayList<TranslationVO> entries = new ArrayList<TranslationVO>();
         selected.stream().limit(20).forEach(item -> {
             for (String locale : new String[] {"en", "zh"}) {
                 String text = first(locale.equals("en") ? ((OfficialLanguageStringDTO)item.data()).getText()

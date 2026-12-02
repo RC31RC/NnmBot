@@ -3,12 +3,13 @@ package com.nnm.bot.admin.controller;
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import cn.dev33.satoken.annotation.SaCheckRole;
 import cn.dev33.satoken.stp.StpUtil;
+import cn.hutool.core.util.ObjUtil;
 import com.nnm.bot.admin.pojo.dto.system.notification.AdminNoticePublishDTO;
 import com.nnm.bot.admin.pojo.query.system.notification.AdminNoticeQuery;
-import com.nnm.bot.common.response.PageResult;
 import com.nnm.bot.admin.pojo.vo.system.notification.AdminNoticeVO;
 import com.nnm.bot.admin.service.system.notification.AdminNoticeService;
 import com.nnm.bot.common.response.ApiResponse;
+import com.nnm.bot.common.response.PageResult;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -34,8 +35,8 @@ public class AdminNoticeController {
     @PostMapping("/history")
     @SaCheckPermission("system:notification:view")
     public ApiResponse<PageResult<AdminNoticeVO>> history(@RequestBody AdminNoticeQuery query) {
-        return ApiResponse.ok(notices.history(StpUtil.getLoginIdAsLong(), query.current() == null ? 1 : query.current(),
-            query.size() == null ? 20 : query.size()));
+        return ApiResponse.ok(notices.history(StpUtil.getLoginIdAsLong(), ObjUtil.defaultIfNull(query.current(), 1),
+            ObjUtil.defaultIfNull(query.size(), 20)));
     }
 
     @PostMapping("/publish")

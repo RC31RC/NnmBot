@@ -13,6 +13,7 @@ import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.rewards.WarframeRelicVO;
 import com.nnm.bot.warframe.persistent.official.service.rewards.WarframeRelicService;
 import com.nnm.bot.warframe.persistent.official.service.image.WarframeImageResolver;
+import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
 import jakarta.annotation.Resource;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -79,11 +80,7 @@ abstract class AbstractRelicPlugin extends BotPlugin<Void, WarframeRelicCommandD
             return INVALID_PAGE_ARGUMENT.matcher(value).find() ? null : new WarframeRelicCommandDTO(value, 1);
         }
         int page;
-        try {
-            page = Integer.parseInt(matcher.group(1));
-        } catch (NumberFormatException exception) {
-            page = Integer.MAX_VALUE;
-        }
+        page = WarframeCommandArguments.readPageNumber(matcher.group(1));
         String keyword = CharSequenceUtil.trim(value.substring(0, matcher.start()));
         return page < 1 || INVALID_PAGE_ARGUMENT.matcher(keyword).find() ? null
             : new WarframeRelicCommandDTO(keyword, page);

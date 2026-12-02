@@ -68,8 +68,9 @@ spring:
 sa-token:
   token-name: Authorization
   token-prefix: Bearer
+  # 令牌 TTL。管理端在有请求时提前通过 /api/admin/auth/refresh 延长此期限。
   timeout: 7200
-  # 访问期间自动续签；连续 30 天没有访问才失效。
+  # 独立的空闲会话冻结上限，不能延长令牌 TTL。
   active-timeout: 2592000
   is-concurrent: true
   is-share: false
@@ -96,70 +97,22 @@ management:
     health:
       show-details: when-authorized
 
-nnm:
-  storage:
-    # VaultS3 只通过 S3 兼容接口访问；数据库和业务响应不保存该地址。
-    endpoint: ${NNM_VAULTS3_ENDPOINT:http://123.206.232.72:9000}
-    access-key: ${NNM_VAULTS3_ACCESS_KEY:nnmbot}
-    secret-key: ${NNM_VAULTS3_SECRET_KEY:nnmbot}
-    bucket: ${NNM_VAULTS3_BUCKET:nnmbot}
-    region: ${NNM_VAULTS3_REGION:nnmbot-1}
-    connect-timeout: ${NNM_VAULTS3_CONNECT_TIMEOUT:5s}
-    read-timeout: ${NNM_VAULTS3_READ_TIMEOUT:60s}
-    write-timeout: ${NNM_VAULTS3_WRITE_TIMEOUT:60s}
-    call-timeout: ${NNM_VAULTS3_CALL_TIMEOUT:2m}
-    max-concurrent-requests: ${NNM_VAULTS3_MAX_CONCURRENT_REQUESTS:2}
-  bot:
-    notifications:
-      response-timeout: 60s
-      retention: 15m
-      poll-interval: 300ms
-      resource-retention: 24h
-      max-schedule-delay: 30d
-      jobs:
-        # 数据库保存待发内容；扫描只认领到期任务，不自动重放发送结果未知的任务。
-        dispatch-grace: 10m
-        stale-timeout: 10m
-        history-retention: 7d
-        max-pending-per-user: 20
-    credentials:
-      # 本地凭据加密；机器人实例连接和运行策略由数据库维护。
-      encryption-key: ${NNM_BOT_CREDENTIAL_KEY:local-dev-key-change-before-production}
-  reply:
-    qq:
-      # 被动回复额度属于平台协议边界；可在本地压低，但不能配置超过 QQ 官方上限。
-      c2c-reply-limit: 4
-      group-reply-limit: 5
-      safety-margin: 5s
-      ledger-retention: 24h
-      # 只添加已经确认获准使用消息级原生键盘的账号；空映射使用命令文字。
-      keyboard-accounts: {}
-      # 仅为真实账号已确认获准主动发送的群配置；空映射默认关闭。
-      proactive-groups: {}
-  executor:
-    # 本地默认预算；部署时按实例数、数据库总连接额度、CPU 和内存分别覆盖。
-    # 命令共享应用虚拟线程额度；只有独立派发器可以等待其容量。
-    application-concurrency: ${NNM_APPLICATION_CONCURRENCY:64}
-    task:
-      core-size: 2
-      max-size: 2
-      # 重计算最多等待 4 项，满载明确拒绝，绝不在提交线程补跑。
-      queue-capacity: 4
-    command-ingress:
-      # 等待总数含派发暂存；数量和编码载荷预算同时生效，不是 JVM 堆上限。
-      queue-capacity: 32
-      max-message-bytes: 32768
-      max-pending-bytes: 2097152
-      max-queue-wait: 10s
-    computation:
-      ocr-in-flight: 1
-      max-queue-wait: 5s
-      # 等待超时不会提前释放仍在运行的原生计算额度。
-      result-timeout: 30s
-    gateway-events:
-      # QQ 观察/成员同步独立单工，满载拒绝并告警，不阻塞命令与心跳。
-      concurrency: 1
-      queue-capacity: 16
+# S3 兼容对象存储，由 NnmBot 装配 MinIO SDK 客户端。
+storage:
+  # bucket 由存储服务预先创建。
+  # 服务端连接地址。若消息接收方无法访问，可单独配置签名用的 public-endpoint。
+  endpoint: ${NNM_VAULTS3_ENDPOINT:http://123.206.232.72:9000}
+  access-key: ${NNM_VAULTS3_ACCESS_KEY:nnmbot}
+  secret-key: ${NNM_VAULTS3_SECRET_KEY:nnmbot}
+  bucket: ${NNM_VAULTS3_BUCKET:nnmbot}
+  region: ${NNM_VAULTS3_REGION:nnmbot-1}
+  # 建连、单次读写和完整 HTTP 请求超时。
+  connect-timeout: ${NNM_VAULTS3_CONNECT_TIMEOUT:5s}
+  read-timeout: ${NNM_VAULTS3_READ_TIMEOUT:60s}
+  write-timeout: ${NNM_VAULTS3_WRITE_TIMEOUT:60s}
+  call-timeout: ${NNM_VAULTS3_CALL_TIMEOUT:2m}
+  # 单个 JVM 并发访问对象存储的上限。
+  max-concurrent-requests: ${NNM_VAULTS3_MAX_CONCURRENT_REQUESTS:2}
 
 # Redis is required even for one instance. Runtime/cache use native Redisson YAML below.
 rdt:
@@ -197,11 +150,12 @@ rdt:
   #   enabled: true
   #   schema: nnmbot
   #   inbox-enabled: false
+  # 同一环境的所有节点必须一致；不同环境使用不同命名空间。
   namespace: nnmbot:${APP_ENV:dev}
-  # 同时运行的应用节点必须唯一；同一节点重启后保持稳定。
-  instance-id: ${INSTANCE_ID:nnmbot-1}
   instance:
-    # 节点身份续期独立于机器人 owner lease；lease 采用 RDT 默认 30s。
+    # 节点身份、租约和续期统一放在 instance 下。身份必须在集群内唯一并稳定。
+    id: ${INSTANCE_ID:nnmbot-1}
+    # 节点身份续期独立于机器人 owner lease。
     renew-interval: 10s
   schedule:
     # 当前 JVM 调度模板的执行预算；不同于命令并发及数据库连接池大小。
@@ -213,34 +167,18 @@ rdt:
     # RDT 调度结果保留一天；不用于 Warframe 本地动态快照。
     result-ttl: 1d
   queue:
-    # 当前 JVM 单模板共享预算；相邻源码与实际 SNAPSHOT JAR 的默认值为 16。
-    # 本地消费并发默认收紧到 8；部署时与应用并发和单实例数据库池共同评估。
+    # 同一 JVM 的 RDT 消费模板共享这组默认预算；多实例不会合并成一个线程池。
+    # max-concurrent-handlers 是本 JVM 消费处理器的并发上限。
     max-concurrent-handlers: 8
+    # 每个模板本地暂存的消息条数；不写入 Redis。
     local-buffer-capacity: 16
+    # 单次 Redis 批量读取的最大消息数。
     read-batch-size: 4
-    # 同时占用的阻塞命令连接上限，给租约、锁、调度和业务缓存留出连接。
+    # 本 JVM 同时占用的阻塞读取连接上限，给租约、锁、调度和业务缓存留出连接。
     max-blocking-reads: 3
-    # 每个队列可以积压的消息条数
+    # Redis 队列的集群共享积压上限。
     max-backlog-messages: 2048
-    # 每个队列可以积压的容量
+    # Redis 队列的集群共享积压字节上限。
     max-backlog-bytes: 16777216
-    # 本地可以缓存的消息总容量
+    # 本 JVM 本地暂存消息的总字节上限。
     local-buffer-bytes: 8388608
-
-# Shiro 只提供 OneBot 协议解析；内置 WS 客户端和服务端均不参与连接管理。
-shiro:
-  # SDK 自己创建执行器；全局虚拟线程开启时使用虚拟线程工厂，但仍受池和队列容量约束。
-  task-pool:
-    enable-task-pool: true
-    core-pool-size: 2
-    max-pool-size: 4
-    queue-capacity: 100
-    keep-alive-time: 60
-  ws:
-    # 文件合并及 QQ 群文件上传可能明显超过 SDK 默认的 10 秒。
-    timeout: 300
-    server:
-      enable: false
-
-# HTTP / OCR / 绘图使用 HttpClientProperties、OcrProperties、RenderProperties 的代码默认值。
-# 机器需要额外中文字体时可在这里覆盖 render.fonts.paths。

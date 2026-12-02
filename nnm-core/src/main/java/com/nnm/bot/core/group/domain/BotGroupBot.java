@@ -1,5 +1,8 @@
 package com.nnm.bot.core.group.domain;
 
+import com.nnm.bot.core.channel.constant.BotPlatform;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -9,7 +12,7 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.Setter;
 
-/** 逻辑群组与平台侧机器人作用域的关联。 */
+/** 授予一个机器人实例在已登记真实群聊中提供服务的绑定。 */
 @Getter
 @Setter
 @Entity
@@ -21,29 +24,18 @@ public class BotGroupBot {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    /** 逻辑群组主键。 */
-    @Column(name = "group_id", nullable = false)
-    private Long groupId;
+    /** 群聊标识从所属逻辑群组统一取得。 */
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "group_id", nullable = false)
+    private BotGroup group;
 
     /** 绑定的机器人实例主键。 */
     @Column(name = "bot_instance_id", nullable = false)
     private Long botInstanceId;
 
-    /** 机器人所属平台。 */
+    /** 机器人所属平台，用于限制同群的 QQ 官方授权数。 */
     @Column(nullable = false, length = 32)
     private String platform;
-
-    /** 平台作用域类型。 */
-    @Column(name = "scope_type", nullable = false, length = 20)
-    private String scopeType = "GROUP";
-
-    /** 平台侧群组或频道标识。 */
-    @Column(name = "scope_key", nullable = false, length = 160)
-    private String scopeKey;
-
-    /** 平台侧作用域名称快照。 */
-    @Column(name = "display_name", length = 160)
-    private String displayName;
 
     /** 是否启用该机器人在群组中的绑定。 */
     @Column(nullable = false)
@@ -52,4 +44,13 @@ public class BotGroupBot {
     /** 数值越小越优先；能力不足或离线的实例不参与回复选择。 */
     @Column(name = "reply_priority", nullable = false)
     private int replyPriority = 100;
+
+    public Long getGroupId() {
+        return group.getId();
+    }
+
+    /** @return 群组登记给本实例平台的真实群标识。 */
+    public String getScopeKey() {
+        return group.conversationKey(BotPlatform.valueOf(platform), botInstanceId);
+    }
 }

@@ -38,6 +38,12 @@
             <artifactId>sa-token-spring-boot4-starter</artifactId>
         </dependency>
 
+        <!-- Steam Item Store 的 JSON 使用结构化商品卡片承载价格。 -->
+        <dependency>
+            <groupId>org.jsoup</groupId>
+            <artifactId>jsoup</artifactId>
+        </dependency>
+
         <!-- QueryDSL Jakarta 查询和 Q 类型生成，仅对本模块生效。 -->
         <dependency>
             <groupId>io.github.openfeign.querydsl</groupId>

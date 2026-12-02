@@ -13,6 +13,7 @@ import io.github.rdt.queue.RdtMessageSendManager;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import com.nnm.bot.warframe.persistent.official.pojo.entity.snapshot.WarframeOfficialFile;
 
 /** 业务写入与版本递增同事务，提交后只通知对应数据集，不同步重读业务数据。 */
 @Component
@@ -33,12 +34,13 @@ public class WarframeOfficialDataChangePublisher {
      * @param domain 实际发生业务内容变化的 JSON 领域。
      */
     public void publishAfterCommit(WarframeOfficialDataDomain domain) {
-        var file = files.findFirstByProductPath(domain.productPath()).orElseThrow(
+        WarframeOfficialFile file = files.findFirstByProductPath(domain.productPath()).orElseThrow(
             () -> new SystemException(WarframeCacheErrorCode.DATASET_VERSION_MISSING, "数据集版本锁行未初始化，请执行本轮 SQL"));
         file.setDataRevision(Math.incrementExact(file.getDataRevision()));
         files.save(file);
         afterCommitExecutor.executeOnce(WarframeDatasetCacheNames.official(domain), () -> {
-            var change = new DatasetRevisionDTO(WarframeDatasetCacheNames.official(domain), file.getDataRevision());
+            DatasetRevisionDTO change =
+                new DatasetRevisionDTO(WarframeDatasetCacheNames.official(domain), file.getDataRevision());
             cache.observe(change.dataset(), change.revision());
             try {
                 messages.send(new WarframeOfficialDatasetInvalidationMessage(change));

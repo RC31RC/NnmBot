@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.springframework.stereotype.Component;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.WarframeWorldStateCodebookEntryDTO;
 
 /** 将 browse.wf 每日钢铁侵袭行解析为星图任务并连接已入库官方代码簿。 */
 @Component
@@ -74,7 +75,7 @@ public class WarframeSteelIncursionParser {
 
     /** @param activation 当日开始时间。 @param nodeReference 官方节点引用。 @return 解析后的节点任务。 */
     private SteelIncursionEntryDTO resolve(Instant activation, String nodeReference) {
-        var node = codebook.findNode(nodeReference).orElse(null);
+        WarframeWorldStateCodebookEntryDTO node = codebook.findNode(nodeReference).orElse(null);
         String nodeName = node == null ? nodeReference : node.displayName();
         String missionType = node == null ? ""
             : codebook.findMissionType(node.relatedReference()).map(entry -> entry.displayName()).orElse("");

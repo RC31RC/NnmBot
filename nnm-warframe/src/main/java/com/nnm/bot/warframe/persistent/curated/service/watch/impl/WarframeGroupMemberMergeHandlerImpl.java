@@ -1,6 +1,5 @@
 package com.nnm.bot.warframe.persistent.curated.service.watch.impl;
 
-import com.nnm.bot.warframe.persistent.curated.cache.watch.WarframeSubscriptionEventMemory;
 import com.nnm.bot.core.group.port.BotGroupMemberMergeHandler;
 import com.nnm.bot.warframe.persistent.curated.pojo.entity.watch.WarframeGroupWatchRule;
 import com.nnm.bot.warframe.persistent.curated.repository.watch.WarframeGroupWatchRuleRepository;
@@ -14,8 +13,6 @@ public class WarframeGroupMemberMergeHandlerImpl implements BotGroupMemberMergeH
 
     @Resource
     private WarframeGroupWatchRuleRepository repository;
-    @Resource
-    private WarframeSubscriptionEventMemory eventMemory;
 
     /**
      * 合并相同业务引用的解析结果，保留明确的身份和来源。
@@ -37,8 +34,6 @@ public class WarframeGroupMemberMergeHandlerImpl implements BotGroupMemberMergeH
             }
             target.setEnabled(target.isEnabled() || source.isEnabled());
             target.setNotifyEnabled(target.isNotifyEnabled() || source.isNotifyEnabled());
-            target
-                .setMatchedEventsJson(eventMemory.merge(target.getMatchedEventsJson(), source.getMatchedEventsJson()));
             if (target.getCreatedAt() == null || isAfter(target.getCreatedAt(), source.getCreatedAt())) {
                 target.setCreatedAt(source.getCreatedAt());
             }

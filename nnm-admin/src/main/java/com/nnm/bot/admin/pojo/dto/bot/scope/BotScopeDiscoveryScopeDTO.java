@@ -17,5 +17,7 @@ public record BotScopeDiscoveryScopeDTO(
     /** 已创建的系统作用域主键。 */
     Long scopeId,
     /** 发现到的成员列表。 */
-    List<BotScopeDiscoveryMemberDTO> members) {
+    List<BotScopeDiscoveryMemberDTO> members,
+    /** 渠道是否确认成员列表完整。 */
+    boolean membersComplete) {
 }

@@ -2,6 +2,8 @@ package com.nnm.bot.common.storage;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -39,6 +41,17 @@ public interface ObjectStorage {
 
     /** 仅获取对象指定字节区间，供大预览的索引分页使用。 */
     InputStream openRange(String objectId, long offset, long length) throws IOException;
+
+    /**
+     * 为对象签发限时下载链接。
+     *
+     * @param objectId 相对对象键
+     * @param validity 链接有效期，精确到秒
+     * @param fileName 下载时显示的文件名
+     * @return 可由接收方访问的签名地址
+     * @throws ObjectStorageException 签名失败
+     */
+    URI signDownload(String objectId, Duration validity, String fileName);
 
     /**
      * 复制对象；目标对象按存储服务语义覆盖。

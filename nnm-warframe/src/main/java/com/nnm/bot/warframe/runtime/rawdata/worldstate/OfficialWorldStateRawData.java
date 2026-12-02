@@ -14,6 +14,8 @@ import lombok.Getter;
 import lombok.Setter;
 import java.time.Instant;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * 官方世界状态的类型化快照，提供当前轮次、有效时间、任务代码和上游已给出的奖励。 业务投影按字段身份查询官方模型和限域社区资料补齐名称、静态定义及图标。
@@ -196,7 +198,7 @@ public class OfficialWorldStateRawData {
     /** Prime Vault 商人。 */
     @JsonProperty("PrimeVaultTraders")
     @JsonAlias({"primeVaultTraders"})
-    private List<VoidTraderRawData> primeVaultTraders;
+    private List<VaultTraderRawData> primeVaultTraders;
 
     /** 深渊之塔挑战。 */
     @JsonProperty("Descents")
@@ -527,6 +529,47 @@ public class OfficialWorldStateRawData {
         private Integer credits;
     }
 
+    /** 与虚空商人共用价格字段名，币种由 Prime 宝库商人协议定义。 */
+    @Getter
+    @Setter
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class VaultTraderRawData extends TimedRawData {
+        /** 商人所在节点。 */
+        @JsonProperty("Node")
+        @JsonAlias({"location", "node"})
+        private String location;
+
+        /** 官方库存清单。 */
+        @JsonProperty("Manifest")
+        @JsonAlias("manifest")
+        private List<VaultProductRawData> manifest;
+
+        /** 归一化来源提供的库存列表。 */
+        @JsonProperty("inventory")
+        private List<VaultProductRawData> inventory;
+    }
+
+    /** Prime 宝库的商品路径及两种阿耶货币价格。 */
+    @Getter
+    @Setter
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class VaultProductRawData {
+        /** 商品的官方物品路径。 */
+        @JsonProperty("ItemType")
+        @JsonAlias({"item", "itemType", "uniqueName"})
+        private String item;
+
+        /** 阿耶精华数量。 */
+        @JsonProperty("RegularPrice")
+        @JsonAlias({"regularPrice", "ayaPrice"})
+        private Integer ayaPrice;
+
+        /** 御品阿耶精华数量。 */
+        @JsonProperty("PrimePrice")
+        @JsonAlias({"primePrice", "regalAyaPrice"})
+        private Integer regalAyaPrice;
+    }
+
     /** 单个周期状态。 */
     @Getter
     @Setter
@@ -642,15 +685,20 @@ public class OfficialWorldStateRawData {
         @JsonAlias({"sold", "amountSold"})
         private Integer sold;
 
-        /** 信用点价格。 */
+        /** 原始白金价格。 */
         @JsonProperty("OriginalPrice")
-        @JsonAlias({"credits", "regularPrice", "originalPrice"})
-        private Integer credits;
+        @JsonAlias("originalPrice")
+        private Integer originalPrice;
 
-        /** 白金价格。 */
+        /** 优惠后的白金价格。 */
         @JsonProperty("SalePrice")
-        @JsonAlias({"platinum", "primePrice", "salePrice"})
-        private Integer platinum;
+        @JsonAlias("salePrice")
+        private Integer salePrice;
+
+        /** 官方折扣百分数。 */
+        @JsonProperty("Discount")
+        @JsonAlias("discount")
+        private Double discount;
     }
 
     /** 官方限时活动目标。 */
@@ -919,7 +967,7 @@ public class OfficialWorldStateRawData {
         @JsonAlias("Title")
         private String title;
 
-        /** 折扣比例。 */
+        /** 折扣百分数，50 代表减价 50%。 */
         @JsonProperty("Discount")
         @JsonAlias({"discount"})
         private Double discount;
@@ -927,12 +975,12 @@ public class OfficialWorldStateRawData {
         /** 信用点价格。 */
         @JsonProperty("RegularOverride")
         @JsonAlias({"credits", "regularPrice", "RegularPrice"})
-        private Integer credits;
+        private Integer regularOverride;
 
-        /** 白金价格。 */
+        /** 游戏商城白金覆盖价，按支持白金购买的平台生效。协议不提供法币结算金额。 */
         @JsonProperty("PremiumOverride")
         @JsonAlias({"platinum", "salePrice", "PrimePrice"})
-        private Integer platinum;
+        private Integer premiumOverride;
 
         /** 商品是否在商城展示。 */
         @JsonProperty("ShowInMarket")
@@ -1346,7 +1394,7 @@ public class OfficialWorldStateRawData {
         private Integer sentientFleetNode;
         @JsonProperty("pgr")
         private PagerRawData pager;
-        private final java.util.Map<String, Long> qtcc = new java.util.LinkedHashMap<>();
+        private final Map<String, Long> qtcc = new LinkedHashMap<>();
 
         /** 仅采集带物品键的活动计数，其它 Tmp 实验字段仍保留在原始快照中。 */
         @JsonAnySetter

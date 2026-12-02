@@ -3,7 +3,6 @@ package com.nnm.bot.core.group.port;
 import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.group.domain.BotGroupMember;
 import com.nnm.bot.core.group.repository.BotGroupMemberRepository;
-import java.time.LocalDateTime;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
 
@@ -29,15 +28,11 @@ public class OneBotMemberIdentityAdapter implements BotGroupMemberIdentityAdapte
     @Override
     public void assign(BotGroupMember member, String platformUserId) {
         member.setQqId(platformUserId);
-        member.setQqIdVerified(true);
-        if (member.getQqBoundAt() == null)
-            member.setQqBoundAt(LocalDateTime.now());
     }
 
     @Override
     public void clear(BotGroupMember member) {
         member.setQqId(null);
-        member.setQqIdVerified(false);
         member.setQqBoundAt(null);
     }
 }

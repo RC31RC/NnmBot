@@ -117,7 +117,7 @@ public class WarframeDatasetCache {
             while (true) {
                 long revision = state.revision.get();
                 Map<K, T> result = new LinkedHashMap<>();
-                var missing = new LinkedHashSet<K>();
+                LinkedHashSet<K> missing = new LinkedHashSet<K>();
                 Instant now = Instant.now();
                 for (K key : new LinkedHashSet<>(keys)) {
                     CachedRecord entry = cache.get(new RecordKey(revision, key), CachedRecord.class);

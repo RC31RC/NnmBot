@@ -1,6 +1,5 @@
 package com.nnm.bot.core.plugin.response;
 
-import com.nnm.bot.core.messaging.model.BotMessageReceipt;
 import com.nnm.bot.core.plugin.response.DeliveryReport.Item;
 import com.nnm.bot.core.mq.message.notification.NotificationContent;
 import com.nnm.bot.core.mq.message.notification.NotificationResourceManifest;
@@ -10,12 +9,13 @@ import com.nnm.bot.core.channel.model.BotChannelKey;
 import com.nnm.bot.core.messaging.constant.BotMessageScope;
 import com.nnm.bot.core.channel.runtime.ClusterBotRuntime;
 import com.nnm.bot.core.messaging.exception.BotMessageNotSentException;
-import com.nnm.bot.core.messaging.exception.BotMessageRejectedException;
 import com.nnm.bot.core.messaging.model.BotProactiveTarget;
 import com.nnm.bot.core.messaging.model.PreparedBotMessage;
 import com.nnm.bot.core.messaging.sender.BotProactiveMessageSenderRouter;
 import com.nnm.bot.core.plugin.api.CommandAttachment;
 import com.nnm.bot.core.plugin.constant.CommandDeliveryConstants.DeliveryStatus;
+import com.nnm.bot.core.plugin.response.receipt.DeliveryReceiptContextDTO;
+import com.nnm.bot.core.plugin.response.receipt.DeliveryReceiptService;
 import jakarta.annotation.Resource;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -34,6 +34,12 @@ public class ProactiveReplyDispatcher {
     private ReplyPlanner planner;
     @Resource
     private BotProactiveMessageSenderRouter senders;
+    /** 为已编排的通知准备并发送平台消息。 */
+    @Resource
+    private ReplyDeliveryExecutor deliveryExecutor;
+    /** 与命令回复共用报告生成与未知回执处理。 */
+    @Resource
+    private DeliveryReceiptService deliveryReceipts;
     @Resource
     private NotificationResourceStorage resources;
     @Resource
@@ -99,15 +105,12 @@ public class ProactiveReplyDispatcher {
                 .orElseThrow(() -> new BotMessageNotSentException("目标能力已变化，通知无法完整发送"));
             for (ResponsePlan plan : plans) {
                 validate(target, expiresAt, manifest.submissionId());
-                prepared.add(senders.prepare(target, plan.parts()));
+                prepared.add(deliveryExecutor.prepare(target, plan));
             }
             for (int index = 0; index < prepared.size(); index++) {
                 validate(target, expiresAt, manifest.submissionId());
                 attempted = index;
-                BotMessageReceipt receipt = prepared.get(index).send();
-                ResponsePlan plan = plans.get(index);
-                items.add(new DeliveryReport.Item(plan.logicalMessage(), plan.part(), target.botAccountId(),
-                    receipt.platformMessageId(), DeliveryStatus.ACCEPTED, null));
+                items.add(deliveryExecutor.send(prepared.get(index), plans.get(index), target.botAccountId()));
                 attempted = -1;
             }
         } catch (RuntimeException exception) {
@@ -119,9 +122,7 @@ public class ProactiveReplyDispatcher {
                 }
             } else {
                 for (int index = items.size(); index < plans.size(); index++) {
-                    DeliveryStatus status = index != attempted || exception instanceof BotMessageNotSentException
-                        ? DeliveryStatus.NOT_SENT : exception instanceof BotMessageRejectedException
-                            ? DeliveryStatus.REJECTED : DeliveryStatus.UNKNOWN;
+                    DeliveryStatus status = deliveryReceipts.failureStatus(index == attempted, exception);
                     ResponsePlan plan = plans.get(index);
                     items.add(new DeliveryReport.Item(plan.logicalMessage(), plan.part(), target.botAccountId(), null,
                         status, exception.getMessage()));
@@ -131,7 +132,9 @@ public class ProactiveReplyDispatcher {
             prepared.forEach(message -> cleanup(message, cleanupFailures));
             attachments.values().forEach(attachment -> cleanup(attachment, cleanupFailures));
         }
-        DeliveryReport report = DeliveryReport.from(items, plans, cleanupFailures);
+        DeliveryReceiptContextDTO receiptContext = new DeliveryReceiptContextDTO(target.platform(),
+            target.conversationId(), manifest.submissionId().toString(), null);
+        DeliveryReport report = deliveryReceipts.finish(receiptContext, items, plans, cleanupFailures, failure);
         if (failure != null)
             throw new ReplyDeliveryException(report, failure);
         return report;

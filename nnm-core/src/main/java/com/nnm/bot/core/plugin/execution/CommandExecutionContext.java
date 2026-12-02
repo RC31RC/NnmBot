@@ -3,7 +3,7 @@ package com.nnm.bot.core.plugin.execution;
 import com.nnm.bot.core.channel.topology.BotTopologySnapshot.Binding;
 import com.nnm.bot.core.channel.topology.BotTopologySnapshot.Group;
 import com.nnm.bot.core.group.domain.BotGroupMember;
-import com.nnm.bot.core.group.context.BotGroupCommandContext;
+import com.nnm.bot.core.group.service.BotGroupCommandContext;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -17,13 +17,12 @@ public record CommandExecutionContext(Group groupView, Binding bindingView, List
         return groupView == null ? null : new BotGroupCommandContext(groupView.entity(), bindingView.entity());
     }
 
-    public record Member(Long id, long groupId, String qqId, String memberOpenid, String kookId, boolean qqIdVerified,
-        LocalDateTime qqBoundAt, String displayName, String role, boolean enabled) {
+    /** 入站执行需要的启用与身份配对信息，用于同一条消息的渠道关联。 */
+    public record Member(Long id, long groupId, String qqId, String memberOpenid, LocalDateTime qqBoundAt,
+        boolean enabled) {
         public static Member of(BotGroupMember value) {
-            return value == null ? null
-                : new Member(value.getId(), value.getGroupId(), value.getQqId(), value.getMemberOpenid(),
-                    value.getKookId(), value.isQqIdVerified(), value.getQqBoundAt(), value.getDisplayName(),
-                    value.getMemberRole(), value.isEnabled());
+            return value == null ? null : new Member(value.getId(), value.getGroupId(), value.getQqId(),
+                value.getMemberOpenid(), value.getQqBoundAt(), value.isEnabled());
         }
 
         public BotGroupMember entity() {
@@ -32,11 +31,7 @@ public record CommandExecutionContext(Group groupView, Binding bindingView, List
             value.setGroupId(groupId);
             value.setQqId(qqId);
             value.setMemberOpenid(memberOpenid);
-            value.setKookId(kookId);
-            value.setQqIdVerified(qqIdVerified);
             value.setQqBoundAt(qqBoundAt);
-            value.setDisplayName(displayName);
-            value.setMemberRole(role);
             value.setEnabled(enabled);
             return value;
         }

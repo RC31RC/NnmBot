@@ -51,13 +51,14 @@ public class WarframeWorldStateCodebookServiceImpl implements WarframeWorldState
             return Map.of();
         if (type == WarframeReferenceType.LANGUAGE_STRING)
             return findLanguages(references);
-        var entries = officialIndex.codebook(type);
+        Map<String, WarframeWorldStateCodebookEntryDTO> entries = officialIndex.codebook(type);
         Map<String, WarframeWorldStateCodebookEntryDTO> result = new LinkedHashMap<>();
         Map<String, String> languageKeys = new LinkedHashMap<>();
         for (String reference : references) {
             if (CharSequenceUtil.isBlank(reference))
                 continue;
-            var entry = entries.get(CharSequenceUtil.trim(reference).toLowerCase(Locale.ROOT));
+            WarframeWorldStateCodebookEntryDTO entry =
+                entries.get(CharSequenceUtil.trim(reference).toLowerCase(Locale.ROOT));
             if (entry != null) {
                 result.put(reference, entry);
                 if (!WarframeNameNormalizer.hasChinese(entry.displayName())
@@ -68,12 +69,13 @@ public class WarframeWorldStateCodebookServiceImpl implements WarframeWorldState
             }
         }
         // 仅在查询边界关联语言数据；语言表失效后不必重建其他表的代码簿。
-        var languages = findLanguages(languageKeys.values().stream().distinct().toList());
+        Map<String, WarframeWorldStateCodebookEntryDTO> languages =
+            findLanguages(languageKeys.values().stream().distinct().toList());
         languageKeys.forEach((reference, key) -> {
-            var language = languages.get(key);
+            WarframeWorldStateCodebookEntryDTO language = languages.get(key);
             if (language == null || !WarframeNameNormalizer.isReadableDisplayName(language.displayName()))
                 return;
-            var entry = result.get(reference);
+            WarframeWorldStateCodebookEntryDTO entry = result.get(reference);
             // 已有可读英文名称时只用中文译名覆盖；无名称时官方英文也是有效展示结果。
             if (entry != null && entry.resolved() && WarframeNameNormalizer.isReadableDisplayName(entry.displayName())
                 && !WarframeNameNormalizer.hasChinese(language.displayName()))
@@ -96,7 +98,7 @@ public class WarframeWorldStateCodebookServiceImpl implements WarframeWorldState
     public Map<String, WarframeWorldStateCodebookEntryDTO> findLanguages(Collection<String> references) {
         if (references.isEmpty())
             return Map.of();
-        var values = officialIndex.language(references);
+        Map<String, String> values = officialIndex.language(references);
         Map<String, WarframeWorldStateCodebookEntryDTO> result = new LinkedHashMap<>();
         for (String key : references) {
             if (CharSequenceUtil.isBlank(key))

@@ -17,6 +17,7 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.items.OfficialBoosterDT
 import com.nnm.bot.warframe.persistent.official.pojo.dto.items.OfficialCreditBundleDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.items.OfficialBundleDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.items.OfficialRewardPackDTO;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
 
 /** 将具体官方字段转换为OfficialMaterialMapper展示结构，不读取字符串 JSON 路径。 */
 @Component

@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.springframework.stereotype.Service;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameIndexDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.WarframeWorldStateCodebookEntryDTO;
 
 /** 名称直接查询官方业务表中的有效官方／自维护记录，不依赖社区翻译兜底。 */
 @Service
@@ -38,18 +40,19 @@ public class WarframeItemNameServiceImpl implements WarframeItemNameService {
         if (keys.isEmpty())
             return Map.of();
         Map<String, Map<String, WarframeOfficialNameDTO>> matches = new LinkedHashMap<>();
-        for (var domain : WarframeOfficialDataDomain.values()) {
+        for (WarframeOfficialDataDomain domain : WarframeOfficialDataDomain.values()) {
             if (domain == WarframeOfficialDataDomain.REGION
                 || (!domain.itemIndex() && domain != WarframeOfficialDataDomain.ITEM_LOCALIZATION
                     && domain != WarframeOfficialDataDomain.ACTIVITY && domain != WarframeOfficialDataDomain.CHALLENGE))
                 continue;
-            var index = officialLookup.nameIndex(domain);
+            WarframeOfficialNameIndexDTO index = officialLookup.nameIndex(domain);
             for (String key : keys) {
                 for (String identity : index.matches(domain, key)) {
-                    var item = index.items().get(identity);
+                    WarframeOfficialNameDTO item = index.items().get(identity);
                     if (item == null)
                         continue;
-                    var found = matches.computeIfAbsent(key, ignored -> new LinkedHashMap<>());
+                    Map<String, WarframeOfficialNameDTO> found =
+                        matches.computeIfAbsent(key, ignored -> new LinkedHashMap<>());
                     String businessKey =
                         WarframeOfficialReferenceKeys.candidates(item.bkey()).getLast().toLowerCase(Locale.ROOT);
                     // 同身份的官方记录可能同时来自物品表和本地化表；优先中文，其次保留可展示名称。
@@ -62,14 +65,15 @@ public class WarframeItemNameServiceImpl implements WarframeItemNameService {
                 }
             }
         }
-        var languages = codebook.findLanguages(keys.stream().filter(key -> !matches.containsKey(key) || matches.get(key)
-            .values().stream().noneMatch(item -> WarframeNameNormalizer.hasChinese(item.localizedName()))).toList());
+        Map<String, WarframeWorldStateCodebookEntryDTO> languages =
+            codebook.findLanguages(keys.stream().filter(key -> !matches.containsKey(key) || matches.get(key).values()
+                .stream().noneMatch(item -> WarframeNameNormalizer.hasChinese(item.localizedName()))).toList());
         Map<String, WarframeReferenceResolutionDTO> result = new LinkedHashMap<>();
         for (String key : keys) {
-            var found = matches.getOrDefault(key, Map.of());
+            Map<String, WarframeOfficialNameDTO> found = matches.getOrDefault(key, Map.of());
             if (key.startsWith("/")) {
                 String canonical = WarframeOfficialReferenceKeys.candidates(key).getLast().toLowerCase(Locale.ROOT);
-                var exact = found.get(canonical);
+                WarframeOfficialNameDTO exact = found.get(canonical);
                 if (exact != null)
                     found = Map.of(canonical, exact);
             }
@@ -77,8 +81,8 @@ public class WarframeItemNameServiceImpl implements WarframeItemNameService {
                 result.put(key, new WarframeReferenceResolutionDTO(key, key, key, null,
                     WarframeReferenceResolutionStatus.AMBIGUOUS, List.copyOf(found.keySet())));
             } else if (found.size() == 1) {
-                var item = found.values().iterator().next();
-                var language = languages.get(key);
+                WarframeOfficialNameDTO item = found.values().iterator().next();
+                WarframeWorldStateCodebookEntryDTO language = languages.get(key);
                 String name = WarframeNameNormalizer.hasChinese(item.localizedName()) ? item.localizedName()
                     : language != null && WarframeNameNormalizer.hasChinese(language.displayName())
                         ? language.displayName() : displayName(item);
@@ -88,7 +92,7 @@ public class WarframeItemNameServiceImpl implements WarframeItemNameService {
                         ? WarframeReferenceResolutionStatus.RESOLVED : WarframeReferenceResolutionStatus.UNRESOLVED,
                     resolved ? List.of(item.bkey()) : List.of()));
             } else {
-                var language = languages.get(key);
+                WarframeWorldStateCodebookEntryDTO language = languages.get(key);
                 boolean resolved =
                     language != null && WarframeNameNormalizer.isReadableDisplayName(language.displayName());
                 result.put(key,

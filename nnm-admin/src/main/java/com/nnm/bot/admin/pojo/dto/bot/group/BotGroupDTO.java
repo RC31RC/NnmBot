@@ -10,12 +10,16 @@ import java.util.List;
 public record BotGroupDTO(
     /** 群组主键。 */
     Long id,
-    /** 群组编码。 */
-    String code,
     /** 群组名称。 */
     String name,
     /** 群组说明。 */
     String description,
+    /** 群聊命令图片选用的主题。 */
+    long templateThemeId,
+    /** 真实 QQ 群号，供 OneBot 识别。 */
+    String oneBotGroupId,
+    /** 同一真实群在指定 QQ 官方机器人下的群 OpenID。 */
+    String qqOfficialGroupOpenid,
     /** 是否启用。 */
     boolean enabled,
     /** 群组成员数量。 */
@@ -39,12 +43,6 @@ public record BotGroupDTO(
         String displayName,
         /** 平台编码。 */
         String platform,
-        /** 作用域类型。 */
-        String scopeType,
-        /** 平台侧作用域标识。 */
-        String scopeKey,
-        /** 平台侧作用域名称。 */
-        String scopeDisplayName,
         /** 是否启用绑定。 */
         boolean enabled,
         /** 回复优先级，数值越小越优先。 */

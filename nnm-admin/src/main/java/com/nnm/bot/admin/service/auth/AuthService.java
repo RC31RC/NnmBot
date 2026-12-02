@@ -17,9 +17,9 @@ public interface AuthService {
     LoginTokenDTO login(LoginDTO request);
 
     /**
-     * 使用刷新凭据续期会话。
+     * 使用仍有效的访问令牌重新设置会话有效期。
      *
-     * @param request 刷新令牌
+     * @param request 当前访问令牌
      * @return 更新后的令牌信息
      */
     LoginTokenDTO refresh(RefreshTokenDTO request);

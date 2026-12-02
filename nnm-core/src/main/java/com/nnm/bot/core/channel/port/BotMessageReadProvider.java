@@ -17,6 +17,13 @@ public interface BotMessageReadProvider {
     /** 按原接收账号读取一层引用的附件，不递归展开引用。 */
     List<BotIncomingAttachment> readReference(BotMessageContext context);
 
-    /** 将平台文件标识解析为可下载的图片引用，已有合法 URL 时直接返回。 */
-    BotIncomingAttachment resolveAttachment(BotMessageContext context, BotIncomingAttachment attachment);
+    /**
+     * 按本渠道的媒体协议读取图片。
+     *
+     * @param context 接收到附件的消息
+     * @param attachment 已选中的图片引用
+     * @param maxBytes 下载的字节数上限
+     * @return 图片内容
+     */
+    byte[] readImage(BotMessageContext context, BotIncomingAttachment attachment, long maxBytes);
 }

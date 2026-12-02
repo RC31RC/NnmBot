@@ -31,7 +31,6 @@ public class HelpPlugin extends BotPlugin<Void, Void> {
         this.commandRegistryProvider.getObject().commands().stream()
             .filter(command -> !CharSequenceUtil.equalsIgnoreCase(command.descriptor().code(), SystemCommandCodes.HELP))
             .filter(command -> command.configuration().enabled())
-            .filter(command -> command.configuration().showInHelp())
             .sorted(Comparator.comparingInt((RuntimeCommand command) -> command.descriptor().order())
                 .thenComparing(command -> command.descriptor().code().toLowerCase(Locale.ROOT)))
             .map(RuntimeCommand::descriptor).forEach(descriptor -> appendCommand(help, descriptor));

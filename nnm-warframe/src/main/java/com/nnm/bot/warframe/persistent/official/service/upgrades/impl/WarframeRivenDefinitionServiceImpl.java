@@ -14,6 +14,9 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
 import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.vo.upgrades.WarframeRivenDefinitionVO;
 
 @Service
 public class WarframeRivenDefinitionServiceImpl implements WarframeRivenDefinitionService {
@@ -34,7 +37,7 @@ public class WarframeRivenDefinitionServiceImpl implements WarframeRivenDefiniti
     public List<EntryVO> find(String keyword, String requestedMode) {
         String mode = CharSequenceUtil.equalsIgnoreCase("challenges", requestedMode) ? "challenges" : "attributes";
         List<EntryVO> result = new ArrayList<>();
-        for (var root : catalog.records(WarframeOfficialDataDomain.RIVEN_DEFINITION)) {
+        for (WarframeOfficialRecordReadDTO root : catalog.records(WarframeOfficialDataDomain.RIVEN_DEFINITION)) {
             OfficialRivenDefinitionDTO value = (OfficialRivenDefinitionDTO)root.data();
             if (mode.equals("attributes")) {
                 for (OfficialRivenDefinitionDTO.UpgradeEntriesDTO entry : values(value.getUpgradeEntries())) {

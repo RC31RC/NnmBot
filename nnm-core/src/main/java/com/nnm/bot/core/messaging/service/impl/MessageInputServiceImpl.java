@@ -30,41 +30,37 @@ public class MessageInputServiceImpl implements MessageInputService {
 
     /** {@inheritDoc} */
     @Override
-    public Optional<BotIncomingAttachment> firstImage(CommandInvocation invocation) {
+    public Optional<byte[]> readFirstImage(CommandInvocation invocation, long maxBytes) {
         BotMessageContext context = invocation.context();
         if (!cluster.isLocalOwner(new BotChannelKey(context.platform(), context.botAccountId()))) {
             throw new BusinessException(BotChannelErrorCode.INSTANCE_DISABLED);
         }
+        return findImage(invocation, context).map(image -> provider(context).readImage(context, image, maxBytes));
+    }
+
+    private Optional<BotIncomingAttachment> findImage(CommandInvocation invocation, BotMessageContext context) {
         Optional<BotIncomingAttachment> direct = image(invocation.attachments());
         if (direct.isPresent())
-            return Optional.of(resolve(context, direct.get()));
+            return direct;
         BotMessageReference reference = invocation.reference();
         if (reference == null)
             return Optional.empty();
         Optional<BotIncomingAttachment> embedded = image(reference.attachments());
         if (embedded.isPresent())
-            return Optional.of(resolve(context, embedded.get()));
+            return embedded;
         Optional<List<BotIncomingAttachment>> cached = references.find(context, reference);
         if (cached.isPresent()) {
-            return Optional.of(resolve(context, image(cached.get()).orElseThrow(this::unavailable)));
+            return Optional.of(image(cached.get()).orElseThrow(this::unavailable));
         }
         BotMessageReadProvider provider = provider(context);
         if (!provider.canReadReference(context))
             throw unavailable();
-        return Optional.of(resolve(context, image(provider.readReference(context)).orElseThrow(this::unavailable)));
+        return Optional.of(image(provider.readReference(context)).orElseThrow(this::unavailable));
     }
 
     /** 第一张图片一经选定不悄悄切换来源。 */
     private Optional<BotIncomingAttachment> image(List<BotIncomingAttachment> values) {
         return values.stream().filter(BotIncomingAttachment::isImage).findFirst();
-    }
-
-    /** 只对需要解析文件 ID 的图片调用渠道，不在 getter 中隐藏网络读取。 */
-    private BotIncomingAttachment resolve(BotMessageContext context, BotIncomingAttachment attachment) {
-        if (attachment.url() != null
-            && (attachment.url().startsWith("https://") || attachment.url().startsWith("http://")))
-            return attachment;
-        return provider(context).resolveAttachment(context, attachment);
     }
 
     /** 使用原接收平台的 Provider，不经回复路由选择其他账号。 */

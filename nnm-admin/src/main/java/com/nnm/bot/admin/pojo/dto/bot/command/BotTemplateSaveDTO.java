@@ -1,22 +1,13 @@
 package com.nnm.bot.admin.pojo.dto.bot.command;
 
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 
-/** HTML 图片模板保存参数。 */
-public record BotTemplateSaveDTO(
-    /** 模板稳定编码。 */
-    @NotBlank String templateCode,
-    /** 模板名称。 */
-    @NotBlank String name,
-    /** 所属命令主键，允许为空表示暂不归属命令。 */
-    Long commandId,
-    /** 命令下候选模板的显示顺序。 */
-    Integer sortOrder,
-    /** 完整 HTML 内容。 */
-    @NotBlank String htmlContent,
-    /** 是否启用。 */
-    @NotNull Boolean enabled,
-    /** 无参数命令缺少必需参数时是否使用此模板展示功能说明。 */
-    @NotNull Boolean functionDescription) {
+/** 保存主题内的 HTML 模板。命令及场景须一起分配，空值可保存主题草稿。 */
+public record BotTemplateSaveDTO(@Positive long themeId,
+    @NotBlank @Pattern(regexp = "[A-Za-z0-9][A-Za-z0-9_-]{0,79}") String templateCode,
+    @NotBlank @Size(max = 100) String name, @Positive Long commandId, @Size(max = 48) String scene,
+    @NotBlank String htmlContent, boolean enabled) {
 }

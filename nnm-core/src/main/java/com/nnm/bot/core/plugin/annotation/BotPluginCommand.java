@@ -22,7 +22,7 @@ import java.lang.annotation.Target;
 @Component
 public @interface BotPluginCommand {
 
-    /** 稳定且全局唯一的命令编码；名称、业务域和排序由模块命令目录统一声明。 */
+    /** 稳定且全局唯一的命令编码；名称、排序和模板场景由模块命令目录声明。 */
     String code();
 
     /** 命令匹配方式。 */

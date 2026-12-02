@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.WarframeOfficialConflictBatchDTO;
 
 /** 数据库预览与 Redis 活动任务分别查询，写入入口在同一个分布式准入锁内复核。 */
 @Service
@@ -75,7 +76,7 @@ public class WarframeOfficialRefreshAdmissionServiceImpl implements WarframeOffi
             active(productPath).ifPresent(running::add);
         }
         Instant now = Instant.now();
-        var all = batches
+        List<WarframeOfficialConflictBatchDTO> all = batches
             .findAllProjectedByStatusIn(
                 List.of(ImportStatus.APPLYING.name(), ImportStatus.PENDING.name(), ImportStatus.PARTIAL_FAILED.name()))
             .stream()

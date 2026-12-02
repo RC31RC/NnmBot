@@ -20,14 +20,10 @@ import java.time.LocalDateTime;
 @Table(name = "bot_robot_role")
 public class BotRobotRole {
 
-    /** 数据库主键。 */
+    /** 数据库生成的能力角色主键，供命令授权和实例分配引用。 */
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
-    /** 机器人能力角色编码。 */
-    @Column(name = "code", nullable = false, length = 64)
-    private String code;
 
     /** 机器人能力角色名称。 */
     @Column(name = "name", nullable = false, length = 100)

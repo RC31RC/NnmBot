@@ -34,7 +34,7 @@ final class OfficialRelationQueryDslPart29 {
         return switch (table) {
             case "wf_official_keys_root" -> {
                 QOfficialKeysRoot row = new QOfficialKeysRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "cacheRewardManifestState", "cacheRewardManifest",
                         "chainStagesState", "codexSecretState", "codexSecret", "descriptionState", "descriptionValue",
                         "descriptionEnState", "descriptionEn", "descriptionZhState", "descriptionZh",
@@ -64,7 +64,7 @@ final class OfficialRelationQueryDslPart29 {
             }
             case "wf_official_keys_chainstages_items" -> {
                 QOfficialKeysChainStagesItems row = new QOfficialKeysChainStagesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "itemReferencesState", "itemsToGiveWhenTriggeredState",
                         "keyState", "key", "messageToSendWhenTriggeredAttachmentsState",
                         "messageToSendWhenTriggeredBodyState", "messageToSendWhenTriggeredBody",
@@ -108,7 +108,7 @@ final class OfficialRelationQueryDslPart29 {
             case "wf_official_keys_chainstages_items_itemreferences_items" -> {
                 QOfficialKeysChainStagesItemsItemReferencesItems row =
                     new QOfficialKeysChainStagesItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "nameState", "name", "nameEnState", "nameEn", "nameZhState",
                         "nameZh", "resolutionState", "resolution", "uniqueNameState", "uniqueName"),
@@ -121,21 +121,23 @@ final class OfficialRelationQueryDslPart29 {
             case "wf_official_keys_chainstages_items_itemstogivewhentr_d7e64375fb" -> {
                 QOfficialKeysChainStagesItemsItemsToGiveWhenTriggeredItems row =
                     new QOfficialKeysChainStagesItemsItemsToGiveWhenTriggeredItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_keys_chainstages_items_messagetosendwhen_cbd479e087" -> {
                 QOfficialKeysChainStagesItemsMessageToSendWhenTriggeredAttachmentsItems row =
                     new QOfficialKeysChainStagesItemsMessageToSendWhenTriggeredAttachmentsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_keys_chainstages_items_messagetosendwhen_c826d7fe1f" -> {
                 QOfficialKeysChainStagesItemsMessageToSendWhenTriggeredCountedAttachmentsItems row =
                     new QOfficialKeysChainStagesItemsMessageToSendWhenTriggeredCountedAttachmentsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "itemCountState", "itemCount", "itemReferencesState",
                         "itemTypeState", "itemType"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.itemCountState, row.itemCount,
@@ -146,7 +148,7 @@ final class OfficialRelationQueryDslPart29 {
                 QOfficialKeysChainStagesItemsMessageToSendWhenTriggeredCountedAttachmentsItemsItemReferencesItems row =
                     new QOfficialKeysChainStagesItemsMessageToSendWhenTriggeredCountedAttachmentsItemsItemReferencesItems(
                         ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "resolutionState", "resolution", "uniqueNameState",
@@ -160,7 +162,7 @@ final class OfficialRelationQueryDslPart29 {
             case "wf_official_keys_chainstages_items_messagetosendwhen_dc0fe50668" -> {
                 QOfficialKeysChainStagesItemsMessageToSendWhenTriggeredItemReferencesItems row =
                     new QOfficialKeysChainStagesItemsMessageToSendWhenTriggeredItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "fieldState", "field", "iconStatusState", "iconStatus",
                         "nameState", "name", "nameEnState", "nameEn", "nameZhState", "nameZh", "referenceKindState",
                         "referenceKind", "resolutionState", "resolution", "uniqueNameState", "uniqueName"),

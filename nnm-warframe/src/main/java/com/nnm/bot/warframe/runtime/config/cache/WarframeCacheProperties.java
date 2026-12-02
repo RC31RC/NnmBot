@@ -10,10 +10,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-@ConfigurationProperties(prefix = "nnm.warframe.cache")
+/** 各 JVM 本地 cache2k 区域的容量（条）和写入过期时间，默认值适用于 4GB 部署预算。 */
+@ConfigurationProperties(prefix = "warframe.cache")
 public class WarframeCacheProperties {
 
-    private final CacheRegion subscriptionMemory = new CacheRegion(128, Duration.ofMinutes(2));
     private final CacheRegion metadata = new CacheRegion(64, Duration.ofHours(6));
     private final CacheRegion worldStateImages = new CacheRegion(32, Duration.ofHours(26));
     private final CacheRegion marketOrders = new CacheRegion(256, Duration.ofSeconds(60));
@@ -24,9 +24,17 @@ public class WarframeCacheProperties {
     private final CacheRegion languageRecords = new CacheRegion(10_000, Duration.ofHours(6));
     private final Map<String, CacheRegion> datasets = defaultDatasets();
 
+    /** 仅在数据库确认查无记录时保留缺失结果，默认 45 秒。 */
     private Duration negativeTtl = Duration.ofSeconds(45);
 
+    /** 保留最近成功的周成交快照，按上游刷新间隔判断陈旧。 */
     private final CacheRegion rivenWeekly = new CacheRegion(4, null);
+    private final CacheRegion rivenDps = new CacheRegion(64, Duration.ofMinutes(15));
+
+    /** @return WFSim 武器身份和精简榜单缓存的容量、有效期。 */
+    public CacheRegion getRivenDps() {
+        return rivenDps;
+    }
 
     /** @return 大关系表分别使用较小热点容量，不把整棵资料树套用统一大容量。 */
     private static Map<String, CacheRegion> defaultDatasets() {
@@ -66,15 +74,6 @@ public class WarframeCacheProperties {
     /** @param value 已确认查无记录的存活时间。 */
     public void setNegativeTtl(Duration value) {
         negativeTtl = value;
-    }
-
-    /**
-     * 读取订阅记忆。
-     *
-     * @return 缓存星区对象。
-     */
-    public CacheRegion getSubscriptionMemory() {
-        return subscriptionMemory;
     }
 
     /**
@@ -136,23 +135,22 @@ public class WarframeCacheProperties {
      */
     @PostConstruct
     public void validate() {
-        validate(subscriptionMemory, "nnm.warframe.cache.subscription-memory", true);
-        validate(metadata, "nnm.warframe.cache.metadata", true);
-        validate(worldStateImages, "nnm.warframe.cache.world-state-images", true);
-        validate(marketOrders, "nnm.warframe.cache.market-orders", true);
-        validate(marketAuctions, "nnm.warframe.cache.market-auctions", true);
-        validate(marketStatistics, "nnm.warframe.cache.market-statistics", true);
-        validate(datasetSnapshots, "nnm.warframe.cache.dataset-snapshots", true);
-        validate(datasetRecords, "nnm.warframe.cache.dataset-records", true);
-        validate(languageRecords, "nnm.warframe.cache.language-records", true);
-        datasets.forEach((name, region) -> validate(region, "nnm.warframe.cache.datasets." + name, true));
+        validate(metadata, "warframe.cache.metadata", true);
+        validate(worldStateImages, "warframe.cache.world-state-images", true);
+        validate(marketOrders, "warframe.cache.market-orders", true);
+        validate(marketAuctions, "warframe.cache.market-auctions", true);
+        validate(marketStatistics, "warframe.cache.market-statistics", true);
+        validate(datasetSnapshots, "warframe.cache.dataset-snapshots", true);
+        validate(datasetRecords, "warframe.cache.dataset-records", true);
+        validate(languageRecords, "warframe.cache.language-records", true);
+        datasets.forEach((name, region) -> validate(region, "warframe.cache.datasets." + name, true));
         if (negativeTtl == null || negativeTtl.isNegative() || negativeTtl.isZero())
             throw new SystemException(WarframeCacheErrorCode.CONFIGURATION_INVALID,
                 "Dataset negative TTL must be positive");
-        validate(rivenWeekly, "nnm.warframe.cache.riven-weekly", false);
+        validate(rivenWeekly, "warframe.cache.riven-weekly", false);
         if (rivenWeekly.capacity < 4) {
             throw new SystemException(WarframeCacheErrorCode.CONFIGURATION_INVALID,
-                "nnm.warframe.cache.riven-weekly.capacity must be at least 4");
+                "warframe.cache.riven-weekly.capacity must be at least 4");
         }
     }
 

@@ -16,7 +16,6 @@ public class WarframeGroupWatchRuleDTO {
     private final String watchValue;
     private final boolean enabled;
     private final boolean notifyEnabled;
-    private final String matchedEventsJson;
     private final LocalDateTime createdAt;
     private final LocalDateTime updatedAt;
 
@@ -28,7 +27,7 @@ public class WarframeGroupWatchRuleDTO {
      */
     public static WarframeGroupWatchRuleDTO from(WarframeGroupWatchRule rule) {
         return new WarframeGroupWatchRuleDTO(rule.getId(), rule.getGroupId(), rule.getMemberId(), rule.getWatchType(),
-            rule.getWatchKey(), rule.getWatchValue(), rule.isEnabled(), rule.isNotifyEnabled(),
-            rule.getMatchedEventsJson(), rule.getCreatedAt(), rule.getUpdatedAt());
+            rule.getWatchKey(), rule.getWatchValue(), rule.isEnabled(), rule.isNotifyEnabled(), rule.getCreatedAt(),
+            rule.getUpdatedAt());
     }
 }

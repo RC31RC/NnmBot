@@ -13,11 +13,13 @@ import java.time.Duration;
 /** 对象存储连接、超时与并发预算。 */
 @Getter
 @Setter
-@ConfigurationProperties(prefix = "nnm.storage")
+@ConfigurationProperties(prefix = "storage")
 public class ObjectStorageProperties {
 
     /** MinIO 服务源地址，不允许附带路径、查询参数或凭据。 */
     private String endpoint = "http://127.0.0.1:9000";
+    /** 接收方可访问的 MinIO 地址，仅用于链接签名。默认沿用 endpoint。 */
+    private String publicEndpoint;
     /** 对象存储访问凭据。 */
     private String accessKey = "local-dev-access-key";
     /** 对象存储访问密钥。 */
@@ -48,31 +50,38 @@ public class ObjectStorageProperties {
      */
     @PostConstruct
     public void validate() {
-        Assert.notBlank(endpoint, "nnm.storage.endpoint is required");
-        URI uri = URI.create(endpoint);
-        Assert.isTrue(
-            ("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))
-                && CharSequenceUtil.isNotBlank(uri.getHost()) && uri.getUserInfo() == null && uri.getQuery() == null
-                && uri.getFragment() == null && (CharSequenceUtil.isEmpty(uri.getPath()) || "/".equals(uri.getPath())),
-            "nnm.storage.endpoint must be an HTTP(S) origin");
-        Assert.notBlank(accessKey, "nnm.storage.access-key is required");
-        Assert.notBlank(secretKey, "nnm.storage.secret-key is required");
+        validateOrigin(endpoint, "endpoint");
+        if (CharSequenceUtil.isNotBlank(publicEndpoint)) {
+            validateOrigin(publicEndpoint, "public-endpoint");
+        }
+        Assert.notBlank(accessKey, "storage.access-key is required");
+        Assert.notBlank(secretKey, "storage.secret-key is required");
         Assert.isTrue(bucket != null && bucket.matches("[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]") && !bucket.contains(".."),
-            "nnm.storage.bucket is invalid");
-        Assert.notBlank(region, "nnm.storage.region is required");
+            "storage.bucket is invalid");
+        Assert.notBlank(region, "storage.region is required");
         validateTimeout(connectTimeout, "connect-timeout");
         validateTimeout(readTimeout, "read-timeout");
         validateTimeout(writeTimeout, "write-timeout");
         validateTimeout(callTimeout, "call-timeout");
         Assert.isTrue(maxConcurrentRequests > 0 && maxConcurrentRequests <= 8,
-            "nnm.storage.max-concurrent-requests must be between 1 and 8");
+            "storage.max-concurrent-requests must be between 1 and 8");
         Assert.isTrue(cleanupMaxAttempts >= 1 && cleanupMaxAttempts <= 3,
-            "nnm.storage.cleanup-max-attempts must be between 1 and 3");
+            "storage.cleanup-max-attempts must be between 1 and 3");
         validateTimeout(cleanupRetryDelay, "cleanup-retry-delay");
+    }
+
+    private void validateOrigin(String value, String name) {
+        Assert.notBlank(value, "storage.{} is required", name);
+        URI uri = URI.create(value);
+        Assert.isTrue(
+            ("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))
+                && CharSequenceUtil.isNotBlank(uri.getHost()) && uri.getUserInfo() == null && uri.getQuery() == null
+                && uri.getFragment() == null && (CharSequenceUtil.isEmpty(uri.getPath()) || "/".equals(uri.getPath())),
+            "storage.{} must be an HTTP(S) origin", name);
     }
 
     private void validateTimeout(Duration timeout, String name) {
         Assert.isTrue(timeout != null && timeout.toMillis() > 0 && timeout.toMillis() <= Integer.MAX_VALUE,
-            "nnm.storage.{} must be positive and fit SDK milliseconds", name);
+            "storage.{} must be positive and fit SDK milliseconds", name);
     }
 }

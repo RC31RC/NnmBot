@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.net.URI;
 
 /** Warframe Market v1/v2 接口配置。 */
-@ConfigurationProperties(prefix = "nnm.warframe.pull.market-api")
+@ConfigurationProperties(prefix = "warframe.pull.market-api")
 public class WarframeMarketApiProperties {
 
     /** v2 是当前物品目录和订单的主协议，v1 仅保留给仍未迁移的接口。 */
@@ -191,19 +191,19 @@ public class WarframeMarketApiProperties {
     @PostConstruct
     public void validate() {
         if (ducatsLimit < 1 || ducatsLimit > 50) {
-            throw new IllegalArgumentException("nnm.warframe.pull.market-api.ducats-limit must be between 1 and 50");
+            throw new IllegalArgumentException("warframe.pull.market-api.ducats-limit must be between 1 and 50");
         }
         if (orderPageSize < 1 || orderPageSize > 10) {
-            throw new IllegalArgumentException("nnm.warframe.pull.market-api.order-page-size must be between 1 and 10");
+            throw new IllegalArgumentException("warframe.pull.market-api.order-page-size must be between 1 and 10");
         }
-        requireHttpUrl(v1BaseUrl, "nnm.warframe.pull.market-api.v1-base-url");
-        requireHttpUrl(v2BaseUrl, "nnm.warframe.pull.market-api.v2-base-url");
+        requireHttpUrl(v1BaseUrl, "warframe.pull.market-api.v1-base-url");
+        requireHttpUrl(v2BaseUrl, "warframe.pull.market-api.v2-base-url");
         if (!CharSequenceUtil.equalsIgnoreCase("v1", version) && !CharSequenceUtil.equalsIgnoreCase("v2", version)) {
-            throw new IllegalArgumentException("nnm.warframe.pull.market-api.version must be v1 or v2");
+            throw new IllegalArgumentException("warframe.pull.market-api.version must be v1 or v2");
         }
-        requireText(language, "nnm.warframe.pull.market-api.language");
-        requireText(platform, "nnm.warframe.pull.market-api.platform");
-        requireText(userAgent, "nnm.warframe.pull.market-api.user-agent");
+        requireText(language, "warframe.pull.market-api.language");
+        requireText(platform, "warframe.pull.market-api.platform");
+        requireText(userAgent, "warframe.pull.market-api.user-agent");
     }
 
     /**

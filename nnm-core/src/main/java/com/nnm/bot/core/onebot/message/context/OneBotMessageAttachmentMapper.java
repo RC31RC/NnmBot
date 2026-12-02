@@ -2,6 +2,7 @@ package com.nnm.bot.core.onebot.message.context;
 
 import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.ObjUtil;
 
 import com.mikuac.shiro.model.ArrayMsg;
 import com.nnm.bot.core.messaging.constant.BotMessageConstants.BotIncomingAttachmentType;
@@ -10,7 +11,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 
 /** 将 OneBot 消息段中的文件字段转换为平台无关附件。 */
 public final class OneBotMessageAttachmentMapper {
@@ -43,9 +43,9 @@ public final class OneBotMessageAttachmentMapper {
         if (CharSequenceUtil.isBlank(contentType) && type == BotIncomingAttachmentType.IMAGE) {
             contentType = contentTypeFromName(fileName);
         }
+        String platformType = type == BotIncomingAttachmentType.IMAGE ? "image" : "file";
         Map<String, String> metadata =
-            Map.of("platformType", type == BotIncomingAttachmentType.IMAGE ? "image" : "file", "rawType",
-                Objects.requireNonNullElse(segment.getRawType(), "unknown"));
+            Map.of("platformType", platformType, "rawType", ObjUtil.defaultIfNull(segment.getRawType(), "unknown"));
         return new BotIncomingAttachment(type, fileName, contentType, url, fileId,
             positiveLong(segment.getLongData("size")), positiveInt(segment.getLongData("width")),
             positiveInt(segment.getLongData("height")), metadata);
@@ -78,10 +78,16 @@ public final class OneBotMessageAttachmentMapper {
     }
 
     private static Long positiveLong(long value) {
-        return value > 0 ? value : null;
+        if (value <= 0) {
+            return null;
+        }
+        return value;
     }
 
     private static Integer positiveInt(long value) {
-        return value > 0 && value <= Integer.MAX_VALUE ? (int)value : null;
+        if (value <= 0 || value > Integer.MAX_VALUE) {
+            return null;
+        }
+        return (int)value;
     }
 }

@@ -39,7 +39,7 @@ public class WarframeReferenceResolverServiceImpl implements WarframeReferenceRe
     public WarframeReferenceResolutionDTO resolve(String reference) {
         if (CharSequenceUtil.isBlank(reference))
             return unresolved(reference);
-        var query = new WarframeReferenceQuery(reference, WarframeReferenceType.ITEM);
+        WarframeReferenceQuery query = new WarframeReferenceQuery(reference, WarframeReferenceType.ITEM);
         return resolveAll(List.of(query)).get(query);
     }
 
@@ -74,7 +74,7 @@ public class WarframeReferenceResolverServiceImpl implements WarframeReferenceRe
                 result.put(query, unresolved(reference));
                 continue;
             }
-            var entry = codebooks.getOrDefault(query.type(), Map.of()).get(reference);
+            WarframeWorldStateCodebookEntryDTO entry = codebooks.getOrDefault(query.type(), Map.of()).get(reference);
             if (entry != null && entry.resolved()) {
                 result.put(query, new WarframeReferenceResolutionDTO(reference, entry.displayName(), entry.reference(),
                     entry.source(), WarframeReferenceResolutionStatus.RESOLVED, List.of(entry.reference())));

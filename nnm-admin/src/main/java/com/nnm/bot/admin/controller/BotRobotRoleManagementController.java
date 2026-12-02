@@ -1,7 +1,7 @@
 package com.nnm.bot.admin.controller;
 
 import com.nnm.bot.admin.pojo.vo.bot.role.BotRobotRoleVO;
-import com.nnm.bot.admin.controller.assembler.bot.role.AdminBotRoleViewAssembler;
+import com.nnm.bot.admin.controller.assembler.bot.AdminBotRoleViewAssembler;
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import com.nnm.bot.admin.pojo.dto.bot.role.BotRobotRoleDTO;
 import com.nnm.bot.admin.pojo.dto.bot.role.BotRobotRoleSaveDTO;

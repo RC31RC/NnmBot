@@ -1,7 +1,8 @@
 -- 新数据库在 sql/init.sql 后执行；已运行带种子的旧版 init/01 的数据库无需因本次拆分重跑。
 -- 仅承载游戏业务资料初始化：社区白名单及官方业务表的 SELF_MAINTAINED 记录。
--- 数据集锁行、权限、菜单等应用运行所需固定数据仍由 init.sql 负责。
+-- 数据集锁行、权限、菜单、群聊主题及 JM 命令模板等应用固定数据由 init.sql 提供。
 BEGIN;
+
 -- 原有纯人工紫卡中文别名及组合；已有同业务身份的记录优先。
 INSERT INTO nnmbot.wf_community_riven_alias (record_key, attribute_code, alias_name, updated_at, version)
 SELECT '暴击', 'critical_chance', '暴击', CURRENT_TIMESTAMP, 0
@@ -328,9 +329,6 @@ WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alia
 INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
 SELECT 'alias:2f57c10da8a3913b95d31fe35e992f9167685539bfe07b58942a02a8e3ac02f1', '土甲 PRIME', 'ATLAS PRIME', CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:2f57c10da8a3913b95d31fe35e992f9167685539bfe07b58942a02a8e3ac02f1' OR (alias_name='土甲 PRIME' AND target_name='ATLAS PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:6ef5be8da389ff7f36d6193d086d4242eaf842e5ca76b2b31a83bc603fd2d0ec', '土豆', 'Orokin Catalyst', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:6ef5be8da389ff7f36d6193d086d4242eaf842e5ca76b2b31a83bc603fd2d0ec' OR (alias_name='土豆' AND target_name='Orokin Catalyst'));
 INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
 SELECT 'alias:f2d099711d659418ac6dbbe431be7defdcfb655f237780b264565a1cd531cbba', '圣剑', 'Excalibur', CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f2d099711d659418ac6dbbe431be7defdcfb655f237780b264565a1cd531cbba' OR (alias_name='圣剑' AND target_name='Excalibur'));
@@ -788,9 +786,6 @@ INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, upda
 SELECT 'alias:7d03574e6f234d8436c13787792f1094c51fc99100720e9adbf82bac8dbfc327', '电队', 'Volt', CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:7d03574e6f234d8436c13787792f1094c51fc99100720e9adbf82bac8dbfc327' OR (alias_name='电队' AND target_name='Volt'));
 INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:f62bfe6cb34cb2a4cbfa6ca879a101613abe055ecacb45a1d95d40daef2a8cf5', '白金', 'Platinum', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f62bfe6cb34cb2a4cbfa6ca879a101613abe055ecacb45a1d95d40daef2a8cf5' OR (alias_name='白金' AND target_name='Platinum'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
 SELECT 'alias:f5e9a6dde1f41e4cc28ca658a3046ee0fd63aefdbaaded4034ddd2a8db3d97c3', '矛兵', 'Styanax', CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f5e9a6dde1f41e4cc28ca658a3046ee0fd63aefdbaaded4034ddd2a8db3d97c3' OR (alias_name='矛兵' AND target_name='Styanax'));
 INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
@@ -820,9 +815,6 @@ WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alia
 INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
 SELECT 'alias:26ef076641b6b7df1c56dab568531a7f75105f402e8cad47abd32d6874849cc0', '神弓游侠', 'Ivara', CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:26ef076641b6b7df1c56dab568531a7f75105f402e8cad47abd32d6874849cc0' OR (alias_name='神弓游侠' AND target_name='Ivara'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:91c19169f693620928e8ff792548270ed6578bb560acaf57a47970986f6382e0', '福马', 'Forma', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:91c19169f693620928e8ff792548270ed6578bb560acaf57a47970986f6382e0' OR (alias_name='福马' AND target_name='Forma'));
 INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
 SELECT 'alias:f3b9fdc774b58cba18ed6ed3f9fc17f9ae693b44b0486da34e08241278f7dfa4', '紫卡', 'Riven Mod', CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f3b9fdc774b58cba18ed6ed3f9fc17f9ae693b44b0486da34e08241278f7dfa4' OR (alias_name='紫卡' AND target_name='Riven Mod'));
@@ -953,12 +945,6 @@ INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, upda
 SELECT 'alias:6da45057102496d9aa57e888e249b2443b1e2d44472d91875025f1785476c000', '诺娃 P', 'Nova Prime', CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:6da45057102496d9aa57e888e249b2443b1e2d44472d91875025f1785476c000' OR (alias_name='诺娃 P' AND target_name='Nova Prime'));
 INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:a2b069014187711d2a480495ec0f4a98bd7c3837b1ab3bfc26accbbb97fdbe50', '豆子', 'Endo', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:a2b069014187711d2a480495ec0f4a98bd7c3837b1ab3bfc26accbbb97fdbe50' OR (alias_name='豆子' AND target_name='Endo'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:20809ebf8735e4c54c8d19a2c59aa1ec149be68196c86f4d94a265b830239237', '赤毒', 'Kuva', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:20809ebf8735e4c54c8d19a2c59aa1ec149be68196c86f4d94a265b830239237' OR (alias_name='赤毒' AND target_name='Kuva'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
 SELECT 'alias:45616e45da68afa49ebbceb9c7dbd80f5e8f1d5e30a4b743e9e8803eb89a6250', '轮椅', 'Ash', CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:45616e45da68afa49ebbceb9c7dbd80f5e8f1d5e30a4b743e9e8803eb89a6250' OR (alias_name='轮椅' AND target_name='Ash'));
 INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
@@ -974,14 +960,8 @@ INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, upda
 SELECT 'alias:fa990d2ae3b9eca1952db0a822580af2672873b20d8550af3577e0e84fd78ba8', '邪神', 'Loki', CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:fa990d2ae3b9eca1952db0a822580af2672873b20d8550af3577e0e84fd78ba8' OR (alias_name='邪神' AND target_name='Loki'));
 INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:c40c073151c3161efbf3306cb71cbec293f3e9a0183e0ea17c745e9c27585fe1', '金土豆', 'Orokin Catalyst', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:c40c073151c3161efbf3306cb71cbec293f3e9a0183e0ea17c745e9c27585fe1' OR (alias_name='金土豆' AND target_name='Orokin Catalyst'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
 SELECT 'alias:3e20da9625b465bc8e56535ae1b9646833fa67d667b2878f34163e5955c177db', '金首发', '膛室 Prime', CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:3e20da9625b465bc8e56535ae1b9646833fa67d667b2878f34163e5955c177db' OR (alias_name='金首发' AND target_name='膛室 Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:6180c88e5958fcaa18313d767d7ee8e04b7ed4c7620980e71a5c4de7de3cdc5a', '银土豆', 'Orokin Reactor', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:6180c88e5958fcaa18313d767d7ee8e04b7ed4c7620980e71a5c4de7de3cdc5a' OR (alias_name='银土豆' AND target_name='Orokin Reactor'));
 INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
 SELECT 'alias:4ae4cbb277b4e93bab36ebfd260a4f138f3e6501565969802e9ca153ea5ef426', '阴阳', 'Equinox', CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:4ae4cbb277b4e93bab36ebfd260a4f138f3e6501565969802e9ca153ea5ef426' OR (alias_name='阴阳' AND target_name='Equinox'));
@@ -1266,55 +1246,6 @@ ON CONFLICT (record_key) DO NOTHING;
 INSERT INTO nnmbot.wf_community_reference_mapping (record_key, mapping_scope, source_key, target_key, updated_at, version)
 VALUES ('bounty_stage:ChamberC', 'bounty_stage', 'ChamberC', '隔离库（等级3）', CURRENT_TIMESTAMP, 0)
 ON CONFLICT (record_key) DO NOTHING;
--- warframe-info-api 自维护的玩法称呼。用中文玩家用语关联通行英文术语。
-INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chinese_text, updated_at, version)
-SELECT 'gameplay:仲裁', 'gameplay', 'Arbitration', '仲裁', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_term WHERE english_text='Arbitration' AND chinese_text='仲裁')
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chinese_text, updated_at, version)
-SELECT 'gameplay:赏金', 'gameplay', 'Bounty', '赏金', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_term WHERE english_text='Bounty' AND chinese_text='赏金')
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chinese_text, updated_at, version)
-SELECT 'gameplay:中断', 'gameplay', 'Disruption', '中断', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_term WHERE english_text='Disruption' AND chinese_text='中断')
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chinese_text, updated_at, version)
-SELECT 'gameplay:镀层', 'gameplay', 'Galvanized', '镀层', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_term WHERE english_text='Galvanized' AND chinese_text='镀层')
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chinese_text, updated_at, version)
-SELECT 'gameplay:大嘴', 'gameplay', 'Helminth', '大嘴', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_term WHERE english_text='Helminth' AND chinese_text='大嘴')
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chinese_text, updated_at, version)
-SELECT 'gameplay:气球', 'gameplay', 'Lure', '气球', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_term WHERE english_text='Lure' AND chinese_text='气球')
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chinese_text, updated_at, version)
-SELECT 'gameplay:机甲', 'gameplay', 'Necramech', '机甲', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_term WHERE english_text='Necramech' AND chinese_text='机甲')
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chinese_text, updated_at, version)
-SELECT 'gameplay:殁世机甲', 'gameplay', 'Necramech', '殁世机甲', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_term WHERE english_text='Necramech' AND chinese_text='殁世机甲')
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chinese_text, updated_at, version)
-SELECT 'gameplay:电波', 'gameplay', 'Nightwave', '电波', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_term WHERE english_text='Nightwave' AND chinese_text='电波')
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chinese_text, updated_at, version)
-SELECT 'gameplay:钢路', 'gameplay', 'Steel Path', '钢路', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_term WHERE english_text='Steel Path' AND chinese_text='钢路')
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chinese_text, updated_at, version)
-SELECT 'gameplay:钢铁', 'gameplay', 'Steel Path', '钢铁', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_term WHERE english_text='Steel Path' AND chinese_text='钢铁')
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chinese_text, updated_at, version)
-SELECT 'gameplay:信条', 'gameplay', 'Tenet', '信条', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_term WHERE english_text='Tenet' AND chinese_text='信条')
-ON CONFLICT (record_key) DO NOTHING;
 -- END WARFRAME REFERENCE SEED
 -- 2026-11-21 从 arbi.wf.wiki 的 tierlist.default.json 与 leaderboard 导入；估值为近 180 天 19,716 条玩家记录 perHour 中位数。
 -- 共 88 个节点，80 个有估值、8 个无样本；16 个网站评级原样保留，另外 64 个按 80 个估值节点的六分位推算。
@@ -1398,7 +1329,9 @@ FROM (VALUES
     ('bounty-pool:HexSyndicate', 'rewardPools/Hex Bounty Rewards'),
     ('bounty-pool:ZarimanSyndicate', 'rewardPools/Zariman Bounty Rewards'),
     ('bounty-pool:EntratiLabSyndicate', 'rewardPools/Albrecht''s Laboratories Bounty Rewards'),
-    ('worldstate-image:credit-bundle', '/Lotus/Interface/Icons/StoreIcons/Currency/GenericCreditIcon.png'),
+    -- 阿耶精华来自已采纳的 IMAGE，御品阿耶精华使用 Prime 宝库官网的独立图标。
+    ('worldstate-image:aya', '/Lotus/Interface/Icons/StoreIcons/Currency/Aya.png'),
+    ('worldstate-image:regal-aya', 'https://www-static.warframe.com/images/prime-resurgence/icon-regal-aya-2x.png'),
     ('worldstate-image:cetus', '/Lotus/Interface/Icons/StoreIcons/Captura/PlainsOfEidolonLandscape.png'),
     ('worldstate-image:vallis', '/Lotus/Interface/Icons/StoreIcons/Captura/VallisLandscape.png'),
     ('worldstate-image:cambion', '/Lotus/Interface/Icons/StoreIcons/Captura/DeimosCambionDriftLandscape.png'),

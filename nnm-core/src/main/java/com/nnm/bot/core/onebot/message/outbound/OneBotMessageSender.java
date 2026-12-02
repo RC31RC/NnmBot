@@ -170,7 +170,7 @@ public class OneBotMessageSender implements BotMessageSender {
 
     static BotMessageReceipt receipt(ActionData<MsgId> result) {
         if (result != null && ResponseStatus.fromCode(result.getStatus()).isFailure()) {
-            // SDK 超时也合成 failed，不能证明平台未接受，更不能据此退款。
+            // SDK 超时也合成 failed，缺少足以确认平台未接受的回执。
             throw new SystemException(BotChannelErrorCode.MESSAGE_SEND_FAILED, "OneBot 消息结果无法确认: " + result);
         }
         if (ObjUtil.isNull(result) || !ResponseStatus.fromCode(result.getStatus()).isSuccess()

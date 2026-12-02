@@ -1,7 +1,6 @@
 package com.nnm.bot.warframe.runtime.client.kuva;
 
 import com.nnm.bot.common.http.HttpClient;
-import com.nnm.bot.warframe.runtime.client.kuva.exchange.WarframeKuvaMissionHttpExchange;
 import com.nnm.bot.warframe.runtime.config.kuva.WarframeKuvaMissionProperties;
 import jakarta.annotation.Resource;
 import java.nio.charset.StandardCharsets;
@@ -19,7 +18,9 @@ public class WarframeKuvaMissionClient {
 
     /** @return 有界读取的 UTF-8 JSON 响应字节。 */
     public byte[] fetch() {
-        String body = httpClient.executeGetOrThrow(properties.getUrl().toString(), httpExchange::fetch).body();
+        String body = httpClient
+            .executeGetOrThrow(properties.requestUrl().toString(), () -> httpExchange.fetch(properties.getUrl()))
+            .body();
         return body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8);
     }
 }

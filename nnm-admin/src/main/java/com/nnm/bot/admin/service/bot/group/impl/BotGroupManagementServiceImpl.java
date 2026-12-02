@@ -1,10 +1,10 @@
 package com.nnm.bot.admin.service.bot.group.impl;
 
-import cn.hutool.core.util.BooleanUtil;
-import cn.hutool.core.text.CharSequenceUtil;
+import cn.hutool.core.util.StrUtil;
 
 import com.nnm.bot.admin.constant.bot.BotManagementErrorCode;
-import java.util.Locale;
+import java.util.Objects;
+import cn.hutool.core.util.NumberUtil;
 import java.util.UUID;
 import cn.hutool.core.util.ObjUtil;
 
@@ -23,209 +23,118 @@ import com.nnm.bot.admin.pojo.dto.bot.group.BotGroupMemberDTO;
 import com.nnm.bot.admin.pojo.dto.bot.group.BotGroupMemberPointsUpdateDTO;
 import com.nnm.bot.admin.pojo.dto.bot.group.BotGroupMemberUpdateDTO;
 import com.nnm.bot.admin.pojo.dto.bot.group.BotGroupUpdateDTO;
-import com.nnm.bot.admin.pojo.dto.bot.scope.BotScopeDiscoveryMemberDTO;
-import com.nnm.bot.admin.pojo.dto.bot.scope.BotScopeDiscoveryDTO;
-import com.nnm.bot.admin.pojo.dto.bot.scope.BotScopeDiscoveryScopeDTO;
 import com.nnm.bot.admin.repository.bot.channel.BotChannelInstanceRepository;
 import com.nnm.bot.admin.service.bot.group.BotGroupManagementService;
 import com.nnm.bot.common.validation.BusinessAssert;
-import com.nnm.bot.core.task.service.TaskProgressReporter;
-import com.nnm.bot.core.channel.port.BotChannelInstanceProvider;
-import com.nnm.bot.core.channel.model.BotChannelInstanceRecord;
 import com.nnm.bot.core.channel.model.BotChannelKey;
 import com.nnm.bot.core.channel.model.BotChannelSnapshot;
 import com.nnm.bot.core.channel.model.BotDiscoveredMember;
-import com.nnm.bot.core.channel.model.BotMemberQueryResult;
-import com.nnm.bot.core.channel.model.BotScopeDiscoveryResult;
-import com.nnm.bot.core.channel.runtime.BotScopeDiscoveryRouter;
 import com.nnm.bot.core.channel.registry.BotChannelRegistry;
 import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.channel.constant.BotChannelErrorCode;
 import com.nnm.bot.core.group.domain.BotGroup;
 import com.nnm.bot.core.group.domain.BotGroupBot;
 import com.nnm.bot.core.group.domain.BotGroupMember;
+import com.nnm.bot.core.group.service.BotGroupMemberIdentityResolver;
 import com.nnm.bot.core.group.repository.BotGroupBotRepository;
 import com.nnm.bot.core.group.repository.BotGroupMemberRepository;
 import com.nnm.bot.core.group.repository.BotGroupPointTransactionRepository;
 import com.nnm.bot.core.group.repository.BotGroupMemberMergeRepository;
 import com.nnm.bot.core.group.event.BotGroupDeletingEvent;
+import com.nnm.bot.core.group.event.BotGroupMemberDeletingEvent;
 import org.springframework.context.ApplicationEventPublisher;
 import com.nnm.bot.core.group.repository.BotGroupRepository;
 import com.nnm.bot.core.group.service.PointAccountService;
-import com.nnm.bot.core.group.adapter.BotGroupMemberIdentityAdapters;
+import com.nnm.bot.admin.service.bot.group.BotGroupMemberSyncService;
 import com.nnm.bot.common.error.BusinessException;
+import com.nnm.bot.admin.repository.bot.command.BotTemplateThemeRepository;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.LinkedHashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * 逻辑群组管理。平台群号只作为群组下的一条机器人绑定保存。
+ * 维护一个真实群聊的渠道标识，并分别授权各机器人实例提供服务。
  */
 @Service
 public class BotGroupManagementServiceImpl implements BotGroupManagementService {
 
+    /** 保存逻辑群配置并以真实群号定位激活目标。 */
     @Resource
     private BotGroupRepository groupRepository;
+    /** 维护逻辑群到授权机器人实例的绑定。 */
     @Resource
     private BotGroupBotRepository botRepository;
+    /** 查找和维护逻辑群下的成员资料。 */
     @Resource
     private BotGroupMemberRepository memberRepository;
+    /** 在删除关联数据时处理成员积分流水。 */
     @Resource
     private BotGroupPointTransactionRepository pointTransactionRepository;
+    /** 维护成员合并记录，供合并和删除流程清理。 */
     @Resource
     private BotGroupMemberMergeRepository memberMergeRepository;
+    /** 在写事务完成后向其他模块传递群组或成员变更。 */
     @Resource
     private ApplicationEventPublisher events;
+    /** 处理成员身份变更涉及的积分账户。 */
     @Resource
     private PointAccountService pointAccountService;
+    /** 平台成员名单的写入与离群清理。 */
     @Resource
-    private BotGroupMemberIdentityAdapters identityAdapters = BotGroupMemberIdentityAdapters.defaults();
+    private BotGroupMemberSyncService memberSync;
+    /** 读取逻辑群成员与渠道账号之间的身份关系。 */
+    @Resource
+    private BotGroupMemberIdentityResolver memberIdentities;
+    /** 读取待绑定实例的渠道、账号及启用状态。 */
     @Resource
     private BotChannelInstanceRepository instanceRepository;
-    @Resource
-    private BotChannelInstanceProvider instanceProvider;
-    @Resource
-    private BotScopeDiscoveryRouter discoveryRouter;
+    /** 提供当前进程的机器人连接状态。 */
     @Resource
     private BotChannelRegistry channelRegistry;
+    /** 取得集群内实例运行状态及所有权。 */
     @Resource
     private ObjectProvider<ClusterBotRuntime> clusterProvider;
+    /** 在绑定变更后更新实例的连接分配。 */
     @Resource
     private ObjectProvider<BotConnectionPlacementCoordinator> placementCoordinator;
-    @Resource(name = "memberDiscoveryExecutor")
-    private Executor memberDiscoveryExecutor;
+    /** 在数据提交后使各实例重读群组路由拓扑。 */
     @Resource
     private BotTopologyInvalidator topologyInvalidator;
+    /** 校验逻辑群选择的图片主题仍可用。 */
+    @Resource
+    private BotTemplateThemeRepository templateThemeRepository;
 
     @Override
     public List<BotGroupDTO> list() {
         Map<Long, BotChannelInstance> instances = instanceRepository.findAll().stream()
             .collect(Collectors.toMap(BotChannelInstance::getId, Function.identity()));
         return groupRepository.findAllByOrderByNameAscIdAsc().stream()
-            .map(group -> new BotGroupDTO(group.getId(), group.getCode(), group.getName(), group.getDescription(),
+            .map(group -> new BotGroupDTO(group.getId(), group.getName(), group.getDescription(),
+                group.getTemplateThemeId(), group.getOneBotGroupId(), group.getQqOfficialGroupOpenid(),
                 group.isEnabled(), memberRepository.countByGroupId(group.getId()),
-                botRepository.findAllByGroupIdOrderByPlatformAscScopeKeyAsc(group.getId()).stream()
+                botRepository.findAllByGroup_IdOrderByPlatformAscIdAsc(group.getId()).stream()
                     .map(binding -> binding(binding, instances.get(binding.getBotInstanceId()))).toList(),
                 group.getCreatedAt(), group.getUpdatedAt()))
             .toList();
     }
 
     @Override
-    public List<BotScopeDiscoveryDTO> discover() {
-        return discover(false, TaskProgressReporter.noop());
-    }
-
-    @Override
-    public List<BotScopeDiscoveryDTO> discover(TaskProgressReporter reporter) {
-        return discover(false, reporter);
-    }
-
-    @Override
-    @Transactional
-    public List<BotScopeDiscoveryDTO> discoverAndSynchronize() {
-        return discover(true, TaskProgressReporter.noop());
-    }
-
-    @Override
-    @Transactional
-    public List<BotScopeDiscoveryDTO> discoverAndSynchronize(TaskProgressReporter reporter) {
-        return discover(true, reporter);
-    }
-
-    private List<BotScopeDiscoveryDTO> discover(boolean synchronizeBoundMembers, TaskProgressReporter reporter) {
-        TaskProgressReporter progress = reporter == null ? TaskProgressReporter.noop() : reporter;
-        Map<String, BotChannelInstanceRecord> records = instanceProvider.findAll().stream()
-            .collect(Collectors.toMap(BotChannelInstanceRecord::instanceId, Function.identity()));
-        List<BotChannelInstance> instances = instanceRepository.findAllByOrderByPlatformAscInstanceIdAsc();
-        progress.report("DISCOVERING_BOTS", "正在调用机器人发现功能", 0, instances.size());
-        Map<Long, DiscoveryExecution> executions = discoverInstances(instances, records);
-        List<BotScopeDiscoveryDTO> result = new ArrayList<>(instances.size());
-        for (int index = 0; index < instances.size(); index++) {
-            BotChannelInstance instance = instances.get(index);
-            result.add(discover(instance, executions.get(instance.getId()), synchronizeBoundMembers));
-            progress.report("PROCESSING_DISCOVERY", "正在处理 " + instance.getDisplayName() + " 的发现结果", index + 1,
-                instances.size());
-        }
-        progress.complete("机器人群组发现完成");
-        return result;
-    }
-
-    @Override
-    @Transactional
-    public void refreshMembers(long groupId) {
-        refreshMembers(groupId, TaskProgressReporter.noop());
-    }
-
-    @Override
-    @Transactional
-    public void refreshMembers(long groupId, TaskProgressReporter reporter) {
-        TaskProgressReporter progress = reporter == null ? TaskProgressReporter.noop() : reporter;
-        group(groupId);
-        List<BotGroupBot> bindings = botRepository.findAllByGroupIdOrderByPlatformAscScopeKeyAsc(groupId).stream()
-            .filter(BotGroupBot::isEnabled).toList();
-        if (bindings.isEmpty()) {
-            progress.complete("当前群组没有启用的机器人绑定");
-            return;
-        }
-
-        progress.report("DISCOVERING_BOTS", "正在调用当前群组绑定的机器人", 0, bindings.size());
-        Map<Long, BotChannelInstance> instances =
-            instanceRepository.findAllById(bindings.stream().map(BotGroupBot::getBotInstanceId).distinct().toList())
-                .stream().collect(Collectors.toMap(BotChannelInstance::getId, Function.identity()));
-        Map<String, BotChannelInstanceRecord> records = instanceProvider.findAll().stream()
-            .collect(Collectors.toMap(BotChannelInstanceRecord::instanceId, Function.identity()));
-        Map<Long, DiscoveryExecution> executions = discoverInstances(instances.values(), records);
-
-        int processed = 0;
-        for (BotGroupBot binding : bindings) {
-            BotChannelInstance instance = instances.get(binding.getBotInstanceId());
-            if (instance == null) {
-                progress.report("PROCESSING_MEMBERS", "跳过不存在的机器人实例绑定 " + binding.getScopeKey(), ++processed,
-                    bindings.size());
-                continue;
-            }
-            DiscoveryExecution execution = executions.get(instance.getId());
-            if (execution == null || !execution.result().supported()) {
-                progress.report("PROCESSING_MEMBERS", "跳过无法发现的机器人绑定 " + binding.getScopeKey(), ++processed,
-                    bindings.size());
-                continue;
-            }
-            execution.result().scopes().stream()
-                .filter(scope -> scope.scopeType().equals(binding.getScopeType())
-                    && scope.scopeKey().equals(binding.getScopeKey()))
-                .findFirst().ifPresent(scope -> synchronizeMembers(groupId, instance.getPlatform(),
-                    records.get(instance.getInstanceId()), binding.getScopeKey(), scope.members()));
-            progress.report("PROCESSING_MEMBERS", "已刷新机器人群组 " + binding.getScopeKey(), ++processed, bindings.size());
-        }
-        progress.complete("当前群组成员刷新完成");
-    }
-
-    @Override
     @Transactional
     public long create(BotGroupCreateDTO request) {
         topologyInvalidator.invalidateAfterCommit();
-        String code = CharSequenceUtil.trim(request.code()).toLowerCase(Locale.ROOT);
-        if (groupRepository.findByCodeIgnoreCase(code).isPresent()) {
-            throw new BusinessException(BotManagementErrorCode.GROUP_CODE_CONFLICT);
-        }
+        groupRepository.lockTopology();
         BotGroup group = new BotGroup();
-        group.setCode(code);
-        group.setName(CharSequenceUtil.trim(request.name()));
+        group.setName(StrUtil.trim(request.name()));
         group.setDescription(trimToNull(request.description()));
         group.setEnabled(request.enabled());
+        configureTheme(group, request.templateThemeId());
+        configureConversation(group, request.oneBotGroupId());
         return groupRepository.save(group).getId();
     }
 
@@ -248,9 +157,11 @@ public class BotGroupManagementServiceImpl implements BotGroupManagementService 
             placementCoordinator == null ? null : placementCoordinator.getIfAvailable();
         Plan plan =
             coordinator == null ? null : coordinator.prepareGroup(id, request.enabled(), request.confirmationToken());
-        group.setName(CharSequenceUtil.trim(request.name()));
+        configureTheme(group, request.templateThemeId());
+        group.setName(StrUtil.trim(request.name()));
         group.setDescription(trimToNull(request.description()));
         group.setEnabled(request.enabled());
+        configureConversation(group, request.oneBotGroupId());
         groupRepository.save(group);
         if (plan != null && !plan.transfers().isEmpty())
             coordinator.approveGroup(plan, id);
@@ -262,11 +173,13 @@ public class BotGroupManagementServiceImpl implements BotGroupManagementService 
         topologyInvalidator.invalidateAfterCommit();
         groupRepository.lockTopology();
         group(id);
+        // 先锁定成员，再清理积分和订阅，避免业务写入跨过级联清理边界。
+        memberRepository.lockIdsByGroupId(id);
         // 同步监听器与本次删除共享事务；任何业务模块清理失败都应整体回滚。
         events.publishEvent(new BotGroupDeletingEvent(id));
         pointTransactionRepository.deleteAllByGroupId(id);
         memberMergeRepository.deleteAllByGroupId(id);
-        botRepository.deleteAllByGroupId(id);
+        botRepository.deleteAllByGroup_Id(id);
         memberRepository.deleteAllByGroupId(id);
         memberRepository.flush();
         groupRepository.deleteById(id);
@@ -274,7 +187,10 @@ public class BotGroupManagementServiceImpl implements BotGroupManagementService 
 
     @Override
     public BotGroupBindingPreviewDTO previewBinding(long groupId, BotGroupBotSaveDTO request) {
-        return preview(binding(groupId, request));
+        BotGroup group = group(groupId);
+        BotChannelInstance instance = instanceRepository.findById(request.botInstanceId())
+            .orElseThrow(() -> new BusinessException(BotManagementErrorCode.INSTANCE_NOT_FOUND));
+        return preview(binding(group, instance, request));
     }
 
     @Override
@@ -306,37 +222,26 @@ public class BotGroupManagementServiceImpl implements BotGroupManagementService 
         }
     }
 
-    private BotGroupBot binding(long groupId, BotGroupBotSaveDTO request) {
-        group(groupId);
-        BotChannelInstance instance = instanceRepository.findById(request.botInstanceId())
-            .orElseThrow(() -> new BusinessException(BotManagementErrorCode.INSTANCE_NOT_FOUND));
-        if (instance.getPlatform() != request.platform()) {
-            throw new BusinessException(BotManagementErrorCode.GROUP_INSTANCE_PLATFORM_MISMATCH);
-        }
-        String scopeType = CharSequenceUtil.trim(request.scopeType()).toUpperCase();
-        String scopeKey = CharSequenceUtil.trim(request.scopeKey());
-        BusinessAssert
-            .isTrue(botRepository.findByPlatformAndScopeTypeAndScopeKeyAndBotInstanceId(request.platform().name(),
-                scopeType, scopeKey, instance.getId()).isEmpty(), BotManagementErrorCode.GROUP_SCOPE_ALREADY_BOUND);
+    private BotGroupBot binding(BotGroup group, BotChannelInstance instance, BotGroupBotSaveDTO request) {
+        long groupId = group.getId();
+        BusinessAssert.isTrue(botRepository.findByGroup_IdAndBotInstanceId(groupId, instance.getId()).isEmpty(),
+            BotManagementErrorCode.GROUP_BOT_ALREADY_BOUND);
+        validateOfficialBinding(groupId, instance.getPlatform());
+        BusinessAssert.isTrue(StrUtil.isNotBlank(group.getOneBotGroupId()),
+            BotManagementErrorCode.GROUP_CONVERSATION_REQUIRED);
         BotGroupBot binding = new BotGroupBot();
-        binding.setGroupId(groupId);
+        binding.setGroup(group);
         binding.setBotInstanceId(instance.getId());
-        binding.setPlatform(request.platform().name());
-        binding.setScopeType(scopeType);
-        binding.setScopeKey(scopeKey);
-        binding.setDisplayName(trimToNull(request.displayName()));
+        binding.setPlatform(instance.getPlatform().name());
         binding.setEnabled(request.enabled());
-        validateOfficialInstance(binding);
         return binding;
     }
 
-    private void validateOfficialInstance(BotGroupBot candidate) {
-        if (!"QQ_OFFICIAL".equals(candidate.getPlatform()) || !"GROUP".equals(candidate.getScopeType()))
-            return;
-        boolean conflict = botRepository.findAllByGroupIdOrderByPlatformAscScopeKeyAsc(candidate.getGroupId()).stream()
-            .anyMatch(binding -> "QQ_OFFICIAL".equals(binding.getPlatform()) && "GROUP".equals(binding.getScopeType())
-                && !binding.getBotInstanceId().equals(candidate.getBotInstanceId()));
-        BusinessAssert.isFalse(conflict, BotChannelErrorCode.MULTIPLE_OFFICIAL_INSTANCES_UNSUPPORTED);
+    private void validateOfficialBinding(long groupId, BotPlatform platform) {
+        if (platform == BotPlatform.QQ_OFFICIAL) {
+            BusinessAssert.isFalse(botRepository.existsByGroup_IdAndPlatform(groupId, platform.name()),
+                BotChannelErrorCode.MULTIPLE_OFFICIAL_INSTANCES_UNSUPPORTED);
+        }
     }
 
     @Override
@@ -344,13 +249,21 @@ public class BotGroupManagementServiceImpl implements BotGroupManagementService 
     public void bindBot(long groupId, BotGroupBotSaveDTO request) {
         topologyInvalidator.invalidateAfterCommit();
         groupRepository.lockTopology();
-        BotGroupBot binding = binding(groupId, request);
+        saveBinding(groupId, request);
+    }
+
+    /** 调用方持有拓扑锁，绑定保存后等待渠道激活或定时同步。 */
+    private void saveBinding(long groupId, BotGroupBotSaveDTO request) {
+        BotGroup group = group(groupId);
+        BotChannelInstance instance = instanceRepository.findLockedById(request.botInstanceId())
+            .orElseThrow(() -> new BusinessException(BotManagementErrorCode.INSTANCE_NOT_FOUND));
+        BotGroupBot binding = binding(group, instance, request);
         Plan plan = preparePlacement(binding, request.confirmationToken());
-        botRepository.save(binding);
-        if (BooleanUtil.isTrue(request.syncMembers()) && "GROUP".equals(binding.getScopeType())) {
-            BotChannelInstance instance = instanceRepository.findById(request.botInstanceId()).orElseThrow();
-            synchronizeMembers(groupId, request.platform(), binding.getScopeType(), binding.getScopeKey(), instance);
+        if (instance.getPlatform() == BotPlatform.QQ_OFFICIAL && group.getQqOfficialBotInstanceId() != null
+            && !Objects.equals(group.getQqOfficialBotInstanceId(), instance.getId())) {
+            clearOfficialIdentity(group);
         }
+        botRepository.save(binding);
         approvePlacement(plan, binding);
     }
 
@@ -359,10 +272,18 @@ public class BotGroupManagementServiceImpl implements BotGroupManagementService 
     public void unbindBot(long groupId, long bindingId) {
         topologyInvalidator.invalidateAfterCommit();
         groupRepository.lockTopology();
-        group(groupId);
+        BotGroup group = group(groupId);
         BotGroupBot binding = botRepository.findById(bindingId).filter(item -> item.getGroupId().equals(groupId))
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.GROUP_INSTANCE_BINDING_NOT_FOUND));
+        if (BotPlatform.QQ_OFFICIAL.name().equals(binding.getPlatform())) {
+            clearOfficialIdentity(group);
+        }
         botRepository.delete(binding);
+    }
+
+    private void clearOfficialIdentity(BotGroup group) {
+        group.clearOfficialConversation();
+        memberRepository.clearOfficialIdentities(group.getId());
     }
 
     private BotGroupBot bindingUpdate(long groupId, long bindingId, BotGroupBotUpdateDTO request) {
@@ -372,15 +293,11 @@ public class BotGroupManagementServiceImpl implements BotGroupManagementService 
         // 比较当前与拟议拓扑时保持受管实体不变，避免比较过程触发脏检查写入。
         BotGroupBot candidate = new BotGroupBot();
         candidate.setId(existing.getId());
-        candidate.setGroupId(groupId);
+        candidate.setGroup(existing.getGroup());
         candidate.setBotInstanceId(existing.getBotInstanceId());
         candidate.setPlatform(existing.getPlatform());
-        candidate.setScopeType(existing.getScopeType());
-        candidate.setScopeKey(existing.getScopeKey());
-        candidate.setDisplayName(existing.getDisplayName());
         candidate.setEnabled(request.enabled());
         candidate.setReplyPriority(request.replyPriority());
-        validateOfficialInstance(candidate);
         return candidate;
     }
 
@@ -398,10 +315,9 @@ public class BotGroupManagementServiceImpl implements BotGroupManagementService 
     @Override
     public List<BotGroupMemberDTO> members(long groupId) {
         group(groupId);
-        return memberRepository.findAllByGroupIdOrderByMemberRoleAscIdAsc(groupId).stream()
+        return memberRepository.findAllByGroupIdOrderByIdAsc(groupId).stream()
             .map(member -> new BotGroupMemberDTO(member.getId(), member.getQqId(), member.getMemberOpenid(),
-                member.getKookId(), member.isQqIdVerified(), member.getQqBoundAt(), member.getDisplayName(),
-                member.getMemberRole(), member.isEnabled(), member.getPoints(), member.getTotalEarned(),
+                member.getQqBoundAt(), member.isEnabled(), member.getPoints(), member.getTotalEarned(),
                 member.getTotalSpent()))
             .toList();
     }
@@ -410,16 +326,23 @@ public class BotGroupManagementServiceImpl implements BotGroupManagementService 
     @Transactional
     public void updateMember(long groupId, long memberId, BotGroupMemberUpdateDTO request) {
         group(groupId);
+        memberIdentities.lockForIdentityWrite(groupId);
         BotGroupMember member = memberRepository.findById(memberId).filter(item -> item.getGroupId().equals(groupId))
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.GROUP_MEMBER_NOT_FOUND));
-        String role = CharSequenceUtil.trim(request.memberRole()).toUpperCase();
-        if (!role.equals("OWNER") && !role.equals("ADMIN") && !role.equals("MEMBER")) {
-            throw new BusinessException(BotManagementErrorCode.GROUP_MEMBER_ROLE_INVALID);
-        }
-        member.setDisplayName(trimToNull(request.displayName()));
-        member.setMemberRole(role);
         member.setEnabled(request.enabled());
         memberRepository.save(member);
+    }
+
+    @Override
+    @Transactional
+    public void deleteMember(long groupId, long memberId) {
+        memberIdentities.lockForIdentityWrite(groupId);
+        BotGroupMember member = memberRepository.findByIdAndGroupId(memberId, groupId)
+            .orElseThrow(() -> new BusinessException(BotManagementErrorCode.GROUP_MEMBER_NOT_FOUND));
+        events.publishEvent(new BotGroupMemberDeletingEvent(groupId, memberId));
+        pointTransactionRepository.deleteAllByGroupIdAndMemberId(groupId, memberId);
+        memberMergeRepository.deleteAliases(groupId, memberId);
+        memberRepository.delete(member);
     }
 
     @Override
@@ -434,34 +357,10 @@ public class BotGroupManagementServiceImpl implements BotGroupManagementService 
         BotChannelSnapshot snapshot = channelSnapshot(instance).orElse(null);
         return new BotGroupDTO.BotBindingDTO(binding.getId(), binding.getBotInstanceId(),
             ObjUtil.isNull(instance) ? "-" : instance.getInstanceId(),
-            ObjUtil.isNull(instance) ? "-" : instance.getDisplayName(), binding.getPlatform(), binding.getScopeType(),
-            binding.getScopeKey(), binding.getDisplayName(), binding.isEnabled(), binding.getReplyPriority(),
-            ObjUtil.isNull(snapshot) ? null : snapshot.status(),
+            ObjUtil.isNull(instance) ? "-" : instance.getDisplayName(), binding.getPlatform(), binding.isEnabled(),
+            binding.getReplyPriority(), ObjUtil.isNull(snapshot) ? null : snapshot.status(),
             ObjUtil.isNull(snapshot) ? null : snapshot.statusChangedAt(),
             ObjUtil.isNull(snapshot) ? null : snapshot.lastError());
-    }
-
-    private BotScopeDiscoveryDTO discover(BotChannelInstance instance, DiscoveryExecution execution,
-        boolean synchronizeBoundMembers) {
-        BotScopeDiscoveryResult result =
-            ObjUtil.isNull(execution) ? BotScopeDiscoveryResult.unsupported("渠道未提供发现能力") : execution.result();
-        return new BotScopeDiscoveryDTO(instance.getId(), instance.getInstanceId(), instance.getDisplayName(),
-            instance.getPlatform(), channelSnapshot(instance).map(BotChannelSnapshot::status).orElse(null),
-            result.supported(), result.message(), result.scopes().stream().map(scope -> {
-                Optional<BotGroupBot> binding = botRepository.findByPlatformAndScopeTypeAndScopeKeyAndBotInstanceId(
-                    instance.getPlatform().name(), scope.scopeType(), scope.scopeKey(), instance.getId());
-                if (synchronizeBoundMembers && instance.getPlatform() == BotPlatform.ONEBOT) {
-                    botRepository
-                        .findAllByPlatformAndScopeTypeAndScopeKeyAndBotInstanceId(instance.getPlatform().name(),
-                            scope.scopeType(), scope.scopeKey(), instance.getId())
-                        .forEach(item -> synchronizeMembers(item.getGroupId(), instance.getPlatform(), scope.members(),
-                            scope.membersComplete()));
-                }
-                return new BotScopeDiscoveryScopeDTO(scope.scopeType(), scope.scopeKey(), scope.displayName(),
-                    scope.memberCount(), binding.isPresent(), binding.map(BotGroupBot::getGroupId).orElse(null),
-                    scope.members().stream().map(member -> new BotScopeDiscoveryMemberDTO(member.platformUserId(),
-                        member.displayName(), member.role())).toList());
-            }).toList());
     }
 
     private Optional<BotChannelSnapshot> channelSnapshot(BotChannelInstance instance) {
@@ -473,146 +372,67 @@ public class BotGroupManagementServiceImpl implements BotGroupManagementService 
         return ObjUtil.isNull(cluster) ? channelRegistry.find(key) : cluster.snapshot(key);
     }
 
-    private void synchronizeMembers(long groupId, BotPlatform platform, String scopeType, String scopeKey,
-        BotChannelInstance instance) {
-        BotChannelInstanceRecord record = instanceProvider.findAll().stream()
-            .filter(item -> item.instanceId().equals(instance.getInstanceId())).findFirst().orElse(null);
-        if (ObjUtil.isNull(record)) {
-            return;
-        }
-        BotMemberQueryResult query = discoveryRouter.queryMembers(record, scopeKey);
-        if (query.complete()) {
-            synchronizeMembers(groupId, platform, query.members(), true);
-            return;
-        }
-        // 失败或无权限时只保留已经观察到的成员，不按空结果清理成员身份。
-        discoveryRouter.discover(record).scopes().stream()
-            .filter(item -> item.scopeType().equals(scopeType) && item.scopeKey().equals(scopeKey)).findFirst()
-            .filter(item -> !item.members().isEmpty())
-            .ifPresent(item -> synchronizeMembers(groupId, platform, item.members(), false));
-    }
-
-    private void synchronizeMembers(long groupId, BotPlatform platform, BotChannelInstanceRecord record,
-        String scopeKey, List<BotDiscoveredMember> fallbackMembers) {
-        if (record == null) {
-            return;
-        }
-        BotMemberQueryResult query = discoveryRouter.queryMembers(record, scopeKey);
-        if (query.complete()) {
-            synchronizeMembers(groupId, platform, query.members(), true);
-            return;
-        }
-        synchronizeMembers(groupId, platform, fallbackMembers, false);
-    }
-
-    private Map<Long, DiscoveryExecution> discoverInstances(Collection<BotChannelInstance> instances,
-        Map<String, BotChannelInstanceRecord> records) {
-        List<CompletableFuture<DiscoveryExecution>> futures = instances.stream()
-            .map(instance -> CompletableFuture.supplyAsync(
-                () -> discoverInstance(instance, records.get(instance.getInstanceId())), memberDiscoveryExecutor))
-            .toList();
-        return futures.stream().map(CompletableFuture::join).collect(Collectors.toMap(
-            execution -> execution.instance().getId(), Function.identity(), (left, right) -> left, LinkedHashMap::new));
-    }
-
-    private DiscoveryExecution discoverInstance(BotChannelInstance instance, BotChannelInstanceRecord record) {
-        try {
-            BotScopeDiscoveryResult result = ObjUtil.isNull(record) ? BotScopeDiscoveryResult.unsupported("机器人实例配置不存在")
-                : discoveryRouter.discover(record);
-            return new DiscoveryExecution(instance, result);
-        } catch (RuntimeException exception) {
-            return new DiscoveryExecution(instance,
-                BotScopeDiscoveryResult.unsupported(CharSequenceUtil.blankToDefault(exception.getMessage(), "发现失败")));
-        }
-    }
-
-    private record DiscoveryExecution(BotChannelInstance instance, BotScopeDiscoveryResult result) {
-    }
-
-    private void synchronizeMembers(long groupId, BotPlatform platform, List<BotDiscoveredMember> discoveredMembers,
-        boolean membersComplete) {
-        Set<String> discoveredIds = new HashSet<>();
-        discoveredMembers.forEach(discovered -> {
-            if (CharSequenceUtil.isBlank(discovered.platformUserId())) {
-                return;
-            }
-            discoveredIds.add(discovered.platformUserId());
-            BotGroupMember member = identityAdapters
-                .find(memberRepository, groupId, platform, discovered.platformUserId()).orElseGet(BotGroupMember::new);
-            member.setGroupId(groupId);
-            identityAdapters.assign(platform, member, discovered.platformUserId());
-            if (CharSequenceUtil.isNotBlank(discovered.displayName())) {
-                member.setDisplayName(CharSequenceUtil.trim(discovered.displayName()));
-            }
-            if (CharSequenceUtil.isNotBlank(discovered.role())) {
-                member.setMemberRole(discovered.role());
-            }
-            member.setEnabled(true);
-            memberRepository.save(member);
-        });
-
-        if (platform == BotPlatform.ONEBOT && membersComplete) {
-            removeMissingOneBotMembers(groupId, discoveredIds);
-        }
-    }
-
     @Override
     @Transactional
     public void handleMemberJoined(BotPlatform platform, String botAccountId, String scopeKey,
         BotDiscoveredMember member) {
-        if (platform == null || CharSequenceUtil.isBlank(botAccountId) || CharSequenceUtil.isBlank(scopeKey)
-            || member == null || CharSequenceUtil.isBlank(member.platformUserId())) {
+        if (platform != BotPlatform.ONEBOT || member == null
+            || StrUtil.hasBlank(botAccountId, scopeKey, member.platformUserId())) {
             return;
         }
-        instanceRepository.findByPlatformAndBotAccountId(platform, CharSequenceUtil.trim(botAccountId))
-            .ifPresent(instance -> botRepository
-                .findAllByPlatformAndScopeTypeAndScopeKeyAndBotInstanceId(platform.name(), "GROUP",
-                    CharSequenceUtil.trim(scopeKey), instance.getId())
-                .forEach(binding -> synchronizeMembers(binding.getGroupId(), platform, List.of(member), false)));
+        instanceRepository.findByPlatformAndBotAccountId(platform, StrUtil.trim(botAccountId))
+            .filter(BotChannelInstance::isEnabled)
+            .flatMap(instance -> activeGroupBinding(instance, StrUtil.trim(scopeKey)))
+            .ifPresent(binding -> memberSync.memberJoined(binding.getGroupId(), StrUtil.trim(member.platformUserId())));
     }
 
     @Override
     @Transactional
     public void handleMemberLeft(BotPlatform platform, String botAccountId, String scopeKey, String platformUserId) {
-        if (platform == null || CharSequenceUtil.isBlank(botAccountId) || CharSequenceUtil.isBlank(scopeKey)
-            || CharSequenceUtil.isBlank(platformUserId)) {
+        if (platform != BotPlatform.ONEBOT || StrUtil.hasBlank(botAccountId, scopeKey, platformUserId)) {
             return;
         }
-        instanceRepository.findByPlatformAndBotAccountId(platform, CharSequenceUtil.trim(botAccountId))
-            .ifPresent(instance -> botRepository
-                .findAllByPlatformAndScopeTypeAndScopeKeyAndBotInstanceId(platform.name(), "GROUP",
-                    CharSequenceUtil.trim(scopeKey), instance.getId())
-                .forEach(binding -> removeMemberIdentity(binding.getGroupId(), platform,
-                    CharSequenceUtil.trim(platformUserId))));
+        instanceRepository.findByPlatformAndBotAccountId(platform, StrUtil.trim(botAccountId))
+            .filter(BotChannelInstance::isEnabled)
+            .flatMap(instance -> activeGroupBinding(instance, StrUtil.trim(scopeKey)))
+            .ifPresent(binding -> memberSync.remove(binding.getGroupId(), StrUtil.trim(platformUserId)));
     }
 
-    private void removeMissingOneBotMembers(long groupId, Set<String> discoveredIds) {
-        memberRepository.findAllByGroupIdOrderByMemberRoleAscIdAsc(groupId).stream()
-            .filter(member -> CharSequenceUtil.isNotBlank(member.getQqId()))
-            .filter(member -> !discoveredIds.contains(member.getQqId()))
-            .forEach(member -> removeMemberIdentity(groupId, BotPlatform.ONEBOT, member.getQqId()));
+    private Optional<BotGroupBot> activeGroupBinding(BotChannelInstance instance, String scopeKey) {
+        return groupRepository.findIdByOneBotGroupId(scopeKey).flatMap(groupRepository::lockMemberIdentities)
+            .filter(group -> group.isEnabled() && scopeKey.equals(group.getOneBotGroupId()))
+            .flatMap(group -> botRepository.findByGroup_IdAndBotInstanceId(group.getId(), instance.getId()))
+            .filter(binding -> binding.isEnabled() && BotPlatform.ONEBOT.name().equals(binding.getPlatform()));
     }
 
-    private void removeMemberIdentity(long groupId, BotPlatform platform, String platformUserId) {
-        Optional<BotGroupMember> existing = switch (platform) {
-            case ONEBOT -> memberRepository.findByGroupIdAndQqId(groupId, platformUserId);
-            case QQ_OFFICIAL -> memberRepository.findByGroupIdAndMemberOpenid(groupId, platformUserId);
-        };
-        existing.ifPresent(member -> {
-            identityAdapters.clear(platform, member);
-            // 离群只清理当前渠道身份，保留已关联的其他身份和积分。
-            if (CharSequenceUtil.isBlank(member.getQqId()) && CharSequenceUtil.isBlank(member.getMemberOpenid())
-                && CharSequenceUtil.isBlank(member.getKookId())) {
-                boolean hasPointHistory = pointTransactionRepository.existsByMemberId(member.getId());
-                if (!hasPointHistory && member.getPoints() == 0 && member.getTotalEarned() == 0
-                    && member.getTotalSpent() == 0) {
-                    memberRepository.delete(member);
-                    return;
-                }
-                member.setEnabled(false);
+    private void configureConversation(BotGroup group, String groupId) {
+        String qqGroupNumber = trimToNull(groupId);
+        if (qqGroupNumber != null) {
+            BusinessAssert.isTrue(qqGroupNumber.matches("[1-9][0-9]*") && NumberUtil.isLong(qqGroupNumber),
+                BotManagementErrorCode.GROUP_NUMBER_INVALID);
+        }
+        if (!Objects.equals(group.getOneBotGroupId(), qqGroupNumber)) {
+            requireUnboundConversation(group, BotPlatform.ONEBOT);
+            requireUnboundConversation(group, BotPlatform.QQ_OFFICIAL);
+            if (qqGroupNumber != null) {
+                BusinessAssert.isTrue(groupRepository.findByOneBotGroupId(qqGroupNumber).isEmpty(),
+                    BotManagementErrorCode.GROUP_SCOPE_ALREADY_BOUND);
             }
-            memberRepository.save(member);
-        });
+            group.setOneBotGroupId(qqGroupNumber);
+        }
+    }
+
+    private void configureTheme(BotGroup group, long themeId) {
+        BusinessAssert.isTrue(templateThemeRepository.existsById(themeId),
+            BotManagementErrorCode.TEMPLATE_THEME_NOT_FOUND);
+        group.setTemplateThemeId(themeId);
+    }
+
+    private void requireUnboundConversation(BotGroup group, BotPlatform platform) {
+        if (group.getId() != null) {
+            BusinessAssert.isFalse(botRepository.existsByGroup_IdAndPlatform(group.getId(), platform.name()),
+                BotManagementErrorCode.GROUP_CONVERSATION_IN_USE);
+        }
     }
 
     private BotGroup group(long id) {
@@ -621,6 +441,6 @@ public class BotGroupManagementServiceImpl implements BotGroupManagementService 
     }
 
     private String trimToNull(String value) {
-        return CharSequenceUtil.isBlank(value) ? null : CharSequenceUtil.trim(value);
+        return StrUtil.blankToDefault(StrUtil.trim(value), null);
     }
 }

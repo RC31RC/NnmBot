@@ -17,6 +17,10 @@ import com.nnm.bot.warframe.persistent.official.pojo.vo.items.WarframeKeyVO;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.items.WarframeEmailVO;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.items.WarframeMailVO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialKeysDTO.ChainStagesDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialKeysDTO.ChainStagesMessageToSendWhenTriggeredCountedAttachmentsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialKeysDTO.RewardsDTO;
 
 @Service
 public class WarframeKeyServiceImpl implements WarframeKeyService {
@@ -45,18 +49,18 @@ public class WarframeKeyServiceImpl implements WarframeKeyService {
     @Override
     public WarframeKeyVO keys(String keyword, int page) {
         List<WarframeKeyVO.EntryVO> result = new ArrayList<>();
-        for (var root : data.find(Category.KEY, keyword)) {
-            var value = (OfficialKeysDTO)root.data();
+        for (WarframeOfficialRecordReadDTO root : data.find(Category.KEY, keyword)) {
+            OfficialKeysDTO value = (OfficialKeysDTO)root.data();
             List<WarframeKeyVO.StageVO> stages = new ArrayList<>();
             int order = 0;
-            for (var child : values(value.getChainStages())) {
+            for (ChainStagesDTO child : values(value.getChainStages())) {
                 List<WarframeMailVO.AttachmentVO> items = attachments(child.getItemsToGiveWhenTriggered());
                 stages.add(new WarframeKeyVO.StageVO(root.bkey(), order++, first(child.getKey()), first(child.getKey()),
                     items, child.getMessageToSendWhenTriggeredSender() == null ? null : mail(child)));
             }
             List<WarframeKeyVO.RewardVO> rewards = new ArrayList<>();
             int rewardOrder = 0;
-            for (var child : values(value.getRewards())) {
+            for (RewardsDTO child : values(value.getRewards())) {
                 String label = values(child.getItemReferences()).stream()
                     .map(item -> first(item.getNameZh(), item.getNameEn(), item.getName())).findFirst().orElse("");
                 rewards.add(new WarframeKeyVO.RewardVO(rewardOrder++, "", first(child.getRewardType()),
@@ -80,7 +84,7 @@ public class WarframeKeyServiceImpl implements WarframeKeyService {
     @Override
     public WarframeEmailVO emails(String keyword, int page) {
         List<WarframeEmailVO.EntryVO> result = new ArrayList<>();
-        for (var root : catalog.records(WarframeOfficialDataDomain.INBOX)) {
+        for (WarframeOfficialRecordReadDTO root : catalog.records(WarframeOfficialDataDomain.INBOX)) {
             if (!data.matches(root, keyword))
                 continue;
             result.add(new WarframeEmailVO.EntryVO(root.bkey(), OFFICIAL_SOURCE_CODE, "ROOT_SELECTED",
@@ -116,7 +120,8 @@ public class WarframeKeyServiceImpl implements WarframeKeyService {
      */
     private WarframeMailVO mail(OfficialKeysDTO.ChainStagesDTO value) {
         List<WarframeMailVO.AttachmentVO> attachments = attachments(value.getMessageToSendWhenTriggeredAttachments());
-        for (var item : values(value.getMessageToSendWhenTriggeredCountedAttachments())) {
+        for (ChainStagesMessageToSendWhenTriggeredCountedAttachmentsDTO item : values(
+            value.getMessageToSendWhenTriggeredCountedAttachments())) {
             String label = values(item.getItemReferences()).stream()
                 .map(row -> first(row.getNameZh(), row.getNameEn(), row.getName())).findFirst()
                 .orElse(first(item.getItemType()));

@@ -42,13 +42,19 @@ import org.springframework.stereotype.Service;
 @Service
 public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleService {
     private static final Snapshot EMPTY_REFERENCES = new Snapshot(Map.of(), Map.of(), Map.of());
+    private static final String ALLY_PLACEHOLDER = "|ALLY|";
+    private static final String HEX_BOUNTY_DESCRIPTION_PREFIX = "的赏金任务";
     private static final String BOUNTY_POOL_KEY_PREFIX = "rewardPools/";
+    /** 拉取官方世界状态缺少节点和挑战的赏金轮换补充。 */
     @Resource
     private WarframeBountyCycleClient client;
+    /** 派生专用严格绑定器，防止上游轮次字段被隐式转换。 */
     @Resource
     private ObjectMapper objectMapper;
+    /** 决定是否启用补充数据源。 */
     @Resource
     private WarframeBountyCycleProperties properties;
+    /** 批量匹配结构化任务引用所需的静态节点、挑战和奖池。 */
     @Resource
     private WarframeOfficialWorldStateIndex staticLookup;
     /** 按外部友军完整路径读取人工核验的限定词条。 */
@@ -78,7 +84,10 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
         BountyCycleRawData cycle = null;
         WarframeBountySupplementStatus status = properties.isEnabled() ? WarframeBountySupplementStatus.UNAVAILABLE
             : WarframeBountySupplementStatus.DISABLED;
-        if (properties.isEnabled()) {
+        boolean needsRotation =
+            state.syndicateMissions().stream().anyMatch(mission -> Syndicate.supports(mission.syndicate())
+                && CollUtil.isEmpty(mission.jobs()) && mission.expiry() != null);
+        if (properties.isEnabled() && needsRotation) {
             try {
                 cycle = inputReader.readValue(client.fetch());
                 if (cycle == null || cycle.getExpiry() == null || cycle.getBounties() == null) {
@@ -96,9 +105,11 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
                 log.warn("Bounty cycle source unavailable; keeping official fields and static reward pools", exception);
             }
         }
-        var query = referencesFor(state.syndicateMissions(), cycle, readPoolMappings());
+        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings = readBountyMappings();
+        WarframeBountyReferenceQuery query = referencesFor(state.syndicateMissions(), cycle, mappings);
         Snapshot index = lookupStatic(query);
-        Map<String, List<String>> allyNames = query.nodes().isEmpty() ? Map.of() : readAllyNames();
+        Map<String, List<String>> allyNames =
+            CollUtil.isEmpty(query.nodes()) ? Map.of() : WarframeCommunityMappingScope.BOUNTY_ALLY.targets(mappings);
         List<SyndicateMissionDTO> missions = new ArrayList<>();
         for (SyndicateMissionDTO mission : state.syndicateMissions()) {
             missions.add(
@@ -107,11 +118,12 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
         return state.withSyndicateMissions(missions);
     }
 
-    private Map<WarframeCommunityMappingScope, Map<String, List<String>>> readPoolMappings() {
+    private Map<WarframeCommunityMappingScope, Map<String, List<String>>> readBountyMappings() {
         try {
             return communityCatalog.mappingTargets();
         } catch (RuntimeException exception) {
-            log.warn("Bounty pool mappings unavailable; keeping official missions", exception);
+            log.warn("Bounty mappings unavailable; retaining official missions and original ally references",
+                exception);
             return Map.of();
         }
     }
@@ -138,7 +150,7 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
         Set<String> nodes = new LinkedHashSet<>();
         Set<String> challenges = new LinkedHashSet<>();
         Map<String, String> pools = new LinkedHashMap<>();
-        for (var mission : missions) {
+        for (SyndicateMissionDTO mission : missions) {
             String group = mission.syndicate();
             if (!Syndicate.supports(group))
                 continue;
@@ -146,7 +158,7 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
                 .filter(key -> StrUtil.startWith(key, BOUNTY_POOL_KEY_PREFIX)).ifPresent(key -> pools.put(group, key));
             if (CollUtil.isNotEmpty(mission.jobs()) || !matchesRound(mission, cycle))
                 continue;
-            var rows = rowsFor(group, cycle);
+            List<JobRawData> rows = rowsFor(group, cycle);
             if (CollUtil.isNotEmpty(rows) && rows.stream().allMatch(WarframeBountyCycleServiceImpl::validJob)) {
                 rows.forEach(row -> {
                     nodes.add(row.getNode());
@@ -165,6 +177,22 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
         return row != null && !StrUtil.hasBlank(row.getNode(), row.getChallenge());
     }
 
+    /** 独立轮次字段提供发布人，补齐 1999 语言条目中缺失的主语。 */
+    private static String bountyDescription(String syndicate, Reference challenge, String allyName) {
+        String description = challenge == null ? null : challenge.descriptionZh();
+        if (Syndicate.fromCode(syndicate) != Syndicate.HEX || StrUtil.isBlank(allyName) || description == null) {
+            return description;
+        }
+        if (description.contains(ALLY_PLACEHOLDER)) {
+            return description.replace(ALLY_PLACEHOLDER, allyName);
+        }
+        String trimmed = description.stripLeading();
+        if (trimmed.startsWith(HEX_BOUNTY_DESCRIPTION_PREFIX)) {
+            return allyName + trimmed;
+        }
+        return description;
+    }
+
     private static List<JobRawData> rowsFor(String syndicate, BountyCycleRawData cycle) {
         return switch (Syndicate.fromCode(syndicate)) {
             case HEX -> cycle.getBounties().getHex();
@@ -172,15 +200,6 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
             case ENTRATI_LAB -> cycle.getBounties().getEntratiLab();
             case null -> List.of();
         };
-    }
-
-    private Map<String, List<String>> readAllyNames() {
-        try {
-            return WarframeCommunityMappingScope.BOUNTY_ALLY.targets(communityCatalog.mappingTargets());
-        } catch (RuntimeException exception) {
-            log.warn("Bounty ally terms unavailable; preserving the source references", exception);
-            return Map.of();
-        }
     }
 
     /**
@@ -225,10 +244,11 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
                         String allyName = names.size() == 1 ? names.getFirst() : null;
                         Reference node = index.nodes().get(nodeKey);
                         Reference challenge = index.challenges().get(challengeKey);
+                        String description = bountyDescription(official.syndicate(), challenge, allyName);
                         jobs.add(new WorldStateDTO.BountyCycleJobDTO(nodeKey, node == null ? null : node.displayName(),
                             node == null ? null : node.systemName(), node == null ? null : node.missionType(),
-                            challengeKey, challenge == null ? null : challenge.displayName(),
-                            challenge == null ? null : challenge.descriptionZh(), ally, allyName,
+                            challengeKey, challenge == null ? null : challenge.displayName(), description, ally,
+                            allyName,
                             node == null || challenge == null
                                 ? WarframeWorldStateResolutionStatus.UNRESOLVED_STATIC_REFERENCE
                                 : StrUtil.isBlank(ally) || StrUtil.isNotBlank(allyName)

@@ -7,8 +7,6 @@ import java.util.List;
 public record UserListDTO(
     /** 用户主键。 */
     Long id,
-    /** 头像地址。 */
-    String avatar,
     /** 用户状态。 */
     String status,
     /** 登录用户名。 */
@@ -21,6 +19,8 @@ public record UserListDTO(
     String userPhone,
     /** 邮箱。 */
     String userEmail,
+    /** 已经通过 OneBot 私聊验证的 QQ 号。 */
+    String qqNumber,
     /** 角色名称列表。 */
     List<String> userRoles,
     /** 当前操作者是否可管理该用户。 */

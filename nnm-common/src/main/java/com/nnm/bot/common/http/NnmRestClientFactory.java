@@ -22,8 +22,10 @@ import org.springframework.web.service.invoker.HttpServiceProxyFactory;
 @Component
 public class NnmRestClientFactory {
 
+    /** 为声明式接口沿用应用级 TLS、代理与连接策略。 */
     @Resource
     private ClientHttpRequestFactory requestFactory;
+    /** 配置未指定来源级限制时的默认 HTTP 响应上限。 */
     @Resource
     private HttpClientProperties properties;
 

@@ -4,6 +4,7 @@ import cn.hutool.core.text.CharSequenceUtil;
 
 import java.util.Map.Entry;
 import java.util.Objects;
+import com.nnm.bot.core.plugin.annotation.CommandTextHidden;
 import com.nnm.bot.core.plugin.annotation.CommandTextInline;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
@@ -55,6 +56,8 @@ public class CommandDataTextFormatter {
         for (Entry<?, ?> entry : fields.entrySet()) {
             String key = String.valueOf(entry.getKey());
             BeanPropertyDefinition property = properties.get(key);
+            if (hidden(property))
+                continue;
             Object original = serialized instanceof Map<?, ?> ? propertyValue(data, key, property) : data;
             appendField(result, displayLabel(key, property), entry.getValue(), original, 0);
         }
@@ -89,6 +92,8 @@ public class CommandDataTextFormatter {
         for (Entry<?, ?> entry : map.entrySet()) {
             String key = String.valueOf(entry.getKey());
             BeanPropertyDefinition property = properties.get(key);
+            if (hidden(property))
+                continue;
             appendField(output, displayLabel(key, property), entry.getValue(), propertyValue(original, key, property),
                 depth);
         }
@@ -102,9 +107,9 @@ public class CommandDataTextFormatter {
         Map<String, BeanPropertyDefinition> properties = properties(original);
         List<String> columns = new ArrayList<>();
         map.forEach((key, value) -> {
-            if (!(value instanceof Map<?, ?>) && !(value instanceof Collection<?>)) {
-                columns
-                    .add(displayLabel(String.valueOf(key), properties.get(String.valueOf(key))) + ": " + scalar(value));
+            BeanPropertyDefinition property = properties.get(String.valueOf(key));
+            if (!hidden(property) && !(value instanceof Map<?, ?>) && !(value instanceof Collection<?>)) {
+                columns.add(displayLabel(String.valueOf(key), property) + ": " + scalar(value));
             }
         });
         output.append(String.join(" | ", columns)).append('\n');
@@ -113,8 +118,9 @@ public class CommandDataTextFormatter {
             if (value instanceof Map<?, ?> || value instanceof Collection<?>) {
                 String name = String.valueOf(key);
                 BeanPropertyDefinition property = properties.get(name);
-                appendField(output, displayLabel(name, property), value, propertyValue(original, name, property),
-                    depth + 1);
+                if (!hidden(property))
+                    appendField(output, displayLabel(name, property), value, propertyValue(original, name, property),
+                        depth + 1);
             }
         });
     }
@@ -177,6 +183,11 @@ public class CommandDataTextFormatter {
     private static String displayLabel(String key, BeanPropertyDefinition property) {
         String description = property == null ? null : property.getMetadata().getDescription();
         return CharSequenceUtil.isBlank(description) ? ("items".equals(key) ? "项目" : key) : description;
+    }
+
+    private static boolean hidden(BeanPropertyDefinition property) {
+        return property != null && property.getPrimaryMember() != null
+            && property.getPrimaryMember().hasAnnotation(CommandTextHidden.class);
     }
 
     private static void indent(StringBuilder output, int depth) {

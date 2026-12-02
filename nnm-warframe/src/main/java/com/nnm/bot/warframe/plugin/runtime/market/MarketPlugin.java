@@ -4,6 +4,7 @@ import cn.hutool.core.util.BooleanUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 
 import cn.hutool.core.collection.CollUtil;
+import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketOrderPageDTO;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
@@ -22,6 +23,14 @@ import com.nnm.bot.warframe.runtime.service.market.WarframeMarketService;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeItemResolverService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.ReplyScene;
+import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.MarketErrorCode;
+import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.TrendWindow;
+import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketProductTrendQuery;
+import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketProductTrendVO;
+import com.nnm.bot.warframe.runtime.service.market.WarframeMarketProductTrendService;
+import com.nnm.bot.warframe.plugin.runtime.market.WarframePriceTrendChart.ChartedVO;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -36,6 +45,12 @@ import java.util.stream.Collectors;
 @BotPluginCommand(code = WarframeCommandCodes.MARKET, matchType = MatchType.PREFIX)
 // 订单来自 Warframe Market API；商品身份从官方目录与人工别名/术语白名单解析。
 public class MarketPlugin extends BotPlugin<Void, WarframeMarketCommandDTO> {
+
+    @Override
+    protected String usageText(CommandInvocation invocation) {
+        return "格式：%s [满级] [买家|卖家] [平台] 物品名称 [页码]；商品走势用 商品走势 [满级] 物品名称 [48H|90天]".formatted(invocation.matchedAlias());
+    }
+
     /**
      * 取得已匹配的命令参数，供业务命令解析。
      *
@@ -45,7 +60,7 @@ public class MarketPlugin extends BotPlugin<Void, WarframeMarketCommandDTO> {
      */
     @Override
     protected WarframeMarketCommandDTO parse(CommandInvocation invocation, Void prepared) {
-        return parseQuery(invocation.arguments());
+        return parseQuery(invocation.arguments(), "商品走势".equals(invocation.matchedAlias()));
     }
 
     private static final Set<String> PLATFORMS = Set.of("pc", "ps4", "xbox", "switch", "mobile");
@@ -55,6 +70,10 @@ public class MarketPlugin extends BotPlugin<Void, WarframeMarketCommandDTO> {
 
     @Resource
     private WarframeMarketService marketService;
+
+    /** 复用已确认的普通商品标识查询成交走势。 */
+    @Resource
+    private WarframeMarketProductTrendService trendService;
 
     /**
      * 解析参数并选择图文共用的展示字段；订单过滤、排序及分页全部由 Service 完成。
@@ -66,7 +85,7 @@ public class MarketPlugin extends BotPlugin<Void, WarframeMarketCommandDTO> {
     @Override
     public CommandResult handle(CommandInvocation invocation, Void prepared, WarframeMarketCommandDTO parsed) {
         if (CharSequenceUtil.isBlank(parsed.itemInput())) {
-            return CommandResult.rejected("格式：wm [满级] [买家|卖家] [平台] 物品名称 [页码]");
+            return CommandResult.rejected(usageText(invocation));
         }
         WarframeItemResolutionDTO resolution = itemResolver.resolve(parsed.itemInput());
         // Market 有自己的可交易目录，不能因为官方物品多候选就提前拒绝匹配。
@@ -77,6 +96,14 @@ public class MarketPlugin extends BotPlugin<Void, WarframeMarketCommandDTO> {
                     .map(WarframeItemDTO::getLocalizedName).collect(Collectors.joining("、")));
             }
             return CommandResult.rejected("没有找到对应的 Warframe Market 物品，请输入物品名称或 Market URL 名称");
+        }
+        if (parsed.trend() != null) {
+            WarframeMarketProductTrendVO trend =
+                trendService.find(new WarframeMarketProductTrendQuery(slug, parsed.maxLevel(), parsed.trend()))
+                    .orElseThrow(() -> new BusinessException(MarketErrorCode.STATISTICS_UNAVAILABLE));
+            Duration interval = parsed.trend() == TrendWindow.HOURS_48 ? Duration.ofHours(1) : Duration.ofDays(1);
+            return CommandResult.html(ReplyScene.PRODUCT_TREND, "商品价格走势",
+                new ChartedVO<>(trend, WarframePriceTrendChart.dataUri(trend.points(), interval)));
         }
         WarframeMarketOrderQuery query = new WarframeMarketOrderQuery(parsed.itemInput(), slug, parsed.platform(),
             parsed.filter(), parsed.maxLevel(), parsed.page());
@@ -96,6 +123,27 @@ public class MarketPlugin extends BotPlugin<Void, WarframeMarketCommandDTO> {
      * @return 游戏资料市场订单查询对象。
      */
     static WarframeMarketCommandDTO parseQuery(String raw) {
+        return parseQuery(raw, false);
+    }
+
+    private static WarframeMarketCommandDTO parseQuery(String raw, boolean trendAlias) {
+        String arguments = CharSequenceUtil.trimToEmpty(raw);
+        boolean isTrend = trendAlias || arguments.matches("^走势(?:\\s+.*)?$");
+        if (!trendAlias && isTrend)
+            arguments = arguments.substring("走势".length()).strip();
+        if (isTrend) {
+            TrendWindow trend = TrendWindow.DAYS_90;
+            if (arguments.matches("(?i).*?(?:48\\s*(?:h|小时|时)|近期)$")) {
+                trend = TrendWindow.HOURS_48;
+                arguments = arguments.replaceFirst("(?i)(?:48\\s*(?:h|小时|时)|近期)$", "").strip();
+            } else {
+                arguments = arguments.replaceFirst("90天$", "").strip();
+            }
+            boolean max = arguments.startsWith("满级") || arguments.endsWith("满级");
+            if (max)
+                arguments = arguments.replaceAll("^满级|满级$", "").strip();
+            return new WarframeMarketCommandDTO(arguments, "", OrderFilter.ALL, max, 1, trend);
+        }
         String[] tokens = CharSequenceUtil.trim(CharSequenceUtil.emptyIfNull(raw)).split("\\s+");
         boolean maxLevel = false;
         OrderFilter filter = OrderFilter.ALL;
@@ -131,7 +179,7 @@ public class MarketPlugin extends BotPlugin<Void, WarframeMarketCommandDTO> {
                 item.add(token);
             }
         }
-        return new WarframeMarketCommandDTO(String.join(" ", item), platform, filter, maxLevel, page);
+        return new WarframeMarketCommandDTO(String.join(" ", item), platform, filter, maxLevel, page, null);
     }
 
     /**

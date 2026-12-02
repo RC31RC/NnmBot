@@ -7,6 +7,8 @@ import java.lang.Character.UnicodeScript;
 import cn.hutool.core.util.ObjUtil;
 
 import com.nnm.bot.core.plugin.constant.CommandBoundaryPolicy;
+import com.nnm.bot.core.plugin.constant.CommandTemplateScene;
+import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
@@ -29,9 +31,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.annotation.AnnotationUtils;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -41,7 +42,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongSupplier;
+import java.util.stream.Collectors;
 
 /**
  * 将静态插件实现和数据库命令定义合并为运行时索引。
@@ -49,7 +53,10 @@ import java.util.concurrent.locks.ReentrantLock;
 @Slf4j
 @Component
 public class CommandRegistry {
+    private static final long CONFIGURATION_MAX_AGE_NANOS = Duration.ofMinutes(2).toNanos();
     private final ReentrantLock refreshLock = new ReentrantLock();
+    /** 单调时钟用于限制快照年龄，节点校时不改变过期边界。 */
+    private LongSupplier nanoTime = System::nanoTime;
 
     @Resource
     private List<BotPlugin<?, ?>> botPlugins;
@@ -61,7 +68,7 @@ public class CommandRegistry {
     /**
      * 匹配线程始终读取完整的不可变快照，刷新失败或刷新进行中都不会暴露半成品索引。
      */
-    private volatile Snapshot snapshot = Snapshot.empty();
+    private volatile Snapshot snapshot = Snapshot.EMPTY;
 
     @PostConstruct
     void initialize() {
@@ -69,34 +76,27 @@ public class CommandRegistry {
     }
 
     /**
-     * 完整构建成功后再替换快照，配置错误时保留当前可用索引。
+     * 完整构建成功后发布并续期，即使配置内容相同。失败时旧快照继续使用至原截止时间。
      */
     public void refresh() {
         refreshLock.lock();
         try {
-            Snapshot replacement = buildSnapshot();
+            Snapshot previous = snapshot;
+            // 从本轮加载开始计龄，慢查询不会延长其实已过期的数据。
+            Snapshot replacement = buildSnapshot(nanoTime.getAsLong());
             snapshot = replacement;
-            log.info("Registered {} bot commands: {}", replacement.commands().size(),
-                replacement.commands().stream().map(command -> command.descriptor().code()).toList());
+            Set<String> unbound = replacement.unboundDatabaseCommands();
+            if (!unbound.isEmpty() && !unbound.equals(previous.unboundDatabaseCommands())) {
+                log.warn("Enabled database commands have no BotPluginCommand implementation: {}",
+                    unbound.stream().sorted().toList());
+            }
+            if (!previous.commands().equals(replacement.commands())) {
+                log.info("Registered {} bot commands: {}", replacement.commands().size(),
+                    replacement.commands().stream().map(command -> command.descriptor().code()).toList());
+            }
         } finally {
             refreshLock.unlock();
         }
-    }
-
-    /**
-     * 管理端写事务提交后刷新，确保快照读取到已提交数据。
-     */
-    public void refreshAfterCommit() {
-        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
-            refreshSafely();
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                refreshSafely();
-            }
-        });
     }
 
     /**
@@ -113,7 +113,7 @@ public class CommandRegistry {
             return Optional.empty();
         }
 
-        Snapshot current = snapshot;
+        Snapshot current = activeSnapshot();
         Lookup exact = current.exactCommands().get(message);
         if (ObjUtil.isNotNull(exact)) {
             return Optional.of(toMatch(context, exact, ""));
@@ -128,7 +128,7 @@ public class CommandRegistry {
     }
 
     public List<RuntimeCommand> commands() {
-        return snapshot.commands();
+        return activeSnapshot().commands();
     }
 
     public List<BotPlugin<?, ?>> plugins() {
@@ -164,6 +164,28 @@ public class CommandRegistry {
             throw new SystemException(CommandErrorCode.COMMAND_CONFIGURATION_INVALID,
                 "BotPlugin 缺少 @BotPluginCommand：" + plugin.getClass().getName());
         String code = requireText(annotation.code(), "plugin code");
+        CommandCatalog owner = catalog(code)
+            .orElseThrow(() -> new SystemException(CommandErrorCode.COMMAND_CONFIGURATION_INVALID, "命令缺少目录声明：" + code));
+        CommandSpecification definition = owner.entries().get(code);
+        if (definition == null || !code.equals(definition.code()))
+            throw new SystemException(CommandErrorCode.COMMAND_CONFIGURATION_INVALID, "目录索引与命令定义编码不一致：" + code);
+        validateScenes(code, annotation.matchType(), definition.templateScenes());
+        return new CommandMetadataDTO(code, requireText(definition.displayName(), "plugin name"),
+            requireText(owner.gameCode(), "plugin gameCode"), annotation.matchType(), definition.order());
+    }
+
+    /**
+     * 按稳定命令编码读取模块枚举声明的模板场景，供命令执行与管理端绑定共用。
+     *
+     * @param code 命令编码
+     * @return 按展示顺序排列的场景，未知命令无场景
+     */
+    public List<CommandTemplateScene> templateScenes(String code) {
+        String key = normalize(code);
+        return catalog(key).map(owner -> owner.entries().get(key).templateScenes()).orElseGet(List::of);
+    }
+
+    private Optional<CommandCatalog> catalog(String code) {
         CommandCatalog owner = null;
         for (CommandCatalog catalog : catalogs) {
             if (!catalog.entries().containsKey(code))
@@ -172,15 +194,20 @@ public class CommandRegistry {
                 throw new SystemException(CommandErrorCode.COMMAND_CONFIGURATION_INVALID, "命令目录编码重复：" + code);
             owner = catalog;
         }
-        if (owner == null)
-            throw new SystemException(CommandErrorCode.COMMAND_CONFIGURATION_INVALID, "命令缺少目录声明：" + code);
-        CommandSpecification definition = owner.entries().get(code);
-        if (definition == null || !code.equals(definition.code()))
-            throw new SystemException(CommandErrorCode.COMMAND_CONFIGURATION_INVALID, "目录索引与命令定义编码不一致：" + code);
-        return new CommandMetadataDTO(code, requireText(definition.displayName(), "plugin name"),
-            requireText(owner.gameCode(), "plugin gameCode"), annotation.matchType(), definition.order());
+        return Optional.ofNullable(owner);
     }
 
+    private static void validateScenes(String code, MatchType matchType, List<CommandTemplateScene> scenes) {
+        if (scenes.stream()
+            .anyMatch(scene -> scene.code() == null || !scene.code().matches("[a-z][a-z0-9-]{0,47}")
+                || CharSequenceUtil.isBlank(scene.label()))
+            || scenes.stream().map(CommandTemplateScene::code).distinct().count() != scenes.size()
+            || matchType == MatchType.EXACT && scenes.stream().anyMatch(scene -> scene != Common.PRIMARY)) {
+            throw new SystemException(CommandErrorCode.COMMAND_CONFIGURATION_INVALID, "命令模板场景配置无效：" + code);
+        }
+    }
+
+    /** 管理端识别可配置命令时可读取上次索引的元数据；命令执行由有效期内的配置决定。 */
     public List<CommandDescriptor> descriptors() {
         return snapshot.commands().stream().map(RuntimeCommand::descriptor).toList();
     }
@@ -189,21 +216,26 @@ public class CommandRegistry {
         if (ObjUtil.isNull(code)) {
             return Optional.empty();
         }
-        return Optional.ofNullable(snapshot.commandsByCode().get(normalize(code)));
+        return Optional.ofNullable(activeSnapshot().commandsByCode().get(normalize(code)));
     }
 
     public int size() {
-        return snapshot.commands().size();
+        return activeSnapshot().commands().size();
     }
 
-    private Snapshot buildSnapshot() {
+    private Snapshot activeSnapshot() {
+        Snapshot current = snapshot;
+        return nanoTime.getAsLong() - current.loadedAtNanos() < CONFIGURATION_MAX_AGE_NANOS ? current : Snapshot.EMPTY;
+    }
+
+    private Snapshot buildSnapshot(long loadedAtNanos) {
         Objects.requireNonNull(this.botPlugins, "botPlugins must not be null");
         Map<String, BotPlugin<?, ?>> pluginsByCode = new LinkedHashMap<>();
         this.botPlugins.stream().filter(Objects::nonNull)
             .sorted(Comparator.comparingInt((BotPlugin<?, ?> plugin) -> metadata(plugin).order())
                 .thenComparing(plugin -> normalize(metadata(plugin).code())))
             .forEach(plugin -> registerPlugin(pluginsByCode, plugin));
-        log.info("Discovered {} BotPlugin implementations: {}", pluginsByCode.size(), pluginsByCode.keySet());
+        log.debug("Discovered {} BotPlugin implementations: {}", pluginsByCode.size(), pluginsByCode.keySet());
 
         CommandConfigurationProvider provider = this.configurationProvider.getIfAvailable();
         Map<String, CommandDefinitionDTO> definitions =
@@ -217,7 +249,7 @@ public class CommandRegistry {
                 }
             }
         });
-        log.info("Loaded {} database command definitions", definitionsByCode.size());
+        log.debug("Loaded {} database command definitions", definitionsByCode.size());
 
         List<RuntimeCommand> commands = new ArrayList<>();
         Map<String, RuntimeCommand> commandsByCode = new LinkedHashMap<>();
@@ -253,13 +285,14 @@ public class CommandRegistry {
             }
         }
 
-        definitionsByCode.values().forEach(
-            definition -> log.warn("Database command [{}] has no BotPluginCommand implementation", definition.code()));
+        Set<String> unbound =
+            definitionsByCode.values().stream().filter(definition -> definition.configuration().enabled())
+                .map(CommandDefinitionDTO::code).collect(Collectors.toUnmodifiableSet());
         prefixCommands.sort(Comparator.comparingInt((Lookup lookup) -> lookup.normalizedAlias().length()).reversed()
             .thenComparingInt(lookup -> lookup.command().descriptor().order()).thenComparing(Lookup::normalizedAlias));
 
-        return new Snapshot(List.copyOf(commands), Map.copyOf(commandsByCode), Map.copyOf(exactCommands),
-            List.copyOf(prefixCommands));
+        return new Snapshot(loadedAtNanos, List.copyOf(commands), Map.copyOf(commandsByCode), Map.copyOf(exactCommands),
+            List.copyOf(prefixCommands), unbound);
     }
 
     private CommandDefinitionDTO defaultDefinition(BotPlugin<?, ?> plugin) {
@@ -322,14 +355,6 @@ public class CommandRegistry {
             || script == Character.UnicodeScript.KATAKANA || script == Character.UnicodeScript.HANGUL;
     }
 
-    private void refreshSafely() {
-        try {
-            refresh();
-        } catch (RuntimeException exception) {
-            log.error("Failed to refresh command registry; keeping previous snapshot", exception);
-        }
-    }
-
     private static String requireText(String value, String field) {
         String normalized = CharSequenceUtil.trim(Objects.requireNonNull(value, field + " must not be null"));
         if (CharSequenceUtil.isEmpty(normalized)) {
@@ -346,11 +371,9 @@ public class CommandRegistry {
         CommandBoundaryPolicy boundaryPolicy) {
     }
 
-    private record Snapshot(List<RuntimeCommand> commands, Map<String, RuntimeCommand> commandsByCode,
-        Map<String, Lookup> exactCommands, List<Lookup> prefixCommands) {
-
-        private static Snapshot empty() {
-            return new Snapshot(List.of(), Map.of(), Map.of(), List.of());
-        }
+    private record Snapshot(long loadedAtNanos, List<RuntimeCommand> commands,
+        Map<String, RuntimeCommand> commandsByCode, Map<String, Lookup> exactCommands, List<Lookup> prefixCommands,
+        Set<String> unboundDatabaseCommands) {
+        private static final Snapshot EMPTY = new Snapshot(0, List.of(), Map.of(), Map.of(), List.of(), Set.of());
     }
 }

@@ -35,7 +35,7 @@ final class OfficialRelationQueryDslPart23 {
             case "wf_official_upgrade_availablechallenges_items_compli_83e830471d" -> {
                 QOfficialUpgradeAvailableChallengesItemsComplicationsItems row =
                     new QOfficialUpgradeAvailableChallengesItemsComplicationsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "descriptionState", "description", "fullNameState", "fullName",
                         "itemReferencesState", "overrideTagState", "overrideTag"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.descriptionState, row.description,
@@ -46,7 +46,7 @@ final class OfficialRelationQueryDslPart23 {
             case "wf_official_upgrade_availablechallenges_items_compli_d54e06cd05" -> {
                 QOfficialUpgradeAvailableChallengesItemsComplicationsItemsItemReferencesItems row =
                     new QOfficialUpgradeAvailableChallengesItemsComplicationsItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "fieldState", "field", "iconStatusState", "iconStatus",
                         "nameState", "name", "nameEnState", "nameEn", "nameZhState", "nameZh", "referenceKindState",
                         "referenceKind", "resolutionState", "resolution", "uniqueNameState", "uniqueName"),
@@ -59,7 +59,7 @@ final class OfficialRelationQueryDslPart23 {
             case "wf_official_upgrade_availablechallenges_items_itemre_2bfddfa1fb" -> {
                 QOfficialUpgradeAvailableChallengesItemsItemReferencesItems row =
                     new QOfficialUpgradeAvailableChallengesItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "fieldState", "field", "iconStatusState", "iconStatus",
                         "nameState", "name", "nameEnState", "nameEn", "nameZhState", "nameZh", "referenceKindState",
                         "referenceKind", "resolutionState", "resolution", "uniqueNameState", "uniqueName"),
@@ -71,19 +71,21 @@ final class OfficialRelationQueryDslPart23 {
             }
             case "wf_official_upgrade_compatibilitytags_items" -> {
                 QOfficialUpgradeCompatibilityTagsItems row = new QOfficialUpgradeCompatibilityTagsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_upgrade_compatibleitems_items" -> {
                 QOfficialUpgradeCompatibleItemsItems row = new QOfficialUpgradeCompatibleItemsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_upgrade_descriptionlines_items" -> {
                 QOfficialUpgradeDescriptionLinesItems row = new QOfficialUpgradeDescriptionLinesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "lineIndexState", "lineIndex", "textState", "text",
                         "zhTextState", "zhText"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.lineIndexState, row.lineIndex,
@@ -92,13 +94,14 @@ final class OfficialRelationQueryDslPart23 {
             }
             case "wf_official_upgrade_incompatibilitytags_items" -> {
                 QOfficialUpgradeIncompatibilityTagsItems row = new QOfficialUpgradeIncompatibilityTagsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_upgrade_itemreferences_items" -> {
                 QOfficialUpgradeItemReferencesItems row = new QOfficialUpgradeItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "referenceKindState", "referenceKind", "resolutionState",

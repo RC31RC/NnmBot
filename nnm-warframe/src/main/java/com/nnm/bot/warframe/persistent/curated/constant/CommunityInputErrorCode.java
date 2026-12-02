@@ -23,6 +23,7 @@ public enum CommunityInputErrorCode implements ErrorCode {
     FIELD_INVALID(400941, "字段无效：%s", HttpStatus.BAD_REQUEST),
     ARBITRATION_NODE_UNKNOWN(400942, "仲裁节点必须对应已采纳的官方星图节点", HttpStatus.BAD_REQUEST),
     DESCENDIA_MAPPING_INVALID(400943, "沉沦之地楼层、难度、数量或来源链接无效", HttpStatus.BAD_REQUEST),
+    RIVEN_SPLICE_INVALID(400959, "融合配方的适用范围、词条代码或记录键无效", HttpStatus.BAD_REQUEST),
     REFERENCE_MAPPING_INVALID(400947, "解析映射的作用域或目标格式无效", HttpStatus.BAD_REQUEST),
     MAPPING_IN_ALIAS_OR_TERM(400948, "解析规则请在解析映射分类维护", HttpStatus.BAD_REQUEST);
 

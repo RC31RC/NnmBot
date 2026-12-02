@@ -34,7 +34,7 @@ final class OfficialRelationQueryDslPart27 {
         return switch (table) {
             case "wf_official_enemy_root" -> {
                 QOfficialEnemyRoot row = new QOfficialEnemyRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "armorState", "armor", "avatarTypesState", "baseLevelState",
                         "baseLevel", "behavioursState", "codexScansRequiredState", "codexScansRequired",
                         "codexSecretState", "codexSecret", "criticalChanceState", "criticalChance",
@@ -67,7 +67,7 @@ final class OfficialRelationQueryDslPart27 {
             }
             case "wf_official_enemy_avatartypes_items" -> {
                 QOfficialEnemyAvatarTypesItems row = new QOfficialEnemyAvatarTypesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "referenceDomainState", "referenceDomain", "referenceFieldState",
                         "referenceField", "referenceIconStatusState", "referenceIconStatus", "referenceNameState",
                         "referenceName", "referenceNameEnState", "referenceNameEn", "referenceNameZhState",
@@ -85,19 +85,19 @@ final class OfficialRelationQueryDslPart27 {
             }
             case "wf_official_enemy_behaviours_items" -> {
                 QOfficialEnemyBehavioursItems row = new QOfficialEnemyBehavioursItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "burstCountState",
-                    "burstCount", "burstDelayState", "burstDelay", "chargedProjectileAttackState",
-                    "chargedProjectileAttackDtElectricityState", "chargedProjectileAttackDtElectricity",
-                    "chargedProjectileAttackDtFireState", "chargedProjectileAttackDtFire",
-                    "chargedProjectileAttackDtFreezeState", "chargedProjectileAttackDtFreeze",
-                    "chargedProjectileAttackDtHealthDrainState", "chargedProjectileAttackDtHealthDrain",
-                    "chargedProjectileAttackDtImpactState", "chargedProjectileAttackDtImpact",
-                    "chargedProjectileAttackDtMagneticState", "chargedProjectileAttackDtMagnetic",
-                    "chargedProjectileAttackDtPunctureState", "chargedProjectileAttackDtPuncture",
-                    "chargedProjectileAttackDtSentientState", "chargedProjectileAttackDtSentient",
-                    "chargedProjectileAttackDtSlashState", "chargedProjectileAttackDtSlash",
-                    "chargedProjectileAttackProcChanceState", "chargedProjectileAttackProcChance",
-                    "chargedProjectileEmbedDeathAttackDtElectricityState",
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(List.of("id", "bkey",
+                    "rootState", "burstCountState", "burstCount", "burstDelayState", "burstDelay",
+                    "chargedProjectileAttackState", "chargedProjectileAttackDtElectricityState",
+                    "chargedProjectileAttackDtElectricity", "chargedProjectileAttackDtFireState",
+                    "chargedProjectileAttackDtFire", "chargedProjectileAttackDtFreezeState",
+                    "chargedProjectileAttackDtFreeze", "chargedProjectileAttackDtHealthDrainState",
+                    "chargedProjectileAttackDtHealthDrain", "chargedProjectileAttackDtImpactState",
+                    "chargedProjectileAttackDtImpact", "chargedProjectileAttackDtMagneticState",
+                    "chargedProjectileAttackDtMagnetic", "chargedProjectileAttackDtPunctureState",
+                    "chargedProjectileAttackDtPuncture", "chargedProjectileAttackDtSentientState",
+                    "chargedProjectileAttackDtSentient", "chargedProjectileAttackDtSlashState",
+                    "chargedProjectileAttackDtSlash", "chargedProjectileAttackProcChanceState",
+                    "chargedProjectileAttackProcChance", "chargedProjectileEmbedDeathAttackDtElectricityState",
                     "chargedProjectileEmbedDeathAttackDtElectricity",
                     "chargedProjectileEmbedDeathAttackDtExplosionState", "chargedProjectileEmbedDeathAttackDtExplosion",
                     "chargedProjectileEmbedDeathAttackProcChanceState", "chargedProjectileEmbedDeathAttackProcChance",
@@ -232,7 +232,7 @@ final class OfficialRelationQueryDslPart27 {
             }
             case "wf_official_enemy_hitproxies_items" -> {
                 QOfficialEnemyHitProxiesItems row = new QOfficialEnemyHitProxiesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "boneState", "bone", "itemReferencesState", "typeState", "type"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.boneState, row.bone,
                         row.itemReferencesState, row.typeState, row.type));
@@ -241,7 +241,7 @@ final class OfficialRelationQueryDslPart27 {
             case "wf_official_enemy_hitproxies_items_itemreferences_items" -> {
                 QOfficialEnemyHitProxiesItemsItemReferencesItems row =
                     new QOfficialEnemyHitProxiesItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "nameState", "name", "nameEnState", "nameEn", "nameZhState",
                         "nameZh", "referenceKindState", "referenceKind", "resolutionState", "resolution",
@@ -254,7 +254,7 @@ final class OfficialRelationQueryDslPart27 {
             }
             case "wf_official_enemy_itemreferences_items" -> {
                 QOfficialEnemyItemReferencesItems row = new QOfficialEnemyItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "nameState", "name", "nameEnState", "nameEn", "nameZhState",
                         "nameZh", "referenceKindState", "referenceKind", "resolutionState", "resolution",
@@ -267,7 +267,7 @@ final class OfficialRelationQueryDslPart27 {
             }
             case "wf_official_enemy_items_items" -> {
                 QOfficialEnemyItemsItems row = new QOfficialEnemyItemsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "itemReferencesState", "typeState", "type"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.itemReferencesState, row.typeState,
                         row.type));
@@ -275,7 +275,7 @@ final class OfficialRelationQueryDslPart27 {
             }
             case "wf_official_enemy_items_items_itemreferences_items" -> {
                 QOfficialEnemyItemsItemsItemReferencesItems row = new QOfficialEnemyItemsItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "referenceKindState", "referenceKind", "resolutionState",

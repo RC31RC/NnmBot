@@ -38,6 +38,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO.EssenceDTO;
+import java.util.Optional;
 
 /**
  * 为管理端、机器人命令和蹲任务统一增强 WorldStateDTO 展示投影。
@@ -56,8 +58,10 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
     private static final String LANGUAGE_KEY_PREFIX = "/Lotus/Language/";
     private static final Pattern INTERNAL_REFERENCE_CODE =
         Pattern.compile("(?:MT_|SORTIE_|DT_|CT_|VoidT|OSTRONS_|SOLARIS_|ENTRATI_)[A-Za-z0-9_]+");
-    private static final Set<String> RESEARCH_CODES = Set.of(WarframeCommandCodes.ARCHIMEDEAS,
-        WarframeCommandCodes.DEEP_ARCHIMEDEAS, WarframeCommandCodes.HEX_ARCHIMEDEAS);
+    /** 运行时混合投影仍使用该内部分组，管理端不再注册同名的直接查询命令。 */
+    private static final String RESEARCH_PROJECTION_CODE = "archimedeas";
+    private static final Set<String> RESEARCH_CODES =
+        Set.of(RESEARCH_PROJECTION_CODE, WarframeCommandCodes.DEEP_ARCHIMEDEAS, WarframeCommandCodes.HEX_ARCHIMEDEAS);
 
     @Resource
     private WarframeReferenceResolverService referenceResolver;
@@ -75,7 +79,7 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
     @Resource
     private WarframeWorldStateRuleService worldStateRuleService;
 
-    /** 为单条科研命令补齐与管理端相同的精确活动定义。 */
+    /** 为需要商品、价格或活动记录的单条命令复用管理端的展示投影。 */
     @Resource
     private WarframeWorldStateRecordEnrichmentService recordEnricher;
 
@@ -100,13 +104,19 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         if (output == null) {
             return null;
         }
-        String code = commandCode(commandCode, output);
-        var displays = enrichAll(List.of(output), code);
-        return RESEARCH_CODES.contains(code) || WarframeCommandCodes.CIRCUIT_HARD.equals(code)
-            || WarframeCommandCodes.SYNDICATE_MISSIONS.equals(code) || WarframeCommandCodes.DESCENTS.equals(code)
-            || WarframeCommandCodes.SENTIENT_OUTPOSTS.equals(code) || WarframeCommandCodes.CALENDAR.equals(code)
-            || WarframeOpenWorldBountyProjection.hasJobs(output)
-                ? recordEnricher.enrich(List.of(output), displays).getFirst() : displays.getFirst();
+        return enrichForDisplay(List.of(output), commandCode).getFirst();
+    }
+
+    @Override
+    public List<WarframeWorldStateCommandVO> enrichForDisplay(List<WarframeWorldStateCommandVO> outputs) {
+        return enrichForDisplay(outputs, null);
+    }
+
+    private List<WarframeWorldStateCommandVO> enrichForDisplay(List<WarframeWorldStateCommandVO> outputs, String code) {
+        // 保留原始标识供图片和物品元数据查库，本地化结果用于最终展示。
+        List<WarframeWorldStateCommandVO> displays = enrichAll(outputs, code);
+        // 直接构造的解析器单元测试没有 Spring 协作依赖，生产容器始终注入完整展示增强器。
+        return recordEnricher == null ? displays : recordEnricher.enrich(outputs, displays);
     }
 
     /**
@@ -126,7 +136,7 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
      * @param commandCode 命令代码。
      * @return 当前命令的标题、状态及展示条目组成的列表。
      */
-    public List<WarframeWorldStateCommandVO> enrichAll(Collection<WarframeWorldStateCommandVO> outputs,
+    private List<WarframeWorldStateCommandVO> enrichAll(Collection<WarframeWorldStateCommandVO> outputs,
         String commandCode) {
         if (CollUtil.isEmpty(outputs)) {
             return List.of();
@@ -137,7 +147,7 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         }
         if (safeOutputs.stream()
             .anyMatch(output -> WarframeCommandCodes.CIRCUIT_HARD.equals(commandCode(commandCode, output)))) {
-            var mappings = communityCatalog.mappingTargets();
+            Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings = communityCatalog.mappingTargets();
             safeOutputs = safeOutputs.stream()
                 .map(output -> WarframeCommandCodes.CIRCUIT_HARD.equals(commandCode(commandCode, output))
                     ? circuitIdentities(output, mappings) : output)
@@ -147,7 +157,7 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         boolean containsNightwave =
             safeOutputs.stream().anyMatch(output -> "nightwave".equals(commandCode(commandCode, output)));
         boolean containsCalendar = safeOutputs.stream()
-            .anyMatch(output -> WarframeCommandCodes.CALENDAR.equals(commandCode(commandCode, output)));
+            .anyMatch(output -> WarframeCommandCodes.CALENDAR_1999.equals(commandCode(commandCode, output)));
         boolean containsResearch =
             safeOutputs.stream().anyMatch(output -> RESEARCH_CODES.contains(commandCode(commandCode, output)));
         Set<WarframeReferenceQuery> ruleReferences = new LinkedHashSet<>();
@@ -161,7 +171,7 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
             safeOutputs.stream().anyMatch(output -> "arbitration".equals(commandCode(commandCode, output))
                 || "arbitration-table".equals(commandCode(commandCode, output)));
         if (containsArbitration) {
-            var essence = communityCatalog.arbitrationEssences();
+            List<WarframeCommunityRecordDTO<EssenceDTO>> essence = communityCatalog.arbitrationEssences();
             safeOutputs = safeOutputs.stream().map(output -> new WarframeWorldStateCommandVO(output.text(),
                 enrichArbitration(output.data(), essence), output.unresolvedReferences())).toList();
         }
@@ -174,10 +184,12 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         if (CollUtil.isEmpty(references)) {
             return safeOutputs;
         }
-        var resolutions = referenceResolver.resolveAll(references);
+        Map<WarframeReferenceQuery, WarframeReferenceResolutionDTO> resolutions =
+            referenceResolver.resolveAll(references);
         return safeOutputs.stream().map(output -> {
             String code = commandCode(commandCode, output);
-            var scoped = scopedResolutions(output, code, resolutions);
+            Map<WarframeReferenceQuery, WarframeReferenceResolutionDTO> scoped =
+                scopedResolutions(output, code, resolutions);
             return enrichOutput(output, scoped, textReplacements(scoped.values()), code, nightwaveDescriptions,
                 calendarRules, researchDescriptions);
         }).toList();
@@ -191,7 +203,7 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         data.put("items", items.stream().map(value -> {
             if (!(value instanceof Map<?, ?> row) || !(row.get("item") instanceof String name) || name.startsWith("/"))
                 return value;
-            var target = WarframeCommunityMappingScope.CIRCUIT.target(mappings, name)
+            Optional<String> target = WarframeCommunityMappingScope.CIRCUIT.target(mappings, name)
                 .filter(path -> path.startsWith("/Lotus/Weapons/"));
             if (target.isEmpty())
                 return value;
@@ -217,8 +229,8 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         Set<WarframeReferenceQuery> references = new LinkedHashSet<>();
         collect(output.data(), null, references);
         Map<WarframeReferenceQuery, WarframeReferenceResolutionDTO> result = new LinkedHashMap<>();
-        for (var query : references) {
-            var resolution = official.get(query);
+        for (WarframeReferenceQuery query : references) {
+            WarframeReferenceResolutionDTO resolution = official.get(query);
             if (resolution != null)
                 result.put(query, resolution);
         }
@@ -226,25 +238,25 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         boolean sortie = WarframeCommandCodes.SORTIES.equals(code);
         if (!research && !sortie && !WarframeOpenWorldBountyProjection.hasJobs(output))
             return result;
-        var group = research ? WarframeCommunityMappingScope.ARCHIMEDEA
+        WarframeCommunityMappingScope group = research ? WarframeCommunityMappingScope.ARCHIMEDEA
             : sortie ? WarframeCommunityMappingScope.SORTIE_MODIFIER : WarframeCommunityMappingScope.BOUNTY_STAGE;
-        var terms = group.targets(communityCatalog.mappingTargets());
+        Map<String, List<String>> terms = group.targets(communityCatalog.mappingTargets());
         if (CollUtil.isEmpty(terms))
             return result;
         references.forEach(query -> {
             String key = query.reference();
-            var previous = result.get(query);
+            WarframeReferenceResolutionDTO previous = result.get(query);
             if (((research || sortie) && query.type() != WarframeReferenceType.MODIFIER)
                 || (previous != null && previous.resolved()))
                 return;
-            var candidates = terms.getOrDefault(group.normalize(key), List.of());
+            List<String> candidates = terms.getOrDefault(group.normalize(key), List.of());
             if (candidates.isEmpty() && group == WarframeCommunityMappingScope.BOUNTY_STAGE
                 && terms.values().stream().anyMatch(values -> values.contains(key)))
                 candidates = List.of(key);
             if (candidates.isEmpty())
                 return;
-            var status = candidates.size() == 1 ? WarframeReferenceResolutionStatus.RESOLVED
-                : WarframeReferenceResolutionStatus.AMBIGUOUS;
+            WarframeReferenceResolutionStatus status = candidates.size() == 1
+                ? WarframeReferenceResolutionStatus.RESOLVED : WarframeReferenceResolutionStatus.AMBIGUOUS;
             result.put(query,
                 new WarframeReferenceResolutionDTO(key, candidates.size() == 1 ? candidates.getFirst() : key, key,
                     "community:" + group.code(), status, candidates));
@@ -506,7 +518,7 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
                 result.put("description", description);
             }
         }
-        if ("calendar".equals(commandCode)) {
+        if (WarframeCommandCodes.CALENDAR_1999.equals(commandCode)) {
             applyCalendarRule(source, result, calendarRules);
         }
         return result;
@@ -629,7 +641,8 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         }
         if (value instanceof String reference && isResolvableReference(fieldName, reference)
             && !isCompositeRewardSummary(fieldName, reference)) {
-            var resolution = resolutions.get(new WarframeReferenceQuery(reference, typeHint(fieldName, reference)));
+            WarframeReferenceResolutionDTO resolution =
+                resolutions.get(new WarframeReferenceQuery(reference, typeHint(fieldName, reference)));
             if (resolution == null) {
                 return value;
             }
@@ -771,10 +784,9 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
             case "英择谛" -> "entrati";
             case "新闻" -> "news";
             case "促销" -> "flash-sales";
-            case "小小黑" -> "persistent-enemies";
             case "集团任务" -> "syndicate-missions";
-            case "实时日历", "1999 日历赛季" -> WarframeCommandCodes.CALENDAR;
-            case "科研", "科研任务" -> WarframeCommandCodes.ARCHIMEDEAS;
+            case "1999日历", "1999 日历赛季" -> WarframeCommandCodes.CALENDAR_1999;
+            case "科研" -> RESEARCH_PROJECTION_CODE;
             case "深层科研" -> WarframeCommandCodes.DEEP_ARCHIMEDEAS;
             case "时光科研" -> WarframeCommandCodes.HEX_ARCHIMEDEAS;
             case "灵化轮换" -> WarframeCommandCodes.CIRCUIT_HARD;

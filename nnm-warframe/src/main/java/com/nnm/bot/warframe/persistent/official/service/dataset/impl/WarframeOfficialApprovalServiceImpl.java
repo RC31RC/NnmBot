@@ -25,6 +25,7 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.OfficialFileDi
 import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.OfficialFilteredChangesDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.OfficialImportRecordDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.WarframeOfficialFieldChangeDTO;
+import java.lang.reflect.Field;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.WarframeOfficialRecordChangeDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.WarframeOfficialVersionDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.support.OfficialObjectDTO;
@@ -59,6 +60,8 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialRivenWeaponDTO.MarketListingsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.entity.snapshot.WarframeOfficialApplyFile;
 
 /** 审批事务独立于网络与对象存储；行锁一直持有到事务最终提交。 */
 @Service
@@ -176,11 +179,12 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
         });
         Map<WarframeOfficialDataDomain, List<Long>> removedByDomain = new LinkedHashMap<>();
         previous.forEach((identity, id) -> {
-            var domain = WarframeOfficialDataDomain.fromCode(identity.substring(0, identity.indexOf(':')));
+            WarframeOfficialDataDomain domain =
+                WarframeOfficialDataDomain.fromCode(identity.substring(0, identity.indexOf(':')));
             removedByDomain.computeIfAbsent(domain, ignored -> new ArrayList<>()).add(id);
         });
         removedByDomain.forEach((domain, remaining) -> forIdBatches(remaining, ids -> {
-            for (var old : repositories.require(domain).findAllById(ids)) {
+            for (OfficialRecord old : repositories.require(domain).findAllById(ids)) {
                 if (old.isEnabled())
                     consumer.accept(new WarframeOfficialRecordChangeDTO(domain.productPath(), old.getBkey(),
                         old.getLocalizedName(), ChangeType.REMOVED.name(), List.of()));
@@ -266,7 +270,7 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
         // 文件行先于工作项行：所有官方及人工写入遵守相同的锁顺序。
         datasetFiles.findFirstByProductPath(file.path()).orElseThrow(
             () -> new SystemException(OfficialApprovalErrorCode.APPLY_STATE_INCONSISTENT, "官方文件行不存在：" + file.path()));
-        var job = applyFiles.lockById(jobId).orElseThrow();
+        WarframeOfficialApplyFile job = applyFiles.lockById(jobId).orElseThrow();
         BusinessAssert.isTrue(job.getProductPath().equals(file.path())
             && ApplyFileStatus.RUNNING.name().equals(job.getStatus()) && ownerToken.equals(job.getOwnerToken()),
             OfficialApprovalErrorCode.FILE_OWNER_EXPIRED);
@@ -351,12 +355,13 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
      * @param item 当前物品或集合成员。
      */
     private OfficialRecordDTO validate(OfficialImportRecordDTO item) {
-        var input = WarframeOfficialInputParser.parseCompleteJson(objectMapper, item.domain(), item.rawJson());
+        OfficialRecordDTO input =
+            WarframeOfficialInputParser.parseCompleteJson(objectMapper, item.domain(), item.rawJson());
         // 审核入口也会接收已解析记录，不能只依赖文件适配器检查商品身份。
         if (input instanceof OfficialRivenWeaponDTO weapon && weapon.isPresent("marketListings")) {
             BusinessAssert.isTrue(weapon.getMarketListings() != null, OfficialApprovalErrorCode.RIVEN_LISTINGS_MISSING);
             Set<String> ids = new HashSet<>();
-            for (var listing : weapon.getMarketListings()) {
+            for (MarketListingsDTO listing : weapon.getMarketListings()) {
                 BusinessAssert.isTrue(
                     listing != null && CharSequenceUtil.isNotBlank(listing.getId()) && ids.add(listing.getId()),
                     OfficialApprovalErrorCode.RIVEN_LISTING_ID_INVALID);
@@ -424,7 +429,7 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
             OfficialObjectDTO right = after instanceof OfficialObjectDTO object ? object : null;
             int start = changes.size();
             // 本地化对象可整体缺席；仍逐字段记录，避免把整条记录写入差异文件。
-            for (var field : OfficialObjectFields.fields(left != null ? left.getClass() : right.getClass())) {
+            for (Field field : OfficialObjectFields.fields(left != null ? left.getClass() : right.getClass())) {
                 String key = field.getAnnotation(JsonProperty.class).value();
                 String child = pointer + "/" + key.replace("~", "~0").replace("/", "~1");
                 boolean hasLeft = left != null && left.isPresent(key);

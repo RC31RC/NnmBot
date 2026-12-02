@@ -1,6 +1,7 @@
 package com.nnm.bot.warframe.persistent.curated.event.watch;
 
 import com.nnm.bot.core.group.event.BotGroupDeletingEvent;
+import com.nnm.bot.core.group.event.BotGroupMemberDeletingEvent;
 import com.nnm.bot.warframe.persistent.curated.repository.watch.WarframeGroupWatchRuleRepository;
 import jakarta.annotation.Resource;
 import org.springframework.context.event.EventListener;
@@ -20,6 +21,13 @@ public class WarframeGroupDeletionListener {
     @EventListener
     public void delete(BotGroupDeletingEvent event) {
         repository.deleteAllByGroupId(event.groupId());
+        repository.flush();
+    }
+
+    /** 清理成员的订阅，与成员删除在同一个事务提交。 */
+    @EventListener
+    public void deleteMember(BotGroupMemberDeletingEvent event) {
+        repository.deleteAllByGroupIdAndMemberId(event.groupId(), event.memberId());
         repository.flush();
     }
 }

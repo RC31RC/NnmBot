@@ -1,18 +1,25 @@
 package com.nnm.bot.admin.schedule.channel;
 
-import com.nnm.bot.admin.event.channel.BotChannelStatusBroadcaster;
+import com.nnm.bot.admin.service.bot.channel.impl.BotChannelStatusBroadcaster;
+import com.nnm.bot.core.config.BotCacheProperties;
 import jakarta.annotation.Resource;
-import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.scheduling.annotation.SchedulingConfigurer;
+import org.springframework.scheduling.config.ScheduledTaskRegistrar;
 import org.springframework.stereotype.Component;
 
-/** 仅负责本实例周期触发；状态与生命周期仍由所属组件维护。 */
+/** 触发本实例的状态采集与 SSE 心跳。 */
 @Component
-public class BotChannelStatusRefreshTask {
+public class BotChannelStatusRefreshTask implements SchedulingConfigurer {
+    /** 采集共享状态并分派本地 SSE 更新。 */
     @Resource
     private BotChannelStatusBroadcaster broadcaster;
+    /** 状态采集周期和心跳间隔。 */
+    @Resource
+    private BotCacheProperties properties;
 
-    @Scheduled(fixedDelayString = "2s")
-    public void execute() {
-        broadcaster.refresh();
+    @Override
+    public void configureTasks(ScheduledTaskRegistrar tasks) {
+        tasks.addFixedDelayTask(broadcaster::refresh, properties.statusRefresh());
+        tasks.addFixedDelayTask(broadcaster::heartbeat, properties.statusHeartbeat());
     }
 }

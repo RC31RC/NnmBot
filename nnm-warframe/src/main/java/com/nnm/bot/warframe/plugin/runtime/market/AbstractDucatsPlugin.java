@@ -8,6 +8,7 @@ import java.util.regex.Matcher;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketDucatsService;
 import jakarta.annotation.Resource;
 import java.util.regex.Pattern;
@@ -43,11 +44,7 @@ abstract class AbstractDucatsPlugin extends BotPlugin<Void, String> {
         int page = 1;
         Matcher matcher = PAGE.matcher(keyword);
         if (matcher.find()) {
-            try {
-                page = Integer.parseInt(matcher.group(1));
-            } catch (NumberFormatException exception) {
-                page = Integer.MAX_VALUE;
-            }
+            page = WarframeCommandArguments.readPageNumber(matcher.group(1));
             keyword = CharSequenceUtil.trim(keyword.substring(0, matcher.start()));
         }
         if (page < 1 || INVALID_PAGE.matcher(keyword).find()) {

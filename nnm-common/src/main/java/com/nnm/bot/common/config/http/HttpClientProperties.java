@@ -9,12 +9,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.time.Duration;
 
 /**
- * HTTP 客户端配置，可通过 {@code nnm.http.*} 在 application.yml 中覆盖。
+ * HTTP 客户端配置，可通过 {@code nnm.system.http.*} 在 application-system.yml 中覆盖。
  * <p>
  * 默认值针对「国内访问海外 Warframe API」场景调高，给慢速跨境链路留足时间。
  * </p>
  */
-@ConfigurationProperties(prefix = "nnm.http")
+@ConfigurationProperties(prefix = "nnm.system.http")
 public class HttpClientProperties {
 
     /** 连接超时 */
@@ -181,30 +181,32 @@ public class HttpClientProperties {
     }
 
     void validate() {
-        requirePositive(connectTimeout, "nnm.http.connect-timeout");
-        requirePositive(readTimeout, "nnm.http.read-timeout");
+        requirePositive(connectTimeout, "nnm.system.http.connect-timeout");
+        requirePositive(readTimeout, "nnm.system.http.read-timeout");
         if (maxAttempts < 1 || maxAttempts > 10) {
-            throw new IllegalArgumentException("nnm.http.max-attempts must be between 1 and 10");
+            throw new IllegalArgumentException("nnm.system.http.max-attempts must be between 1 and 10");
         }
-        requireNotNegative(retryBackoff, "nnm.http.retry-backoff");
-        requireNotNegative(retryMaxBackoff, "nnm.http.retry-max-backoff");
+        requireNotNegative(retryBackoff, "nnm.system.http.retry-backoff");
+        requireNotNegative(retryMaxBackoff, "nnm.system.http.retry-max-backoff");
         if (retryMaxBackoff.compareTo(retryBackoff) < 0) {
-            throw new IllegalArgumentException("nnm.http.retry-max-backoff must not be shorter than retry-backoff");
+            throw new IllegalArgumentException(
+                "nnm.system.http.retry-max-backoff must not be shorter than retry-backoff");
         }
-        requireNotNegative(slowRequestThreshold, "nnm.http.slow-request-threshold");
+        requireNotNegative(slowRequestThreshold, "nnm.system.http.slow-request-threshold");
         if (maxPayloadLogLength < 128 || maxPayloadLogLength > 65536) {
-            throw new IllegalArgumentException("nnm.http.max-payload-log-length must be between 128 and 65536");
+            throw new IllegalArgumentException("nnm.system.http.max-payload-log-length must be between 128 and 65536");
         }
         if (maxResponseBodyBytes < 1 || maxResponseBodyBytes > 1024 * 1024 * 1024L) {
-            throw new IllegalArgumentException("nnm.http.max-response-body-bytes must be between 1 and 1073741824");
+            throw new IllegalArgumentException(
+                "nnm.system.http.max-response-body-bytes must be between 1 and 1073741824");
         }
         if (maxDownloadBytes < 1 || maxDownloadBytes > 4 * 1024 * 1024 * 1024L) {
-            throw new IllegalArgumentException("nnm.http.max-download-bytes must be between 1 and 4294967296");
+            throw new IllegalArgumentException("nnm.system.http.max-download-bytes must be between 1 and 4294967296");
         }
-        requireText(requestIdHeader, "nnm.http.request-id-header");
-        requireText(requestIdMdcKey, "nnm.http.request-id-mdc-key");
-        requireText(traceHeader, "nnm.http.trace-header");
-        requireText(traceMdcKey, "nnm.http.trace-mdc-key");
+        requireText(requestIdHeader, "nnm.system.http.request-id-header");
+        requireText(requestIdMdcKey, "nnm.system.http.request-id-mdc-key");
+        requireText(traceHeader, "nnm.system.http.trace-header");
+        requireText(traceMdcKey, "nnm.system.http.trace-mdc-key");
     }
 
     private void requirePositive(Duration value, String name) {

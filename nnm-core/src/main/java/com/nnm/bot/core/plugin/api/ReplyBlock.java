@@ -3,6 +3,8 @@ package com.nnm.bot.core.plugin.api;
 import cn.hutool.core.text.CharSequenceUtil;
 
 import com.nnm.bot.core.messaging.model.BotMarkdownMessage;
+import com.nnm.bot.core.plugin.constant.CommandTemplateScene;
+import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -20,11 +22,16 @@ public sealed interface ReplyBlock {
         }
     }
 
-    /** 待用当前命令选定的 HTML 模板渲染的数据；DTO 自身由生产者保证不可变。 */
-    record HtmlData<T>(T data) implements ReplyBlock {
+    /** 插件选定的图片场景及展示数据；同一数据可直接格式化为文字。 */
+    record HtmlData<T>(CommandTemplateScene scene, T data) implements ReplyBlock {
         @SuppressWarnings("unchecked")
         public HtmlData {
+            Objects.requireNonNull(scene, "scene");
             data = (T)snapshot(Objects.requireNonNull(data, "data"));
+        }
+
+        public HtmlData(T data) {
+            this(Common.PRIMARY, data);
         }
     }
 

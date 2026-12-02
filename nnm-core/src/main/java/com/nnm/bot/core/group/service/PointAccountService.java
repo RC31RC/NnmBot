@@ -12,8 +12,6 @@ public interface PointAccountService {
 
     PointChangeResultDTO spend(PointOperationDTO operation);
 
-    PointChangeResultDTO refund(String originalIdempotencyKey, String description);
-
     PointChangeResultDTO adjust(long groupId, long memberId, long targetPoints, String idempotencyKey,
         String description);
 

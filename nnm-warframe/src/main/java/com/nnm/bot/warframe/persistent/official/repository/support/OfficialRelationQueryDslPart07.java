@@ -34,7 +34,7 @@ final class OfficialRelationQueryDslPart07 {
         return switch (table) {
             case "wf_official_bundle_components_items" -> {
                 QOfficialBundleComponentsItems row = new QOfficialBundleComponentsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "durabilityDaysState", "durabilityDays", "giveMaxRankState",
                         "giveMaxRank", "itemReferencesState", "purchaseQuantityState", "purchaseQuantity",
                         "typeNameState", "typeName"),
@@ -46,7 +46,7 @@ final class OfficialRelationQueryDslPart07 {
             case "wf_official_bundle_components_items_itemreferences_items" -> {
                 QOfficialBundleComponentsItemsItemReferencesItems row =
                     new QOfficialBundleComponentsItemsItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "referenceKindState", "referenceKind", "resolutionState",
@@ -59,13 +59,14 @@ final class OfficialRelationQueryDslPart07 {
             }
             case "wf_official_bundle_excludedplatforms_items" -> {
                 QOfficialBundleExcludedPlatformsItems row = new QOfficialBundleExcludedPlatformsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_bundle_itemreferences_items" -> {
                 QOfficialBundleItemReferencesItems row = new QOfficialBundleItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "resolutionState", "resolution", "uniqueNameState",
@@ -78,7 +79,7 @@ final class OfficialRelationQueryDslPart07 {
             }
             case "wf_official_captura_root" -> {
                 QOfficialCapturaRoot row = new QOfficialCapturaRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "codexSecretState", "codexSecret", "descriptionState",
                         "descriptionValue", "descriptionEnState", "descriptionEn", "descriptionZhState",
                         "descriptionZh", "excludeFromCodexState", "excludeFromCodexValue", "excludeFromMarketState",
@@ -98,7 +99,7 @@ final class OfficialRelationQueryDslPart07 {
             }
             case "wf_official_captura_itemreferences_items" -> {
                 QOfficialCapturaItemReferencesItems row = new QOfficialCapturaItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
                         "nameEn", "nameZhState", "nameZh", "referenceKindState", "referenceKind", "resolutionState",
@@ -111,7 +112,7 @@ final class OfficialRelationQueryDslPart07 {
             }
             case "wf_official_component_root" -> {
                 QOfficialComponentRoot row = new QOfficialComponentRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "codexSecretState", "codexSecret", "descriptionState",
                         "descriptionValue", "descriptionEnState", "descriptionEn", "descriptionZhState",
                         "descriptionZh", "excludeFromCodexState", "excludeFromCodexValue", "excludeFromMarketState",
@@ -133,7 +134,7 @@ final class OfficialRelationQueryDslPart07 {
             }
             case "wf_official_component_itemreferences_items" -> {
                 QOfficialComponentItemReferencesItems row = new QOfficialComponentItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "nameState", "name", "nameEnState", "nameEn", "nameZhState",
                         "nameZh", "resolutionState", "resolution", "uniqueNameState", "uniqueName"),

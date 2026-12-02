@@ -42,6 +42,18 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Component;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.RewardPoolDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsGroupsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsGroupsGroupsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsGroupsGroupsGroupsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsGroupsGroupsGroupsRewardsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsGroupsGroupsRewardsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsGroupsRewardsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsRewardsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyStageDTO;
+import java.util.regex.Matcher;
 
 /** 通过统一类型化查询构建不可变 WorldState 静态代码簿。 */
 @Component
@@ -88,10 +100,10 @@ public class WarframeOfficialWorldStateIndex {
         Collection<String> keys, Class<T> type, RecordMapper<T, Reference> mapper) {
         if (keys.isEmpty())
             return Map.of();
-        var records = lookup.records(domain, keys);
+        Map<String, WarframeOfficialRecordReadDTO> records = lookup.records(domain, keys);
         Map<String, Reference> result = new LinkedHashMap<>();
         for (String key : keys) {
-            var record = records.get(normalize(key));
+            WarframeOfficialRecordReadDTO record = records.get(normalize(key));
             if (record != null)
                 result.put(key, mapper.map(record.bkey(), type.cast(record.data())));
         }
@@ -151,7 +163,7 @@ public class WarframeOfficialWorldStateIndex {
             String system = localized(value.getZhSystemName(), value.getSystemName(), null);
             if (!WarframeNameNormalizer.isReadableDisplayName(system))
                 system = null;
-            var entry = new WarframeWorldStateCodebookEntryDTO(key,
+            WarframeWorldStateCodebookEntryDTO entry = new WarframeWorldStateCodebookEntryDTO(key,
                 name == null ? key : name + (system == null ? "" : "（" + system + "）"), "", value.getMissionType(),
                 "dataset:REGION",
                 name == null ? WarframeReferenceResolutionStatus.UNRESOLVED
@@ -198,14 +210,14 @@ public class WarframeOfficialWorldStateIndex {
             OfficialBountyDTO bounty = byKey.get(normalize(category.getValue()));
             List<RewardPool> values = new ArrayList<>();
             if (bounty != null && bounty.getStages() != null) {
-                for (var stage : bounty.getStages()) {
-                    var source = stage.rewardPool();
+                for (OfficialBountyStageDTO stage : bounty.getStages()) {
+                    RewardPoolDTO source = stage.rewardPool();
                     if (source == null)
                         continue;
                     String name = localized(source.getSourceNameZh(), source.getSourceNameEn(), source.getSourceName());
                     List<WarframeBountyPoolRewardDTO> rewards = new ArrayList<>();
                     if (source.getGroups() != null)
-                        for (var group : source.getGroups())
+                        for (StagesGroupsDTO group : source.getGroups())
                             collectRewards(group, rewards);
                     values.add(new RewardPool(source.getPoolId(), name, List.copyOf(rewards),
                         minimumLevel(source.getSourceNameEn())));
@@ -227,7 +239,7 @@ public class WarframeOfficialWorldStateIndex {
     private void collectRewards(OfficialBountyDTO.StagesGroupsGroupsGroupsGroupsDTO group,
         List<WarframeBountyPoolRewardDTO> result) {
         if (group.getRewards() != null)
-            for (var item : group.getRewards()) {
+            for (StagesGroupsGroupsGroupsGroupsRewardsDTO item : group.getRewards()) {
                 String name = localized(item.getItemNameZh(), item.getItemNameEn(), item.getItemName());
                 if (name != null || item.getItemUniqueName() != null)
                     result.add(new WarframeBountyPoolRewardDTO(item.getItemUniqueName(), name, item.getItemCount(),
@@ -244,10 +256,10 @@ public class WarframeOfficialWorldStateIndex {
     private void collectRewards(OfficialBountyDTO.StagesGroupsGroupsGroupsDTO group,
         List<WarframeBountyPoolRewardDTO> result) {
         if (group.getGroups() != null)
-            for (var child : group.getGroups())
+            for (StagesGroupsGroupsGroupsGroupsDTO child : group.getGroups())
                 collectRewards(child, result);
         if (group.getRewards() != null)
-            for (var item : group.getRewards()) {
+            for (StagesGroupsGroupsGroupsRewardsDTO item : group.getRewards()) {
                 String name = localized(item.getItemNameZh(), item.getItemNameEn(), item.getItemDisplayName());
                 if (name != null || item.getItemUniqueName() != null)
                     result.add(new WarframeBountyPoolRewardDTO(item.getItemUniqueName(), name, item.getItemCount(),
@@ -264,10 +276,10 @@ public class WarframeOfficialWorldStateIndex {
     private void collectRewards(OfficialBountyDTO.StagesGroupsGroupsDTO group,
         List<WarframeBountyPoolRewardDTO> result) {
         if (group.getGroups() != null)
-            for (var child : group.getGroups())
+            for (StagesGroupsGroupsGroupsDTO child : group.getGroups())
                 collectRewards(child, result);
         if (group.getRewards() != null)
-            for (var item : group.getRewards()) {
+            for (StagesGroupsGroupsRewardsDTO item : group.getRewards()) {
                 String name = localized(item.getItemNameZh(), item.getItemNameEn(), item.getItemDisplayName());
                 if (name != null || item.getItemUniqueName() != null)
                     result.add(new WarframeBountyPoolRewardDTO(item.getItemUniqueName(), name, item.getItemCount(),
@@ -283,10 +295,10 @@ public class WarframeOfficialWorldStateIndex {
      */
     private void collectRewards(OfficialBountyDTO.StagesGroupsDTO group, List<WarframeBountyPoolRewardDTO> result) {
         if (group.getGroups() != null)
-            for (var child : group.getGroups())
+            for (StagesGroupsGroupsDTO child : group.getGroups())
                 collectRewards(child, result);
         if (group.getRewards() != null)
-            for (var item : group.getRewards()) {
+            for (StagesGroupsRewardsDTO item : group.getRewards()) {
                 String name = localized(item.getItemNameZh(), item.getItemNameEn(), item.getItemDisplayName());
                 if (name != null || item.getItemUniqueName() != null)
                     result.add(new WarframeBountyPoolRewardDTO(item.getItemUniqueName(), name, item.getItemCount(),
@@ -385,7 +397,7 @@ public class WarframeOfficialWorldStateIndex {
     private <T extends OfficialRecordDTO, R> Map<String, R> readUncached(WarframeOfficialDataDomain domain,
         Class<T> dtoType, RecordMapper<T, R> mapper) {
         Map<String, R> result = new LinkedHashMap<>();
-        for (var row : catalog.records(domain)) {
+        for (WarframeOfficialRecordReadDTO row : catalog.records(domain)) {
             T value = dtoType.cast(row.data());
             R mapped = mapper.map(row.bkey(), value);
             if (mapped != null)
@@ -438,7 +450,7 @@ public class WarframeOfficialWorldStateIndex {
     private static Integer minimumLevel(String value) {
         if (value == null)
             return null;
-        var match = BOUNTY_LEVEL.matcher(value);
+        Matcher match = BOUNTY_LEVEL.matcher(value);
         return match.find() ? Integer.valueOf(match.group(1)) : null;
     }
 

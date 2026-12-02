@@ -49,7 +49,6 @@ public class BotGroupMemberMergeService {
         BotGroupMember lockedTarget = first.getId().equals(target.getId()) ? first : second;
         BotGroupMember lockedSource = first.getId().equals(source.getId()) ? first : second;
         ensureCompatible(lockedTarget, lockedSource);
-        mergeFields(lockedTarget, lockedSource);
 
         if (pointTransactionRepository != null) {
             pointTransactionRepository.updateMemberId(groupId, lockedSource.getId(), lockedTarget.getId());
@@ -59,10 +58,10 @@ public class BotGroupMemberMergeService {
                 .forEach(handler -> handler.mergeReferences(groupId, lockedSource.getId(), lockedTarget.getId()));
         }
 
-        // 先释放来源行上的唯一身份列，再写入主行，避免 PostgreSQL 唯一索引在 flush 顺序上冲突。
-        clearSourceIdentities(lockedSource);
-        memberRepository.saveAndFlush(lockedSource);
-        memberRepository.save(lockedTarget);
+        // 先提交到本事务的删除语句，释放来源行上的唯一身份键，再将身份转给主行。
+        memberRepository.delete(lockedSource);
+        memberRepository.flush();
+        mergeFields(lockedTarget, lockedSource);
 
         if (mergeRepository != null) {
             BotGroupMemberMerge alias = new BotGroupMemberMerge();
@@ -72,7 +71,6 @@ public class BotGroupMemberMergeService {
             alias.setMergedAt(LocalDateTime.now());
             mergeRepository.save(alias);
         }
-        memberRepository.delete(lockedSource);
         return lockedTarget;
     }
 
@@ -87,8 +85,7 @@ public class BotGroupMemberMergeService {
 
     private void ensureCompatible(BotGroupMember target, BotGroupMember source) {
         if (conflicts(target.getQqId(), source.getQqId())
-            || conflicts(target.getMemberOpenid(), source.getMemberOpenid())
-            || conflicts(target.getKookId(), source.getKookId())) {
+            || conflicts(target.getMemberOpenid(), source.getMemberOpenid())) {
             throw new BusinessException(BotGroupErrorCode.MEMBER_MERGE_IDENTITY_CONFLICT);
         }
     }
@@ -103,27 +100,14 @@ public class BotGroupMemberMergeService {
         target.setTotalEarned(Math.addExact(target.getTotalEarned(), source.getTotalEarned()));
         target.setTotalSpent(Math.addExact(target.getTotalSpent(), source.getTotalSpent()));
         target.setEnabled(target.isEnabled() && source.isEnabled());
-        target.setQqIdVerified(target.isQqIdVerified() || source.isQqIdVerified());
-        if (isBlank(target.getDisplayName()))
-            target.setDisplayName(source.getDisplayName());
         if (isBlank(target.getQqId()))
             target.setQqId(source.getQqId());
         if (isBlank(target.getMemberOpenid()))
             target.setMemberOpenid(source.getMemberOpenid());
-        if (isBlank(target.getKookId()))
-            target.setKookId(source.getKookId());
         if (target.getQqBoundAt() == null
             || source.getQqBoundAt() != null && source.getQqBoundAt().isBefore(target.getQqBoundAt())) {
             target.setQqBoundAt(source.getQqBoundAt());
         }
-    }
-
-    private void clearSourceIdentities(BotGroupMember source) {
-        source.setQqId(null);
-        source.setMemberOpenid(null);
-        source.setKookId(null);
-        source.setQqIdVerified(false);
-        source.setQqBoundAt(null);
     }
 
     private boolean isBlank(String value) {

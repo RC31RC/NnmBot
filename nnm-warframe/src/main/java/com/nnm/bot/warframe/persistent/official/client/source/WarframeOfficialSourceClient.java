@@ -7,10 +7,10 @@ import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.http.HttpClient;
 import com.nnm.bot.common.http.HttpClient.DownloadResult;
 import com.nnm.bot.common.validation.BusinessAssert;
-import com.nnm.bot.warframe.persistent.official.client.github.exchange.GithubWarframeDataHttpExchange;
+import com.nnm.bot.warframe.persistent.official.client.github.GithubWarframeDataHttpExchange;
 import com.nnm.bot.warframe.constant.WarframeManagementErrorCode;
-import com.nnm.bot.warframe.persistent.official.client.github.protocol.GithubVersionRawData;
-import com.nnm.bot.warframe.persistent.official.client.github.protocol.GithubVersionRawData.GitObjectRawData;
+import com.nnm.bot.warframe.persistent.official.client.github.GithubVersionRawData;
+import com.nnm.bot.warframe.persistent.official.client.github.GithubVersionRawData.GitObjectRawData;
 import com.nnm.bot.warframe.persistent.official.config.WarframeOfficialImportProperties;
 import com.nnm.bot.warframe.persistent.official.constant.OfficialSnapshotProtocol;
 import com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.SourceMode;
@@ -59,14 +59,19 @@ import java.util.concurrent.TimeUnit;
 @Component
 public class WarframeOfficialSourceClient {
 
+    /** 限长读取来源正文并按幂等请求策略重试。 */
     @Resource
     private HttpClient httpClient;
+    /** 将版本信息和发布索引绑定为具名协议对象。 */
     @Resource
     private ObjectMapper objectMapper;
+    /** 描述远程仓库、本地来源和下载容量。 */
     @Resource
     private WarframeOfficialImportProperties properties;
+    /** 校验版本标识、清单与文件路径的约束。 */
     @Resource
     private WarframeOfficialSnapshotValidator validator;
+    /** 声明 GitHub 版本查询、文件内容和回退读取端点。 */
     @Resource
     private GithubWarframeDataHttpExchange githubHttpExchange;
 
@@ -402,7 +407,7 @@ public class WarframeOfficialSourceClient {
             try {
                 Process process = new ProcessBuilder("git", "-C", sourceDirectory.toString(), "rev-parse", "HEAD")
                     .redirectErrorStream(true).start();
-                try (var output = process.getInputStream()) {
+                try (InputStream output = process.getInputStream()) {
                     if (!process.waitFor(properties.getLocalVersionTimeout().toMillis(), TimeUnit.MILLISECONDS)) {
                         throw new IOException("Timed out resolving local source commit");
                     }

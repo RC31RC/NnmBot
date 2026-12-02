@@ -17,25 +17,24 @@ import java.util.Iterator;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nnm.bot.core.config.ReplyProperties;
-import com.nnm.bot.core.messaging.exception.BotChannelCapabilityException;
-import com.nnm.bot.core.messaging.exception.BotImageRenderException;
-import com.nnm.bot.core.messaging.exception.BotMessageRejectedException;
-import com.nnm.bot.core.messaging.exception.BotMessageNotSentException;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.core.messaging.model.PreparedBotMessage;
 import com.nnm.bot.core.messaging.model.BotMessageSendPermit;
-import com.nnm.bot.core.messaging.model.BotMessageReceipt;
 import com.nnm.bot.core.messaging.render.BotImageRenderer;
 import com.nnm.bot.core.plugin.api.CommandAttachment;
 import com.nnm.bot.core.plugin.api.CommandExecutionConfigurationDTO;
-import com.nnm.bot.core.plugin.api.CommandExecutionConfigurationDTO.CommandTemplateDTO;
-import com.nnm.bot.core.plugin.api.CommandDescriptor;
+import com.nnm.bot.core.plugin.api.CommandTemplateDTO;
+import com.nnm.bot.core.plugin.api.CommandTemplateProvider;
+import com.nnm.bot.core.group.service.BotGroupCommandContextResolver;
 import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.core.plugin.api.PresentationPolicy;
 import com.nnm.bot.core.plugin.api.ReplyMessage;
 import com.nnm.bot.core.plugin.constant.CommandDeliveryConstants.DeliveryStatus;
+import com.nnm.bot.core.plugin.constant.CommandDeliveryConstants.ReplyStage;
+import com.nnm.bot.core.plugin.CommandLog;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
+import com.nnm.bot.core.plugin.response.receipt.DeliveryReceiptContextDTO;
+import com.nnm.bot.core.plugin.response.receipt.DeliveryReceiptService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -52,6 +51,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /** 规划、准备并投递命令回复，同时收敛资源清理与发送结果。 */
 @Slf4j
@@ -60,6 +60,9 @@ public class CommandResponseDispatcher {
     /** 执行具体平台的消息创建请求。 */
     @Resource
     private ReplyDeliveryExecutor deliveryExecutor;
+    /** 生成回复报告并处理未知回执。 */
+    @Resource
+    private DeliveryReceiptService deliveryReceipts;
     /** 延迟获取可选图片渲染器，避免渲染实现成为核心启动硬依赖。 */
     @Resource
     private ObjectProvider<BotImageRenderer> imageRendererProvider;
@@ -69,6 +72,12 @@ public class CommandResponseDispatcher {
     /** 解码结构化命令结果中的 JSON 数据。 */
     @Resource
     private ObjectMapper objectMapper;
+    /** 查询触发命令的逻辑群组及其主题中启用的场景模板。 */
+    @Resource
+    private BotGroupCommandContextResolver groupResolver;
+    /** 按逻辑群主题延迟查找启用的命令场景模板。 */
+    @Resource
+    private ObjectProvider<CommandTemplateProvider> templateProvider;
     /** 将结构化结果投影为文本回复。 */
     @Resource
     private CommandDataTextFormatter dataTextFormatter;
@@ -118,6 +127,14 @@ public class CommandResponseDispatcher {
 
     private DeliveryReport dispatch(BotMessageContext origin, RuntimeCommand command,
         CommandExecutionConfigurationDTO configuration, CommandResult result, ResourceScope scope) {
+        String trace = origin.traceId();
+        String commandCode = command == null ? "系统提示" : command.descriptor().code();
+        ReplyStage stage = ReplyStage.COMPOSE;
+        long started = System.nanoTime();
+        long routeStarted = 0;
+        long prepareStarted = 0;
+        long sendStarted = 0;
+        long cleanupStarted = 0;
         List<Item> items = new ArrayList<>();
         List<String> cleanupFailures = new ArrayList<>();
         Set<CommandAttachment> resources = new LinkedHashSet<>(result.resources());
@@ -134,28 +151,51 @@ public class CommandResponseDispatcher {
                 throw new BusinessException(CommandErrorCode.COMMAND_DISABLED);
             if (command != null)
                 result = relatedActionAppender.append(origin, command, result);
+            stage = ReplyStage.RENDER;
+            CommandResult content = result;
             if (command != null)
-                result = renderHtmlData(command, configuration, result, resources);
+                result = renderHtmlData(origin, command, content, resources);
             resources.addAll(result.resources());
-            selection =
-                replyRouter.select(origin, command == null ? null : command.descriptor(), configuration, result);
+            stage = ReplyStage.ROUTE;
+            routeStarted = System.nanoTime();
+            try {
+                selection =
+                    replyRouter.select(origin, command == null ? null : command.descriptor(), configuration, result);
+            } catch (BusinessException unavailable) {
+                // 只有尚未准备发送、且本次确实生成了场景图片时，才重新按文字规划渠道。
+                if (unavailable.getCode() != BotChannelErrorCode.REPLY_INSTANCE_UNAVAILABLE.getCode()
+                    || htmlData(content) == null || result.resources().equals(content.resources()))
+                    throw unavailable;
+                ReplyBlock.HtmlData<?> data = htmlData(content);
+                selection =
+                    replyRouter.select(origin, command.descriptor(), configuration, textFallback(content, data));
+            }
             target = selection.context();
             permits = selection.permits();
-            prepared = new ArrayList<>(planner.compile(target, prepare(selection.plans(), resources)));
+            prepared = planner.compile(target, prepare(selection.plans(), resources));
             if (command != null && prepared.size() != 1)
                 throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "一条命令结果必须编译为一条平台消息");
             if (permits.size() < prepared.size())
                 throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "回复发送许可不足以覆盖已准备的消息");
+            log.info("回复已选定渠道 trace={} 命令={} 渠道={} 机器人={} 会话={} 消息数={}", trace, commandCode, target.platform(),
+                target.botAccountId(), target.scope(), prepared.size());
+            stage = ReplyStage.PREPARE;
+            prepareStarted = System.nanoTime();
             for (int index = 0; index < prepared.size(); index++) {
                 ResponsePlan plan = prepared.get(index);
                 replyRouter.validate(selection, command == null ? null : command.descriptor());
+                log.info("准备渠道素材 trace={} 命令={} 渠道={} 第{}条 内容类型={}", trace, commandCode, target.platform(), index + 1,
+                    plan.blocks().stream().map(block -> block.getClass().getSimpleName()).toList());
                 transmissions.add(deliveryExecutor.prepare(target, plan, permits.get(index)));
             }
+            stage = ReplyStage.SEND;
+            sendStarted = System.nanoTime();
             for (int index = 0; index < prepared.size(); index++) {
                 // 准备耗时可能跨越 owner/配置变更；检查失败属于未提交，不是结果未知。
                 replyRouter.validate(selection, command == null ? null : command.descriptor());
                 attempted = index;
-                items.add(sendPreparedReply(selection, command, configuration, prepared, transmissions, index));
+                log.info("向渠道发送回复 trace={} 命令={} 渠道={} 第{}条", trace, commandCode, target.platform(), index + 1);
+                items.add(deliveryExecutor.send(transmissions.get(index), prepared.get(index), target.botAccountId()));
                 attempted = -1;
             }
         } catch (RuntimeException exception) {
@@ -165,9 +205,7 @@ public class CommandResponseDispatcher {
                     exception.getMessage()));
             } else {
                 for (int i = items.size(); i < prepared.size(); i++) {
-                    DeliveryStatus status =
-                        i != attempted || exception instanceof BotMessageNotSentException ? DeliveryStatus.NOT_SENT
-                            : rejected(exception) ? DeliveryStatus.REJECTED : DeliveryStatus.UNKNOWN;
+                    DeliveryStatus status = deliveryReceipts.failureStatus(i == attempted, exception);
                     items.add(item(target, prepared.get(i), status, exception.getMessage()));
                 }
             }
@@ -175,28 +213,39 @@ public class CommandResponseDispatcher {
             primary = error;
             throw error;
         } finally {
+            cleanupStarted = System.nanoTime();
             scope.addAll(resources);
             scope.addAll(permits);
             scope.addAll(transmissions);
-            cleanupResources(scope, primary, cleanupFailures);
+            cleanupResources(trace, scope, primary, cleanupFailures);
         }
-        DeliveryReport report = DeliveryReport.from(items, prepared, cleanupFailures);
-        log.info("Reply delivery command={} outcome={} parts={} cleanupFailures={}",
-            command == null ? "notice" : command.descriptor().code(), report.outcome(), items.size(),
-            cleanupFailures.size());
-        if (failure != null)
+        DeliveryReceiptContextDTO receiptContext = new DeliveryReceiptContextDTO(target.platform(),
+            target.conversationId(), trace, command == null ? null : commandCode);
+        DeliveryReport report = deliveryReceipts.finish(receiptContext, items, prepared, cleanupFailures, failure);
+        long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        if (failure != null) {
+            log.warn("回复投递失败 trace={} 命令={} 渠道={} 阶段={} 结果={} 原因={} 耗时ms={} 清理失败数={}", trace, commandCode,
+                target.platform(), stage.getLabel(), report.outcome().getLabel(), CommandLog.reason(failure), elapsed,
+                cleanupFailures.size());
             throw new ReplyDeliveryException(report, failure);
+        }
+        log.info("回复处理结束 trace={} 命令={} 渠道={} 结果={} 消息数={} 耗时ms={} 选路ms={} 素材准备ms={} 渠道发送ms={} 清理ms={} 清理失败数={}", trace,
+            commandCode, target.platform(), report.outcome().getLabel(), items.size(), elapsed,
+            TimeUnit.NANOSECONDS.toMillis(prepareStarted - routeStarted),
+            TimeUnit.NANOSECONDS.toMillis(sendStarted - prepareStarted),
+            TimeUnit.NANOSECONDS.toMillis(cleanupStarted - sendStarted),
+            TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - cleanupStarted), cleanupFailures.size());
         return report;
     }
 
     /** 清理错误只追加诊断；主 Error 始终原样传播，其他致命错误也不降格为投递报告。 */
-    private void cleanupResources(ResourceScope scope, Throwable primary, List<String> failures) {
+    private void cleanupResources(String trace, ResourceScope scope, Throwable primary, List<String> failures) {
         try {
             for (Exception cleanup : scope.closeFailures()) {
                 if (primary != null && primary != cleanup)
                     primary.addSuppressed(cleanup);
                 failures.add(cleanup.toString());
-                log.error("回复资源清理失败，保留已获得的投递结果", cleanup);
+                log.error("回复资源清理失败 trace={}", trace, cleanup);
             }
         } catch (Error cleanup) {
             if (primary instanceof Error) {
@@ -208,86 +257,6 @@ public class CommandResponseDispatcher {
                 throw cleanup;
             }
         }
-    }
-
-    /** 发送单片并按显式声明执行同实例文字回退，不重做业务或切换渠道。 */
-    private Item sendPreparedReply(Selection selection, RuntimeCommand command,
-        CommandExecutionConfigurationDTO configuration, List<ResponsePlan> plans,
-        List<PreparedBotMessage> transmissions, int index) {
-        BotMessageContext target = selection.context();
-        boolean usedTextFallback = false;
-        String fallbackReason = null;
-        BotMessageReceipt receipt;
-        try {
-            receipt = transmissions.get(index).send();
-        } catch (BotMessageRejectedException rejection) {
-            PresentationPolicy presentation = PresentationPolicy.defaults();
-            Optional<ResponsePlan> fallback = rejection.sameInstanceTextFallbackAllowed()
-                ? planner.explicitTextFallback(target, plans.get(index), presentation) : Optional.empty();
-            // 后续 QQ 请求已预留较小的 msg_seq，只有末尾请求能安全申请新额度。
-            if (fallback.isEmpty() || index != plans.size() - 1)
-                throw rejection;
-            receipt = sendTextFallback(target, fallback.get(), selection, command == null ? null : command.descriptor(),
-                rejection, plans, transmissions, index);
-            usedTextFallback = true;
-            fallbackReason = rejection.getMessage();
-        }
-        return new Item(plans.get(index).logicalMessage(), plans.get(index).part(), target.botAccountId(),
-            receipt.platformMessageId(), DeliveryStatus.ACCEPTED,
-            usedTextFallback ? "平台明确拒绝后的声明式文字回退已接受：" + fallbackReason : null);
-    }
-
-    private BotMessageReceipt sendTextFallback(BotMessageContext target, ResponsePlan fallback, Selection selection,
-        CommandDescriptor descriptor, BotMessageRejectedException rejection, List<ResponsePlan> plans,
-        List<PreparedBotMessage> transmissions, int index) {
-        BotMessageSendPermit permit;
-        try {
-            replyRouter.validate(selection, descriptor);
-            permit = replyRouter.reserveFallback(target);
-        } catch (RuntimeException preparationFailure) {
-            preparationFailure.addSuppressed(rejection);
-            throw new BotMessageRejectedException("Primary request was rejected; text fallback could not be prepared",
-                preparationFailure, false);
-        }
-
-        PreparedBotMessage transmission;
-        try {
-            transmission = deliveryExecutor.prepare(target, fallback, permit);
-        } catch (RuntimeException preparationFailure) {
-            closePermit(permit, preparationFailure);
-            preparationFailure.addSuppressed(rejection);
-            throw new BotMessageRejectedException("Primary request was rejected; text fallback could not be prepared",
-                preparationFailure, false);
-        } catch (Error preparationFailure) {
-            closePermit(permit, preparationFailure);
-            preparationFailure.addSuppressed(rejection);
-            throw preparationFailure;
-        }
-
-        plans.set(index, fallback);
-        transmissions.add(transmission);
-        try {
-            return transmission.send();
-        } catch (BotMessageNotSentException notSubmitted) {
-            notSubmitted.addSuppressed(rejection);
-            throw new BotMessageRejectedException("Primary request was rejected; text fallback was not submitted",
-                notSubmitted, false);
-        } catch (RuntimeException | Error fallbackFailure) {
-            fallbackFailure.addSuppressed(rejection);
-            throw fallbackFailure;
-        }
-    }
-
-    private void closePermit(BotMessageSendPermit permit, Throwable failure) {
-        try {
-            permit.close();
-        } catch (RuntimeException | Error cleanup) {
-            failure.addSuppressed(cleanup);
-        }
-    }
-
-    private boolean rejected(RuntimeException failure) {
-        return failure instanceof BotMessageRejectedException || failure instanceof BotChannelCapabilityException;
     }
 
     private DeliveryReport.Item item(BotMessageContext target, ResponsePlan plan, DeliveryStatus status,
@@ -326,45 +295,65 @@ public class CommandResponseDispatcher {
         return List.copyOf(prepared);
     }
 
-    private CommandResult renderHtmlData(RuntimeCommand command, CommandExecutionConfigurationDTO configuration,
-        CommandResult result, Set<CommandAttachment> resources) {
-        ReplyBlock.HtmlData<?> dataBlock = result.blocks().stream().filter(ReplyBlock.HtmlData.class::isInstance)
-            .map(block -> (ReplyBlock.HtmlData<?>)block).findFirst().orElse(null);
+    private CommandResult renderHtmlData(BotMessageContext origin, RuntimeCommand command, CommandResult result,
+        Set<CommandAttachment> resources) {
+        ReplyBlock.HtmlData<?> dataBlock = htmlData(result);
         if (dataBlock == null)
             return result;
-        CommandTemplateDTO template = configuration.template();
+        String trace = origin.traceId();
+        String code = command.descriptor().code();
+        CommandTemplateProvider provider = templateProvider.getIfAvailable();
+        CommandTemplateDTO template = origin.isGroupMessage() && provider != null ? groupResolver.resolve(origin)
+            .flatMap(group -> provider.find(group.group().getTemplateThemeId(), code, dataBlock.scene())).orElse(null)
+            : null;
         if (template == null) {
-            // 未选择 HTML 模板时仍以结构化文字保留数据，不丢弃业务结果，也不拆成多条消息。
-            String formatted = dataTextFormatter.format(dataBlock.data(), null);
-            ReplyBlock.Text text = new ReplyBlock.Text(CharSequenceUtil.isBlank(formatted) ? "没有可展示的数据" : formatted);
-            return result.withBlocks(result.blocks().stream()
-                .map(block -> block instanceof ReplyBlock.HtmlData<?> ? (ReplyBlock)text : block).toList());
+            log.info("回复场景缺少模板，使用文字 trace={} 命令={} 场景={}", trace, code, dataBlock.scene().code());
+            return textFallback(result, dataBlock);
         }
+
         BotImageRenderer renderer = imageRendererProvider.getIfAvailable();
         if (renderer == null)
-            throw new SystemException(BotChannelErrorCode.IMAGE_RENDER_FAILED, "选定的图片渲染器不可用");
-        Map<String, Object> data = displayData(dataBlock.data());
-        byte[] rendered = null;
-        for (CommandImageCache cache : imageCaches) {
-            Optional<byte[]> cached = cache.renderIfSupported(command, data, renderer);
-            if (cached.isPresent()) {
-                rendered = cached.get();
-                break;
+            return textFallback(result, dataBlock);
+        log.info("开始渲染回复图片 trace={} 命令={} 场景={} 模板={}", trace, code, dataBlock.scene().code(), template.code());
+        long started = System.nanoTime();
+        try {
+            Map<String, Object> data = displayData(dataBlock.data());
+            byte[] rendered = null;
+            for (CommandImageCache cache : imageCaches) {
+                Optional<byte[]> cached = cache.renderIfSupported(command, template, data, renderer);
+                if (cached.isPresent()) {
+                    rendered = cached.get();
+                    break;
+                }
             }
-        }
-        if (rendered == null) {
-            try {
+            if (rendered == null)
                 rendered = renderer.renderHtml(template.html(), data);
-            } catch (BotImageRenderException failure) {
-                throw failure;
-            }
+            ReplyBlock.Image image = image(rendered);
+            resources.add(image.resource());
+            validateResource(image.resource(), true);
+            log.info("回复图片就绪 trace={} 命令={} 模板={} 字节数={} 耗时ms={}", trace, code, template.code(), rendered.length,
+                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+            return replaceHtmlData(result, image);
+        } catch (RuntimeException failure) {
+            log.warn("回复图片渲染失败，使用文字 trace={} 命令={} 模板={}", trace, code, template.code(), failure);
+            return textFallback(result, dataBlock);
         }
-        ReplyBlock.Image image = image(rendered);
-        validateResource(image.resource(), true);
-        resources.add(image.resource());
-        List<ReplyBlock> blocks = result.blocks().stream()
-            .map(block -> block instanceof ReplyBlock.HtmlData<?> ? (ReplyBlock)image : block).toList();
-        return new CommandResult(result.status(), blocks, result.actionContext());
+    }
+
+    private ReplyBlock.HtmlData<?> htmlData(CommandResult result) {
+        return result.blocks().stream().filter(ReplyBlock.HtmlData.class::isInstance)
+            .map(block -> (ReplyBlock.HtmlData<?>)block).findFirst().orElse(null);
+    }
+
+    private CommandResult textFallback(CommandResult result, ReplyBlock.HtmlData<?> block) {
+        String formatted = dataTextFormatter.format(block.data(), null);
+        ReplyBlock.Text text = new ReplyBlock.Text(CharSequenceUtil.isBlank(formatted) ? "没有可展示的数据" : formatted);
+        return replaceHtmlData(result, text);
+    }
+
+    private CommandResult replaceHtmlData(CommandResult result, ReplyBlock replacement) {
+        return result.withBlocks(result.blocks().stream()
+            .map(block -> block instanceof ReplyBlock.HtmlData<?> ? replacement : block).toList());
     }
 
     private ReplyBlock.Image image(byte[] bytes) {

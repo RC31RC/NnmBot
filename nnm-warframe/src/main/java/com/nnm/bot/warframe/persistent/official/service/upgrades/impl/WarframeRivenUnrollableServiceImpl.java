@@ -17,6 +17,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialRivenWeaponDTO.MarketListingsDTO;
 
 @Service
 public class WarframeRivenUnrollableServiceImpl implements WarframeRivenUnrollableService {
@@ -35,20 +38,20 @@ public class WarframeRivenUnrollableServiceImpl implements WarframeRivenUnrollab
     @Override
     public List<EntryVO> find(String keyword) {
         List<EntryVO> result = new ArrayList<>();
-        var attributes = catalog.records(WarframeOfficialDataDomain.RIVEN_ATTRIBUTE);
-        for (var weapon : catalog.records(WarframeOfficialDataDomain.RIVEN_WEAPON)) {
+        List<WarframeOfficialRecordReadDTO> attributes = catalog.records(WarframeOfficialDataDomain.RIVEN_ATTRIBUTE);
+        for (WarframeOfficialRecordReadDTO weapon : catalog.records(WarframeOfficialDataDomain.RIVEN_WEAPON)) {
             Set<String> groups = new HashSet<>();
-            var weaponData = (OfficialRivenWeaponDTO)weapon.data();
-            for (var listing : values(weaponData.getMarketListings())) {
+            OfficialRivenWeaponDTO weaponData = (OfficialRivenWeaponDTO)weapon.data();
+            for (MarketListingsDTO listing : values(weaponData.getMarketListings())) {
                 String group = first(listing.getRivenType());
                 if (CharSequenceUtil.isNotEmpty(group))
                     groups.add(group);
             }
             if (groups.size() != 1)
                 continue;
-            for (var attribute : attributes) {
-                var attributeData = (OfficialRivenAttributeDTO)attribute.data();
-                var allowed = values(attributeData.getExclusiveTo());
+            for (WarframeOfficialRecordReadDTO attribute : attributes) {
+                OfficialRivenAttributeDTO attributeData = (OfficialRivenAttributeDTO)attribute.data();
+                List<String> allowed = values(attributeData.getExclusiveTo());
                 if (CollUtil.isEmpty(allowed))
                     continue;
                 boolean compatible = allowed.stream().anyMatch(groups::contains);

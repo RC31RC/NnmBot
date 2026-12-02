@@ -9,7 +9,7 @@ import java.time.Instant;
 
 @Getter
 @Setter
-@ConfigurationProperties(prefix = "nnm.warframe.query.cycles")
+@ConfigurationProperties(prefix = "warframe.query.cycles")
 public class WarframeCycleProperties {
     // warframe-worldstate-parser/lib/models/VallisCycle.ts, 核对日期：2026-09-12。
     private Instant vallisWarmEpoch = Instant.parse("2026-02-04T19:46:48Z");
@@ -30,7 +30,7 @@ public class WarframeCycleProperties {
             || zarimanBountyOffset.isNegative() || zarimanBountyOffset.compareTo(Duration.ofSeconds(30)) >= 0
             || duviriEpoch == null || cetusAnchorMaxAge == null || cetusAnchorMaxAge.isNegative()
             || cetusAnchorMaxAge.isZero()) {
-            throw new IllegalArgumentException("Invalid nnm.warframe.query.cycles configuration");
+            throw new IllegalArgumentException("Invalid warframe.query.cycles configuration");
         }
     }
 }

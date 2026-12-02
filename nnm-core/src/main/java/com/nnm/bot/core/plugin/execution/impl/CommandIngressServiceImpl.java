@@ -1,8 +1,11 @@
 package com.nnm.bot.core.plugin.execution.impl;
 
+import cn.hutool.core.text.CharSequenceUtil;
+import com.nnm.bot.common.http.HttpDiagnostics;
 import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.IngressEvent;
 import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.IngressPhase;
 import com.nnm.bot.core.messaging.cache.MessageReferenceCache;
+import com.nnm.bot.core.group.service.BotGroupCommandContextResolver;
 
 import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.IngressState;
 
@@ -20,12 +23,14 @@ import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.core.plugin.execution.CommandIngressService;
 import com.nnm.bot.core.plugin.execution.CommandMatch;
 import com.nnm.bot.core.plugin.registry.CommandRegistry;
+import com.nnm.bot.core.plugin.response.ReplyDeliveryException;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -40,6 +45,7 @@ import org.springframework.context.SmartLifecycle;
 import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.stereotype.Service;
+import com.nnm.bot.core.plugin.api.CommandInvocation;
 
 /** 本机命令准入与有界派发；短状态锁内不执行匹配、背压等待或外部 I/O。 */
 @Slf4j
@@ -58,16 +64,25 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
     /** 非命令图片只登记有界摘要，供后续显式引用使用。 */
     @Resource
     private MessageReferenceCache referenceCache;
+    /** 决定命令队列容量、排队期限和在途消息字节预算。 */
     @Resource
     private ExecutorProperties properties;
+    /** 确保回执保留时间覆盖排队及跨渠道关联窗口。 */
     @Resource
     private CommandRoutingProperties routingProperties;
+    /** 入站只读拓扑快照，避免未纳管群消息占用派发与引用缓存容量。 */
+    @Resource
+    private BotGroupCommandContextResolver groups;
+    /** 提供当前可匹配命令与触发词的内存快照。 */
     @Resource
     private CommandRegistry registry;
+    /** 在应用执行器中运行已经匹配的命令。 */
     @Resource
     private CommandDispatcher dispatcher;
+    /** 承担命令业务与外部 I/O，只有派发线程可以等待执行容量。 */
     @Resource(name = "applicationTaskExecutor")
     private AsyncTaskExecutor applicationExecutor;
+    /** 在启用监控时记录排队、派发、运行与在途字节数。 */
     @Resource
     private ObjectProvider<MeterRegistry> meterRegistryProvider;
 
@@ -85,6 +100,7 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
     private int dispatching;
     private long reservedBytes;
 
+    /** 启动时校验回执时长，建立有界队列并注册可用的监控指标。 */
     @PostConstruct
     public void initialize() {
         properties.validate();
@@ -107,6 +123,12 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
         Objects.requireNonNull(context, "context must not be null");
         Objects.requireNonNull(connectionValid, "connectionValid must not be null");
         event(IngressEvent.RECEIVED);
+        if (!groups.isSourceAllowed(context)) {
+            event(IngressEvent.REJECTED_UNMANAGED_GROUP);
+            log.debug("群消息未进入命令匹配 trace={} 渠道={} 机器人={} 原因={}", context.traceId(), context.platform(),
+                context.botAccountId(), CommandIngressResult.REJECTED_UNMANAGED_GROUP.getDescription());
+            return CommandIngressResult.REJECTED_UNMANAGED_GROUP;
+        }
         long bytes = payloadBytes(context);
         if (bytes > properties.getCommandIngress().getMaxMessageBytes()) {
             return rejected(CommandIngressResult.REJECTED_TOO_LARGE, context, null);
@@ -115,17 +137,23 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
         CommandMatch match = matchObserved(context);
         if (match == null) {
             event(IngressEvent.UNMATCHED);
+            log.info("消息未匹配命令 trace={} 渠道={} 机器人={} 会话={} 原因=无匹配触发词", context.traceId(), context.platform(),
+                context.botAccountId(), context.scope());
             return CommandIngressResult.NOT_MATCHED;
         }
-        return withStateLock(() -> {
-            if (!accepting) {
-                return rejected(CommandIngressResult.REJECTED_SHUTDOWN, context, match);
-            }
+        String command = match.invocation().commandCode();
+        log.info("消息已匹配命令 trace={} 渠道={} 机器人={} 会话={} 命令={}({}) 触发词={} 有参数={}", context.traceId(), context.platform(),
+            context.botAccountId(), context.scope(), match.command().descriptor().name(), command,
+            HttpDiagnostics.safeFailureMessage(match.invocation().matchedAlias(), null),
+            CharSequenceUtil.isNotBlank(match.invocation().arguments()));
+        CommandIngressResult result = withStateLock(() -> {
+            if (!accepting)
+                return CommandIngressResult.REJECTED_SHUTDOWN;
             CommandIngress limits = properties.getCommandIngress();
             if (waiting >= limits.getQueueCapacity()
-                || pending.size() >= properties.getApplicationConcurrency() + limits.getQueueCapacity()
+                || pending.size() >= properties.getVirtual().getApplicationConcurrency() + limits.getQueueCapacity()
                 || bytes > limits.getMaxPendingBytes() - reservedBytes) {
-                return rejected(CommandIngressResult.REJECTED_CAPACITY, context, match);
+                return CommandIngressResult.REJECTED_CAPACITY;
             }
             PendingCommand task = new PendingCommand(match, connectionValid, bytes);
             if (!queue.offer(task)) {
@@ -137,6 +165,7 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
             event(IngressEvent.ACCEPTED);
             return CommandIngressResult.ACCEPTED;
         });
+        return result == CommandIngressResult.ACCEPTED ? result : rejected(result, context, match);
     }
 
     @Override
@@ -167,7 +196,10 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
                 try {
                     applicationExecutor.execute(() -> execute(task));
                 } catch (TaskRejectedException failure) {
-                    finish(task, IngressEvent.SUBMISSION_REJECTED);
+                    if (finish(task, IngressEvent.SUBMISSION_REJECTED)) {
+                        log.warn("命令未执行 trace={} 命令={} 原因=执行器拒绝接纳", task.match.invocation().context().traceId(),
+                            task.match.invocation().commandCode());
+                    }
                     if (!isStopping())
                         throw failure;
                 }
@@ -178,12 +210,14 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
             log.error("命令派发线程异常退出", failure);
             throw failure;
         } finally {
-            withStateLock(() -> {
+            List<PendingCommand> cancelled = withStateLock(() -> {
                 accepting = false;
                 stopping = true;
-                cancelWaiting();
+                List<PendingCommand> tasks = cancelWaiting();
                 drained.signalAll();
+                return tasks;
             });
+            logCancelled(cancelled);
         }
     }
 
@@ -191,19 +225,26 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
         long started = System.nanoTime();
         if (!markRunning(task, started))
             return;
+        CommandInvocation invocation = task.match.invocation();
+        String trace = invocation.context().traceId();
         timing(IngressPhase.WAIT, started - task.submitted);
         IngressEvent outcome = IngressEvent.FAILED;
         try {
             if (!task.connectionValid.getAsBoolean()) {
                 outcome = IngressEvent.CONNECTION_INVALID;
+                log.warn("命令未执行 trace={} 命令={} 原因=入站连接已失效", trace, invocation.commandCode());
                 return;
             }
+            log.info("命令开始执行 trace={} 命令={} 排队耗时ms={}", trace, invocation.commandCode(),
+                TimeUnit.NANOSECONDS.toMillis(started - task.submitted));
             dispatcher.dispatch(CommandCall.text(task.match));
             outcome = IngressEvent.COMPLETED;
+        } catch (ReplyDeliveryException failure) {
+            // 回复层已记录失败阶段。此处是异步任务终点，保留失败指标和可选堆栈。
+            log.debug("命令投递失败堆栈 trace={} 命令={}", trace, invocation.commandCode(), failure);
         } catch (RuntimeException failure) {
             // 线程池可能将任务异常留在 Future 中；入口负责记录，不能在这里补发机器人回复。
-            log.error("命令执行任务失败 command={} messageId={}", task.match.invocation().commandCode(),
-                task.match.invocation().context().messageId(), failure);
+            log.error("命令执行任务失败 trace={} 命令={}", trace, invocation.commandCode(), failure);
             throw failure;
         } finally {
             long elapsed = System.nanoTime() - started;
@@ -215,14 +256,14 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
     }
 
     /** 在短锁内结束一次任务；持锁调用方使用 finishLocked 避免隐藏重入。 */
-    private void finish(PendingCommand task, IngressEvent outcome) {
-        withStateLock(() -> finishLocked(task, outcome));
+    private boolean finish(PendingCommand task, IngressEvent outcome) {
+        return withStateLock(() -> finishLocked(task, outcome));
     }
 
     /** 调用方必须持有 stateLock，状态与容量一并归还。 */
-    private void finishLocked(PendingCommand task, IngressEvent outcome) {
+    private boolean finishLocked(PendingCommand task, IngressEvent outcome) {
         if (task.state == IngressState.TERMINATED)
-            return;
+            return false;
         if (task.state == IngressState.RUNNING)
             running--;
         else
@@ -234,6 +275,7 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
         reservedBytes -= task.bytes;
         event(outcome);
         drained.signalAll();
+        return true;
     }
 
     /** 从队列取出只标记派发，不在持锁时提交可能背压的执行器。 */
@@ -249,29 +291,38 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
 
     /** 排队已超时则直接归还容量，只有有效派发可以转为运行。 */
     private boolean markRunning(PendingCommand task, long started) {
-        return withStateLock(() -> {
+        IngressEvent rejection = withStateLock(() -> {
             if (task.state != IngressState.DISPATCHING)
-                return false;
+                return IngressEvent.CANCELLED;
             if (started - task.submitted >= properties.getCommandIngress().getMaxQueueWait().toNanos()) {
                 finishLocked(task, IngressEvent.EXPIRED);
-                return false;
+                return IngressEvent.EXPIRED;
             }
             task.state = IngressState.RUNNING;
             waiting--;
             dispatching--;
             running++;
-            return true;
+            return null;
         });
+        if (rejection == IngressEvent.EXPIRED)
+            log.warn("命令未执行 trace={} 命令={} 原因=排队超时 排队耗时ms={}", task.match.invocation().context().traceId(),
+                task.match.invocation().commandCode(), TimeUnit.NANOSECONDS.toMillis(started - task.submitted));
+        return rejection == null;
     }
 
     @Override
     public void stop() {
         long deadline = System.nanoTime() + properties.getAwaitTermination().toNanos();
-        withStateLock(() -> stopAndAwaitLocked(deadline));
+        List<PendingCommand> cancelled = new ArrayList<>();
+        try {
+            withStateLock(() -> stopAndAwaitLocked(deadline, cancelled));
+        } finally {
+            logCancelled(cancelled);
+        }
     }
 
     /** Condition 暂时释放状态锁；唤醒后重新检查，线程中断时仍完成等待任务清理。 */
-    private void stopAndAwaitLocked(long deadline) {
+    private void stopAndAwaitLocked(long deadline, List<PendingCommand> cancelled) {
         accepting = false;
         stopping = true;
         Thread worker = dispatchThread;
@@ -284,18 +335,23 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
             Thread.currentThread().interrupt();
             throw new SystemException(CommandErrorCode.INGRESS_INTERRUPTED, "等待命令任务结束时被中断", interrupted);
         } finally {
-            cancelWaiting();
+            cancelled.addAll(cancelWaiting());
             if (worker != null)
                 worker.interrupt();
         }
     }
 
-    private void cancelWaiting() {
+    private List<PendingCommand> cancelWaiting() {
         queue.clear();
-        for (PendingCommand task : new ArrayList<>(pending)) {
-            if (task.state != IngressState.RUNNING)
-                finishLocked(task, IngressEvent.CANCELLED);
-        }
+        List<PendingCommand> cancelled = pending.stream().filter(task -> task.state != IngressState.RUNNING).toList();
+        cancelled.forEach(task -> finishLocked(task, IngressEvent.CANCELLED));
+        return cancelled;
+    }
+
+    private void logCancelled(List<PendingCommand> cancelled) {
+        for (PendingCommand task : cancelled)
+            log.info("命令未执行 trace={} 命令={} 原因=服务停止时取消排队", task.match.invocation().context().traceId(),
+                task.match.invocation().commandCode());
     }
 
     private boolean isStopping() {
@@ -318,8 +374,8 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
             return registry.match(context).orElse(null);
         } catch (RuntimeException failure) {
             event(IngressEvent.MATCH_FAILED);
-            log.error("命令匹配失败 platform={} account={} messageId={}", context.platform(), context.botAccountId(),
-                context.messageId(), failure);
+            log.error("命令匹配失败 trace={} 渠道={} 机器人={}", context.traceId(), context.platform(), context.botAccountId(),
+                failure);
             throw failure;
         }
     }
@@ -343,15 +399,15 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
     }
 
     private CommandIngressResult rejected(CommandIngressResult result, BotMessageContext context, CommandMatch match) {
-        event(switch (result) {
+        IngressEvent outcome = switch (result) {
             case REJECTED_CAPACITY -> IngressEvent.REJECTED_CAPACITY;
             case REJECTED_SHUTDOWN -> IngressEvent.REJECTED_SHUTDOWN;
             case REJECTED_TOO_LARGE -> IngressEvent.REJECTED_TOO_LARGE;
             default -> throw new SystemException(CommandErrorCode.INGRESS_STATE_INVALID, "非拒绝状态不能登记为入口拒绝: " + result);
-        });
-        log.debug("Command ingress rejected platform={} account={} messageId={} command={} reason={}",
-            context.platform(), context.botAccountId(), context.messageId(),
-            match == null ? null : match.invocation().commandCode(), result);
+        };
+        event(outcome);
+        log.warn("消息未进入命令队列 trace={} 渠道={} 机器人={} 命令={} 原因={}", context.traceId(), context.platform(),
+            context.botAccountId(), match == null ? "-" : match.invocation().commandCode(), result.getDescription());
         return result;
     }
 

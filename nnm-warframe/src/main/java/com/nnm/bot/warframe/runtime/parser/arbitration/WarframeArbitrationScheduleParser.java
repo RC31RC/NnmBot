@@ -25,6 +25,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeMap;
 import org.springframework.stereotype.Component;
+import java.util.Map;
+import java.util.Map.Entry;
 
 @Component
 public class WarframeArbitrationScheduleParser {
@@ -97,7 +99,7 @@ public class WarframeArbitrationScheduleParser {
                 String mission = display(row.getMissionTypeZh(), row.getMissionType(), "missionType", 100);
                 String enemy = display(row.getFactionZh(), row.getFaction(), "faction", 100);
                 String planet = display(row.getPlanetZh(), row.getPlanet(), "planet", 100);
-                var bounds = row.getBounds();
+                Map<String, Object> bounds = row.getBounds();
                 entries.add(new ArbitrationScheduleEntryDTO(id, activation, expiry, node, mission, enemy, planet,
                     bounds == null ? "{}" : objectMapper.writeValueAsString(bounds), null, null, null));
                 if (entries.size() > properties.getMaxRecords())
@@ -144,7 +146,7 @@ public class WarframeArbitrationScheduleParser {
             }
         }
         List<ArbitrationScheduleEntryDTO> entries = new ArrayList<>(rows.size());
-        for (var row : rows.entrySet())
+        for (Entry<Instant, String> row : rows.entrySet())
             entries.add(resolveTextEntry(row.getKey(), row.getValue()));
         return List.copyOf(entries);
     }
@@ -186,11 +188,11 @@ public class WarframeArbitrationScheduleParser {
         return entries.stream().map(entry -> {
             if (entry.nodeReference() == null)
                 return entry;
-            var node = codebook.findNode(entry.nodeReference()).orElse(null);
+            WarframeWorldStateCodebookEntryDTO node = codebook.findNode(entry.nodeReference()).orElse(null);
             if (ObjUtil.isNull(node))
                 return entry;
-            var mission = codebook.findMissionType(node.relatedReference()).orElse(null);
-            var faction = codebook.findFaction(node.factionReference()).orElse(null);
+            WarframeWorldStateCodebookEntryDTO mission = codebook.findMissionType(node.relatedReference()).orElse(null);
+            WarframeWorldStateCodebookEntryDTO faction = codebook.findFaction(node.factionReference()).orElse(null);
             String planet = extractPlanet(node.displayName());
             return new ArbitrationScheduleEntryDTO(entry.id(), entry.activation(), entry.expiry(), node.displayName(),
                 ObjUtil.isNull(mission) ? entry.missionType() : mission.displayName(),

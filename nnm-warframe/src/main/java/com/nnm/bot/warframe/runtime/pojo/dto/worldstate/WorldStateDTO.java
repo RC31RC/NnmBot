@@ -568,13 +568,14 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
      * @param item 物品名称
      * @param stock 总库存
      * @param sold 已售数量
-     * @param credits 现金价格
-     * @param platinum 白金价格
+     * @param originalPrice 原始白金价格
+     * @param salePrice 优惠后的白金价格
+     * @param discount 官方折扣百分数
      * @param activation 开始时间
      * @param expiry 结束时间
      */
-    public record DailyDealDTO(String id, String item, int stock, int sold, int credits, int platinum,
-        Instant activation, Instant expiry) {
+    public record DailyDealDTO(String id, String item, int stock, int sold, Integer originalPrice, Integer salePrice,
+        Double discount, Instant activation, Instant expiry) {
     }
 
     /**
@@ -840,9 +841,9 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
      *
      * @param id 记录标识
      * @param uniqueName 物品内部唯一路径
-     * @param discount 折扣比例
+     * @param discount 折扣百分数，50 代表减价 50%
      * @param regularOverride 覆盖后的普通货币价格
-     * @param premiumOverride 覆盖后的白金价格
+     * @param premiumOverride 官方游戏商城白金覆盖价，按支持白金购买的平台生效
      * @param shownInMarket 是否在商城显示
      * @param featured 是否为精选项目
      * @param popular 是否为热门项目
@@ -1087,10 +1088,10 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
      * Prime 宝库商人的单件商品。
      *
      * @param item 物品内部标识或已解析名称
-     * @param primePrice 官方 Prime 价格；不推断币种
-     * @param regularPrice 官方普通价格；不推断币种
+     * @param ayaPrice 阿耶精华价格，缺省表示没有该币种报价
+     * @param regalAyaPrice 御品阿耶精华价格，缺省表示没有该币种报价
      */
-    public record VaultProductDTO(String item, Integer primePrice, Integer regularPrice) {
+    public record VaultProductDTO(String item, Integer ayaPrice, Integer regalAyaPrice) {
     }
 
     /**

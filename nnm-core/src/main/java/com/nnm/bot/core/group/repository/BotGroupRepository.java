@@ -17,7 +17,20 @@ public interface BotGroupRepository extends JpaRepository<BotGroup, Long> {
     @Query("select g from BotGroup g order by g.id")
     List<BotGroup> lockTopology();
 
+    /** 同群的身份创建、绑定与名单同步在同一事务内串行。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select g from BotGroup g where g.id = :groupId")
+    Optional<BotGroup> lockMemberIdentities(Long groupId);
+
     List<BotGroup> findAllByOrderByNameAscIdAsc();
 
-    Optional<BotGroup> findByCodeIgnoreCase(String code);
+    Optional<BotGroup> findByOneBotGroupId(String oneBotGroupId);
+
+    /** 按群号先查主键，之后加行锁时重新读取群组配置。 */
+    @Query("select g.id from BotGroup g where g.oneBotGroupId = :oneBotGroupId")
+    Optional<Long> findIdByOneBotGroupId(String oneBotGroupId);
+
+    Optional<BotGroup> findByQqOfficialBotInstanceIdAndQqOfficialGroupOpenid(Long instanceId, String openid);
+
+    boolean existsByQqOfficialBotInstanceId(Long instanceId);
 }

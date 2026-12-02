@@ -34,13 +34,14 @@ final class OfficialRelationQueryDslPart05 {
         return switch (table) {
             case "wf_official_warframe_exalted_items" -> {
                 QOfficialWarframeExaltedItems row = new QOfficialWarframeExaltedItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_warframe_itemreferences_items" -> {
                 QOfficialWarframeItemReferencesItems row = new QOfficialWarframeItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "fieldState", "field", "iconStatusState", "iconStatus",
                         "nameState", "name", "nameEnState", "nameEn", "nameZhState", "nameZh", "referenceKindState",
                         "referenceKind", "resolutionState", "resolution", "uniqueNameState", "uniqueName"),
@@ -52,14 +53,14 @@ final class OfficialRelationQueryDslPart05 {
             }
             case "wf_official_weapon_root" -> {
                 QOfficialWeaponRoot row = new QOfficialWeaponRoot(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "accuracyState",
-                    "accuracy", "additionalItemsState", "bayonetOtherWeaponTypeState", "bayonetOtherWeaponType",
-                    "behavioursState", "blockingAngleState", "blockingAngle", "codexSecretState", "codexSecret",
-                    "comboDurationState", "comboDuration", "compatibilityTagsState", "creditsCostState", "creditsCost",
-                    "criticalChanceState", "criticalChance", "criticalMultiplierState", "criticalMultiplier",
-                    "damagePerShotState", "defaultUpgradesState", "descriptionState", "descriptionValue",
-                    "descriptionEnState", "descriptionEn", "descriptionZhState", "descriptionZh",
-                    "donationStandingBonusState", "donationStandingBonus", "excludeFromCodexState",
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(List.of("id", "bkey",
+                    "rootState", "accuracyState", "accuracy", "additionalItemsState", "bayonetOtherWeaponTypeState",
+                    "bayonetOtherWeaponType", "behavioursState", "blockingAngleState", "blockingAngle",
+                    "codexSecretState", "codexSecret", "comboDurationState", "comboDuration", "compatibilityTagsState",
+                    "creditsCostState", "creditsCost", "criticalChanceState", "criticalChance",
+                    "criticalMultiplierState", "criticalMultiplier", "damagePerShotState", "defaultUpgradesState",
+                    "descriptionState", "descriptionValue", "descriptionEnState", "descriptionEn", "descriptionZhState",
+                    "descriptionZh", "donationStandingBonusState", "donationStandingBonus", "excludeFromCodexState",
                     "excludeFromCodexValue", "excludeFromMarketState", "excludeFromMarket", "fireRateState", "fireRate",
                     "followThroughState", "followThrough", "gunTypeState", "gunType", "heavyAttackDamageState",
                     "heavyAttackDamage", "heavySlamAttackState", "heavySlamAttack", "heavySlamRadialDamageState",
@@ -111,81 +112,83 @@ final class OfficialRelationQueryDslPart05 {
             }
             case "wf_official_weapon_additionalitems_items" -> {
                 QOfficialWeaponAdditionalItemsItems row = new QOfficialWeaponAdditionalItemsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_weapon_behaviours_items" -> {
                 QOfficialWeaponBehavioursItems row = new QOfficialWeaponBehavioursItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "burstCountState",
-                    "burstCount", "burstDelayState", "burstDelay", "chargedProjectileAttackDtCorrosiveState",
-                    "chargedProjectileAttackDtCorrosive", "chargedProjectileAttackDtElectricityState",
-                    "chargedProjectileAttackDtElectricity", "chargedProjectileAttackDtExplosionState",
-                    "chargedProjectileAttackDtExplosion", "chargedProjectileAttackDtFireState",
-                    "chargedProjectileAttackDtFire", "chargedProjectileAttackDtFreezeState",
-                    "chargedProjectileAttackDtFreeze", "chargedProjectileAttackDtImpactState",
-                    "chargedProjectileAttackDtImpact", "chargedProjectileAttackDtMagneticState",
-                    "chargedProjectileAttackDtMagnetic", "chargedProjectileAttackDtPunctureState",
-                    "chargedProjectileAttackDtPuncture", "chargedProjectileAttackDtRadiationState",
-                    "chargedProjectileAttackDtRadiation", "chargedProjectileAttackDtSlashState",
-                    "chargedProjectileAttackDtSlash", "chargedProjectileAttackProcChanceState",
-                    "chargedProjectileAttackProcChance", "chargedProjectileEmbedDeathAttackDtExplosionState",
-                    "chargedProjectileEmbedDeathAttackDtExplosion", "chargedProjectileEmbedDeathAttackDtRadiationState",
-                    "chargedProjectileEmbedDeathAttackDtRadiation", "chargedProjectileEmbedDeathAttackDtViralState",
-                    "chargedProjectileEmbedDeathAttackDtViral", "chargedProjectileEmbedDeathAttackProcChanceState",
-                    "chargedProjectileEmbedDeathAttackProcChance", "chargedProjectileExplosiveAttackDtCorrosiveState",
-                    "chargedProjectileExplosiveAttackDtCorrosive", "chargedProjectileExplosiveAttackDtExplosionState",
-                    "chargedProjectileExplosiveAttackDtExplosion", "chargedProjectileExplosiveAttackDtFireState",
-                    "chargedProjectileExplosiveAttackDtFire", "chargedProjectileExplosiveAttackDtFreezeState",
-                    "chargedProjectileExplosiveAttackDtFreeze", "chargedProjectileExplosiveAttackDtPunctureState",
-                    "chargedProjectileExplosiveAttackDtPuncture", "chargedProjectileExplosiveAttackDtRadiationState",
-                    "chargedProjectileExplosiveAttackDtRadiation", "chargedProjectileExplosiveAttackDtSlashState",
-                    "chargedProjectileExplosiveAttackDtSlash", "chargedProjectileExplosiveAttackProcChanceState",
-                    "chargedProjectileExplosiveAttackProcChance", "fireIterationsState", "fireIterations",
-                    "impactDtCorrosiveState", "impactDtCorrosive", "impactDtElectricityState", "impactDtElectricity",
-                    "impactDtExplosionState", "impactDtExplosion", "impactDtFireState", "impactDtFire",
-                    "impactDtFreezeState", "impactDtFreeze", "impactDtGasState", "impactDtGas", "impactDtImpactState",
-                    "impactDtImpact", "impactDtMagneticState", "impactDtMagnetic", "impactDtPoisonState",
-                    "impactDtPoison", "impactDtPunctureState", "impactDtPuncture", "impactDtRadiationState",
-                    "impactDtRadiation", "impactDtSentientState", "impactDtSentient", "impactDtSlashState",
-                    "impactDtSlash", "impactDtViralState", "impactDtViral", "impactProcChanceState", "impactProcChance",
-                    "projectileAttackDtCorrosiveState", "projectileAttackDtCorrosive",
-                    "projectileAttackDtElectricityState", "projectileAttackDtElectricity",
-                    "projectileAttackDtExplosionState", "projectileAttackDtExplosion", "projectileAttackDtFireState",
-                    "projectileAttackDtFire", "projectileAttackDtFreezeState", "projectileAttackDtFreeze",
-                    "projectileAttackDtImpactState", "projectileAttackDtImpact", "projectileAttackDtMagneticState",
-                    "projectileAttackDtMagnetic", "projectileAttackDtPoisonState", "projectileAttackDtPoison",
-                    "projectileAttackDtPunctureState", "projectileAttackDtPuncture", "projectileAttackDtRadiantState",
-                    "projectileAttackDtRadiant", "projectileAttackDtRadiationState", "projectileAttackDtRadiation",
-                    "projectileAttackDtSlashState", "projectileAttackDtSlash", "projectileAttackDtViralState",
-                    "projectileAttackDtViral", "projectileAttackProcChanceState", "projectileAttackProcChance",
-                    "projectileEmbedDeathAttackDtCorrosiveState", "projectileEmbedDeathAttackDtCorrosive",
-                    "projectileEmbedDeathAttackDtElectricityState", "projectileEmbedDeathAttackDtElectricity",
-                    "projectileEmbedDeathAttackDtExplosionState", "projectileEmbedDeathAttackDtExplosion",
-                    "projectileEmbedDeathAttackDtFireState", "projectileEmbedDeathAttackDtFire",
-                    "projectileEmbedDeathAttackDtFreezeState", "projectileEmbedDeathAttackDtFreeze",
-                    "projectileEmbedDeathAttackDtGasState", "projectileEmbedDeathAttackDtGas",
-                    "projectileEmbedDeathAttackDtImpactState", "projectileEmbedDeathAttackDtImpact",
-                    "projectileEmbedDeathAttackDtPoisonState", "projectileEmbedDeathAttackDtPoison",
-                    "projectileEmbedDeathAttackDtPunctureState", "projectileEmbedDeathAttackDtPuncture",
-                    "projectileEmbedDeathAttackDtRadiationState", "projectileEmbedDeathAttackDtRadiation",
-                    "projectileEmbedDeathAttackDtSlashState", "projectileEmbedDeathAttackDtSlash",
-                    "projectileEmbedDeathAttackDtViralState", "projectileEmbedDeathAttackDtViral",
-                    "projectileEmbedDeathAttackProcChanceState", "projectileEmbedDeathAttackProcChance",
-                    "projectileExplosiveAttackDtCorrosiveState", "projectileExplosiveAttackDtCorrosive",
-                    "projectileExplosiveAttackDtElectricityState", "projectileExplosiveAttackDtElectricity",
-                    "projectileExplosiveAttackDtExplosionState", "projectileExplosiveAttackDtExplosion",
-                    "projectileExplosiveAttackDtFireState", "projectileExplosiveAttackDtFire",
-                    "projectileExplosiveAttackDtFreezeState", "projectileExplosiveAttackDtFreeze",
-                    "projectileExplosiveAttackDtGasState", "projectileExplosiveAttackDtGas",
-                    "projectileExplosiveAttackDtImpactState", "projectileExplosiveAttackDtImpact",
-                    "projectileExplosiveAttackDtPoisonState", "projectileExplosiveAttackDtPoison",
-                    "projectileExplosiveAttackDtPunctureState", "projectileExplosiveAttackDtPuncture",
-                    "projectileExplosiveAttackDtRadiationState", "projectileExplosiveAttackDtRadiation",
-                    "projectileExplosiveAttackDtSlashState", "projectileExplosiveAttackDtSlash",
-                    "projectileExplosiveAttackDtViralState", "projectileExplosiveAttackDtViral",
-                    "projectileExplosiveAttackProcChanceState", "projectileExplosiveAttackProcChance", "stateNameState",
-                    "stateName", "stateNameEnState", "stateNameEn", "stateNameZhState", "stateNameZh"),
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(List.of("id", "bkey",
+                    "rootState", "burstCountState", "burstCount", "burstDelayState", "burstDelay",
+                    "chargedProjectileAttackDtCorrosiveState", "chargedProjectileAttackDtCorrosive",
+                    "chargedProjectileAttackDtElectricityState", "chargedProjectileAttackDtElectricity",
+                    "chargedProjectileAttackDtExplosionState", "chargedProjectileAttackDtExplosion",
+                    "chargedProjectileAttackDtFireState", "chargedProjectileAttackDtFire",
+                    "chargedProjectileAttackDtFreezeState", "chargedProjectileAttackDtFreeze",
+                    "chargedProjectileAttackDtImpactState", "chargedProjectileAttackDtImpact",
+                    "chargedProjectileAttackDtMagneticState", "chargedProjectileAttackDtMagnetic",
+                    "chargedProjectileAttackDtPunctureState", "chargedProjectileAttackDtPuncture",
+                    "chargedProjectileAttackDtRadiationState", "chargedProjectileAttackDtRadiation",
+                    "chargedProjectileAttackDtSlashState", "chargedProjectileAttackDtSlash",
+                    "chargedProjectileAttackProcChanceState", "chargedProjectileAttackProcChance",
+                    "chargedProjectileEmbedDeathAttackDtExplosionState", "chargedProjectileEmbedDeathAttackDtExplosion",
+                    "chargedProjectileEmbedDeathAttackDtRadiationState", "chargedProjectileEmbedDeathAttackDtRadiation",
+                    "chargedProjectileEmbedDeathAttackDtViralState", "chargedProjectileEmbedDeathAttackDtViral",
+                    "chargedProjectileEmbedDeathAttackProcChanceState", "chargedProjectileEmbedDeathAttackProcChance",
+                    "chargedProjectileExplosiveAttackDtCorrosiveState", "chargedProjectileExplosiveAttackDtCorrosive",
+                    "chargedProjectileExplosiveAttackDtExplosionState", "chargedProjectileExplosiveAttackDtExplosion",
+                    "chargedProjectileExplosiveAttackDtFireState", "chargedProjectileExplosiveAttackDtFire",
+                    "chargedProjectileExplosiveAttackDtFreezeState", "chargedProjectileExplosiveAttackDtFreeze",
+                    "chargedProjectileExplosiveAttackDtPunctureState", "chargedProjectileExplosiveAttackDtPuncture",
+                    "chargedProjectileExplosiveAttackDtRadiationState", "chargedProjectileExplosiveAttackDtRadiation",
+                    "chargedProjectileExplosiveAttackDtSlashState", "chargedProjectileExplosiveAttackDtSlash",
+                    "chargedProjectileExplosiveAttackProcChanceState", "chargedProjectileExplosiveAttackProcChance",
+                    "fireIterationsState", "fireIterations", "impactDtCorrosiveState", "impactDtCorrosive",
+                    "impactDtElectricityState", "impactDtElectricity", "impactDtExplosionState", "impactDtExplosion",
+                    "impactDtFireState", "impactDtFire", "impactDtFreezeState", "impactDtFreeze", "impactDtGasState",
+                    "impactDtGas", "impactDtImpactState", "impactDtImpact", "impactDtMagneticState", "impactDtMagnetic",
+                    "impactDtPoisonState", "impactDtPoison", "impactDtPunctureState", "impactDtPuncture",
+                    "impactDtRadiationState", "impactDtRadiation", "impactDtSentientState", "impactDtSentient",
+                    "impactDtSlashState", "impactDtSlash", "impactDtViralState", "impactDtViral",
+                    "impactProcChanceState", "impactProcChance", "projectileAttackDtCorrosiveState",
+                    "projectileAttackDtCorrosive", "projectileAttackDtElectricityState",
+                    "projectileAttackDtElectricity", "projectileAttackDtExplosionState", "projectileAttackDtExplosion",
+                    "projectileAttackDtFireState", "projectileAttackDtFire", "projectileAttackDtFreezeState",
+                    "projectileAttackDtFreeze", "projectileAttackDtImpactState", "projectileAttackDtImpact",
+                    "projectileAttackDtMagneticState", "projectileAttackDtMagnetic", "projectileAttackDtPoisonState",
+                    "projectileAttackDtPoison", "projectileAttackDtPunctureState", "projectileAttackDtPuncture",
+                    "projectileAttackDtRadiantState", "projectileAttackDtRadiant", "projectileAttackDtRadiationState",
+                    "projectileAttackDtRadiation", "projectileAttackDtSlashState", "projectileAttackDtSlash",
+                    "projectileAttackDtViralState", "projectileAttackDtViral", "projectileAttackProcChanceState",
+                    "projectileAttackProcChance", "projectileEmbedDeathAttackDtCorrosiveState",
+                    "projectileEmbedDeathAttackDtCorrosive", "projectileEmbedDeathAttackDtElectricityState",
+                    "projectileEmbedDeathAttackDtElectricity", "projectileEmbedDeathAttackDtExplosionState",
+                    "projectileEmbedDeathAttackDtExplosion", "projectileEmbedDeathAttackDtFireState",
+                    "projectileEmbedDeathAttackDtFire", "projectileEmbedDeathAttackDtFreezeState",
+                    "projectileEmbedDeathAttackDtFreeze", "projectileEmbedDeathAttackDtGasState",
+                    "projectileEmbedDeathAttackDtGas", "projectileEmbedDeathAttackDtImpactState",
+                    "projectileEmbedDeathAttackDtImpact", "projectileEmbedDeathAttackDtPoisonState",
+                    "projectileEmbedDeathAttackDtPoison", "projectileEmbedDeathAttackDtPunctureState",
+                    "projectileEmbedDeathAttackDtPuncture", "projectileEmbedDeathAttackDtRadiationState",
+                    "projectileEmbedDeathAttackDtRadiation", "projectileEmbedDeathAttackDtSlashState",
+                    "projectileEmbedDeathAttackDtSlash", "projectileEmbedDeathAttackDtViralState",
+                    "projectileEmbedDeathAttackDtViral", "projectileEmbedDeathAttackProcChanceState",
+                    "projectileEmbedDeathAttackProcChance", "projectileExplosiveAttackDtCorrosiveState",
+                    "projectileExplosiveAttackDtCorrosive", "projectileExplosiveAttackDtElectricityState",
+                    "projectileExplosiveAttackDtElectricity", "projectileExplosiveAttackDtExplosionState",
+                    "projectileExplosiveAttackDtExplosion", "projectileExplosiveAttackDtFireState",
+                    "projectileExplosiveAttackDtFire", "projectileExplosiveAttackDtFreezeState",
+                    "projectileExplosiveAttackDtFreeze", "projectileExplosiveAttackDtGasState",
+                    "projectileExplosiveAttackDtGas", "projectileExplosiveAttackDtImpactState",
+                    "projectileExplosiveAttackDtImpact", "projectileExplosiveAttackDtPoisonState",
+                    "projectileExplosiveAttackDtPoison", "projectileExplosiveAttackDtPunctureState",
+                    "projectileExplosiveAttackDtPuncture", "projectileExplosiveAttackDtRadiationState",
+                    "projectileExplosiveAttackDtRadiation", "projectileExplosiveAttackDtSlashState",
+                    "projectileExplosiveAttackDtSlash", "projectileExplosiveAttackDtViralState",
+                    "projectileExplosiveAttackDtViral", "projectileExplosiveAttackProcChanceState",
+                    "projectileExplosiveAttackProcChance", "stateNameState", "stateName", "stateNameEnState",
+                    "stateNameEn", "stateNameZhState", "stateNameZh"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.burstCountState, row.burstCount,
                         row.burstDelayState, row.burstDelay, row.chargedProjectileAttackDtCorrosiveState,
                         row.chargedProjectileAttackDtCorrosive, row.chargedProjectileAttackDtElectricityState,
@@ -270,19 +273,21 @@ final class OfficialRelationQueryDslPart05 {
             }
             case "wf_official_weapon_compatibilitytags_items" -> {
                 QOfficialWeaponCompatibilityTagsItems row = new QOfficialWeaponCompatibilityTagsItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_weapon_damagepershot_items" -> {
                 QOfficialWeaponDamagePerShotItems row = new QOfficialWeaponDamagePerShotItems(ROW);
-                var projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
-                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_weapon_defaultupgrades_items" -> {
                 QOfficialWeaponDefaultUpgradesItems row = new QOfficialWeaponDefaultUpgradesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "itemReferencesState", "itemTypeState", "itemType", "slotState",
                         "slot"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.itemReferencesState, row.itemTypeState,

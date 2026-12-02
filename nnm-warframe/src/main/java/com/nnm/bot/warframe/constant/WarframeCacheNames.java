@@ -2,11 +2,11 @@ package com.nnm.bot.warframe.constant;
 
 public final class WarframeCacheNames {
 
-    public static final String SUBSCRIPTION_MEMORY = "warframeSubscriptionMemory";
     public static final String METADATA = "warframeMetadata";
     public static final String MARKET_ORDERS = "warframeMarketOrders";
     public static final String MARKET_AUCTIONS = "warframeMarketAuctions";
     public static final String MARKET_STATISTICS = "warframeMarketStatistics";
+    public static final String RIVEN_DPS = "warframeRivenDps";
     public static final String RIVEN_WEEKLY = "warframeRivenWeekly";
     public static final String WORLD_STATE_IMAGES = "warframeWorldStateImages";
 

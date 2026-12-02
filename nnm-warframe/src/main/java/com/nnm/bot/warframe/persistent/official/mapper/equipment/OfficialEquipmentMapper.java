@@ -10,6 +10,7 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.equipment.OfficialWarfr
 import com.nnm.bot.warframe.persistent.official.pojo.dto.equipment.OfficialWeaponDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.equipment.OfficialArchwingDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.equipment.OfficialAbilityDTO;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
 
 /** 将具体官方字段转换为OfficialEquipmentMapper展示结构，不读取字符串 JSON 路径。 */
 @Component
@@ -53,7 +54,7 @@ public class OfficialEquipmentMapper {
             metrics.add(new WarframeEquipmentVO.MetricVO("段位", value.getMasteryReq()));
         List<WarframeEquipmentVO.AbilityVO> abilities = new ArrayList<>();
         int order = 1;
-        for (var child : values(value.getAbilities())) {
+        for (OfficialWarframeDTO.AbilitiesDTO child : values(value.getAbilities())) {
             abilities.add(new WarframeEquipmentVO.AbilityVO(order++,
                 first(child.getAbilityUniqueName(), child.getUniqueName(), child.getRecordKey()),
                 first(child.getAbilityNameZh(), child.getNameZh(), child.getNameEn(), child.getAbilityName(),
@@ -106,7 +107,7 @@ public class OfficialEquipmentMapper {
             metrics.add(new WarframeEquipmentVO.MetricVO("段位", value.getMasteryReq()));
         List<WarframeEquipmentVO.AbilityVO> abilities = new ArrayList<>();
         int order = 1;
-        for (var child : values(value.getAbilities())) {
+        for (OfficialArchwingDTO.AbilitiesDTO child : values(value.getAbilities())) {
             abilities.add(new WarframeEquipmentVO.AbilityVO(order++,
                 first(child.getAbilityUniqueName(), child.getUniqueName(), child.getRecordKey()),
                 first(child.getAbilityNameZh(), child.getNameZh(), child.getNameEn(), child.getAbilityName(),

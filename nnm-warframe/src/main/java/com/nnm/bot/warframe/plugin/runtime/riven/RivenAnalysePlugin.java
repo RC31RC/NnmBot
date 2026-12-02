@@ -5,7 +5,8 @@ import cn.hutool.core.text.CharSequenceUtil;
 
 import cn.hutool.core.collection.CollUtil;
 import com.nnm.bot.core.plugin.constant.MatchType;
-import com.nnm.bot.core.messaging.model.BotIncomingAttachment;
+import com.nnm.bot.common.config.ocr.OcrProperties;
+import com.nnm.bot.common.ocr.OcrService;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.messaging.service.MessageInputService;
@@ -13,77 +14,78 @@ import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenInputDTO;
 import com.nnm.bot.warframe.runtime.constant.WarframeRivenErrorCode;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
+import com.nnm.bot.core.plugin.api.CommandInput;
 import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandInputMode;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenAnalysisVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO.MarketVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO.HotStatVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO.DpsVO;
 import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenAnalysisService;
-import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenOcrService;
 import jakarta.annotation.Resource;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Supplier;
+import com.nnm.bot.common.ocr.OcrTextResult;
 
 /** 分析紫卡截图或文本。 */
 @BotPluginCommand(code = WarframeCommandCodes.RIVEN_ANALYSE, matchType = MatchType.PREFIX)
-public final class RivenAnalysePlugin extends BotPlugin<WarframeRivenInputDTO, WarframeRivenInputDTO> {
+public final class RivenAnalysePlugin extends BotPlugin<WarframeRivenAnalysisVO, WarframeRivenInputDTO> {
 
     /** 平台图片/引用读取由 core 适配，不依赖具体 SDK。 */
     @Resource
     private MessageInputService messageInputs;
     /** 图片识别入口；不在插件中重复实现下载与 OCR。 */
     @Resource
-    private WarframeRivenOcrService rivenOcrService;
+    private OcrService ocrService;
+    /** 按同一配置限制消息图片读取与 OCR 输入。 */
+    @Resource
+    private OcrProperties ocrProperties;
     /** 图片与文本共用的结构化分析服务。 */
     @Resource
     private WarframeRivenAnalysisService rivenAnalysisService;
 
     /**
-     * 优先分析消息图片，没有图片时使用命令正文。
+     * 消息图片读取、OCR、本地解析和可选的外部资料读取均在写事务之前完成。
      *
-     * @param invocation 命令执行上下文，包含用户、作用域和已匹配参数。
-     * @return 归一化文字或 OCR 识别结果；输入缺失或不可读时抛业务异常。
+     * @param invocation 当前命令调用
+     * @param input 机器人文本或已经绑定的输入
+     * @return 返回完整分析结果的准备任务
+     * @throws BusinessException 准备任务收到空输入或图片无法识别时抛出
      */
     @Override
-    public WarframeRivenInputDTO prepare(CommandInvocation invocation) {
-        Optional<BotIncomingAttachment> image = messageInputs.firstImage(invocation);
+    public Optional<Supplier<WarframeRivenAnalysisVO>> preparation(CommandInvocation invocation,
+        CommandInput<WarframeRivenInputDTO> input) {
+        return Optional.of(() -> {
+            WarframeRivenInputDTO source =
+                input.mode() == CommandInputMode.TEXT ? prepareTextInput(invocation) : input.parameters();
+            if (source == null || (source.recognition() == null && CharSequenceUtil.isBlank(source.text()))) {
+                throw new BusinessException(WarframeRivenErrorCode.INPUT_REQUIRED);
+            }
+            return source.recognition() == null ? rivenAnalysisService.analyze(source.text())
+                : rivenAnalysisService.analyze(source.recognition());
+        });
+    }
+
+    private WarframeRivenInputDTO prepareTextInput(CommandInvocation invocation) {
+        Optional<byte[]> image = messageInputs.readFirstImage(invocation, ocrProperties.getMaxInputBytes());
         if (image.isPresent()) {
-            var recognition = rivenOcrService.recognizeDetailed(image.get());
+            OcrTextResult recognition = ocrService.recognize(image.get());
             if (CharSequenceUtil.isBlank(recognition.text())) {
                 throw new BusinessException(WarframeRivenErrorCode.INPUT_UNREADABLE);
             }
             return new WarframeRivenInputDTO(null, recognition);
         }
-        if (CharSequenceUtil.isBlank(invocation.arguments())) {
-            throw new BusinessException(WarframeRivenErrorCode.INPUT_REQUIRED);
-        }
         return new WarframeRivenInputDTO(CharSequenceUtil.trim(invocation.arguments()), null);
     }
 
-    /**
-     * 将事务外完成的图片识别或文字准备结果转为本次的类型化输入。
-     *
-     * @param invocation 当前调用上下文。
-     * @param prepared 已准备的文字或识别结果。
-     * @return 用于处理业务的输入。
-     */
     @Override
-    protected WarframeRivenInputDTO parse(CommandInvocation invocation, WarframeRivenInputDTO prepared) {
-        return prepared;
-    }
-
-    /**
-     * 使用已准备的文本在命令事务内分析，不再下载图片或等待 OCR。
-     *
-     * @param invocation 当前命令参数
-     * @param prepared 机器人消息的准备输入；结构化 DTO 调用时为 null
-     * @return 紫卡分析展示结果
-     */
-    @Override
-    public CommandResult handle(CommandInvocation invocation, WarframeRivenInputDTO prepared,
+    public CommandResult handle(CommandInvocation invocation, WarframeRivenAnalysisVO prepared,
         WarframeRivenInputDTO parsed) {
-        WarframeRivenAnalysisVO result = parsed.recognition() == null ? rivenAnalysisService.analyze(parsed.text())
-            : rivenAnalysisService.analyze(parsed.recognition());
-        return CommandResult.html(format(result), result);
+        return CommandResult.html(format(prepared), prepared);
     }
 
     /**
@@ -114,13 +116,13 @@ public final class RivenAnalysePlugin extends BotPlugin<WarframeRivenInputDTO, W
             if (result.negativeAny())
                 text.append("\n负面：任意");
         }
-        if (CollUtil.isNotEmpty(result.trends())) {
+        if (result.insights() == null && CollUtil.isNotEmpty(result.trends())) {
             text.append("\n官方属性原始参数：");
             result.trends().forEach(trend -> text.append("\n").append(trend.displayName()).append("（")
                 .append(CollUtil.isEmpty(trend.parameters()) ? "未收录参数" : trend.parameters()).append("）"));
         }
         if (CollUtil.isNotEmpty(result.referenceRanges())) {
-            text.append("\n社区参考范围（Nyx 旧版规则，仅供核对）：");
+            text.append("\n词条范围及参考评级：");
             result.referenceRanges().forEach(range -> {
                 text.append("\n").append(range.displayName()).append("：");
                 if (range.status() == ReferenceRangeStatus.UNAVAILABLE) {
@@ -129,17 +131,97 @@ public final class RivenAnalysePlugin extends BotPlugin<WarframeRivenInputDTO, W
                     String unit = switch (range.units()) {
                         case "percent", "%" -> "%";
                         case "seconds" -> "秒";
+                        case "multiplier" -> "×";
                         default -> "";
                     };
                     text.append(String.format(Locale.ROOT, "%.2f ~ %.2f%s，偏差 %+.2f%%", range.lower(), range.upper(),
                         unit, range.deviationPercent()))
                         .append(range.status() == ReferenceRangeStatus.IN_RANGE ? "（参考范围内）" : "（参考范围外）");
+                    if (range.grade() != null) {
+                        text.append(" ").append(range.grade());
+                    }
                 }
             });
         }
         if (CollUtil.isNotEmpty(result.missingFields())) {
             text.append("\n待确认：").append(String.join("、", result.missingFields()));
         }
+        appendInsights(text, result.insights());
         return text.toString();
+    }
+
+    private static void appendInsights(StringBuilder text, WarframeRivenInsightsVO insights) {
+        if (insights == null)
+            return;
+        if (insights.disposition() != null) {
+            text.append("\n倾向 ").append(insights.disposition());
+        }
+        if (insights.layout() != null) {
+            text.append(" · ").append(insights.layout());
+        }
+        if (insights.assumedRank()) {
+            text.append(" · 按满级计算参考范围");
+        }
+        if (!insights.compatibleWeapons().isEmpty()) {
+            text.append("\n可用武器：").append(String.join("、",
+                insights.compatibleWeapons().stream().map(WarframeRivenInsightsVO.WeaponVO::name).toList()));
+        }
+        MarketVO market = insights.market();
+        if (market != null) {
+            text.append("\nWM 挂牌样本 ").append(market.sampleSize());
+            if (!market.platforms().isEmpty())
+                text.append(" 条 · ").append(String.join(" / ", market.platforms()));
+            if (!market.positive().isEmpty()) {
+                text.append("\n热门正面：").append(
+                    String.join("、", market.positive().stream().map(RivenAnalysePlugin::marketStatText).toList()));
+            }
+            if (!market.negative().isEmpty()) {
+                text.append("\n热门负面：").append(
+                    String.join("、", market.negative().stream().map(RivenAnalysePlugin::marketStatText).toList()));
+            }
+            if (CharSequenceUtil.isNotBlank(market.notice())) {
+                text.append("\n").append(market.notice());
+            }
+        }
+        if (!insights.splices().isEmpty()) {
+            text.append("\n融合预览（单词条估算）：");
+            insights.splices().stream().limit(6).forEach(row -> {
+                text.append("\n").append(row.source()).append(" + ").append(row.partner()).append(" → ")
+                    .append(row.target());
+                if (row.estimate() != null)
+                    text.append(String.format(Locale.ROOT, " %.2f", row.estimate()));
+            });
+        }
+        DpsVO dps = insights.dps();
+        if (dps != null) {
+            text.append("\nWFSim DPS / 配装参考：").append(dps.notice());
+            appendRanking(text, "DPS 正面",
+                dps.positive().stream().map(WarframeRivenInsightsVO.DpsStatVO::name).toList());
+            appendRanking(text, "DPS 负面",
+                dps.negative().stream().map(WarframeRivenInsightsVO.DpsStatVO::name).toList());
+            if (dps.bestBuild() != null) {
+                WarframeRivenInsightsVO.DpsBuildVO best = dps.bestBuild();
+                text.append("\n榜单最佳组合：").append(String.join("、", best.bonuses()));
+                if (!"none".equals(best.malus()))
+                    text.append(" · 负 ").append(best.malus());
+                text.append(String.format(Locale.ROOT, " · %s · %+.2f%%", best.benchmark(), best.gainPercent()));
+            }
+            dps.effects().forEach(row -> text.append(String.format(Locale.ROOT, "\n%s 对比 %s · 榜单最佳配装评分差 %+.2f%%",
+                row.name(), row.replacement(), row.differencePercent())));
+            dps.rows().forEach(row -> text.append(
+                String.format(Locale.ROOT, "\n%s · %s · %+.2f%%", row.benchmark(), row.mode(), row.gainPercent())));
+        }
+    }
+
+    private static String marketStatText(HotStatVO row) {
+        if (row.premiumPlatinum() == null)
+            return row.name();
+        return row.name()
+            + String.format(Locale.ROOT, "（配对价差 %+.1f 白金，%d 组）", row.premiumPlatinum(), row.matchedGroups());
+    }
+
+    private static void appendRanking(StringBuilder text, String label, List<String> names) {
+        if (!names.isEmpty())
+            text.append("\n").append(label).append("：").append(String.join("、", names));
     }
 }

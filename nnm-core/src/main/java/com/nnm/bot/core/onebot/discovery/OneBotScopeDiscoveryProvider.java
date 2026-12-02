@@ -1,8 +1,6 @@
 package com.nnm.bot.core.onebot.discovery;
 
-import cn.hutool.core.text.CharSequenceUtil;
-
-import cn.hutool.core.util.ObjUtil;
+import cn.hutool.core.util.StrUtil;
 
 import com.mikuac.shiro.core.Bot;
 import com.mikuac.shiro.core.BotContainer;
@@ -27,6 +25,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import com.nnm.bot.core.channel.runtime.ClusterScopeDiscovery;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 
 /**
  * OneBot 群组发现。仅查询在线 Bot，不会自动创建作用域或系统用户。
@@ -58,67 +58,75 @@ public class OneBotScopeDiscoveryProvider implements BotLocalScopeDiscoveryProvi
         } catch (NumberFormatException exception) {
             throw new BusinessException(OneBotErrorCode.DISCOVERY_ACCOUNT_INVALID, exception);
         }
-        Bot bot = this.botContainer.robots.get(accountId);
-        if (ObjUtil.isNull(bot)) {
+        Bot bot = botContainer.robots.get(accountId);
+        if (bot == null)
             return BotScopeDiscoveryResult.unsupported("机器人当前未连接");
-        }
+
+        ActionList<GroupInfoResp> response;
         try {
-            ActionList<GroupInfoResp> response = bot.getGroupList();
-            if (ObjUtil.isNull(response) || ObjUtil.isNull(response.getData())) {
-                return BotScopeDiscoveryResult.unsupported("OneBot 未返回群组列表");
-            }
-            List<BotDiscoveredScope> scopes =
-                response.getData().stream().filter(group -> ObjUtil.isNotNull(group.getGroupId())).map(group -> {
-                    MemberDiscovery members = loadMembers(bot, group.getGroupId());
-                    return new BotDiscoveredScope("GROUP", String.valueOf(group.getGroupId()),
-                        firstText(group.getGroupName(), group.getGroupMemo()), group.getMemberCount(),
-                        members.members(), members.complete());
-                }).toList();
-            return new BotScopeDiscoveryResult(true, null, scopes);
+            response = bot.getGroupList();
         } catch (RuntimeException exception) {
             throw new BusinessException(OneBotErrorCode.DISCOVERY_FAILED, exception);
         }
+        if (response == null || response.getData() == null)
+            return BotScopeDiscoveryResult.unsupported("OneBot 未返回群组列表");
+
+        List<BotDiscoveredScope> scopes = response.getData().stream().filter(Objects::nonNull)
+            .filter(group -> group.getGroupId() != null).map(group -> {
+                BotMemberQueryResult members = loadMembers(bot, group.getGroupId(), false);
+                return new BotDiscoveredScope("GROUP", String.valueOf(group.getGroupId()),
+                    firstText(group.getGroupName(), group.getGroupMemo()), group.getMemberCount(), members.members(),
+                    members.complete());
+            }).toList();
+        return new BotScopeDiscoveryResult(true, null, scopes);
     }
 
     @Override
     public BotMemberQueryResult query(BotChannelInstanceRecord instance, String scopeKey) {
+        long accountId;
+        long groupId;
         try {
-            Bot bot = botContainer.robots.get(Long.parseLong(instance.botAccountId()));
-            if (bot == null)
-                return new BotMemberQueryResult(List.of(), false);
-            MemberDiscovery result = loadMembers(bot, Long.parseLong(scopeKey));
-            return new BotMemberQueryResult(result.members(), result.complete());
-        } catch (RuntimeException exception) {
-            log.warn("OneBot 群成员查询失败，groupId={}", scopeKey, exception);
+            accountId = Long.parseLong(instance.botAccountId());
+            groupId = Long.parseLong(scopeKey);
+        } catch (NumberFormatException exception) {
+            log.warn("OneBot 群成员查询标识无效，groupId={}", scopeKey, exception);
             return new BotMemberQueryResult(List.of(), false);
         }
+        Bot bot = botContainer.robots.get(accountId);
+        return bot == null ? new BotMemberQueryResult(List.of(), false) : loadMembers(bot, groupId, true);
     }
 
-    private MemberDiscovery loadMembers(Bot bot, Long groupId) {
+    private BotMemberQueryResult loadMembers(Bot bot, long groupId, boolean fresh) {
+        ActionList<GroupMemberInfoResp> response;
         try {
-            ActionList<GroupMemberInfoResp> response = bot.getGroupMemberList(groupId);
-            if (ObjUtil.isNull(response) || ObjUtil.isNull(response.getData())
-                || (CharSequenceUtil.isNotBlank(response.getStatus())
-                    && !ResponseStatus.fromCode(response.getStatus()).isSuccess())) {
-                // 空列表是有效的空群；data=null 则表示平台没有给出可用于清理的全量结果。
-                return new MemberDiscovery(List.of(), false);
-            }
-            List<
-                BotDiscoveredMember> members =
-                    response.getData().stream().filter(member -> ObjUtil.isNotNull(member.getUserId()))
-                        .map(member -> new BotDiscoveredMember(String.valueOf(member.getUserId()),
-                            firstText(member.getCard(), member.getNickname()), normalizeRole(member.getRole())))
-                        .toList();
-            return new MemberDiscovery(members, true);
+            response = bot.getGroupMemberList(groupId, fresh);
         } catch (RuntimeException exception) {
-            // 群列表仍可展示；成员查询失败时禁止按空列表清理已有成员。
+            // SDK 查询失败时保住已得到的群列表，成员同步不得使用这一份空结果做删除。
             log.warn("OneBot 群成员查询失败，跳过本次成员清理: groupId={}", groupId, exception);
-            return new MemberDiscovery(List.of(), false);
+            return new BotMemberQueryResult(List.of(), false);
         }
+        if (response == null || response.getData() == null
+            || response.getRetCode() != null && response.getRetCode() != 0
+            || StrUtil.isNotBlank(response.getStatus()) && !ResponseStatus.fromCode(response.getStatus()).isSuccess()) {
+            return new BotMemberQueryResult(List.of(), false);
+        }
+
+        List<BotDiscoveredMember> members = response.getData().stream().filter(Objects::nonNull)
+            .filter(member -> member.getUserId() != null && member.getUserId() > 0)
+            .filter(member -> member.getGroupId() == null || member.getGroupId() == groupId)
+            .map(member -> new BotDiscoveredMember(String.valueOf(member.getUserId()),
+                firstText(member.getCard(), member.getNickname()), normalizeRole(member.getRole())))
+            .toList();
+        // 空名单或缺失成功回执时无法确认整个群已离开，保留已有成员。
+        boolean complete = Integer.valueOf(0).equals(response.getRetCode())
+            && ResponseStatus.fromCode(response.getStatus()).isSuccess() && !members.isEmpty()
+            && members.size() == response.getData().size()
+            && members.stream().map(BotDiscoveredMember::platformUserId).distinct().count() == members.size();
+        return new BotMemberQueryResult(members, complete);
     }
 
     private String normalizeRole(String role) {
-        return switch (CharSequenceUtil.emptyIfNull(role).toLowerCase()) {
+        return switch (StrUtil.emptyIfNull(role).toLowerCase(Locale.ROOT)) {
             case "owner" -> "OWNER";
             case "admin" -> "ADMIN";
             default -> "MEMBER";
@@ -126,9 +134,6 @@ public class OneBotScopeDiscoveryProvider implements BotLocalScopeDiscoveryProvi
     }
 
     private String firstText(String first, String second) {
-        return CharSequenceUtil.isNotBlank(first) ? first : CharSequenceUtil.isBlank(second) ? null : second;
-    }
-
-    private record MemberDiscovery(List<BotDiscoveredMember> members, boolean complete) {
+        return StrUtil.blankToDefault(first, StrUtil.blankToDefault(second, null));
     }
 }

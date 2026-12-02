@@ -13,11 +13,16 @@ import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.StreamingHttpOutputMessage;
+import org.springframework.http.client.ClientHttpRequest;
+import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StreamUtils;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.ResourceAccessException;
@@ -51,6 +56,7 @@ import java.util.ArrayList;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import org.springframework.web.client.RestClient.RequestBodySpec;
 
 /**
  * 统一同步 HTTP 客户端。
@@ -63,17 +69,31 @@ import java.util.function.Supplier;
 @Component
 public class HttpClient {
 
+    /** 执行标准结果型及类型化 HTTP 请求。 */
     @Resource
     private RestClient restClient;
+    /** 为签名上传建立可流式写入的底层 HTTP 请求。 */
+    @Resource
+    private ClientHttpRequestFactory requestFactory;
+    /** 用于需要保留原始响应数据的受限下载。 */
     @Resource(name = "nnmRawHttpClient")
     private java.net.http.HttpClient rawHttpClient;
+    /** 执行类型化 JSON 请求和响应的转换。 */
     @Resource
     private ObjectMapper objectMapper;
+    /** 提供 HTTP 请求上限、超时、重试与诊断限制。 */
     @Resource
     private HttpClientProperties properties;
+    /** 启用指标时记录请求结果和耗时。 */
     @Resource
     private ObjectProvider<MeterRegistry> meterRegistryProvider;
 
+    /**
+     * 发送不带自定义请求头的 GET 请求。
+     *
+     * @param url 目标地址
+     * @return 状态码、响应正文或传输失败原因
+     */
     public HttpResult get(String url) {
         return get(url, HttpHeaders.EMPTY);
     }
@@ -394,6 +414,14 @@ public class HttpClient {
         }
     }
 
+    /**
+     * 发送不带自定义请求头的类型化 GET 请求。
+     *
+     * @param url 目标地址
+     * @param responseType 响应类型
+     * @param <T> 解码结果类型
+     * @return 按指定类型解码的正文
+     */
     public <T> T get(String url, Class<T> responseType) {
         return get(url, HttpHeaders.EMPTY, responseType);
     }
@@ -492,6 +520,39 @@ public class HttpClient {
     }
 
     /**
+     * 请求已编码的 URI，复用响应限额与错误转换。幂等 GET 沿用退避，其余方法只提交一次。
+     *
+     * @param method HTTP 方法
+     * @param uri 保留路径和查询编码的目标地址
+     * @param body JSON 实体，可为空
+     * @param headers 请求头
+     * @param responseType 响应类型
+     * @return 解码后的响应
+     */
+    public <T> T requestJson(HttpMethod method, URI uri, Object body, Map<String, String> headers,
+        Class<T> responseType) {
+        String url = requireUrl(uri.toString());
+        HttpHeaders requestHeaders = requestHeaders(toHttpHeaders(headers));
+        String requestBody = body == null ? null : serialize(method.name(), url, body);
+        int attempts = HttpMethod.GET.equals(method) ? Math.max(1, properties.getMaxAttempts()) : 1;
+        for (int attempt = 1;; attempt++) {
+            logRequest(method.name(), url, body);
+            try {
+                return executeTypedRequest(method.name(), url, responseType, () -> {
+                    RequestBodySpec request =
+                        restClient.method(method).uri(uri).headers(target -> copyHeaders(requestHeaders, target));
+                    if (requestBody != null)
+                        request.contentType(MediaType.APPLICATION_JSON).body(requestBody);
+                    return request.retrieve().toEntity(String.class);
+                });
+            } catch (RuntimeException failure) {
+                if (attempt == attempts || !isRetryable(failure) || !sleepBackoff(attempt, retryHeaders(failure)))
+                    throw failure;
+            }
+        }
+    }
+
+    /**
      * 兼容原有字符串 POST 调用。请求失败不会抛出外部调用异常。
      */
     public HttpResult post(String url, String body, Map<String, String> headers) {
@@ -527,7 +588,7 @@ public class HttpClient {
     }
 
     /**
-     * 发送原始字节 PUT。
+     * 发送原始字节 PUT，按原样发送已编码的预签名 URI。
      */
     public HttpResult putBytes(String url, byte[] body, HttpHeaders headers) {
         String requestUrl = requireUrl(url);
@@ -535,9 +596,45 @@ public class HttpClient {
         Objects.requireNonNull(body, "body must not be null");
         logRequest("PUT", requestUrl, null);
         return executeTextResult("PUT", requestUrl,
-            () -> restClient.put().uri(requestUrl).contentType(MediaType.APPLICATION_OCTET_STREAM)
+            () -> restClient.put().uri(URI.create(requestUrl)).contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .headers(httpHeaders -> copyHeaders(requestHeaders, httpHeaders)).body(body).retrieve()
                 .toEntity(String.class));
+    }
+
+    /**
+     * 按精确字节数写入一次预签名 PUT，保留 URI 编码以及结果型调用的 HTTP 诊断。
+     *
+     * @param url 预签名上传地址
+     * @param size 请求正文的字节数
+     * @param body 同步写入正文的回调，不持有请求输出流
+     * @return HTTP 响应或传输异常
+     */
+    public HttpResult putStream(String url, long size, StreamingHttpOutputMessage.Body body) {
+        String requestUrl = requireUrl(url);
+        logRequest("PUT", requestUrl, null);
+        return executeTextResult("PUT", requestUrl, () -> streamPut(requestUrl, size, body));
+    }
+
+    private ResponseEntity<String> streamPut(String url, long size, StreamingHttpOutputMessage.Body body) {
+        try {
+            ClientHttpRequest request = requestFactory.createRequest(URI.create(url), HttpMethod.PUT);
+            copyHeaders(requestHeaders(HttpHeaders.EMPTY), request.getHeaders());
+            request.getHeaders().setContentType(MediaType.APPLICATION_OCTET_STREAM);
+            request.getHeaders().setContentLength(size);
+            // ClientHttpRequestInterceptor 会聚合请求正文；这里直接使用同一传输工厂，只限制响应。
+            if (request instanceof StreamingHttpOutputMessage streaming) {
+                streaming.setBody(body);
+            } else {
+                body.writeTo(request.getBody());
+            }
+            try (ClientHttpResponse response =
+                new ResponseSizeLimitInterceptor(properties).limit(request, request.execute())) {
+                return ResponseEntity.status(response.getStatusCode()).headers(response.getHeaders())
+                    .body(StreamUtils.copyToString(response.getBody(), StandardCharsets.UTF_8));
+            }
+        } catch (IOException failure) {
+            throw new ResourceAccessException("流式上传失败", failure);
+        }
     }
 
     private HttpResult doGetResult(String url, HttpHeaders headers) {
@@ -1124,6 +1221,7 @@ public class HttpClient {
         }
     }
 
+    /** 受限二进制 GET 结果。未收到 HTTP 响应时状态为 -1，错误原因保留在 error 中。 */
     public record ByteResult(int statusCode, byte[] body, HttpHeaders headers, Exception error) {
 
         public ByteResult(int statusCode, byte[] body, Exception error) {
@@ -1143,6 +1241,7 @@ public class HttpClient {
         }
     }
 
+    /** 受限文本 GET 结果。bytes 记录下载的字节数，与解码后的字符数无关。 */
     public record TextResult(int statusCode, String body, HttpHeaders headers, long bytes, Exception error) {
 
         public TextResult(int statusCode, String body, Exception error) {
@@ -1162,6 +1261,7 @@ public class HttpClient {
         }
     }
 
+    /** 文件下载结果。成功时 bytes 为写入目标文件的实际字节数。 */
     public record DownloadResult(int statusCode, long bytes, HttpHeaders headers, Exception error) {
 
         public DownloadResult(int statusCode, long bytes, Exception error) {

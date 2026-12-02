@@ -53,6 +53,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.Map.Entry;
 
 /** 待审候选原文与分类差异存入对象存储；已采纳记录以数据库为准，不把整包数据放入 Redis。 */
 @Component
@@ -227,10 +228,10 @@ public class WarframeOfficialSnapshotStore {
                 closeGroup(groups);
             Map<String, Map<String, GroupIndex>> indexed = new TreeMap<>();
             Map<String, Map<String, Integer>> counts = new TreeMap<>();
-            for (var entry : writers.entrySet()) {
+            for (Entry<String, Map<String, GroupWriter>> entry : writers.entrySet()) {
                 Map<String, GroupIndex> fileIndex = new TreeMap<>();
                 Map<String, Integer> fileCounts = new TreeMap<>();
-                for (var category : entry.getValue().entrySet()) {
+                for (Entry<String, GroupWriter> category : entry.getValue().entrySet()) {
                     GroupWriter writer = category.getValue();
                     ChangeType type = ChangeType.valueOf(category.getKey());
                     String objectKey = groupKey(key, entry.getKey(), type);
@@ -289,10 +290,10 @@ public class WarframeOfficialSnapshotStore {
             ChangeIndex index = objectMapper.readValue(input, ChangeIndex.class);
             if (index == null || index.files() == null)
                 throw new IOException("Invalid preview index");
-            for (var file : index.files().entrySet()) {
+            for (Entry<String, Map<String, GroupIndex>> file : index.files().entrySet()) {
                 if (WarframeOfficialDataDomain.fromPath(file.getKey()) == null || file.getValue() == null)
                     throw new IOException("Invalid preview file index: " + file.getKey());
-                for (var entry : file.getValue().entrySet()) {
+                for (Entry<String, GroupIndex> entry : file.getValue().entrySet()) {
                     GroupIndex group = entry.getValue();
                     if (!CATEGORIES.stream().anyMatch(category -> category.name().equals(entry.getKey()))
                         || group == null || group.count() <= 0 || group.bytes() <= 0 || group.offsets() == null
@@ -452,7 +453,7 @@ public class WarframeOfficialSnapshotStore {
         Map<String, Map<String, GroupIndex>> remaining = new TreeMap<>();
         List<String> uploaded = new ArrayList<>();
         try {
-            for (var file : source.files().entrySet()) {
+            for (Entry<String, Map<String, GroupIndex>> file : source.files().entrySet()) {
                 String path = file.getKey();
                 Map<String, GroupIndex> kept = new TreeMap<>();
                 for (ChangeType category : CATEGORIES) {
@@ -636,7 +637,7 @@ public class WarframeOfficialSnapshotStore {
             throw new SystemException(CommonErrorCode.RESOURCE_CLEANUP_FAILED, "官方预览索引损坏，无法完成逐文件清理: " + objectKey,
                 exception);
         }
-        for (var file : index.files().entrySet()) {
+        for (Entry<String, Map<String, GroupIndex>> file : index.files().entrySet()) {
             if (requiredPaths.contains(file.getKey()))
                 continue;
             for (String category : file.getValue().keySet())
@@ -659,7 +660,7 @@ public class WarframeOfficialSnapshotStore {
             throw new SystemException(CommonErrorCode.RESOURCE_CLEANUP_FAILED, "官方预览索引损坏，无法完成清理: " + objectKey,
                 exception);
         }
-        for (var entry : index.files().entrySet())
+        for (Entry<String, Map<String, GroupIndex>> entry : index.files().entrySet())
             for (String category : entry.getValue().keySet())
                 storage.delete(groupKey(objectKey, entry.getKey(), ChangeType.valueOf(category)));
         storage.delete(indexKey(objectKey));

@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.runtime.config.arbitration;
 
+import com.nnm.bot.warframe.runtime.client.arbitration.WarframeArbitrationHttpExchange;
 import jakarta.annotation.PostConstruct;
 import lombok.Getter;
 import lombok.Setter;
@@ -8,12 +9,15 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 
+/** 仲裁排期来源覆盖、刷新策略和输入预算。 */
 @Getter
 @Setter
-@ConfigurationProperties(prefix = "nnm.warframe.pull.arbitration")
+@ConfigurationProperties(prefix = "warframe.pull.arbitration")
 public class WarframeArbitrationSourceProperties {
+    private static final URI DEFAULT_URI = URI.create(WarframeArbitrationHttpExchange.DEFAULT_URL);
 
-    private URI url = URI.create("https://browse.wf/arbys.txt");
+    /** 可选的部署覆盖地址；为空时由声明式接口提供默认地址。 */
+    private URI url;
     /** 成功拉取后的刷新间隔；失败使用独立重试间隔。 */
     private Duration refreshInterval = Duration.ofDays(10);
     /** 定时任务检查间隔，也是失败后再次尝试的最迟等待时长。 */
@@ -23,17 +27,23 @@ public class WarframeArbitrationSourceProperties {
     private int maxRecords = 50_000;
     private long maxResponseBytes = 5 * 1024 * 1024L;
 
+    /** @return 实际请求地址，供诊断和管理端显示使用。 */
+    public URI requestUrl() {
+        return url == null ? DEFAULT_URI : url;
+    }
+
     /**
      * 校验当前配置或输入是否满足业务约束。
      */
     @PostConstruct
     public void validate() {
-        if (url == null || url.getScheme() == null || !List.of("http", "https").contains(url.getScheme())
-            || url.getHost() == null || url.getUserInfo() != null || url.getFragment() != null
+        URI endpoint = requestUrl();
+        if (endpoint.getScheme() == null || !List.of("http", "https").contains(endpoint.getScheme())
+            || endpoint.getHost() == null || endpoint.getUserInfo() != null || endpoint.getFragment() != null
             || invalid(refreshInterval) || invalid(retryInterval) || invalid(dataWindow)
             || dataWindow.compareTo(Duration.ofDays(60)) > 0 || maxRecords < 1 || maxRecords > 100_000
             || maxResponseBytes < 1 || maxResponseBytes >= Integer.MAX_VALUE) {
-            throw new IllegalArgumentException("Invalid nnm.warframe.pull.arbitration configuration");
+            throw new IllegalArgumentException("Invalid warframe.pull.arbitration configuration");
         }
     }
 

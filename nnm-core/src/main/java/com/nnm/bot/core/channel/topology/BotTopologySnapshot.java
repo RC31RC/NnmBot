@@ -1,5 +1,6 @@
 package com.nnm.bot.core.channel.topology;
 
+import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.channel.model.BotChannelInstanceRecord;
 import com.nnm.bot.core.channel.model.BotChannelInstanceMetadata;
 import java.nio.charset.StandardCharsets;
@@ -40,7 +41,7 @@ public record BotTopologySnapshot(String version, Map<Long, BotChannelInstanceRe
                 .collect(Collectors.toMap(
                     entry -> new BotChannelKey(entry.getValue().platform(), entry.getValue().botAccountId()),
                     Map.Entry::getKey));
-        List<Binding> values = bindings.stream().map(Binding::of)
+        List<Binding> values = bindings.stream().map(Binding::of).filter(binding -> binding.scopeKey() != null)
             .sorted(Comparator.comparingInt(Binding::replyPriority).thenComparing(Binding::id)).toList();
         Map<Long, BotChannelInstanceMetadata> metadata = instances.entrySet().stream()
             .collect(Collectors.toMap(Map.Entry::getKey, entry -> BotChannelInstanceMetadata.of(entry.getValue())));
@@ -50,8 +51,10 @@ public record BotTopologySnapshot(String version, Map<Long, BotChannelInstanceRe
             connectionGroups(instances, bindings, enabled), ids,
             groups.stream().map(Group::of).collect(Collectors.toMap(Group::id, Function.identity())),
             values.stream().collect(Collectors.groupingBy(Binding::groupId)),
-            values.stream().collect(Collectors.toMap(binding -> new Scope(binding.botInstanceId(), binding.platform(),
-                binding.scopeType(), binding.scopeKey()), Function.identity())));
+            values.stream()
+                .collect(Collectors.toMap(
+                    binding -> new Scope(binding.botInstanceId(), binding.platform(), binding.scopeKey()),
+                    Function.identity())));
     }
 
     /** 连接分组只在配置变化时构建，迁移预检查也复用同一算法。 */
@@ -68,8 +71,7 @@ public record BotTopologySnapshot(String version, Map<Long, BotChannelInstanceRe
         Map<Long, String> firstByGroup = new HashMap<>();
         for (BotGroupBot binding : bindings) {
             String name = names.get(binding.getBotInstanceId());
-            if (!binding.isEnabled() || name == null || !"GROUP".equals(binding.getScopeType())
-                || !enabledGroups.contains(binding.getGroupId()))
+            if (!binding.isEnabled() || name == null || !enabledGroups.contains(binding.getGroupId()))
                 continue;
             String first = firstByGroup.putIfAbsent(binding.getGroupId(), name);
             if (first == null)
@@ -106,12 +108,13 @@ public record BotTopologySnapshot(String version, Map<Long, BotChannelInstanceRe
                     record.reconnectInterval(), record.intents(), record.gatewayConnectTimeout(),
                     record.reconnectDelay());
             });
-            groups.stream().map(Group::of).sorted(Comparator.comparingLong(Group::id)).forEach(
-                group -> update(digest, group.id(), group.code(), group.name(), group.description(), group.enabled()));
+            groups.stream().map(Group::of).sorted(Comparator.comparingLong(Group::id))
+                .forEach(group -> update(digest, group.id(), group.name(), group.description(), group.enabled(),
+                    group.oneBotGroupId(), group.qqOfficialGroupOpenid(), group.qqOfficialBotInstanceId(),
+                    group.templateThemeId()));
             bindings.stream().map(Binding::of).sorted(Comparator.comparingLong(Binding::id))
                 .forEach(binding -> update(digest, binding.id(), binding.groupId(), binding.botInstanceId(),
-                    binding.platform(), binding.scopeType(), binding.scopeKey(), binding.displayName(),
-                    binding.enabled(), binding.replyPriority()));
+                    binding.platform(), binding.scopeKey(), binding.enabled(), binding.replyPriority()));
             return HexFormat.of().formatHex(digest.digest());
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("无法计算拓扑版本", exception);
@@ -139,43 +142,53 @@ public record BotTopologySnapshot(String version, Map<Long, BotChannelInstanceRe
         return group != null && group.enabled();
     }
 
-    public record Scope(long instanceId, String platform, String scopeType, String scopeKey) {
+    public record Scope(long instanceId, String platform, String scopeKey) {
     }
 
-    public record Group(long id, String code, String name, String description, boolean enabled) {
+    public record Group(long id, String name, String description, boolean enabled, String oneBotGroupId,
+        String qqOfficialGroupOpenid, Long qqOfficialBotInstanceId, long templateThemeId) {
         public static Group of(BotGroup value) {
-            return new Group(value.getId(), value.getCode(), value.getName(), value.getDescription(),
-                value.isEnabled());
+            return new Group(value.getId(), value.getName(), value.getDescription(), value.isEnabled(),
+                value.getOneBotGroupId(), value.getQqOfficialGroupOpenid(), value.getQqOfficialBotInstanceId(),
+                value.getTemplateThemeId());
         }
 
         public BotGroup entity() {
             BotGroup value = new BotGroup();
             value.setId(id);
-            value.setCode(code);
             value.setName(name);
             value.setDescription(description);
             value.setEnabled(enabled);
+            value.setTemplateThemeId(templateThemeId);
+            value.setOneBotGroupId(oneBotGroupId);
+            value.setQqOfficialGroupOpenid(qqOfficialGroupOpenid);
+            value.setQqOfficialBotInstanceId(qqOfficialBotInstanceId);
             return value;
         }
     }
 
-    public record Binding(long id, long groupId, long botInstanceId, String platform, String scopeType, String scopeKey,
-        String displayName, boolean enabled, int replyPriority) {
+    public record Binding(long id, long groupId, long botInstanceId, String platform, String scopeKey, boolean enabled,
+        int replyPriority) {
         public static Binding of(BotGroupBot value) {
             return new Binding(value.getId(), value.getGroupId(), value.getBotInstanceId(), value.getPlatform(),
-                value.getScopeType(), value.getScopeKey(), value.getDisplayName(), value.isEnabled(),
-                value.getReplyPriority());
+                value.getScopeKey(), value.isEnabled(), value.getReplyPriority());
         }
 
         public BotGroupBot entity() {
             BotGroupBot value = new BotGroupBot();
             value.setId(id);
-            value.setGroupId(groupId);
+            BotGroup group = new BotGroup();
+            group.setId(groupId);
+            switch (BotPlatform.valueOf(platform)) {
+                case ONEBOT -> group.setOneBotGroupId(scopeKey);
+                case QQ_OFFICIAL -> {
+                    group.setQqOfficialGroupOpenid(scopeKey);
+                    group.setQqOfficialBotInstanceId(botInstanceId);
+                }
+            }
+            value.setGroup(group);
             value.setBotInstanceId(botInstanceId);
             value.setPlatform(platform);
-            value.setScopeType(scopeType);
-            value.setScopeKey(scopeKey);
-            value.setDisplayName(displayName);
             value.setEnabled(enabled);
             value.setReplyPriority(replyPriority);
             return value;

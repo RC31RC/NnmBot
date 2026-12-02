@@ -74,32 +74,46 @@ import java.util.stream.Stream;
 public class WarframeOfficialImportServiceImpl implements WarframeOfficialImportService {
     private static final LockKey METADATA_LOCK =
         LockKey.named(OfficialDataConstants.class, OfficialDataConstants.LockPurpose.METADATA.key());
+    /** 检查审核原件是否仍可使用并维护生命周期。 */
     @Resource
     private WarframeOfficialRetentionService retention;
+    /** 对同来源的导入和批次操作加分布式互斥。 */
     @Resource
     private DistributedLockManager lockManager;
+    /** 解析选定数据源的版本、清单与下载地址。 */
     @Resource
     private WarframeOfficialSourceClient client;
+    /** 下载并校验本次审核需要的官方压缩文件。 */
     @Resource
     private WarframeOfficialSnapshotDownloader downloader;
+    /** 维护审核原件、差异索引与引用的对象存储键。 */
     @Resource
     private WarframeOfficialSnapshotStore objects;
+    /** 持久化官方导入批次状态和审核结果。 */
     @Resource
     private WarframeOfficialImportBatchRepository batches;
+    /** 记录本次下载暂存状态，供失败恢复和过期处理。 */
     @Resource
     private WarframeOfficialRefreshStagingRepository staging;
+    /** 提供已采纳文件版本，作为差异预览的对照。 */
     @Resource
     private WarframeOfficialFileRepository datasetFiles;
+    /** 提供当前官方数据基线，避免旧批次覆盖新版本。 */
     @Resource
     private WarframeOfficialImportHeadRepository heads;
+    /** 提供下载、预览和审核保留期限。 */
     @Resource
     private WarframeOfficialImportProperties properties;
+    /** 读写已约定格式的清单和批次元数据。 */
     @Resource
     private ObjectMapper objectMapper;
+    /** 流式读取官方压缩 JSON 并绑定类型化记录。 */
     @Resource
     private WarframeOfficialSnapshotParser snapshotParser;
+    /** 将管理端采纳选择交给事务边界执行。 */
     @Resource
     private WarframeOfficialApprovalService approval;
+    /** 发布可供审核的预览及对象引用。 */
     @Resource
     private WarframeOfficialPreviewPublicationService publication;
 

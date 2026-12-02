@@ -16,6 +16,8 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
 import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 
 @Service
 public class WarframeNightwaveDefinitionServiceImpl implements WarframeNightwaveDefinitionService {
@@ -38,7 +40,7 @@ public class WarframeNightwaveDefinitionServiceImpl implements WarframeNightwave
         String season = catalog.record(WarframeOfficialDataDomain.NIGHTWAVE, METADATA_BKEY)
             .map(root -> first(((OfficialNightwaveDTO)root.data()).getAffiliationTag())).orElse("");
         List<EntryVO> result = new ArrayList<>();
-        for (var root : catalog.records(WarframeOfficialDataDomain.NIGHTWAVE)) {
+        for (WarframeOfficialRecordReadDTO root : catalog.records(WarframeOfficialDataDomain.NIGHTWAVE)) {
             String prefix = section == NightwaveSection.CHALLENGES ? "challenges/" : "rewards/";
             if (!root.bkey().startsWith(prefix) || !selection.matches(root, keyword))
                 continue;

@@ -1,6 +1,5 @@
 package com.nnm.bot.core.jmcomic.service.impl;
 
-import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
 
 import com.nnm.bot.common.error.BusinessException;
@@ -8,13 +7,16 @@ import com.nnm.bot.core.jmcomic.config.JmComicProperties;
 import com.nnm.bot.core.jmcomic.constant.JmComicErrorCode;
 import com.nnm.bot.core.jmcomic.service.JmComicPdfService;
 import jakarta.annotation.Resource;
-import org.apache.pdfbox.io.MemoryUsageSetting;
+import org.apache.pdfbox.multipdf.LayerUtility;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.graphics.PDXObject;
+import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.util.Matrix;
 import org.springframework.stereotype.Service;
 
 import javax.imageio.ImageIO;
@@ -22,83 +24,82 @@ import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 
 /**
- * 将下载图片逐页压缩为 PDF，避免一次性把整本图片载入堆内存。
+ * 将下载图片依次压缩并拼到连续画布，每次只解码一张原图。
  */
 @Service
 public class DefaultJmComicPdfService implements JmComicPdfService {
 
-    private static final float MAX_PAGE_WIDTH_POINTS = 595F;
+    private static final float PAGE_WIDTH_POINTS = 595F;
+    /** PDF 阅读器普遍支持的无 UserUnit 页面上限为 200 英寸。 */
+    private static final float MAX_PAGE_HEIGHT_POINTS = 14_400F;
+    /** 相邻裁剪框在缩放时可能分别取整；微量覆盖防止渲染出空白像素。 */
+    private static final float MAX_SEAM_OVERLAP_POINTS = 1F;
 
+    /** 图片解码限制和输出 JPEG 压缩质量。 */
     @Resource
     private JmComicProperties properties;
 
     @Override
-    public Path createCompressedPdf(List<Path> imageFiles, Path outputFile) {
-        if (CollUtil.isEmpty(imageFiles)) {
-            throw new BusinessException(JmComicErrorCode.PDF_INPUT_EMPTY);
+    public void appendPages(PDDocument document, List<Path> imageFiles) throws IOException {
+        List<Strip> strips = new ArrayList<>(imageFiles.size());
+        for (Path image : imageFiles) {
+            strips.add(encode(document, image));
         }
-        List<Path> imagesInCallerOrder = imageFiles.stream().filter(ObjUtil::isNotNull).toList();
-        // ZIP 图片落盘名只用于隔离条目，不能覆盖调用方按原始章节、页码确定的顺序。
-        if (imagesInCallerOrder.isEmpty()) {
-            throw new BusinessException(JmComicErrorCode.PDF_INPUT_EMPTY);
-        }
-        if (imagesInCallerOrder.size() > this.properties.getMaxPages()) {
-            throw new BusinessException(JmComicErrorCode.ALBUM_TOO_LARGE);
-        }
-
-        Path normalizedOutput = outputFile.toAbsolutePath().normalize();
-        try {
-            Files.createDirectories(normalizedOutput.getParent());
-            try (PDDocument document = new PDDocument(MemoryUsageSetting.setupTempFileOnly())) {
-                for (Path imageFile : imagesInCallerOrder) {
-                    this.appendPage(document, imageFile);
-                }
-                document.save(normalizedOutput.toFile());
-            }
-            long pdfBytes = Files.size(normalizedOutput);
-            if (pdfBytes > this.properties.getMaxPdfBytes()) {
-                Files.deleteIfExists(normalizedOutput);
-                throw new BusinessException(JmComicErrorCode.PDF_OUTPUT_TOO_LARGE, JmComicErrorCode.PDF_OUTPUT_TOO_LARGE
-                    .getMessage().formatted(pdfBytes, this.properties.getMaxPdfBytes()));
-            }
-            return normalizedOutput;
-        } catch (IOException exception) {
-            deleteOutputAfterFailure(normalizedOutput, exception);
-            throw new BusinessException(JmComicErrorCode.PDF_GENERATION_FAILED, exception);
+        if (!strips.isEmpty()) {
+            writeChapter(document, strips);
         }
     }
 
-    private void appendPage(PDDocument document, Path imageFile) throws IOException {
-        ImageMetadata metadata = this.readMetadata(imageFile);
-        long pixels = (long)metadata.width() * metadata.height();
-        if (pixels > this.properties.getMaxImagePixels()) {
-            throw new BusinessException(JmComicErrorCode.IMAGE_PIXEL_LIMIT);
+    @Override
+    public void appendChapter(PDDocument document, PDDocument chapter) throws IOException {
+        List<Strip> strips = new ArrayList<>(chapter.getNumberOfPages());
+        LayerUtility importer = new LayerUtility(document);
+        for (PDPage source : chapter.getPages()) {
+            PDRectangle box = source.getCropBox();
+            if (box.getWidth() <= 0 || box.getHeight() <= 0) {
+                throw new BusinessException(JmComicErrorCode.ARCHIVE_INVALID);
+            }
+            int rotation = source.getRotation();
+            PDFormXObject form = importer.importPageAsForm(chapter, source);
+            form.setMatrix(normalizePage(box, rotation));
+            boolean sideways = rotation == 90 || rotation == 270;
+            strips.add(new Strip(form, sideways ? box.getHeight() : box.getWidth(),
+                sideways ? box.getWidth() : box.getHeight()));
         }
+        if (!strips.isEmpty()) {
+            writeChapter(document, strips);
+        }
+    }
 
-        BufferedImage source = ImageIO.read(imageFile.toFile());
-        if (ObjUtil.isNull(source)) {
-            throw new BusinessException(JmComicErrorCode.IMAGE_FORMAT_INVALID);
-        }
+    /** 将源页裁剪框旋转到阅读方向，并移到拼接坐标的原点。 */
+    private AffineTransform normalizePage(PDRectangle box, int rotation) {
+        AffineTransform transform = switch (rotation) {
+            case 90 -> new AffineTransform(0, -1, 1, 0, 0, box.getWidth());
+            case 180 -> new AffineTransform(-1, 0, 0, -1, box.getWidth(), box.getHeight());
+            case 270 -> new AffineTransform(0, 1, -1, 0, box.getHeight(), 0);
+            default -> new AffineTransform();
+        };
+        transform.translate(-box.getLowerLeftX(), -box.getLowerLeftY());
+        return transform;
+    }
+
+    private Strip encode(PDDocument document, Path imageFile) throws IOException {
+        BufferedImage source = this.readImage(imageFile);
         BufferedImage compressedImage = null;
         try {
             compressedImage = this.prepareJpegImage(source);
-            float pageWidth = Math.min(compressedImage.getWidth() * 0.75F, MAX_PAGE_WIDTH_POINTS);
-            float pageHeight = pageWidth * compressedImage.getHeight() / compressedImage.getWidth();
-            PDPage page = new PDPage(new PDRectangle(pageWidth, pageHeight));
-            document.addPage(page);
-            PDImageXObject pdfImage =
-                JPEGFactory.createFromImage(document, compressedImage, this.properties.getJpegQuality());
-            try (PDPageContentStream content = new PDPageContentStream(document, page)) {
-                content.drawImage(pdfImage, 0, 0, pageWidth, pageHeight);
-            }
+            return new Strip(JPEGFactory.createFromImage(document, compressedImage, properties.getJpegQuality()),
+                compressedImage.getWidth(), compressedImage.getHeight());
         } finally {
             if (ObjUtil.isNotNull(compressedImage) && compressedImage != source) {
                 compressedImage.flush();
@@ -107,7 +108,46 @@ public class DefaultJmComicPdfService implements JmComicPdfService {
         }
     }
 
-    private ImageMetadata readMetadata(Path imageFile) throws IOException {
+    /** 章节始终占一页；超长时整体等比例收缩 PDF 坐标，仍保留原有图像与矢量内容。 */
+    private void writeChapter(PDDocument document, List<Strip> strips) throws IOException {
+        double proportions = strips.stream().mapToDouble(Strip::proportion).sum();
+        float width = (float)Math.min(PAGE_WIDTH_POINTS, MAX_PAGE_HEIGHT_POINTS / proportions);
+        float height = (float)Math.min(MAX_PAGE_HEIGHT_POINTS, width * proportions);
+        PDPage page = new PDPage(new PDRectangle(width, height));
+        document.addPage(page);
+        try (PDPageContentStream content = new PDPageContentStream(document, page)) {
+            double remaining = proportions;
+            float top = height;
+            for (Strip strip : strips) {
+                remaining -= strip.proportion();
+                float bottom = (float)Math.max(0, width * remaining);
+                float overlap = Math.min(MAX_SEAM_OVERLAP_POINTS, (top - bottom) / 100);
+                float drawBottom = Math.max(0, bottom - overlap);
+                float drawHeight = top - drawBottom;
+                switch (strip.content()) {
+                    case PDImageXObject image -> content.drawImage(image, 0, drawBottom, width, drawHeight);
+                    case PDFormXObject form -> {
+                        content.saveGraphicsState();
+                        content.transform(
+                            new Matrix(width / strip.width(), 0, 0, drawHeight / strip.height(), 0, drawBottom));
+                        content.drawForm(form);
+                        content.restoreGraphicsState();
+                    }
+                    default -> throw new IllegalStateException("Unsupported comic strip");
+                }
+                top = bottom;
+            }
+        }
+    }
+
+    /** PDFBox 持有的压缩内容及原始宽高；布局按每段的宽高比计算。 */
+    private record Strip(PDXObject content, float width, float height) {
+        private double proportion() {
+            return (double)height / width;
+        }
+    }
+
+    private BufferedImage readImage(Path imageFile) throws IOException {
         if (!Files.isRegularFile(imageFile) || !Files.isReadable(imageFile)) {
             throw new BusinessException(JmComicErrorCode.IMAGE_FILE_UNREADABLE);
         }
@@ -127,7 +167,15 @@ public class DefaultJmComicPdfService implements JmComicPdfService {
                 if (width <= 0 || height <= 0) {
                     throw new BusinessException(JmComicErrorCode.IMAGE_DIMENSIONS_INVALID);
                 }
-                return new ImageMetadata(width, height);
+                if ((long)width * height > this.properties.getMaxImagePixels()) {
+                    throw new BusinessException(JmComicErrorCode.IMAGE_PIXEL_LIMIT);
+                }
+                // 在同一读取器上验证尺寸并解码，避免每页重新打开文件和识别格式。
+                BufferedImage image = reader.read(0);
+                if (ObjUtil.isNull(image)) {
+                    throw new BusinessException(JmComicErrorCode.IMAGE_FORMAT_INVALID);
+                }
+                return image;
             } finally {
                 reader.dispose();
             }
@@ -152,14 +200,4 @@ public class DefaultJmComicPdfService implements JmComicPdfService {
         return target;
     }
 
-    private static void deleteOutputAfterFailure(Path output, IOException original) {
-        try {
-            Files.deleteIfExists(output);
-        } catch (IOException cleanupFailure) {
-            original.addSuppressed(cleanupFailure);
-        }
-    }
-
-    private record ImageMetadata(int width, int height) {
-    }
 }

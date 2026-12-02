@@ -16,6 +16,8 @@ import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Component;
+import com.nnm.bot.core.group.service.BotGroupCommandContext;
+import java.util.Optional;
 
 /** 从源插件的静态关联声明生成可选导航；目标命令仍按实际身份逐项校验。 */
 @Component
@@ -58,7 +60,7 @@ public class PluginCommandRelatedActionProvider implements CommandRelatedActionP
     private boolean groupAvailable(BotMessageContext context) {
         if (!context.isGroupMessage())
             return true;
-        var scope = groupContexts.resolve(context);
+        Optional<BotGroupCommandContext> scope = groupContexts.resolve(context);
         return scope.isPresent() && groupMembers.findByContext(scope.get().group().getId(), context)
             .filter(member -> !member.isEnabled()).isEmpty();
     }

@@ -21,6 +21,8 @@ public final class OfficialDataConstants {
     public static final ZoneId PREVIEW_CLEANUP_ZONE = ZoneId.of("Asia/Shanghai");
     public static final String METADATA_BKEY = "$metadata";
     public static final String OFFICIAL_SOURCE_CODE = "NNM_DATASET";
+    /** Warframe 官网用于公开静态配图的主机。 */
+    public static final String OFFICIAL_WEBSITE_ASSET_HOST = "www-static.warframe.com";
     /** 与解析器业务键前缀一致，新增自维护资料也按相同分组参与分页。 */
     public static final Map<WarframeOfficialDataDomain,
         Set<String>> RECORD_GROUPS = Map.of(WarframeOfficialDataDomain.DOJO_RECIPE,

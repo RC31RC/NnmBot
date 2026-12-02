@@ -12,6 +12,7 @@ import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.core.messaging.model.BotMessageReference;
 import com.nnm.bot.core.messaging.constant.BotMessageConstants.ReferenceKind;
 import com.nnm.bot.core.messaging.constant.BotMessageScope;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants.SenderGroupRole;
 import com.nnm.bot.core.channel.constant.BotPlatform;
 import java.util.stream.Collectors;
 
@@ -42,9 +43,8 @@ public final class OneBotMessageContextFactory {
             default -> BotMessageScope.PRIVATE;
         };
         String accountId = String.valueOf(bot.getSelfId());
-        String senderId = String.valueOf(Objects.requireNonNullElse(event.getUserId(), 0L));
-        String conversationId = scope == BotMessageScope.GROUP
-            ? String.valueOf(Objects.requireNonNullElse(event.getGroupId(), 0L)) : senderId;
+        String senderId = senderId(scope, event);
+        String conversationId = conversationId(scope, event, senderId);
         String rawMessage = Objects.requireNonNullElse(event.getRawMessage(), "");
         String message = event.getPlainText();
         if (message == null && event.getArrayMsg() != null) {
@@ -54,10 +54,44 @@ public final class OneBotMessageContextFactory {
         }
 
         return BotMessageContext
-            .of(BotPlatform.ONEBOT, scope, accountId, senderId, conversationId,
-                ObjUtil.isNull(event.getMessageId()) ? null : String.valueOf(event.getMessageId()), rawMessage, message,
+            .of(BotPlatform.ONEBOT, scope, accountId, senderId, conversationId, messageId(event), rawMessage, message,
                 new OneBotMessageSource(bot, replyEvent(event)), attachments(event))
-            .withReference(reference(event), null);
+            .withReference(reference(event), null).withSenderGroupRole(groupRole(scope, event));
+    }
+
+    private static String senderId(BotMessageScope scope, AnyMessageEvent event) {
+        if (scope == BotMessageScope.GROUP && ObjUtil.isNotNull(event.getAnonymous())) {
+            return "anonymous:" + event.getAnonymous().getId();
+        }
+        return String.valueOf(Objects.requireNonNullElse(event.getUserId(), 0L));
+    }
+
+    private static String conversationId(BotMessageScope scope, AnyMessageEvent event, String senderId) {
+        if (scope != BotMessageScope.GROUP) {
+            return senderId;
+        }
+        return String.valueOf(Objects.requireNonNullElse(event.getGroupId(), 0L));
+    }
+
+    private static String messageId(AnyMessageEvent event) {
+        if (ObjUtil.isNull(event.getMessageId())) {
+            return null;
+        }
+        return String.valueOf(event.getMessageId());
+    }
+
+    private static SenderGroupRole groupRole(BotMessageScope scope, AnyMessageEvent event) {
+        if (scope != BotMessageScope.GROUP) {
+            return null;
+        }
+        return senderRole(event);
+    }
+
+    private static SenderGroupRole senderRole(AnyMessageEvent event) {
+        if (event.getSender() == null || event.getAnonymous() != null) {
+            return null;
+        }
+        return SenderGroupRole.fromProtocol(event.getSender().getRole());
     }
 
     /** 只解析当前消息的 reply 段，不在渠道回调中查询原消息。 */

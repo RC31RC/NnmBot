@@ -1,42 +1,33 @@
 package com.nnm.bot.admin.adapter.command;
 
-import cn.hutool.core.text.CharSequenceUtil;
-
-import java.util.OptionalLong;
-import com.nnm.bot.admin.pojo.entity.bot.command.BotCommandRobotRole;
-import com.nnm.bot.admin.pojo.entity.bot.command.BotCommandRole;
-import com.nnm.bot.admin.pojo.entity.bot.role.BotRobotRole;
-import java.util.stream.Collectors;
+import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
-
-import com.nnm.bot.admin.pojo.entity.bot.command.BotCommand;
+import cn.hutool.core.util.StrUtil;
 import com.nnm.bot.admin.pojo.entity.system.SysUser;
-import com.nnm.bot.admin.repository.bot.command.BotCommandRepository;
-import com.nnm.bot.admin.repository.bot.command.BotCommandRoleRepository;
-import com.nnm.bot.admin.repository.bot.command.BotCommandRobotRoleRepository;
-import com.nnm.bot.admin.repository.bot.role.BotRobotRoleInstanceRepository;
-import com.nnm.bot.admin.repository.bot.role.BotRobotRoleRepository;
-import com.nnm.bot.admin.repository.system.SysUserIdentityRepository;
 import com.nnm.bot.admin.repository.system.SysUserRepository;
-import com.nnm.bot.core.channel.port.BotChannelInstanceIdentityResolver;
 import com.nnm.bot.core.channel.constant.BotPlatform;
+import com.nnm.bot.core.channel.port.BotChannelInstanceIdentityResolver;
+import com.nnm.bot.core.group.constant.BotGroupErrorCode;
+import com.nnm.bot.core.group.domain.BotGroupMember;
+import com.nnm.bot.core.group.service.BotGroupCommandContext;
+import com.nnm.bot.core.group.service.BotGroupCommandContextResolver;
+import com.nnm.bot.core.group.service.BotGroupMemberIdentityResolver;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants.SenderGroupRole;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
-import com.nnm.bot.core.plugin.api.CommandAccessPolicy;
 import com.nnm.bot.core.plugin.api.CommandAccessDecision;
+import com.nnm.bot.core.plugin.api.CommandAccessPolicy;
 import com.nnm.bot.core.plugin.api.CommandDescriptor;
 import com.nnm.bot.core.plugin.api.CommandExecutionConfigurationDTO;
+import com.nnm.bot.core.plugin.api.CommandPolicyDTO;
 import com.nnm.bot.core.plugin.constant.SystemCommandCodes;
-import com.nnm.bot.core.group.domain.BotGroupMember;
-import com.nnm.bot.core.group.service.BotGroupMemberIdentityResolver;
-import com.nnm.bot.core.group.service.BotGroupCommandContextResolver;
-import org.springframework.stereotype.Component;
-import lombok.extern.slf4j.Slf4j;
-
+import com.nnm.bot.core.plugin.registry.CommandRegistry;
+import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 import jakarta.annotation.Resource;
-import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
+import org.springframework.stereotype.Component;
 
 /**
  * 命令执行权限策略。
@@ -46,153 +37,148 @@ import java.util.Set;
  * </p>
  */
 @Component
-@Slf4j
 public class DatabaseCommandAccessPolicy implements CommandAccessPolicy {
 
+    /** 回复准备期间命令配置可能变化，发送前按命令码取得最新快照。 */
     @Resource
-    private BotCommandRepository commandRepository;
-    @Resource
-    private BotCommandRobotRoleRepository commandRoleRepository;
-    @Resource
-    private BotRobotRoleInstanceRepository roleInstanceRepository;
-    @Resource
-    private BotRobotRoleRepository roleRepository;
-    @Resource
-    private BotCommandRoleRepository systemRoleBindingRepository;
-    @Resource
-    private SysUserIdentityRepository identityRepository;
+    private CommandRegistry commandRegistry;
+    /** 根据群成员 QQ 号读取启用的后台用户及系统角色。 */
     @Resource
     private SysUserRepository userRepository;
+    /** 将消息的机器人账号映射为受管实例。 */
     @Resource
     private BotChannelInstanceIdentityResolver instanceIdentityResolver;
+    /** 解析消息所属的逻辑群及其配置。 */
     @Resource
     private BotGroupCommandContextResolver groupContextResolver;
+    /** 通过渠道身份匹配命令发起人的成员记录。 */
     @Resource
     private BotGroupMemberIdentityResolver groupMemberIdentityResolver;
 
     @Override
     public CommandAccessDecision check(BotMessageContext context, CommandDescriptor descriptor,
         CommandExecutionConfigurationDTO configuration) {
-        BotCommand command = this.commandRepository.findByCodeIgnoreCase(descriptor.code()).orElse(null);
-        if (ObjUtil.isNull(command)) {
-            String commandCode = descriptor.code().strip().toLowerCase(Locale.ROOT);
-            return SystemCommandCodes.ALL.contains(commandCode) ? CommandAccessDecision.permit()
-                : CommandAccessDecision.denied("当前业务命令未完成数据库配置");
+        CommandPolicyDTO policy = configuration.policy();
+        boolean capabilityExempt = isCapabilityExempt(descriptor);
+        if (isBindingCommand(descriptor)
+            && (!context.isGroupMessage() || context.platform() != BotPlatform.QQ_OFFICIAL)) {
+            return CommandAccessDecision.denied("绑定仅在 QQ 官方群聊中使用");
+        }
+        if (!policy.configured()) {
+            return capabilityExempt ? CommandAccessDecision.permit() : CommandAccessDecision.denied("当前业务命令未完成数据库配置");
         }
 
-        CommandAccessDecision instanceDecision =
-            this.checkBotInstance(context.platform(), context.botAccountId(), command);
-        if (!instanceDecision.allowed()) {
-            return instanceDecision;
+        if (!capabilityExempt) {
+            CommandAccessDecision instanceDecision =
+                checkBotInstance(context.platform(), context.botAccountId(), policy);
+            if (!instanceDecision.allowed())
+                return instanceDecision;
         }
 
-        CommandAccessDecision systemDecision = this.checkSystemRole(context, command);
-        if (!systemDecision.allowed()) {
-            return systemDecision;
+        CommandAccessDecision groupDecision = checkGroupRole(context, policy.groupRoleRequired());
+        if (!groupDecision.allowed()) {
+            return groupDecision;
         }
-
-        return this.checkGroupRole(context, command);
-    }
-
-    @Override
-    public CommandAccessDecision checkInstance(BotPlatform platform, String botAccountId,
-        CommandDescriptor descriptor) {
-        return commandRepository.findByCodeIgnoreCase(descriptor.code())
-            .map(command -> checkBotInstance(platform, botAccountId, command))
-            .orElseGet(() -> CommandAccessPolicy.super.checkInstance(platform, botAccountId, descriptor));
-    }
-
-    private CommandAccessDecision checkBotInstance(BotPlatform platform, String botAccountId, BotCommand command) {
-        // 系统命令是每个实例的内置能力，不受机器人能力角色绑定影响。
-        if (SystemCommandCodes.ALL.contains(command.getCode().toLowerCase(Locale.ROOT))) {
-            return CommandAccessDecision.permit();
-        }
-        List<BotCommandRobotRole> bindings = this.commandRoleRepository.findAllByCommandId(command.getId());
-        if (bindings.isEmpty()) {
-            log.debug("机器人能力角色校验拒绝：commandCode={}, commandId={}, platform={}, botAccountId={}, " + "reason=未配置机器人能力角色",
-                command.getCode(), command.getId(), platform, botAccountId);
-            return CommandAccessDecision.denied("当前命令未配置机器人能力角色");
-        }
-        OptionalLong instanceId = this.instanceIdentityResolver.resolveId(platform, botAccountId);
-        if (instanceId.isEmpty()) {
-            log.debug(
-                "机器人能力角色校验拒绝：commandCode={}, commandId={}, platform={}, botAccountId={}, "
-                    + "bindingCount={}, reason=机器人实例不存在",
-                command.getCode(), command.getId(), platform, botAccountId, bindings.size());
-            return CommandAccessDecision.denied("当前机器人实例不存在");
-        }
-        Set<Long> enabledRoleIds = bindings.stream().map(BotCommandRobotRole::getRobotRoleId)
-            .filter(roleId -> this.roleRepository.findById(roleId).map(BotRobotRole::isEnabled).orElse(false))
-            .collect(Collectors.toSet());
-        Set<Long> boundRoleIds =
-            enabledRoleIds.stream()
-                .filter(roleId -> this.roleInstanceRepository.findAllByRobotRoleId(roleId).stream()
-                    .anyMatch(item -> item.getBotInstanceId().equals(instanceId.getAsLong())))
-                .collect(Collectors.toSet());
-        boolean allowed = !boundRoleIds.isEmpty();
-        log.debug(
-            "机器人能力角色校验：commandCode={}, commandId={}, platform={}, botAccountId={}, "
-                + "bindingCount={}, instanceId={}, enabledRoleIds={}, boundRoleIds={}, allowed={}",
-            command.getCode(), command.getId(), platform, botAccountId, bindings.size(), instanceId.getAsLong(),
-            enabledRoleIds, boundRoleIds, allowed);
-        return allowed ? CommandAccessDecision.permit() : CommandAccessDecision.denied("当前机器人未绑定该命令能力");
-    }
-
-    private CommandAccessDecision checkSystemRole(BotMessageContext context, BotCommand command) {
-        List<BotCommandRole> bindings = this.systemRoleBindingRepository.findAllByCommandId(command.getId());
-        if (bindings.isEmpty()) {
-            return CommandAccessDecision.permit();
-        }
-
-        Optional<SysUser> user = this.resolveSystemUser(context);
-        if (user.isEmpty() || !user.get().isEnabled()) {
-            // QQ 官方通常只能提供 OpenID；没有绑定该 OpenID 时不能冒充系统管理员。
-            return CommandAccessDecision.denied("当前平台身份未绑定启用的系统用户");
-        }
-        Set<Long> requiredRoleIds = bindings.stream().map(BotCommandRole::getRoleId).collect(Collectors.toSet());
-        boolean allowed =
-            user.get().getRoles().stream().anyMatch(role -> role.isEnabled() && requiredRoleIds.contains(role.getId()));
-        return allowed ? CommandAccessDecision.permit() : CommandAccessDecision.denied("当前系统用户没有该命令所需角色");
-    }
-
-    private CommandAccessDecision checkGroupRole(BotMessageContext context, BotCommand command) {
-        String requiredRole = normalizeRole(command.getGroupRoleRequired());
-        if (CharSequenceUtil.isBlank(requiredRole)) {
+        boolean requiresSystemRole = !CollUtil.isEmpty(policy.systemRoleIds());
+        if (!policy.memberRecordRequired() && !requiresSystemRole) {
             return CommandAccessDecision.permit();
         }
         if (!context.isGroupMessage()) {
             return CommandAccessDecision.denied("该命令只能在群组作用域中使用");
         }
-
-        BotGroupMember member = this.resolveGroupMember(context);
-        if (ObjUtil.isNull(member) || !member.isEnabled()) {
-            return CommandAccessDecision.denied("当前用户不是已启用的逻辑群组成员");
+        if (!policy.memberRecordRequired() && context.platform() == BotPlatform.ONEBOT) {
+            return checkSystemRole(context.senderId(), policy.systemRoleIds());
         }
-        boolean allowed = "OWNER".equals(member.getMemberRole())
-            || "ADMIN".equals(requiredRole) && "ADMIN".equals(member.getMemberRole());
+        Optional<BotGroupCommandContext> group = groupContextResolver.resolve(context);
+        BotGroupMember member = null;
+        if (policy.memberRecordRequired()) {
+            member =
+                group.flatMap(value -> groupMemberIdentityResolver.findEligibleMember(value.group().getId(), context))
+                    .orElse(null);
+            if (member == null) {
+                return CommandAccessDecision.denied(BotGroupErrorCode.MEMBER_RECORD_REQUIRED);
+            }
+        }
+        if (!requiresSystemRole) {
+            return CommandAccessDecision.permit();
+        }
+        String qqNumber = resolveSystemIdentity(context, group, member);
+        return checkSystemRole(qqNumber, policy.systemRoleIds());
+    }
+
+    @Override
+    public CommandAccessDecision checkInstance(BotPlatform platform, String botAccountId,
+        CommandDescriptor descriptor) {
+        boolean capabilityExempt = isCapabilityExempt(descriptor);
+        if (isBindingCommand(descriptor) && platform != BotPlatform.QQ_OFFICIAL) {
+            return CommandAccessDecision.denied("绑定仅由 QQ 官方机器人处理");
+        }
+        return commandRegistry.command(descriptor.code()).map(RuntimeCommand::configuration)
+            .filter(CommandExecutionConfigurationDTO::enabled)
+            .map(configuration -> capabilityExempt ? CommandAccessDecision.permit()
+                : checkBotInstance(platform, botAccountId, configuration.policy()))
+            .orElseGet(() -> CommandAccessDecision.denied("当前命令已停用或未配置"));
+    }
+
+    private CommandAccessDecision checkBotInstance(BotPlatform platform, String botAccountId, CommandPolicyDTO policy) {
+        if (!policy.robotRolesConfigured())
+            return CommandAccessDecision.denied("当前命令未配置机器人能力角色");
+        OptionalLong instanceId = instanceIdentityResolver.resolveId(platform, botAccountId);
+        if (instanceId.isPresent() && policy.capableInstanceIds().contains(instanceId.getAsLong()))
+            return CommandAccessDecision.permit();
+        return CommandAccessDecision.denied(instanceId.isEmpty() ? "当前机器人实例不存在" : "当前机器人未绑定该命令能力");
+    }
+
+    private CommandAccessDecision checkSystemRole(String qqNumber, Set<Long> requiredRoleIds) {
+        Optional<SysUser> user =
+            ObjUtil.isNull(qqNumber) ? Optional.empty() : userRepository.findWithRolesByQqNumber(qqNumber);
+        if (user.isEmpty() || !user.get().isEnabled()) {
+            return CommandAccessDecision.denied("当前平台身份未绑定启用的系统用户");
+        }
+        boolean allowed =
+            user.get().getRoles().stream().anyMatch(role -> role.isEnabled() && requiredRoleIds.contains(role.getId()));
+        return allowed ? CommandAccessDecision.permit() : CommandAccessDecision.denied("当前系统用户没有该命令所需角色");
+    }
+
+    /**
+     * 解析系统角色校验使用的 QQ 身份。OneBot 直接使用消息发送者，QQ 官方消息使用已绑定的 QQ 号。
+     *
+     * @param context 当前消息上下文。
+     * @param group 当前逻辑群组。
+     * @param member 已解析的可用成员记录。
+     * @return 用于查询管理端用户的 QQ 号，无法解析时返回 {@code null}。
+     */
+    private String resolveSystemIdentity(BotMessageContext context, Optional<BotGroupCommandContext> group,
+        BotGroupMember member) {
+        if (context.platform() == BotPlatform.ONEBOT) {
+            return context.senderId();
+        }
+        if (ObjUtil.isNotNull(member)) {
+            return member.getQqId();
+        }
+        return group.flatMap(value -> groupMemberIdentityResolver.findByPlatformIdentity(value.group().getId(),
+            context.platform(), context.senderId())).map(BotGroupMember::getQqId).orElse(null);
+    }
+
+    private CommandAccessDecision checkGroupRole(BotMessageContext context, String requiredRole) {
+        if (StrUtil.isBlank(requiredRole)) {
+            return CommandAccessDecision.permit();
+        }
+        if (!context.isGroupMessage()) {
+            return CommandAccessDecision.denied("该命令只能在群组作用域中使用");
+        }
+        SenderGroupRole required = SenderGroupRole.valueOf(requiredRole);
+        SenderGroupRole sender = context.senderGroupRole();
+        boolean allowed = sender != null && (required == SenderGroupRole.MEMBER || sender == SenderGroupRole.OWNER
+            || required == SenderGroupRole.ADMIN && sender == SenderGroupRole.ADMIN);
         return allowed ? CommandAccessDecision.permit() : CommandAccessDecision.denied("当前群组成员没有该命令所需角色");
     }
 
-    private Optional<SysUser> resolveSystemUser(BotMessageContext context) {
-        return this.identityRepository
-            .findFirstByPlatformInAndExternalUserIdOrderByIdAsc(this.identityPlatforms(context), context.senderId())
-            .flatMap(identity -> this.userRepository.findWithRolesById(identity.getUserId()));
+    private boolean isBindingCommand(CommandDescriptor descriptor) {
+        return SystemCommandCodes.BIND.equals(descriptor.code());
     }
 
-    private BotGroupMember resolveGroupMember(BotMessageContext context) {
-        // 解析器会优先使用入口只读上下文，权限检查不重复查询群组、绑定和主成员。
-        return groupContextResolver.resolve(context)
-            .flatMap(group -> groupMemberIdentityResolver.findByContext(group.group().getId(), context)).orElse(null);
-    }
-
-    private List<String> identityPlatforms(BotMessageContext context) {
-        if (context.platform() == BotPlatform.ONEBOT || context.platform() == BotPlatform.QQ_OFFICIAL) {
-            return List.of(context.platform().name(), "QQ");
-        }
-        return List.of(context.platform().name());
-    }
-
-    private String normalizeRole(String role) {
-        return CharSequenceUtil.isBlank(role) ? null : CharSequenceUtil.trim(role).toUpperCase(Locale.ROOT);
+    private boolean isCapabilityExempt(CommandDescriptor descriptor) {
+        return SystemCommandCodes.CAPABILITY_EXEMPT.contains(descriptor.code().strip().toLowerCase(Locale.ROOT));
     }
 }

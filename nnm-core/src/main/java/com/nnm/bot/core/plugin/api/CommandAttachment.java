@@ -11,12 +11,10 @@ import com.nnm.bot.core.channel.constant.BotChannelErrorCode;
 import com.nnm.bot.core.messaging.model.BotFile;
 
 import java.io.IOException;
-import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.SimpleFileVisitor;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
+import org.springframework.util.FileSystemUtils;
 
 /**
  * 命令产生的附件。插件只描述文件；由响应分发器统一清理其拥有的临时目录。
@@ -99,26 +97,10 @@ public final class CommandAttachment implements AutoCloseable {
 
     @Override
     public void close() {
-        if (ObjUtil.isNull(this.cleanupRoot) || !Files.exists(this.cleanupRoot)) {
+        if (this.cleanupRoot == null)
             return;
-        }
         try {
-            Files.walkFileTree(this.cleanupRoot, new SimpleFileVisitor<>() {
-                @Override
-                public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                    Files.deleteIfExists(file);
-                    return FileVisitResult.CONTINUE;
-                }
-
-                @Override
-                public FileVisitResult postVisitDirectory(Path directory, IOException exception) throws IOException {
-                    if (ObjUtil.isNotNull(exception)) {
-                        throw exception;
-                    }
-                    Files.deleteIfExists(directory);
-                    return FileVisitResult.CONTINUE;
-                }
-            });
+            FileSystemUtils.deleteRecursively(this.cleanupRoot);
         } catch (IOException exception) {
             throw new SystemException(BotChannelErrorCode.FILE_CLEANUP_FAILED, "清理命令临时文件失败: " + this.cleanupRoot,
                 exception);

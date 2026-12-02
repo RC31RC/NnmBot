@@ -35,7 +35,7 @@ final class OfficialRelationQueryDslPart14 {
             case "wf_official_ability_owner_localization_abilities_items" -> {
                 QOfficialAbilityOwnerLocalizationAbilitiesItems row =
                     new QOfficialAbilityOwnerLocalizationAbilitiesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "abilityNameState", "abilityName", "abilityUniqueNameState",
                         "abilityUniqueName", "descriptionState", "description", "zhAbilityNameState", "zhAbilityName",
                         "zhDescriptionState", "zhDescription"),
@@ -46,7 +46,7 @@ final class OfficialRelationQueryDslPart14 {
             }
             case "wf_official_image_root" -> {
                 QOfficialImageRoot row = new QOfficialImageRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "contentHashState", "contentHash", "forumNameState",
                         "forumName"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.contentHashState, row.contentHash,
@@ -55,7 +55,7 @@ final class OfficialRelationQueryDslPart14 {
             }
             case "wf_official_item_localization_root" -> {
                 QOfficialItemLocalizationRoot row = new QOfficialItemLocalizationRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "descriptionState", "descriptionValue", "iconUrlState",
                         "iconUrl", "nameState", "name", "uniqueNameState", "uniqueName", "zhDescriptionState",
                         "zhDescription", "zhNameState", "zhName"),
@@ -66,7 +66,7 @@ final class OfficialRelationQueryDslPart14 {
             }
             case "wf_official_language_string_root" -> {
                 QOfficialLanguageStringRoot row = new QOfficialLanguageStringRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "keyState", "key", "textState", "text", "zhTextState", "zhText"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.keyState, row.key, row.textState,
                         row.text, row.zhTextState, row.zhText));
@@ -74,7 +74,7 @@ final class OfficialRelationQueryDslPart14 {
             }
             case "wf_official_text_icon_root" -> {
                 QOfficialTextIconRoot row = new QOfficialTextIconRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "ditAgnosticState", "ditAgnostic", "ditAndroidState",
                         "ditAndroid", "ditAutoState", "ditAuto", "ditIosState", "ditIos", "ditPcState", "ditPc",
                         "ditPs4State", "ditPs4", "ditPs5State", "ditPs5", "ditSteamState", "ditSteam", "ditSwitchState",
@@ -88,7 +88,7 @@ final class OfficialRelationQueryDslPart14 {
             }
             case "wf_official_text_icon_itemreferences_items" -> {
                 QOfficialTextIconItemReferencesItems row = new QOfficialTextIconItemReferencesItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
                         "iconStatusState", "iconStatus", "nameState", "name", "nameEnState", "nameEn", "nameZhState",
                         "nameZh", "referenceKindState", "referenceKind", "resolutionState", "resolution",
@@ -101,7 +101,7 @@ final class OfficialRelationQueryDslPart14 {
             }
             case "wf_official_upgrade_localization_root" -> {
                 QOfficialUpgradeLocalizationRoot row = new QOfficialUpgradeLocalizationRoot(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "descriptionsState", "iconUrlState", "iconUrl", "nameState",
                         "name", "uniqueNameState", "uniqueName", "zhNameState", "zhName"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.descriptionsState, row.iconUrlState,
@@ -112,7 +112,7 @@ final class OfficialRelationQueryDslPart14 {
             case "wf_official_upgrade_localization_descriptions_items" -> {
                 QOfficialUpgradeLocalizationDescriptionsItems row =
                     new QOfficialUpgradeLocalizationDescriptionsItems(ROW);
-                var projection = new OfficialRelationRowProjection(
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
                     List.of("id", "bkey", "rootState", "lineIndexState", "lineIndex", "textState", "text",
                         "zhTextState", "zhText"),
                     List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.lineIndexState, row.lineIndex,

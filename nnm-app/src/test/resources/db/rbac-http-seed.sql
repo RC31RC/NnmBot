@@ -164,6 +164,7 @@ FROM (
         ('system:user:create', '创建用户', 'User'),
         ('system:user:update', '修改用户', 'User'),
         ('system:user:disable', '禁用用户', 'User'),
+        ('bot:group:update', '修改群组配置', 'BotManagement'),
         ('system:role:view', '查看角色', 'Role'),
         ('system:role:create', '创建角色', 'Role'),
         ('system:role:update', '修改角色', 'Role'),

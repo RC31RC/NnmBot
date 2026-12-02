@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import com.nnm.bot.warframe.runtime.cache.kuva.WarframeKuvaMissionSnapshotStore.Snapshot;
 
 /** 编排赤毒任务采集，并从只读内存快照提供管理端查询。 */
 @Slf4j
@@ -45,7 +46,7 @@ public class WarframeKuvaMissionServiceImpl implements WarframeKuvaMissionServic
             List<KuvaMissionDTO> missions = parser.parse(client.fetch());
             snapshots.replace(missions, warframeClock.instant());
         } catch (IOException | RuntimeException exception) {
-            log.warn("赤毒任务流刷新失败，保留最近一次有效快照 source={}", properties.getUrl(), exception);
+            log.warn("赤毒任务流刷新失败，保留最近一次有效快照 source={}", properties.requestUrl(), exception);
         }
     }
 
@@ -58,7 +59,7 @@ public class WarframeKuvaMissionServiceImpl implements WarframeKuvaMissionServic
             WarframeRuntimeDataErrorCode.QUERY_INVALID);
         String keyword = CharSequenceUtil.trimToEmpty(query.keyword());
         Instant now = warframeClock.instant();
-        var snapshot = snapshots.current();
+        Snapshot snapshot = snapshots.current();
         List<KuvaMissionDTO> matches = snapshot.missions().stream().filter(mission -> mission.expiry().isAfter(now))
             .filter(mission -> CharSequenceUtil.isEmpty(keyword)
                 || CharSequenceUtil.containsIgnoreCase(mission.node(), keyword)
@@ -69,8 +70,8 @@ public class WarframeKuvaMissionServiceImpl implements WarframeKuvaMissionServic
         Instant fetchedAt = snapshot.fetchedAt();
         boolean stale = fetchedAt != null && !now.isBefore(fetchedAt.plus(properties.getInterval()));
         String notice = fetchedAt == null ? "等待独立赤毒任务轮询首次成功" : "10o.io 结构化任务流；数据与官方世界状态分开采集和展示";
-        return new WarframeKuvaMissionManagementVO(fetchedAt != null, stale, properties.getUrl().toString(), fetchedAt,
-            PageResult.of(matches.subList(start, Math.min(start + size, matches.size())), current, size,
+        return new WarframeKuvaMissionManagementVO(fetchedAt != null, stale, properties.requestUrl().toString(),
+            fetchedAt, PageResult.of(matches.subList(start, Math.min(start + size, matches.size())), current, size,
                 matches.size()),
             notice);
     }

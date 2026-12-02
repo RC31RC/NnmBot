@@ -20,8 +20,8 @@
 
     <modules>
         <module>nnm-common</module>
+        <module>nnm-qq-sdk</module>
         <module>nnm-core</module>
-        <module>nnm-render</module>
         <module>nnm-warframe</module>
         <module>nnm-admin</module>
         <module>nnm-app</module>
@@ -51,7 +51,6 @@
         <pdfbox.version>2.0.24</pdfbox.version>
 
         <!-- JMComic -->
-        <jmcomic.version>1.1.8</jmcomic.version>
         <okhttp.version>4.12.0</okhttp.version>
         <minio.version>8.5.17</minio.version>
         <webp-imageio.version>0.3.3</webp-imageio.version>
@@ -65,6 +64,7 @@
         <commons-lang3.version>3.21.0</commons-lang3.version>
         <commons-text.version>1.13.0</commons-text.version>
         <hutool.version>5.8.27</hutool.version>
+        <jsoup.version>1.24.1</jsoup.version>
 
         <!-- OCR -->
         <rapidocr.version>1.0.1</rapidocr.version>
@@ -89,12 +89,12 @@
             </dependency>
             <dependency>
                 <groupId>com.nnm</groupId>
-                <artifactId>nnm-core</artifactId>
+                <artifactId>nnm-qq-sdk</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.nnm</groupId>
-                <artifactId>nnm-render</artifactId>
+                <artifactId>nnm-core</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -142,11 +142,6 @@
             </dependency>
 
             <!-- JMComic 下载客户端 -->
-            <dependency>
-                <groupId>io.github.jukomu</groupId>
-                <artifactId>jmcomic-core</artifactId>
-                <version>${jmcomic.version}</version>
-            </dependency>
             <dependency>
                 <groupId>com.squareup.okhttp3</groupId>
                 <artifactId>okhttp</artifactId>
@@ -199,6 +194,11 @@
                 <groupId>cn.hutool</groupId>
                 <artifactId>hutool-core</artifactId>
                 <version>${hutool.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.jsoup</groupId>
+                <artifactId>jsoup</artifactId>
+                <version>${jsoup.version}</version>
             </dependency>
 
             <dependency>

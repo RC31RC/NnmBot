@@ -95,7 +95,7 @@ public class ForumStorageProperties {
     public void validate() {
         if (maxFileBytes < 1 || temporaryRetention == null || temporaryRetention.isNegative()
             || temporaryRetention.isZero()) {
-            throw new IllegalArgumentException("Invalid nnm.warframe.forum.storage configuration");
+            throw new IllegalArgumentException("Invalid warframe.forum.storage configuration");
         }
     }
 

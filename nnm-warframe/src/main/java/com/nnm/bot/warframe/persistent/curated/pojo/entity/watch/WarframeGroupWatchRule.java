@@ -55,19 +55,15 @@ public class WarframeGroupWatchRule {
     @Column(nullable = false)
     private boolean enabled = true;
 
-    /** 是否推送通知；关闭时仍记录匹配事件。 */
+    /** 是否推送通知；关闭时仍在进程内记住匹配事件。 */
     @Column(name = "notify_enabled", nullable = false)
     private boolean notifyEnabled = true;
-
-    /** 最近已处理的事件摘要及记忆到期时间 JSON；有界保留，避免任务集合缩小时重复通知。 */
-    @Column(name = "matched_events_json", columnDefinition = "TEXT")
-    private String matchedEventsJson;
 
     /** 规则创建时间。 */
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
-    /** 规则或去重记录最后更新时间。 */
+    /** 规则最后修改时间。 */
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 

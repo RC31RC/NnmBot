@@ -8,38 +8,27 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
 
-/** 应用、调度、命令入口、网关事件与计算任务的线程和队列预算。 */
+/** 虚拟线程、平台线程、命令入口和计算任务的线程与队列预算。 */
 @ConfigurationProperties(prefix = "nnm.executor")
 public class ExecutorProperties {
 
-    private final Task task = new Task();
-    private final Scheduler scheduler = new Scheduler();
+    private final Virtual virtual = new Virtual();
+    private final Platform platform = new Platform();
     private final CommandIngress commandIngress = new CommandIngress();
-    private final GatewayEvents gatewayEvents = new GatewayEvents();
     private final Computation computation = new Computation();
     /** 应用关闭时等待任务退出的最长时长。 */
     private Duration awaitTermination = Duration.ofSeconds(30);
-    /** 通用 I/O 虚拟线程执行器允许同时运行的业务任务数。 */
-    private int applicationConcurrency = 64;
-    /** 作用域发现任务的最大并发数。 */
-    private int discoveryConcurrency = 4;
-    /** 建连与账号探测独立限流，避免业务线程等待同一执行器中的握手任务。 */
-    private int connectionConcurrency = 4;
 
-    public Task getTask() {
-        return task;
+    public Virtual getVirtual() {
+        return virtual;
     }
 
-    public Scheduler getScheduler() {
-        return scheduler;
+    public Platform getPlatform() {
+        return platform;
     }
 
     public CommandIngress getCommandIngress() {
         return commandIngress;
-    }
-
-    public GatewayEvents getGatewayEvents() {
-        return gatewayEvents;
     }
 
     public Computation getComputation() {
@@ -54,74 +43,72 @@ public class ExecutorProperties {
         this.awaitTermination = awaitTermination;
     }
 
-    public int getApplicationConcurrency() {
-        return applicationConcurrency;
-    }
-
-    public void setApplicationConcurrency(int applicationConcurrency) {
-        this.applicationConcurrency = applicationConcurrency;
-    }
-
-    public int getDiscoveryConcurrency() {
-        return discoveryConcurrency;
-    }
-
-    public void setDiscoveryConcurrency(int discoveryConcurrency) {
-        this.discoveryConcurrency = discoveryConcurrency;
-    }
-
-    public int getConnectionConcurrency() {
-        return connectionConcurrency;
-    }
-
-    public void setConnectionConcurrency(int connectionConcurrency) {
-        this.connectionConcurrency = connectionConcurrency;
-    }
-
     /**
      * 校验线程数、队列容量和等待时长之间的约束。
      *
      * @throws IllegalArgumentException 任一执行器容量或时限无效
      */
     public void validate() {
+        Task task = platform.task;
         if (task.coreSize < 1) {
-            throw new IllegalArgumentException("nnm.executor.task.core-size must be at least 1");
+            throw new IllegalArgumentException("nnm.executor.platform.task.core-size must be at least 1");
         }
         if (task.maxSize < task.coreSize) {
-            throw new IllegalArgumentException("nnm.executor.task.max-size must be greater than or equal to core-size");
+            throw new IllegalArgumentException(
+                "nnm.executor.platform.task.max-size must be greater than or equal to core-size");
         }
         if (task.queueCapacity < 0) {
-            throw new IllegalArgumentException("nnm.executor.task.queue-capacity must not be negative");
+            throw new IllegalArgumentException("nnm.executor.platform.task.queue-capacity must not be negative");
         }
         if (ObjUtil.isNull(task.keepAlive) || task.keepAlive.isNegative()) {
-            throw new IllegalArgumentException("nnm.executor.task.keep-alive must not be negative");
+            throw new IllegalArgumentException("nnm.executor.platform.task.keep-alive must not be negative");
         }
-        if (scheduler.poolSize < 1) {
-            throw new IllegalArgumentException("nnm.executor.scheduler.pool-size must be at least 1");
+        if (platform.scheduler.poolSize < 1) {
+            throw new IllegalArgumentException("nnm.executor.platform.scheduler.pool-size must be at least 1");
         }
         if (ObjUtil.isNull(awaitTermination) || awaitTermination.isNegative()) {
             throw new IllegalArgumentException("nnm.executor.await-termination must not be negative");
         }
-        if (applicationConcurrency < 1) {
-            throw new IllegalArgumentException("nnm.executor.application-concurrency must be at least 1");
+        if (virtual.applicationConcurrency < 1) {
+            throw new IllegalArgumentException("nnm.executor.virtual.application-concurrency must be at least 1");
         }
-        if (discoveryConcurrency < 1) {
-            throw new IllegalArgumentException("nnm.executor.discovery-concurrency must be at least 1");
+        if (virtual.connectionConcurrency < 1) {
+            throw new IllegalArgumentException("nnm.executor.virtual.connection-concurrency must be at least 1");
         }
-        if (connectionConcurrency < 1) {
-            throw new IllegalArgumentException("nnm.executor.connection-concurrency must be at least 1");
+        if (virtual.statusSseConcurrency < 1) {
+            throw new IllegalArgumentException("nnm.executor.virtual.status-sse-concurrency must be at least 1");
         }
         if (commandIngress.queueCapacity < 1 || commandIngress.maxMessageBytes < 1
             || commandIngress.maxPendingBytes < commandIngress.maxMessageBytes || commandIngress.maxQueueWait == null
             || commandIngress.maxQueueWait.toMillis() < 1) {
             throw new IllegalArgumentException("Invalid nnm.executor.command-ingress capacity or timing");
         }
-        if (gatewayEvents.concurrency < 1 || gatewayEvents.queueCapacity < 1) {
-            throw new IllegalArgumentException("Invalid nnm.executor.gateway-events capacity");
-        }
         if (computation.ocrInFlight < 1 || computation.maxQueueWait == null || computation.maxQueueWait.toMillis() < 1
             || computation.resultTimeout == null || computation.resultTimeout.compareTo(computation.maxQueueWait) < 0) {
             throw new IllegalArgumentException("Invalid nnm.executor.computation capacity or timing");
+        }
+    }
+
+    /** 虚拟线程执行器及其有界入站队列预算。 */
+    @Getter
+    @Setter
+    public static class Virtual {
+        private int applicationConcurrency = 64;
+        private int connectionConcurrency = 4;
+        private int statusSseConcurrency = 32;
+    }
+
+    /** 平台线程执行器预算。 */
+    public static class Platform {
+        private final Task task = new Task();
+        private final Scheduler scheduler = new Scheduler();
+
+        public Task getTask() {
+            return task;
+        }
+
+        public Scheduler getScheduler() {
+            return scheduler;
         }
     }
 
@@ -193,14 +180,6 @@ public class ExecutorProperties {
         private long maxPendingBytes = 2 * 1024 * 1024;
         /** 等待命令进入处理队列的最长时长。 */
         private Duration maxQueueWait = Duration.ofSeconds(10);
-    }
-
-    /** QQ 网关事件的工作并发和有界等待队列。 */
-    @Getter
-    @Setter
-    public static class GatewayEvents {
-        private int concurrency = 1;
-        private int queueCapacity = 16;
     }
 
     /** OCR 等同步计算任务的在途量与等待预算。 */

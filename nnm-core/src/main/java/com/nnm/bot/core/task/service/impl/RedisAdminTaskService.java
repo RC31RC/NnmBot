@@ -5,9 +5,10 @@ import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.common.constant.CommonErrorCode;
 import com.nnm.bot.core.task.constant.TaskConstants.AdminTaskStatus;
 import com.nnm.bot.common.error.BusinessException;
+import com.nnm.bot.common.error.ExceptionCause;
 import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.core.task.constant.AdminTaskErrorCode;
-import com.nnm.bot.core.task.coordination.AdminTaskCoordination;
+import com.nnm.bot.core.task.service.AdminTaskCoordination;
 import com.nnm.bot.core.task.event.AdminTaskFinishedEvent;
 import com.nnm.bot.core.task.pojo.dto.AdminTaskDTO;
 import com.nnm.bot.core.task.pojo.dto.AdminTaskSubmissionDTO;
@@ -20,14 +21,11 @@ import io.github.rdt.state.SharedStateStore;
 import io.github.rdt.exception.RdtException;
 import io.github.rdt.exception.RdtErrorCode;
 import jakarta.annotation.Resource;
-import java.lang.reflect.UndeclaredThrowableException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -195,17 +193,8 @@ public class RedisAdminTaskService implements AdminTaskService {
         }
     }
 
-    private static Throwable unwrap(Throwable failure) {
-        Throwable current = failure;
-        while ((current instanceof CompletionException || current instanceof ExecutionException
-            || current instanceof UndeclaredThrowableException) && current.getCause() != null) {
-            current = current.getCause();
-        }
-        return current;
-    }
-
     private void fail(UUID id, Throwable failure) {
-        Throwable cause = unwrap(failure);
+        Throwable cause = ExceptionCause.unwrap(failure);
         int code = CommonErrorCode.SYSTEM_ERROR.getCode();
         String message = CommonErrorCode.SYSTEM_ERROR.getMessage();
         String type = "SYSTEM";

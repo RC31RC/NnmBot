@@ -55,8 +55,10 @@ public class RapidOcrService implements OcrService {
     private final ReentrantLock inferenceLock = new ReentrantLock();
     private volatile InferenceEngine engine;
 
+    /** 控制 OCR 输入尺寸、识别行为和资源预算。 */
     @Resource
     private OcrProperties properties;
+    /** 对实际识别计算限流并限定队列等待时长。 */
     @Resource(name = "ocrTaskExecutor")
     private BoundedTaskExecutor taskExecutor;
 

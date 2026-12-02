@@ -3,6 +3,8 @@ package com.nnm.bot.core.plugin.execution;
 import cn.hutool.core.text.CharSequenceUtil;
 
 import com.nnm.bot.common.error.SystemException;
+import com.nnm.bot.common.error.BusinessException;
+import com.nnm.bot.common.http.HttpDiagnostics;
 import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandErrorCode;
 import com.nnm.bot.core.resource.ResourceScope;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
@@ -23,7 +25,6 @@ import java.util.Locale;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 命令执行边界：事务外准入和准备，事务内原子结算积分及业务写入。 */
@@ -40,7 +41,7 @@ public class CommandExecutionPipeline {
     /** 冷却只在准入时消耗一次，事务内复核不再次申请。 */
     @Resource
     private CommandCooldownGuard cooldownGuard;
-    /** 积分预扣、业务结果结算及独立投递补偿。 */
+    /** 积分预扣与业务结果结算。 */
     @Resource
     private CommandCostGuard costGuard;
     /** 同群同机的文字轮次关联与原子认领。 */
@@ -54,20 +55,47 @@ public class CommandExecutionPipeline {
      * @return 是否取得本次执行权；失败者不进入准备或业务事务
      */
     public boolean admit(CommandMatch match) {
-        if (!allowed(match))
+        if (!claimAllowed(match))
+            return false;
+        BotMessageContext context = match.invocation().context();
+        if (!cooldownGuard.tryAcquire(context, match.command().descriptor(),
+            match.command().configuration().cooldownSeconds())) {
+            skipped(match, "命令仍在冷却时间内");
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * 说明图片沿用同一消息认领，避免多实例各回复一次。
+     *
+     * @param match 已关联回执的命令。
+     * @return 当前实例有权限且取得本次说明回复权时为真。
+     */
+    public boolean admitFunctionDescription(CommandMatch match) {
+        return claimAllowed(match);
+    }
+
+    private boolean claimAllowed(CommandMatch match) {
+        if (!allowed(match, false))
             return false;
         BotMessageContext context = match.invocation().context();
         if (coordinator != null && !coordinator.claim(context)) {
-            coordinator.supplementBindingIfNeeded(match);
+            skipped(match, "同一消息已经被认领");
             return false;
         }
-        return cooldownGuard.tryAcquire(context, match.command().descriptor(),
-            match.command().configuration().cooldownSeconds());
+        return true;
     }
 
-    /** 检查说明图片是否允许发送，但不认领命令、不消耗冷却或积分。 */
-    public boolean canShowFunctionDescription(CommandMatch match) {
-        return allowed(match);
+    /**
+     * 有准备任务时先读取积分可用性，避免必然失败的调用启动下载或计算。
+     *
+     * @param match 已通过命令准入的上下文
+     */
+    public void checkPreparation(CommandMatch match) {
+        RuntimeCommand command = match.command();
+        costGuard.checkPreparation(match.invocation().context(), command.descriptor(),
+            command.configuration().policy().cost());
     }
 
     /**
@@ -75,24 +103,28 @@ public class CommandExecutionPipeline {
      *
      * @param prepared 已完成事务外准备并绑定具体输入类型的命令
      * @param resources 调用入口拥有的资源，生命周期覆盖事务代理最终提交及回复发送
-     * @return 业务结果与积分引用；准备期间配置失效时返回 null
+     * @return 用于投递的业务结果；准备期间配置失效时返回 null
      */
     @RdtLock
     @Transactional(rollbackFor = Exception.class)
     public CommandExecutionOutcome execute(PreparedCommand<?, ?> prepared, ResourceScope resources) {
         CommandMatch initial = prepared.match();
         RuntimeCommand latest = registry.command(initial.invocation().commandCode()).orElse(null);
-        if (latest == null || latest.plugin() != prepared.plugin())
+        if (latest == null || latest.plugin() != prepared.plugin()) {
+            skipped(initial, "准备完成后发现命令配置已变更");
             return null;
+        }
         CommandMatch match = new CommandMatch(latest, initial.invocation());
         // 准备可能耗时；只复核条件，不再次认领或消耗冷却。
-        if (!allowed(match))
+        if (!allowed(match, prepared.taskExecuted()))
             return null;
         BotMessageContext context = match.invocation().context();
         CommandDescriptor descriptor = match.command().descriptor();
-        CommandCostReservationDTO reservation = costGuard.reserve(context, descriptor);
+        CommandCostReservationDTO reservation =
+            costGuard.reserve(context, descriptor, latest.configuration().policy().cost());
         if (reservation == null || !reservation.allowed()) {
             String message = reservation == null ? null : reservation.message();
+            skipped(match, CharSequenceUtil.blankToDefault(message, "积分预扣未通过"));
             throw new CommandRejectedException(
                 message == null || CharSequenceUtil.isBlank(message) ? null : CommandResult.rejected(message));
         }
@@ -107,34 +139,46 @@ public class CommandExecutionPipeline {
         if (result == null || !result.successful()) {
             throw new SystemException(CommandErrorCode.SETTLEMENT_INCONSISTENT, "积分结算必须返回成功的命令结果");
         }
-        return new CommandExecutionOutcome(result, reservation);
-    }
-
-    /**
-     * 业务已提交、必要回复确定未发送时，按原扣费引用独立幂等退回消耗。
-     *
-     * @param reservation 已提交的积分预扣引用
-     * @param failure 投递异常；无异常的未发送报告可为 null
-     */
-    @RdtLock
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void refundUnsentCommandCost(CommandCostReservationDTO reservation, Throwable failure) {
-        if (reservation.reserved())
-            costGuard.refund(reservation, failure);
+        return new CommandExecutionOutcome(latest, result);
     }
 
     /** 检查当前实例和用户是否仍允许执行；不申请锁、扣费、认领或消耗冷却。 */
-    private boolean allowed(CommandMatch match) {
+    private boolean allowed(CommandMatch match, boolean afterPreparation) {
         RuntimeCommand command = match.command();
         CommandExecutionConfigurationDTO configuration = command.configuration();
-        if (!configuration.enabled() || (coordinator != null && coordinator.shouldIgnore(match)))
+        if (!configuration.enabled()) {
+            skipped(match, "命令未启用");
             return false;
+        }
+        if (coordinator != null && !coordinator.isSourceAllowed(match.invocation().context())) {
+            skipped(match, "来源群组绑定已变更或停用");
+            return false;
+        }
+        if (coordinator != null && afterPreparation && coordinator.shouldIgnoreAfterPreparation(match)) {
+            skipped(match, "群组绑定或跨平台身份校验未通过");
+            return false;
+        }
         CommandAccessPolicy policy = accessPolicyProvider.getIfAvailable();
         if (policy == null) {
-            return SystemCommandCodes.ALL.contains(command.descriptor().code().strip().toLowerCase(Locale.ROOT));
+            boolean allowed = SystemCommandCodes.CAPABILITY_EXEMPT
+                .contains(command.descriptor().code().strip().toLowerCase(Locale.ROOT));
+            if (!allowed)
+                skipped(match, "业务命令权限校验未配置");
+            return allowed;
         }
         CommandAccessDecision decision =
             policy.check(match.invocation().context(), command.descriptor(), configuration);
+        if (!decision.allowed()) {
+            if (decision.error() != null) {
+                throw new BusinessException(decision.error());
+            }
+            skipped(match, CharSequenceUtil.blankToDefault(decision.reason(), "命令访问权限校验未通过"));
+        }
         return decision.allowed();
+    }
+
+    private void skipped(CommandMatch match, String reason) {
+        log.info("命令未执行 trace={} 命令={} 原因={}", match.invocation().context().traceId(), match.invocation().commandCode(),
+            HttpDiagnostics.safeFailureMessage(reason, null));
     }
 }

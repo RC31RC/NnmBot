@@ -13,7 +13,7 @@ import java.util.List;
 /** 仲裁运行时快照的查询规则；来源拉取独立配置，查询不触发网络请求。 */
 @Getter
 @Setter
-@ConfigurationProperties(prefix = "nnm.warframe.query.arbitration")
+@ConfigurationProperties(prefix = "warframe.query.arbitration")
 public class WarframeArbitrationProperties {
     /** 快照超过此周期时显示陈旧提示；不控制上游拉取时刻。 */
     private Duration staleAfter = Duration.ofDays(7);
@@ -36,7 +36,7 @@ public class WarframeArbitrationProperties {
         if (zone == null || invalid(staleAfter) || previewDays < 1 || previewDays > 30 || previewLimit < 1
             || previewLimit > 100 || empty(efficientMissionTypes) || empty(efficientPlanets)
             || empty(efficientEnemies)) {
-            throw new IllegalArgumentException("Invalid nnm.warframe.query.arbitration configuration");
+            throw new IllegalArgumentException("Invalid warframe.query.arbitration configuration");
         }
     }
 

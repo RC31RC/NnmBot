@@ -2,7 +2,7 @@ package com.nnm.bot.admin.controller;
 
 import com.nnm.bot.admin.pojo.vo.bot.channel.OneBotAccountProbeVO;
 import com.nnm.bot.admin.pojo.vo.bot.channel.BotChannelInstanceVO;
-import com.nnm.bot.admin.controller.assembler.bot.channel.AdminBotChannelViewAssembler;
+import com.nnm.bot.admin.controller.assembler.bot.AdminBotChannelViewAssembler;
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import com.nnm.bot.admin.pojo.dto.bot.channel.BotChannelInstanceDTO;
 import com.nnm.bot.admin.pojo.query.bot.channel.OneBotAccountProbeQuery;

@@ -1,25 +1,31 @@
 package com.nnm.bot.core.group.service;
 
-import com.nnm.bot.core.group.adapter.BotGroupMemberIdentityAdapters;
+import com.nnm.bot.core.group.port.BotGroupMemberIdentityAdapters;
+import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.core.group.constant.BotGroupErrorCode;
 import com.nnm.bot.core.channel.constant.BotPlatform;
+import com.nnm.bot.core.group.domain.BotGroup;
 import com.nnm.bot.core.group.domain.BotGroupMember;
 import com.nnm.bot.core.group.repository.BotGroupMemberRepository;
+import com.nnm.bot.core.group.repository.BotGroupRepository;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import jakarta.annotation.Resource;
-import java.time.LocalDateTime;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /** 将渠道消息身份解析为逻辑群组成员。 */
 @Component
 public class BotGroupMemberIdentityResolver {
 
+    /** 存储渠道身份和对应逻辑成员。 */
     @Resource
     private BotGroupMemberRepository memberRepository;
+    /** 序列化同群中可能创建或变更渠道身份的事务。 */
     @Resource
-    private BotGroupCommandContextResolver groupContextResolver;
+    private BotGroupRepository groupRepository;
     @Resource
     private BotGroupMemberIdentityAdapters identityAdapters = BotGroupMemberIdentityAdapters.defaults();
     @Resource
@@ -33,43 +39,55 @@ public class BotGroupMemberIdentityResolver {
         return this.findByPlatformIdentity(groupId, context.platform(), context.senderId());
     }
 
+    /**
+     * 按可信平台身份读取逻辑成员与合并后的主记录。
+     *
+     * @param groupId 当前逻辑群组
+     * @param platform 提供身份的渠道
+     * @param identity 渠道提供的 QQ 号或群成员 OpenID
+     * @return 已登记的成员记录，业务调用方按需检查启用与绑定状态
+     */
     public Optional<BotGroupMember> findByPlatformIdentity(Long groupId, BotPlatform platform, String identity) {
         return identityAdapters.find(memberRepository, groupId, platform, identity)
             .map(member -> resolveCanonical(groupId, member));
     }
 
     /**
-     * 在真正要写入积分、签到或订阅等持久数据的边界幂等建立成员。 普通命令入口不得调用此方法。
+     * 写入渠道身份前锁定所在逻辑群组，直到调用方事务完成。
+     *
+     * @param groupId 当前逻辑群组
+     * @return 加锁后的当前群组记录
+     * @throws BusinessException 群组已删除
      */
-    public Optional<BotGroupMember> findOrCreateForWrite(Long groupId, BotMessageContext context) {
-        Optional<BotGroupMember> existing = findByPlatformIdentity(groupId, context.platform(), context.senderId());
-        if (existing.isPresent()) {
-            return existing;
-        }
-        BotGroupMember member = new BotGroupMember();
-        member.setGroupId(groupId);
-        identityAdapters.assign(context.platform(), member, context.senderId());
-        if (context.platform() == BotPlatform.ONEBOT) {
-            member.setQqIdVerified(true);
-            member.setQqBoundAt(LocalDateTime.now());
-        }
-        member.setMemberRole("MEMBER");
-        member.setEnabled(true);
-        try {
-            return Optional.of(memberRepository.save(member));
-        } catch (RuntimeException exception) {
-            // 唯一索引竞态下重读胜出的记录，避免同一平台身份产生两条成员。
-            return Optional.of(
-                findByPlatformIdentity(groupId, context.platform(), context.senderId()).orElseThrow(() -> exception));
-        }
+    @Transactional(propagation = Propagation.MANDATORY)
+    public BotGroup lockForIdentityWrite(long groupId) {
+        return groupRepository.lockMemberIdentities(groupId)
+            .orElseThrow(() -> new BusinessException(BotGroupErrorCode.MEMBER_GROUP_NOT_FOUND));
     }
 
-    public Optional<BotGroupMember> findOrCreateForWrite(BotMessageContext context) {
-        if (context == null || !context.isGroupMessage()) {
-            return Optional.empty();
-        }
-        return groupContextResolver.resolve(context)
-            .flatMap(groupContext -> findOrCreateForWrite(groupContext.group().getId(), context));
+    /**
+     * 为已通过来源校验的群消息读取启用成员。群消息本身提供当前发送者身份，避开滞后的入退群事件状态。 QQ 官方消息的 OpenID 需要关联已绑定的 QQ 号。
+     *
+     * @param groupId 逻辑群组
+     * @param context 原入站消息
+     * @return 可使用成员功能的逻辑群组成员
+     */
+    public Optional<BotGroupMember> findEligibleMember(long groupId, BotMessageContext context) {
+        return findByPlatformIdentity(groupId, context.platform(), context.senderId()).filter(BotGroupMember::isEnabled)
+            .filter(member -> context.platform() != BotPlatform.QQ_OFFICIAL || member.hasQqBinding());
+    }
+
+    /**
+     * 读取积分和订阅等业务需要的现有成员记录。
+     *
+     * @param groupId 逻辑群组
+     * @param context 原入站消息
+     * @return 当前可用的成员
+     * @throws BusinessException 当前没有可用的成员绑定信息
+     */
+    public BotGroupMember requireMember(long groupId, BotMessageContext context) {
+        return findEligibleMember(groupId, context)
+            .orElseThrow(() -> new BusinessException(BotGroupErrorCode.MEMBER_RECORD_REQUIRED));
     }
 
     public long canonicalMemberId(long groupId, long memberId) {

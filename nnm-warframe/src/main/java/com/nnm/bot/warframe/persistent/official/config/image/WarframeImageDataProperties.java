@@ -1,6 +1,7 @@
 package com.nnm.bot.warframe.persistent.official.config.image;
 
 import cn.hutool.core.collection.CollUtil;
+import com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants;
 import jakarta.annotation.PostConstruct;
 import lombok.Getter;
 import lombok.Setter;
@@ -9,15 +10,16 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 
-@ConfigurationProperties(prefix = "nnm.warframe.pull.image-data")
+@ConfigurationProperties(prefix = "warframe.pull.image-data")
 @Getter
 @Setter
 public class WarframeImageDataProperties {
     private String officialUrlTemplate = "https://content.warframe.com/PublicExport/{path}!{hash}";
     private String forumUrlTemplate = "https://media.invisioncic.com/Mwarframe/pages_media/{forumName}.png";
     private String browseUrlTemplate = "https://browse.wf/{path}";
-    private List<String> allowedHosts =
-        List.of("content.warframe.com", "media.invisioncic.com", "cdn.warframestat.us", "browse.wf");
+    /** 图片解析允许的资源主机，含 Warframe 官网页面的静态 CDN。 */
+    private List<String> allowedHosts = List.of("content.warframe.com",
+        OfficialDataConstants.OFFICIAL_WEBSITE_ASSET_HOST, "media.invisioncic.com", "cdn.warframestat.us", "browse.wf");
     private Duration refreshInterval = Duration.ofDays(1);
     private Duration retryInterval = Duration.ofMinutes(10);
     private boolean enabled = true;
@@ -32,7 +34,7 @@ public class WarframeImageDataProperties {
         validateTemplate(browseUrlTemplate, "{path}");
         if (invalid(refreshInterval) || invalid(retryInterval) || CollUtil.isEmpty(allowedHosts)
             || allowedHosts.stream().anyMatch(host -> host == null || !host.matches("[a-zA-Z0-9.-]+"))) {
-            throw new IllegalArgumentException("Invalid nnm.warframe.pull.image-data cache or host policy");
+            throw new IllegalArgumentException("Invalid warframe.pull.image-data cache or host policy");
         }
     }
 

@@ -4,7 +4,7 @@ import cn.hutool.core.util.BooleanUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 
 import com.nnm.bot.admin.constant.bot.BotManagementErrorCode;
-import com.nnm.bot.admin.pojo.entity.system.SysUserIdentity;
+import com.nnm.bot.admin.pojo.entity.system.SysUser;
 import cn.hutool.core.util.ObjUtil;
 
 import com.nnm.bot.admin.pojo.entity.bot.channel.BotChannelInstance;
@@ -30,7 +30,7 @@ import com.nnm.bot.core.channel.runtime.BotScopeDiscoveryRouter;
 import com.nnm.bot.core.channel.model.BotScopeDiscoveryResult;
 import com.nnm.bot.core.channel.model.BotChannelKey;
 import com.nnm.bot.core.channel.constant.BotPlatform;
-import com.nnm.bot.admin.repository.system.SysUserIdentityRepository;
+import com.nnm.bot.admin.repository.system.SysUserRepository;
 import com.nnm.bot.common.error.BusinessException;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -58,7 +58,7 @@ public class BotScopeManagementServiceImpl implements BotScopeManagementService 
     @Resource
     private BotChannelRegistry channelRegistry;
     @Resource
-    private SysUserIdentityRepository identityRepository;
+    private SysUserRepository userRepository;
 
     @Override
     public List<BotScopeDiscoveryDTO> discover() {
@@ -167,7 +167,8 @@ public class BotScopeManagementServiceImpl implements BotScopeManagementService 
                     scope.memberCount(), ObjUtil.isNotNull(existing),
                     ObjUtil.isNull(existing) ? null : existing.getId(),
                     scope.members().stream().map(member -> new BotScopeDiscoveryMemberDTO(member.platformUserId(),
-                        member.displayName(), member.role())).toList());
+                        member.displayName(), member.role())).toList(),
+                    scope.membersComplete());
             }).toList());
     }
 
@@ -184,17 +185,17 @@ public class BotScopeManagementServiceImpl implements BotScopeManagementService 
         discoveryRouter.discover(record).scopes().stream()
             .filter(item -> item.scopeType().equals(scopeType) && item.scopeKey().equals(scopeKey)).findFirst()
             .ifPresent(item -> item.members().forEach(member -> {
-                SysUserIdentity identity = identityRepository
-                    .findByPlatformAndExternalUserId(platform.name(), member.platformUserId()).orElse(null);
-                // 未绑定系统用户的 QQ 号只保留在发现结果，不自动创建后台用户。
-                if (ObjUtil.isNull(identity)) {
+                SysUser user = platform == BotPlatform.ONEBOT
+                    ? userRepository.findWithRolesByQqNumber(member.platformUserId()).orElse(null) : null;
+                // 未配置后台账号的群成员只保留在发现结果。
+                if (user == null) {
                     return;
                 }
                 BotScopeMember entity =
                     memberRepository.findByScopeIdAndPlatformUserId(scope.getId(), member.platformUserId())
                         .orElseGet(BotScopeMember::new);
                 entity.setScopeId(scope.getId());
-                entity.setUserId(identity.getUserId());
+                entity.setUserId(user.getId());
                 entity.setPlatformUserId(member.platformUserId());
                 entity.setMemberRole(member.role());
                 entity.setEnabled(true);
