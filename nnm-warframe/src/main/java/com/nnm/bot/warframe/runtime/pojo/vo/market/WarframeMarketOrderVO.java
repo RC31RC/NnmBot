@@ -15,28 +15,33 @@ import java.util.List;
  */
 @JsonInclude(JsonInclude.Include.NON_EMPTY)
 public record WarframeMarketOrderVO(@JsonPropertyDescription("物品") String itemName,
-    @JsonPropertyDescription("平台") String platform, @JsonPropertyDescription("条件") String filter,
-    @JsonPropertyDescription("分页") String pagination, @JsonPropertyDescription("最低售价") String lowestSellPrice,
-    @JsonPropertyDescription("最高收购价") String highestBuyPrice, @JsonPropertyDescription("订单") List<OrderVO> orders,
-    @JsonPropertyDescription("提示") String notice) {
+    @JsonPropertyDescription("图标") String iconUrl, @JsonPropertyDescription("平台") String platform,
+    @JsonPropertyDescription("条件") String filter, @JsonPropertyDescription("分页") String pagination,
+    @JsonPropertyDescription("最低售价") String lowestSellPrice, @JsonPropertyDescription("最高收购价") String highestBuyPrice,
+    @JsonPropertyDescription("订单") List<OrderVO> orders, @JsonPropertyDescription("提示") String notice) {
 
     /**
      * 命令边界选择展示字段，不改变 Service 的过滤、排序和分页结果。
      *
-     * @param result 当前正在组装的业务结果。
+     * @param warframeMarketOrderPage 当前正在组装的业务结果。
      * @return 市场买卖订单与价格汇总的展示结果。
      */
-    public static WarframeMarketOrderVO from(WarframeMarketOrderPageDTO result) {
-        String direction = switch (result.filter()) {
+    public static WarframeMarketOrderVO from(WarframeMarketOrderPageDTO warframeMarketOrderPage) {
+        String direction = switch (warframeMarketOrderPage.filter()) {
             case BUY -> "买家";
             case SELL -> "卖家";
             case ALL -> "买家及卖家";
         };
-        String filter = direction + (result.maxRankRequested() ? "，满级" : "");
-        return new WarframeMarketOrderVO(result.itemName(), result.platform(), filter,
-            result.page() + "/" + Math.max(1, result.totalPages()) + " 页，共 " + result.totalOrders() + " 单",
-            result.lowestSellPrice(), result.highestBuyPrice(), result.orders().stream().map(OrderVO::from).toList(),
-            CollUtil.isEmpty(result.orders()) ? (result.totalOrders() == 0 ? "没有符合条件的在线订单" : "此页没有订单，请查询前面的页码") : null);
+        String filter = direction + (warframeMarketOrderPage.maxRankRequested() ? "，满级" : "");
+        String icon = warframeMarketOrderPage.item() == null ? null : warframeMarketOrderPage.item().icon();
+        return new WarframeMarketOrderVO(warframeMarketOrderPage.itemName(), icon, warframeMarketOrderPage.platform(),
+            filter,
+            warframeMarketOrderPage.page() + "/" + Math.max(1, warframeMarketOrderPage.totalPages()) + " 页，共 "
+                + warframeMarketOrderPage.totalOrders() + " 单",
+            warframeMarketOrderPage.lowestSellPrice(), warframeMarketOrderPage.highestBuyPrice(),
+            warframeMarketOrderPage.orders().stream().map(OrderVO::from).toList(),
+            CollUtil.isEmpty(warframeMarketOrderPage.orders())
+                ? (warframeMarketOrderPage.totalOrders() == 0 ? "没有符合条件的在线订单" : "此页没有订单，请查询前面的页码") : null);
     }
 
     /** 一单一行，只保留交易决策字段；不存在的等级、星星等不产生空占位。 */

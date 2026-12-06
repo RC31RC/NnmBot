@@ -14,10 +14,6 @@ warframe:
   # 上游请求、运行时刷新和官方静态资料导入。
   pull:
     # 官方 URL 和请求语言使用 WarframeOfficialApiProperties 默认值，可由 warframe.pull.official-api 覆盖。
-    polling:
-      # 每个实例独立按固定延迟刷新官方 WorldState 快照。
-      interval: ${NNM_WARFRAME_POLLING_INTERVAL:2m}
-
     dataset:
       # REMOTE 按选定 tag 拉取清单及文件，LOCAL 从本地数据仓库读取相同格式的成品。
       source-mode: ${NNM_WARFRAME_DATASET_SOURCE_MODE:REMOTE}
@@ -63,6 +59,10 @@ warframe:
       order-page-size: 5
       ducats-limit: 10
 
+    riven-market:
+      # 控制北京时间每天 04:00 的刷新，启动缺项补齐始终保留。
+      daily-refresh-enabled: ${NNM_WARFRAME_RIVEN_DAILY_REFRESH_ENABLED:true}
+
     # 赏金轮换补充，仅使用通过身份及轮次校验的数据，失败时保留官方快照。
     bounty-cycle:
       enabled: ${NNM_WARFRAME_BOUNTY_CYCLE_ENABLED:true}
@@ -74,14 +74,12 @@ warframe:
       enabled: ${NNM_WARFRAME_STEAM_ITEM_STORE_ENABLED:true}
       # 各实例独立刷新。查询页面或命令读取本机快照，超期后隐藏报价。
       refresh-interval: 15m
-      retry-interval: 1m
       max-age: 30m
 
     arbitration:
-      # 留空使用内置排期地址。retry-interval 同时控制检查频率和失败后的再次尝试。
+      # 留空使用内置排期地址。
       url: ${NNM_WARFRAME_ARBITRATION_URL:}
       refresh-interval: ${NNM_WARFRAME_ARBITRATION_REFRESH_INTERVAL:10d}
-      retry-interval: ${NNM_WARFRAME_ARBITRATION_RETRY_INTERVAL:1m}
       # 只保留 UTC 当日起的排期窗口，最长 60 天，并限制记录数及输入字节数。
       data-window: ${NNM_WARFRAME_ARBITRATION_DATA_WINDOW:20d}
       max-records: ${NNM_WARFRAME_ARBITRATION_MAX_RECORDS:50000}
@@ -98,9 +96,8 @@ warframe:
       # 仅供每日钢铁侵袭节点排期使用。泰辛本周商品由 WorldState 和已采纳的 Vendor 计算。
       # 留空使用内置钢铁侵袭排期地址，覆盖时使用 HTTPS。
       url: ${NNM_WARFRAME_STEEL_INCURSIONS_URL:}
-      # 成功后按 refresh-interval 等待重拉。到期检查和失败重试采用 retry-interval。
+      # 成功后按 refresh-interval 等待重拉。调度入口每分钟检查一次。
       refresh-interval: ${NNM_WARFRAME_STEEL_INCURSIONS_REFRESH_INTERVAL:10d}
-      retry-interval: ${NNM_WARFRAME_STEEL_INCURSIONS_RETRY_INTERVAL:1m}
       # 排期窗口使用整天，范围 1～30 天。响应上限默认 5 MiB。
       data-window: ${NNM_WARFRAME_STEEL_INCURSIONS_DATA_WINDOW:5d}
       max-response-bytes: ${NNM_WARFRAME_STEEL_INCURSIONS_MAX_RESPONSE_BYTES:5242880}

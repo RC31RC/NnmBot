@@ -9,10 +9,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class NotificationResourceCleanupTask {
     @Resource
-    private NotificationResourceStorage resources;
+    private NotificationResourceStorage notificationResourceStorage;
 
-    @Scheduled(fixedDelayString = "1h")
-    public void execute() {
-        resources.deleteExpired();
+    /** 删除当前实例过期的通知附件。 */
+    @Scheduled(initialDelayString = "1h", fixedDelayString = "1h")
+    public void deleteExpiredNotificationAttachments() {
+        notificationResourceStorage.deleteExpired();
     }
 }

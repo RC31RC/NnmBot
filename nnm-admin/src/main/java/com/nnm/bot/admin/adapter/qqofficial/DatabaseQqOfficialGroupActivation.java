@@ -28,6 +28,14 @@ public class DatabaseQqOfficialGroupActivation implements QqOfficialGroupActivat
     @Resource
     private BotTopologyInvalidator topology;
 
+    /**
+     * 处理 QQ 官方机器人收到群消息时的群身份激活。
+     *
+     * @param appId AppID
+     * @param groupNumber 群号
+     * @param groupOpenid 组OpenID
+     * @return {@code activate}文本
+     */
     @Override
     @Transactional
     public String activate(String appId, String groupNumber, String groupOpenid) {

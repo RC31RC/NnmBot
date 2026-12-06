@@ -19,16 +19,17 @@ public class OfficialUpgradeMapper {
     /**
      * 按实际输入类型选择编译期字段映射。
      *
-     * @param row 当前数据行。
+     * @param warframeOfficialRecordRead 当前数据行。
      * @param dataset 本次操作所属的数据文件或社区资料类型。
      * @param rank 等级。
      * @return 单个振幅晶体或升级的展示条目。
      */
-    public WarframeUpgradeVO.EntryVO map(WarframeOfficialRecordReadDTO row, Category dataset, Integer rank) {
-        return switch (row.data()) {
-            case OfficialUpgradeDTO value -> map(row, value, dataset, rank);
-            case OfficialArcaneDTO value -> map(row, value, dataset, rank);
-            case OfficialModSetDTO value -> map(row, value, dataset, rank);
+    public WarframeUpgradeVO.EntryVO map(WarframeOfficialRecordReadDTO warframeOfficialRecordRead, Category dataset,
+        Integer rank) {
+        return switch (warframeOfficialRecordRead.data()) {
+            case OfficialUpgradeDTO value -> map(warframeOfficialRecordRead, value, dataset, rank);
+            case OfficialArcaneDTO value -> map(warframeOfficialRecordRead, value, dataset, rank);
+            case OfficialModSetDTO value -> map(warframeOfficialRecordRead, value, dataset, rank);
             default -> null;
         };
     }
@@ -37,15 +38,15 @@ public class OfficialUpgradeMapper {
      * OfficialUpgradeDTO 的具体字段映射。
      *
      * @param row 当前数据行。
-     * @param value 待处理的字段值。
+     * @param officialUpgrade 待处理的字段值。
      * @param dataset 本次操作所属的数据文件或社区资料类型。
      * @param rank 等级。
      * @return 单个振幅晶体或升级的展示条目。
      */
-    private WarframeUpgradeVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialUpgradeDTO value, Category dataset,
-        Integer rank) {
+    private WarframeUpgradeVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialUpgradeDTO officialUpgrade,
+        Category dataset, Integer rank) {
         OfficialUpgradeDTO.RanksDTO selected = null;
-        for (OfficialUpgradeDTO.RanksDTO candidate : values(value.getRanks())) {
+        for (OfficialUpgradeDTO.RanksDTO candidate : values(officialUpgrade.getRanks())) {
             Integer number = integer(candidate.getRank());
             if (number != null && (rank == null || rank.equals(number)))
                 selected = candidate;
@@ -59,27 +60,28 @@ public class OfficialUpgradeMapper {
                 if (CharSequenceUtil.isNotBlank(text))
                     effects.add(text);
             }
-        return new WarframeUpgradeVO.EntryVO(row.bkey(), name(row), description(value),
-            first(value.getUpgradeType(), value.getType()), first(value.getRarity()), integer(value.getBaseDrain()),
-            first(value.getPolarity()), first(value.getCompatNameZh(), value.getCompatName(), value.getCompat()),
-            integer(value.getFusionLimit()), selected == null ? null : integer(selected.getRank()),
-            dataset == Category.MOD_SET ? "件" : "级", effects, first(value.getIcon()), first(value.getIconUrl()),
-            OFFICIAL_SOURCE_CODE, "ROOT_SELECTED");
+        return new WarframeUpgradeVO.EntryVO(row.bkey(), name(row), description(officialUpgrade),
+            first(officialUpgrade.getUpgradeType(), officialUpgrade.getType()), first(officialUpgrade.getRarity()),
+            integer(officialUpgrade.getBaseDrain()), first(officialUpgrade.getPolarity()),
+            first(officialUpgrade.getCompatNameZh(), officialUpgrade.getCompatName(), officialUpgrade.getCompat()),
+            integer(officialUpgrade.getFusionLimit()), selected == null ? null : integer(selected.getRank()),
+            dataset == Category.MOD_SET ? "件" : "级", effects, first(officialUpgrade.getIcon()),
+            first(officialUpgrade.getIconUrl()), OFFICIAL_SOURCE_CODE, "ROOT_SELECTED");
     }
 
     /**
      * OfficialArcaneDTO 的具体字段映射。
      *
      * @param row 当前数据行。
-     * @param value 待处理的字段值。
+     * @param officialArcane 待处理的字段值。
      * @param dataset 本次操作所属的数据文件或社区资料类型。
      * @param rank 等级。
      * @return 单个振幅晶体或升级的展示条目。
      */
-    private WarframeUpgradeVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialArcaneDTO value, Category dataset,
-        Integer rank) {
+    private WarframeUpgradeVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialArcaneDTO officialArcane,
+        Category dataset, Integer rank) {
         OfficialArcaneDTO.RanksDTO selected = null;
-        for (OfficialArcaneDTO.RanksDTO candidate : values(value.getRanks())) {
+        for (OfficialArcaneDTO.RanksDTO candidate : values(officialArcane.getRanks())) {
             Integer number = integer(candidate.getRank());
             if (number != null && (rank == null || rank.equals(number)))
                 selected = candidate;
@@ -93,25 +95,25 @@ public class OfficialUpgradeMapper {
                 if (CharSequenceUtil.isNotBlank(text))
                     effects.add(text);
             }
-        return new WarframeUpgradeVO.EntryVO(row.bkey(), name(row), description(value), "", first(value.getRarity()),
-            null, "", "", integer(value.getFusionLimit()), selected == null ? null : integer(selected.getRank()),
-            dataset == Category.MOD_SET ? "件" : "级", effects, first(value.getIcon()), first(value.getIconUrl()),
-            OFFICIAL_SOURCE_CODE, "ROOT_SELECTED");
+        return new WarframeUpgradeVO.EntryVO(row.bkey(), name(row), description(officialArcane), "",
+            first(officialArcane.getRarity()), null, "", "", integer(officialArcane.getFusionLimit()),
+            selected == null ? null : integer(selected.getRank()), dataset == Category.MOD_SET ? "件" : "级", effects,
+            first(officialArcane.getIcon()), first(officialArcane.getIconUrl()), OFFICIAL_SOURCE_CODE, "ROOT_SELECTED");
     }
 
     /**
      * OfficialModSetDTO 的具体字段映射。
      *
      * @param row 当前数据行。
-     * @param value 待处理的字段值。
+     * @param officialModSet 待处理的字段值。
      * @param dataset 本次操作所属的数据文件或社区资料类型。
      * @param rank 等级。
      * @return 单个振幅晶体或升级的展示条目。
      */
-    private WarframeUpgradeVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialModSetDTO value, Category dataset,
-        Integer rank) {
+    private WarframeUpgradeVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialModSetDTO officialModSet,
+        Category dataset, Integer rank) {
         OfficialModSetDTO.RanksDTO selected = null;
-        for (OfficialModSetDTO.RanksDTO candidate : values(value.getRanks())) {
+        for (OfficialModSetDTO.RanksDTO candidate : values(officialModSet.getRanks())) {
             Integer number = integer(candidate.getRank());
             if (number != null && (rank == null || rank.equals(number)))
                 selected = candidate;
@@ -124,8 +126,9 @@ public class OfficialUpgradeMapper {
             if (CharSequenceUtil.isNotBlank(line))
                 effects.add(line);
         }
-        return new WarframeUpgradeVO.EntryVO(row.bkey(), name(row), description(value), "", "", null, "", "", null,
-            selected == null ? null : integer(selected.getRank()), dataset == Category.MOD_SET ? "件" : "级", effects,
-            first(value.getIcon()), first(value.getIconUrl()), OFFICIAL_SOURCE_CODE, "ROOT_SELECTED");
+        return new WarframeUpgradeVO.EntryVO(row.bkey(), name(row), description(officialModSet), "", "", null, "", "",
+            null, selected == null ? null : integer(selected.getRank()), dataset == Category.MOD_SET ? "件" : "级",
+            effects, first(officialModSet.getIcon()), first(officialModSet.getIconUrl()), OFFICIAL_SOURCE_CODE,
+            "ROOT_SELECTED");
     }
 }

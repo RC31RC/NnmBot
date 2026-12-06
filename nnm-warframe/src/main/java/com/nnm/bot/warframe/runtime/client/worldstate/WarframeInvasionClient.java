@@ -14,7 +14,7 @@ public class WarframeInvasionClient {
     @Resource
     private WarframeInvasionHttpExchange httpExchange;
     @Resource
-    private WarframeInvasionProperties properties;
+    private WarframeInvasionProperties warframeInvasionProperties;
 
     /**
      * 获取入侵补充数据 JSON 文本。
@@ -22,7 +22,8 @@ public class WarframeInvasionClient {
      * @return 有界读取的 JSON 文本。
      */
     public String fetch() {
-        String body = httpClient.executeGetOrThrow(properties.getUrl().toString(), httpExchange::fetch).body();
+        String body =
+            httpClient.executeGetOrThrow(warframeInvasionProperties.getUrl().toString(), httpExchange::fetch).body();
         return body == null ? "" : body;
     }
 }

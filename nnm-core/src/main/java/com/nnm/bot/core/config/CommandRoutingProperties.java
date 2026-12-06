@@ -14,6 +14,13 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 @ConfigurationProperties("nnm.bot.routing")
 public record CommandRoutingProperties(@DefaultValue("3s") Duration correlationWindow,
     @DefaultValue("2m") Duration receiptRetention, @DefaultValue("2048") int maxPendingCommands) {
+    /**
+     * 初始化命令路由持有的状态与依赖。
+     *
+     * @param correlationWindow 本次操作使用的关联窗口
+     * @param receiptRetention 本次操作使用的回执保留期
+     * @param maxPendingCommands 最大待处理命令
+     */
     public CommandRoutingProperties {
         if (correlationWindow == null || correlationWindow.toMillis() < 1
             || correlationWindow.compareTo(Duration.ofMinutes(1)) > 0 || receiptRetention == null

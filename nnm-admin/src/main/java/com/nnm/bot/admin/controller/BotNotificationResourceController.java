@@ -30,17 +30,33 @@ public class BotNotificationResourceController {
     @Resource
     private NotificationResourceStorage resources;
 
+    /**
+     * 返回上传。
+     *
+     * @param file 文件
+     * @return 包含机器人通知资源VO的响应
+     * @throws IOException 发生读取、写入或传输错误
+     */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @SaCheckPermission("bot:notification:upload")
     public ApiResponse<BotNotificationResourceVO> upload(@RequestPart("file") MultipartFile file) throws IOException {
-        try (InputStream input = file.getInputStream()) {
-            NotificationResource resource = resources.upload(StpUtil.getLoginIdAsLong(), input, file.getSize());
-            return ApiResponse.ok(AdminBotNotificationViewAssembler
-                .toBotNotificationResourceVO(new BotNotificationResourceDTO(resource.id(), resource.contentType(),
-                    resource.size(), resource.width(), resource.height(), resource.expiresAt())));
+        try (InputStream inputStream = file.getInputStream()) {
+            NotificationResource notificationResource =
+                resources.upload(StpUtil.getLoginIdAsLong(), inputStream, file.getSize());
+            return ApiResponse
+                .ok(AdminBotNotificationViewAssembler.toBotNotificationResourceVO(new BotNotificationResourceDTO(
+                    notificationResource.id(), notificationResource.contentType(), notificationResource.size(),
+                    notificationResource.width(), notificationResource.height(), notificationResource.expiresAt())));
         }
     }
 
+    /**
+     * 返回图像。
+     *
+     * @param id 目标机器人通知资源的标识
+     * @return 包含输入流资源的响应
+     * @throws IOException 发生读取、写入或传输错误
+     */
     @PostMapping("/{id}")
     @SaCheckPermission("bot:notification:preview")
     public ResponseEntity<InputStreamResource> image(@PathVariable UUID id) throws IOException {
@@ -51,6 +67,12 @@ public class BotNotificationResourceController {
             .header("X-Content-Type-Options", "nosniff").body(new InputStreamResource(resources.openOwned(owner, id)));
     }
 
+    /**
+     * 删除机器人通知资源。
+     *
+     * @param id 目标机器人通知资源的标识
+     * @return 本次操作的响应状态
+     */
     @PostMapping("/{id}/delete")
     @SaCheckPermission("bot:notification:upload")
     public ApiResponse<Void> delete(@PathVariable UUID id) {

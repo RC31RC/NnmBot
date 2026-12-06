@@ -17,17 +17,18 @@ public record WarframeMarketItemSummaryDTO(@JsonPropertyDescription("名称") St
     /**
      * 将输入对象转换为当前业务数据对象。
      *
-     * @param item 当前物品或集合成员。
+     * @param warframeMarketItem 当前物品或集合成员。
      * @return 游戏资料市场物品摘要对象。
      */
-    public static WarframeMarketItemSummaryDTO from(WarframeMarketItemDTO item) {
-        WarframeMarketItemI18nDTO zh = item.i18n().get("zh-hans");
-        WarframeMarketItemI18nDTO en = item.i18n().get("en");
+    public static WarframeMarketItemSummaryDTO from(WarframeMarketItemDTO warframeMarketItem) {
+        WarframeMarketItemI18nDTO zh = warframeMarketItem.i18n().get("zh-hans");
+        WarframeMarketItemI18nDTO en = warframeMarketItem.i18n().get("en");
         return new WarframeMarketItemSummaryDTO(choose(zh == null ? "" : zh.name(), en == null ? "" : en.name()),
-            item.slug(), choose(zh == null ? "" : zh.description(), en == null ? "" : en.description()),
+            warframeMarketItem.slug(), choose(zh == null ? "" : zh.description(), en == null ? "" : en.description()),
             choose(zh == null ? "" : zh.wikiLink(), en == null ? "" : en.wikiLink()),
-            choose(zh == null ? "" : zh.icon(), en == null ? "" : en.icon()), item.quantityInSet(), item.ducats(),
-            item.tradingTax(), item.maxRank(), item.reqMasteryRank(), item.vaulted());
+            choose(zh == null ? "" : zh.icon(), en == null ? "" : en.icon()), warframeMarketItem.quantityInSet(),
+            warframeMarketItem.ducats(), warframeMarketItem.tradingTax(), warframeMarketItem.maxRank(),
+            warframeMarketItem.reqMasteryRank(), warframeMarketItem.vaulted());
     }
 
     /**

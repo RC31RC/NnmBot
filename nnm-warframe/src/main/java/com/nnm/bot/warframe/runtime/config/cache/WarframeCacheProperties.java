@@ -16,8 +16,6 @@ public class WarframeCacheProperties {
 
     private final CacheRegion metadata = new CacheRegion(64, Duration.ofHours(6));
     private final CacheRegion worldStateImages = new CacheRegion(32, Duration.ofHours(26));
-    private final CacheRegion marketOrders = new CacheRegion(256, Duration.ofSeconds(60));
-    private final CacheRegion marketAuctions = new CacheRegion(128, Duration.ofSeconds(60));
     private final CacheRegion marketStatistics = new CacheRegion(64, Duration.ofHours(1));
     private final CacheRegion datasetSnapshots = new CacheRegion(4, Duration.ofHours(8));
     private final CacheRegion datasetRecords = new CacheRegion(128, Duration.ofHours(1));
@@ -29,12 +27,6 @@ public class WarframeCacheProperties {
 
     /** 保留最近成功的周成交快照，按上游刷新间隔判断陈旧。 */
     private final CacheRegion rivenWeekly = new CacheRegion(4, null);
-    private final CacheRegion rivenDps = new CacheRegion(64, Duration.ofMinutes(15));
-
-    /** @return WFSim 武器身份和精简榜单缓存的容量、有效期。 */
-    public CacheRegion getRivenDps() {
-        return rivenDps;
-    }
 
     /** @return 大关系表分别使用较小热点容量，不把整棵资料树套用统一大容量。 */
     private static Map<String, CacheRegion> defaultDatasets() {
@@ -86,24 +78,6 @@ public class WarframeCacheProperties {
     }
 
     /**
-     * 读取市场订单。
-     *
-     * @return 缓存星区对象。
-     */
-    public CacheRegion getMarketOrders() {
-        return marketOrders;
-    }
-
-    /**
-     * 读取市场拍卖。
-     *
-     * @return 缓存星区对象。
-     */
-    public CacheRegion getMarketAuctions() {
-        return marketAuctions;
-    }
-
-    /**
      * 读取市场统计。
      *
      * @return 缓存星区对象。
@@ -137,8 +111,6 @@ public class WarframeCacheProperties {
     public void validate() {
         validate(metadata, "warframe.cache.metadata", true);
         validate(worldStateImages, "warframe.cache.world-state-images", true);
-        validate(marketOrders, "warframe.cache.market-orders", true);
-        validate(marketAuctions, "warframe.cache.market-auctions", true);
         validate(marketStatistics, "warframe.cache.market-statistics", true);
         validate(datasetSnapshots, "warframe.cache.dataset-snapshots", true);
         validate(datasetRecords, "warframe.cache.dataset-records", true);

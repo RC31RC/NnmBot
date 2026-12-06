@@ -14,6 +14,11 @@ public final class QqOfficialEndpointClient {
     private static final Pattern PATH_PARAMETER = Pattern.compile("\\{([^{}]+)}");
     private final QqOfficialHttpClient http;
 
+    /**
+     * 初始化QQ 官方端点客户端持有的状态与依赖。
+     *
+     * @param http HTTP
+     */
     public QqOfficialEndpointClient(QqOfficialHttpClient http) {
         this.http = Objects.requireNonNull(http);
     }
@@ -58,6 +63,12 @@ public final class QqOfficialEndpointClient {
         return http.prepare(endpoint.method(), path, body, responseType);
     }
 
+    /**
+     * 返回编码。
+     *
+     * @param value 本次操作接收的值
+     * @return 编码文本
+     */
     private static String encode(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
     }

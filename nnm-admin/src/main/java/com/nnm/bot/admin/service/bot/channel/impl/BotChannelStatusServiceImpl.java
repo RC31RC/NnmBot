@@ -25,21 +25,31 @@ import org.springframework.stereotype.Service;
 @Service
 public class BotChannelStatusServiceImpl implements BotChannelStatusService {
     @Resource
-    private BotChannelRegistry registry;
+    private BotChannelRegistry botChannelRegistry;
     @Resource
     private ObjectProvider<ClusterBotRuntime> clusterProvider;
     @Resource
-    private BotTopologyStore topology;
+    private BotTopologyStore botTopologyStore;
     private final Map<String, FallbackStatus> fallbackStatuses = new ConcurrentHashMap<>();
 
+    /**
+     * 判断{@code Distributed}是否成立。
+     *
+     * @return {@code Distributed}是否成立
+     */
     @Override
     public boolean isDistributed() {
         return clusterProvider.getIfAvailable() != null;
     }
 
+    /**
+     * 返回符合当前条件的快照集合。
+     *
+     * @return 匹配到的机器人渠道快照列表
+     */
     @Override
     public List<BotChannelSnapshot> snapshots() {
-        List<BotChannelInstanceMetadata> instances = topology.snapshot().metadata().values().stream()
+        List<BotChannelInstanceMetadata> instances = botTopologyStore.snapshot().metadata().values().stream()
             .sorted(Comparator.comparing(BotChannelInstanceMetadata::instanceId)).toList();
         Set<String> instanceIds =
             instances.stream().map(BotChannelInstanceMetadata::instanceId).collect(Collectors.toSet());
@@ -54,15 +64,16 @@ public class BotChannelStatusServiceImpl implements BotChannelStatusService {
             BotChannelKey key = new BotChannelKey(instance.platform(), instance.botAccountId());
             if (!instance.enabled())
                 return fallback(instance, key, BotChannelStatus.DISABLED, null);
-            BotChannelSnapshot snapshot = cluster == null ? registry.find(key).orElse(null) : shared.get(key);
+            BotChannelSnapshot botChannelSnapshot =
+                cluster == null ? botChannelRegistry.find(key).orElse(null) : shared.get(key);
             // 停止意图高于残留失败；健康状态仍以有效租约对应的运行快照为准。
             if ("false".equals(desiredStates.get(instance.instanceId()))) {
-                return fallback(instance, key, snapshot != null && isActive(snapshot.status())
+                return fallback(instance, key, botChannelSnapshot != null && isActive(botChannelSnapshot.status())
                     ? BotChannelStatus.STOPPING : BotChannelStatus.STOPPED, null);
             }
-            if (snapshot != null) {
+            if (botChannelSnapshot != null) {
                 fallbackStatuses.remove(instance.instanceId());
-                return snapshot;
+                return botChannelSnapshot;
             }
             BotChannelSnapshot failureSnapshot = failures.get(instance.instanceId());
             if (failureSnapshot != null && "true".equals(desiredStates.get(instance.instanceId())))
@@ -77,6 +88,15 @@ public class BotChannelStatusServiceImpl implements BotChannelStatusService {
         }).toList();
     }
 
+    /**
+     * 返回降级结果。
+     *
+     * @param instance 实例
+     * @param key 目标机器人渠道状态的键
+     * @param status 状态
+     * @param lastError 末尾错误
+     * @return 机器人渠道快照
+     */
     private BotChannelSnapshot fallback(BotChannelInstanceMetadata instance, BotChannelKey key, BotChannelStatus status,
         String lastError) {
         FallbackStatus fallback = fallbackStatuses.compute(instance.instanceId(),
@@ -88,6 +108,12 @@ public class BotChannelStatusServiceImpl implements BotChannelStatusService {
             fallback.statusChangedAt(), fallback.lastError());
     }
 
+    /**
+     * 判断有效是否成立。
+     *
+     * @param status 状态
+     * @return 有效是否成立
+     */
     private boolean isActive(BotChannelStatus status) {
         return status != BotChannelStatus.DISABLED && status != BotChannelStatus.STOPPED
             && status != BotChannelStatus.START_FAILED && status != BotChannelStatus.STOPPING;

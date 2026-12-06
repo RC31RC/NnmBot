@@ -23,7 +23,7 @@ public class WarframeSubscriptionEventMemory {
 
     /** 每条规则的容量与事件退场后的记忆期限。 */
     @Resource
-    private WarframeSubscriptionProperties properties;
+    private WarframeSubscriptionProperties warframeSubscriptionProperties;
 
     /** 与订阅快照使用同一时间基准。 */
     @Resource
@@ -51,14 +51,14 @@ public class WarframeSubscriptionEventMemory {
                 if (events.containsKey(match.key())) {
                     // 入侵等无截止时间的事件持续出现时，延长已有认领。
                     if (expires == null) {
-                        events.put(match.key(), now.plus(properties.getMatchRetention()));
+                        events.put(match.key(), now.plus(warframeSubscriptionProperties.getMatchRetention()));
                     }
                     continue;
                 }
                 // 容量满时保留仍有效的身份，下一轮仍可识别已经提醒过的事件。
-                if (events.size() < properties.getMaxRememberedMatches()) {
+                if (events.size() < warframeSubscriptionProperties.getMaxRememberedMatches()) {
                     Instant retainFrom = expires != null && expires.isAfter(now) ? expires : now;
-                    events.put(match.key(), retainFrom.plus(properties.getMatchRetention()));
+                    events.put(match.key(), retainFrom.plus(warframeSubscriptionProperties.getMatchRetention()));
                     claimed.add(match.key());
                 }
             }
@@ -82,6 +82,12 @@ public class WarframeSubscriptionEventMemory {
         }
     }
 
+    /**
+     * 移除已过期。
+     *
+     * @param events {@code events}
+     * @param now 执行本操作使用的当前时刻
+     */
     private void removeExpired(Map<String, Instant> events, Instant now) {
         events.values().removeIf(expiry -> !expiry.isAfter(now));
     }

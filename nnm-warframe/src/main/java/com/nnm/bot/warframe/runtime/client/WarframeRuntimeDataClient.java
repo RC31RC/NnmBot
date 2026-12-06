@@ -37,10 +37,10 @@ public class WarframeRuntimeDataClient {
     public TextResult getText(URI url, Map<String, String> headers) {
         WarframeRuntimeDataHttpExchange exchange =
             restClientFactory.createClient(url, WarframeRuntimeDataHttpExchange.class);
-        HttpResult result = httpClient.executeGetOrThrow(url.toString(), () -> exchange.fetch(headers));
-        String body = result.body() == null ? null : decodeUtf8(result.body());
+        HttpResult httpResult = httpClient.executeGetOrThrow(url.toString(), () -> exchange.fetch(headers));
+        String body = httpResult.body() == null ? null : decodeUtf8(httpResult.body());
         long bytes = body == null ? 0 : body.getBytes(StandardCharsets.UTF_8).length;
-        return new TextResult(result.statusCode(), body, result.headers(), bytes, result.error());
+        return new TextResult(httpResult.statusCode(), body, httpResult.headers(), bytes, httpResult.error());
     }
 
     /**
@@ -55,18 +55,18 @@ public class WarframeRuntimeDataClient {
             URI url = candidates.get(index);
             long startedAt = System.nanoTime();
             try {
-                TextResult result =
+                TextResult textResult =
                     getText(url, Map.of("Accept", "application/json, text/plain, application/javascript, */*"));
-                String contentType = result.headers().getFirst("Content-Type");
+                String contentType = textResult.headers().getFirst("Content-Type");
                 log.info(
                     "Runtime source request completed, source={}, endpoint={}, attempt={}/{}, status={}, "
                         + "contentType={}, bytes={}, chars={}, elapsedMs={}, error={}",
-                    sourceCode, safeEndpoint(url), index + 1, candidates.size(), result.statusCode(), contentType,
-                    result.bytes(), result.body() == null ? 0 : result.body().length(),
-                    Duration.ofNanos(System.nanoTime() - startedAt).toMillis(), failureMessage(result.error()));
-                if (result.isSuccess() && CharSequenceUtil.isNotBlank(result.body())
+                    sourceCode, safeEndpoint(url), index + 1, candidates.size(), textResult.statusCode(), contentType,
+                    textResult.bytes(), textResult.body() == null ? 0 : textResult.body().length(),
+                    Duration.ofNanos(System.nanoTime() - startedAt).toMillis(), failureMessage(textResult.error()));
+                if (textResult.isSuccess() && CharSequenceUtil.isNotBlank(textResult.body())
                     && (contentType == null || !contentType.toLowerCase(Locale.ROOT).contains("html"))) {
-                    return new FetchedText(url, result.body());
+                    return new FetchedText(url, textResult.body());
                 }
 
             } catch (RuntimeException exception) {

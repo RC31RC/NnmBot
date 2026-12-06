@@ -11,6 +11,7 @@ import java.util.regex.Pattern;
 public final class WarframeWorldStateMarkupCleaner {
     private static final Pattern DISPLAY_MARKERS = Pattern.compile("<DT_[A-Z0-9_]+>|\\|[A-Z][A-Z0-9_]*\\|");
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeWorldStateMarkupCleaner() {}
 
     /** @param text 可能包含游戏颜色或阵营标记的描述；@return 可直接展示的文本。 */

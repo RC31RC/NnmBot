@@ -24,24 +24,25 @@ public class ReplyDeliveryExecutor {
     /**
      * 准备选路后的命令回复及渠道素材。
      *
-     * @param context 已选定的出站上下文
+     * @param botMessageContext 已选定的出站上下文
      * @param plan 已编排的平台消息
      * @param permit 对应消息的发送许可
      * @return 由调用方管理资源生命周期的待发送对象
      */
-    public PreparedBotMessage prepare(BotMessageContext context, ResponsePlan plan, BotMessageSendPermit permit) {
-        return senders.prepare(context, plan.parts(), plan.mentionUserId(), permit);
+    public PreparedBotMessage prepare(BotMessageContext botMessageContext, ResponsePlan plan,
+        BotMessageSendPermit permit) {
+        return senders.prepare(botMessageContext, plan.parts(), plan.mentionUserId(), permit);
     }
 
     /**
      * 准备选定目标的主动通知。
      *
-     * @param target 主动通知的实际目标
+     * @param botProactiveTarget 主动通知的实际目标
      * @param plan 已编排的平台消息
      * @return 由调用方管理资源生命周期的待发送对象
      */
-    public PreparedBotMessage prepare(BotProactiveTarget target, ResponsePlan plan) {
-        return proactiveSenders.prepare(target, plan.parts());
+    public PreparedBotMessage prepare(BotProactiveTarget botProactiveTarget, ResponsePlan plan) {
+        return proactiveSenders.prepare(botProactiveTarget, plan.parts());
     }
 
     /**

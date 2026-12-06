@@ -27,6 +27,11 @@ public class RbacDataInitializer implements ApplicationRunner {
     @Resource
     private AdminBootstrapProperties bootstrapProperties;
 
+    /**
+     * 处理{@code run}相关状态。
+     *
+     * @param args 参数
+     */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void run(ApplicationArguments args) {

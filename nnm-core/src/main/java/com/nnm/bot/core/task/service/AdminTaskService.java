@@ -40,11 +40,19 @@ public interface AdminTaskService {
 
     @FunctionalInterface
     interface AdminTaskWork {
+        /**
+         * 执行后台任务工作项。
+         *
+         * @param reporter 上报器
+         * @return 对象
+         * @throws Exception 底层操作失败且无法在本层恢复
+         */
         Object execute(TaskProgressReporter reporter) throws Exception;
     }
 
     /** SSE 连接关闭时用于解除监听器，防止任务状态长期持有 Web 连接对象。 */
     interface TaskSubscription extends AutoCloseable {
+        /** 释放任务订阅持有的资源。 */
         @Override
         void close();
     }

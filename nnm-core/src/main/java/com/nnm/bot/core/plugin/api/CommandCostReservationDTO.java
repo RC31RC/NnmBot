@@ -1,5 +1,7 @@
 package com.nnm.bot.core.plugin.api;
 
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandErrorCode;
+import com.nnm.bot.common.error.SystemException;
 import cn.hutool.core.text.CharSequenceUtil;
 
 /**
@@ -12,24 +14,56 @@ import cn.hutool.core.text.CharSequenceUtil;
  */
 public record CommandCostReservationDTO(boolean allowed, long rewardPoints, String rewardReference, String message) {
 
+    /**
+     * 构造命令消耗积分预留DTO，校验其输入约束。
+     *
+     * @param allowed 是否允许
+     * @param rewardPoints 奖励积分
+     * @param rewardReference 奖励引用
+     * @param message 消息
+     */
     public CommandCostReservationDTO {
         if (rewardPoints < 0) {
-            throw new IllegalArgumentException("Command reward points must not be negative");
+            throw new SystemException(CommandErrorCode.SETTLEMENT_INCONSISTENT,
+                "Command reward points must not be negative");
         }
     }
 
+    /**
+     * 返回{@code none}。
+     *
+     * @return 命令消耗积分预留
+     */
     public static CommandCostReservationDTO none() {
         return new CommandCostReservationDTO(true, 0, null, null);
     }
 
+    /**
+     * 返回已拒绝。
+     *
+     * @param message 消息
+     * @return 命令消耗积分预留
+     */
     public static CommandCostReservationDTO denied(String message) {
         return new CommandCostReservationDTO(false, 0, null, message);
     }
 
+    /**
+     * 返回已审核。
+     *
+     * @param rewardPoints 奖励积分
+     * @param rewardReference 奖励引用
+     * @return 命令消耗积分预留
+     */
     public static CommandCostReservationDTO approved(long rewardPoints, String rewardReference) {
         return new CommandCostReservationDTO(true, rewardPoints, rewardReference, null);
     }
 
+    /**
+     * 检查{@code rewarding}是否满足条件。
+     *
+     * @return 检查通过时返回 true
+     */
     public boolean rewarding() {
         return rewardPoints > 0 && rewardReference != null && !CharSequenceUtil.isBlank(rewardReference);
     }

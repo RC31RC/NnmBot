@@ -15,7 +15,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class BotTopologyInvalidator {
     /** 提供本节点可原子替换的拓扑快照。 */
     @Resource
-    private BotTopologyStore topology;
+    private BotTopologyStore botTopologyStore;
     /** 通过可靠消息队列广播拓扑版本。 */
     @Resource
     private RdtMessageSendManager messages;
@@ -25,8 +25,8 @@ public class BotTopologyInvalidator {
         Runnable refresh = () -> {
             String version = "invalidate:" + UUID.randomUUID();
             try {
-                topology.refresh();
-                version = topology.snapshot().version();
+                botTopologyStore.refresh();
+                version = botTopologyStore.snapshot().version();
             } catch (RuntimeException failure) {
                 // 数据已提交，刷新故障不能把成功写入伪装成失败；仍通知其他节点并由周期校验补偿。
                 log.error("配置已提交，本节点拓扑刷新失败，等待周期校验", failure);
@@ -39,6 +39,7 @@ public class BotTopologyInvalidator {
         };
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                /** 在当前数据库事务提交成功后执行已登记的操作。 */
                 @Override
                 public void afterCommit() {
                     refresh.run();

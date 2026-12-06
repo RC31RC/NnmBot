@@ -16,6 +16,11 @@ public class WarframeVendorObservationMessageConsumer implements RdtMessageConsu
     @Resource
     private WarframeVendorRotationService rotations;
 
+    /**
+     * 接收Warframe商人观察记录事件并交给对应的业务处理。
+     *
+     * @param message 消息
+     */
     @Override
     public void consume(WarframeVendorObservationMessage message) {
         rotations.applyRemoteObservation(message.payload());

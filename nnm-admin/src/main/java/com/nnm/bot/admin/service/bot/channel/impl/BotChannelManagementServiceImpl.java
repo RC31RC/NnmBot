@@ -42,7 +42,7 @@ import java.util.stream.Collectors;
 public class BotChannelManagementServiceImpl implements BotChannelManagementService {
 
     @Resource
-    private BotChannelInstanceRepository repository;
+    private BotChannelInstanceRepository botChannelInstanceRepository;
     /** 检查待删除实例是否仍提供群服务。 */
     @Resource
     private BotGroupBotRepository groupBindings;
@@ -65,29 +65,47 @@ public class BotChannelManagementServiceImpl implements BotChannelManagementServ
     @Resource
     private OperationAuditService auditService;
 
+    /**
+     * 返回符合当前条件的实例集合。
+     *
+     * @return 匹配到的机器人渠道实例DTO列表
+     */
     @Override
     public List<BotChannelInstanceDTO> instances() {
         Map<String, BotChannelSnapshot> snapshots = statusService.snapshots().stream()
             .collect(Collectors.toMap(BotChannelSnapshot::instanceId, snapshot -> snapshot));
-        return repository.findAllByOrderByPlatformAscInstanceIdAsc().stream()
+        return botChannelInstanceRepository.findAllByOrderByPlatformAscInstanceIdAsc().stream()
             .map(instance -> toItem(instance, snapshots.get(instance.getInstanceId()))).toList();
     }
 
+    /**
+     * 创建OneBot。
+     *
+     * @param oneBotInstanceSave OneBot实例保存
+     * @return 创建OneBot
+     */
     @Override
     @Transactional
-    public long createOneBot(OneBotInstanceSaveDTO request) {
+    public long createOneBot(OneBotInstanceSaveDTO oneBotInstanceSave) {
         topologyInvalidator.invalidateAfterCommit();
-        requireUnique(null, request.instanceId(), BotPlatform.ONEBOT, request.botAccountId());
+        requireUnique(null, oneBotInstanceSave.instanceId(), BotPlatform.ONEBOT, oneBotInstanceSave.botAccountId());
         BotChannelInstance instance = new BotChannelInstance();
         instance.setPlatform(BotPlatform.ONEBOT);
-        applyCommon(instance, request.instanceId(), request.displayName(), request.botAccountId(), request.enabled());
-        applyOneBot(instance, request, true);
-        repository.save(instance);
+        applyCommon(instance, oneBotInstanceSave.instanceId(), oneBotInstanceSave.displayName(),
+            oneBotInstanceSave.botAccountId(), oneBotInstanceSave.enabled());
+        applyOneBot(instance, oneBotInstanceSave, true);
+        botChannelInstanceRepository.save(instance);
         auditService.record("BOT_INSTANCE_CREATE", "BOT_INSTANCE", instance.getId(),
             "创建 OneBot 实例 " + instance.getInstanceId());
         return instance.getId();
     }
 
+    /**
+     * 更新OneBot。
+     *
+     * @param id 目标机器人渠道管理的标识
+     * @param request 业务输入中的OneBot实例保存
+     */
     @Override
     @Transactional
     public void updateOneBot(long id, OneBotInstanceSaveDTO request) {
@@ -97,27 +115,41 @@ public class BotChannelManagementServiceImpl implements BotChannelManagementServ
         requireUnique(id, request.instanceId(), BotPlatform.ONEBOT, request.botAccountId());
         applyCommon(instance, request.instanceId(), request.displayName(), request.botAccountId(), request.enabled());
         applyOneBot(instance, request, false);
-        repository.save(instance);
+        botChannelInstanceRepository.save(instance);
         runtimeManager.remove(previousInstanceId);
         auditService.record("BOT_INSTANCE_UPDATE", "BOT_INSTANCE", id, "修改 OneBot 实例 " + instance.getInstanceId());
     }
 
+    /**
+     * 创建QQ 官方。
+     *
+     * @param qqOfficialInstanceSave QQ 官方实例保存
+     * @return 创建QQ 官方
+     */
     @Override
     @Transactional
-    public long createQqOfficial(QqOfficialInstanceSaveDTO request) {
+    public long createQqOfficial(QqOfficialInstanceSaveDTO qqOfficialInstanceSave) {
         topologyInvalidator.invalidateAfterCommit();
-        BusinessAssert.notBlank(request.clientSecret(), BotManagementErrorCode.QQ_SECRET_REQUIRED);
-        requireUnique(null, request.instanceId(), BotPlatform.QQ_OFFICIAL, request.appId());
+        BusinessAssert.notBlank(qqOfficialInstanceSave.clientSecret(), BotManagementErrorCode.QQ_SECRET_REQUIRED);
+        requireUnique(null, qqOfficialInstanceSave.instanceId(), BotPlatform.QQ_OFFICIAL,
+            qqOfficialInstanceSave.appId());
         BotChannelInstance instance = new BotChannelInstance();
         instance.setPlatform(BotPlatform.QQ_OFFICIAL);
-        applyCommon(instance, request.instanceId(), request.displayName(), request.appId(), request.enabled());
-        applyQqOfficial(instance, request, true);
-        repository.save(instance);
+        applyCommon(instance, qqOfficialInstanceSave.instanceId(), qqOfficialInstanceSave.displayName(),
+            qqOfficialInstanceSave.appId(), qqOfficialInstanceSave.enabled());
+        applyQqOfficial(instance, qqOfficialInstanceSave, true);
+        botChannelInstanceRepository.save(instance);
         auditService.record("BOT_INSTANCE_CREATE", "BOT_INSTANCE", instance.getId(),
             "创建 QQ 官方机器人实例 " + instance.getInstanceId());
         return instance.getId();
     }
 
+    /**
+     * 修改指定 QQ 官方机器人实例的接入配置。
+     *
+     * @param id 目标机器人渠道管理的标识
+     * @param request 业务输入中的QQ 官方实例保存
+     */
     @Override
     @Transactional
     public void updateQqOfficial(long id, QqOfficialInstanceSaveDTO request) {
@@ -132,11 +164,16 @@ public class BotChannelManagementServiceImpl implements BotChannelManagementServ
         requireUnique(id, request.instanceId(), BotPlatform.QQ_OFFICIAL, request.appId());
         applyCommon(instance, request.instanceId(), request.displayName(), request.appId(), request.enabled());
         applyQqOfficial(instance, request, false);
-        repository.save(instance);
+        botChannelInstanceRepository.save(instance);
         runtimeManager.remove(previousInstanceId);
         auditService.record("BOT_INSTANCE_UPDATE", "BOT_INSTANCE", id, "修改 QQ 官方机器人实例 " + instance.getInstanceId());
     }
 
+    /**
+     * 删除机器人渠道管理。
+     *
+     * @param id 目标机器人渠道管理的标识
+     */
     @Override
     @Transactional
     public void delete(long id) {
@@ -150,24 +187,40 @@ public class BotChannelManagementServiceImpl implements BotChannelManagementServ
             requireNoGroupOpenid(id);
         }
         runtimeManager.remove(instance.getInstanceId());
-        repository.delete(instance);
+        botChannelInstanceRepository.delete(instance);
         auditService.record("BOT_INSTANCE_DELETE", "BOT_INSTANCE", id, "删除机器人实例 " + instance.getInstanceId());
     }
 
+    /**
+     * 返回{@code locked}实例。
+     *
+     * @param id 目标机器人渠道管理的标识
+     * @return 机器人渠道实例
+     */
     private BotChannelInstance lockedInstance(long id) {
-        return repository.findLockedById(id)
+        return botChannelInstanceRepository.findLockedById(id)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.INSTANCE_NOT_FOUND));
     }
 
+    /**
+     * 校验必需的{@code No}组OpenID。
+     *
+     * @param instanceId 实例标识
+     */
     private void requireNoGroupOpenid(long instanceId) {
         BusinessAssert.isFalse(groups.existsByQqOfficialBotInstanceId(instanceId),
             BotManagementErrorCode.INSTANCE_GROUP_OPENID_IN_USE);
     }
 
+    /**
+     * 启动机器人渠道管理。
+     *
+     * @param id 目标机器人渠道管理的标识
+     */
     @Override
     public void start(long id) {
-        BotChannelInstance instance =
-            repository.findById(id).orElseThrow(() -> new BusinessException(BotManagementErrorCode.INSTANCE_NOT_FOUND));
+        BotChannelInstance instance = botChannelInstanceRepository.findById(id)
+            .orElseThrow(() -> new BusinessException(BotManagementErrorCode.INSTANCE_NOT_FOUND));
         BusinessAssert.isTrue(instance.isEnabled(), BotManagementErrorCode.INSTANCE_DISABLED);
         try {
             runtimeManager.start(instance.getInstanceId());
@@ -179,26 +232,37 @@ public class BotChannelManagementServiceImpl implements BotChannelManagementServ
         auditService.record("BOT_INSTANCE_START", "BOT_INSTANCE", id, "启动机器人实例 " + instance.getInstanceId());
     }
 
+    /**
+     * 停止机器人渠道管理。
+     *
+     * @param id 目标机器人渠道管理的标识
+     */
     @Override
     public void stop(long id) {
-        BotChannelInstance instance =
-            repository.findById(id).orElseThrow(() -> new BusinessException(BotManagementErrorCode.INSTANCE_NOT_FOUND));
+        BotChannelInstance instance = botChannelInstanceRepository.findById(id)
+            .orElseThrow(() -> new BusinessException(BotManagementErrorCode.INSTANCE_NOT_FOUND));
         runtimeManager.stop(instance.getInstanceId());
         auditService.record("BOT_INSTANCE_STOP", "BOT_INSTANCE", id, "停止机器人实例 " + instance.getInstanceId());
     }
 
+    /**
+     * 探测OneBot。
+     *
+     * @param oneBotAccountProbeQuery OneBot账号探测查询
+     * @return OneBot账号探测
+     */
     @Override
-    public OneBotAccountProbeDTO probeOneBot(OneBotAccountProbeQuery request) {
-        String url = trimToNull(request.connectionUrl());
-        String token = trimToNull(request.accessToken());
-        if (ObjUtil.isNotNull(request.instanceId())) {
-            BotChannelInstance instance = instance(request.instanceId(), BotPlatform.ONEBOT);
-            OneBotChannelConfig config = instance.getOneBotConfig();
+    public OneBotAccountProbeDTO probeOneBot(OneBotAccountProbeQuery oneBotAccountProbeQuery) {
+        String url = trimToNull(oneBotAccountProbeQuery.connectionUrl());
+        String token = trimToNull(oneBotAccountProbeQuery.accessToken());
+        if (ObjUtil.isNotNull(oneBotAccountProbeQuery.instanceId())) {
+            BotChannelInstance instance = instance(oneBotAccountProbeQuery.instanceId(), BotPlatform.ONEBOT);
+            OneBotChannelConfig oneBotChannelConfig = instance.getOneBotConfig();
             if (ObjUtil.isNull(url)) {
-                url = config.getConnectionUrl();
+                url = oneBotChannelConfig.getConnectionUrl();
             }
             if (ObjUtil.isNull(token)) {
-                token = credentialCipher.decrypt(config.getAccessToken());
+                token = credentialCipher.decrypt(oneBotChannelConfig.getAccessToken());
             }
         }
         BusinessAssert.notBlank(url, BotManagementErrorCode.ONEBOT_URL_REQUIRED);
@@ -209,7 +273,14 @@ public class BotChannelManagementServiceImpl implements BotChannelManagementServ
         }
     }
 
-    private BotChannelInstanceDTO toItem(BotChannelInstance instance, BotChannelSnapshot snapshot) {
+    /**
+     * 将当前数据转换为条目。
+     *
+     * @param instance 实例
+     * @param botChannelSnapshot 机器人渠道快照
+     * @return 机器人渠道实例
+     */
+    private BotChannelInstanceDTO toItem(BotChannelInstance instance, BotChannelSnapshot botChannelSnapshot) {
         OneBotChannelConfig oneBot = instance.getOneBotConfig();
         QqOfficialChannelConfig official = instance.getQqOfficialConfig();
         return new BotChannelInstanceDTO(instance.getId(), instance.getPlatform(), instance.getInstanceId(),
@@ -225,11 +296,20 @@ public class BotChannelManagementServiceImpl implements BotChannelManagementServ
             ObjUtil.isNull(official) ? null : official.getIntents(),
             ObjUtil.isNull(official) ? null : official.getGatewayConnectTimeoutSeconds(),
             ObjUtil.isNull(official) ? null : official.getReconnectDelaySeconds(),
-            ObjUtil.isNull(snapshot) ? (instance.isEnabled() ? "STOPPED" : "DISABLED") : snapshot.status().name(),
-            ObjUtil.isNull(snapshot) ? null : snapshot.statusChangedAt(),
-            ObjUtil.isNull(snapshot) ? null : snapshot.lastError(), instance.getCreatedAt(), instance.getUpdatedAt());
+            ObjUtil.isNull(botChannelSnapshot) ? (instance.isEnabled() ? "STOPPED" : "DISABLED")
+                : botChannelSnapshot.status().name(),
+            ObjUtil.isNull(botChannelSnapshot) ? null : botChannelSnapshot.statusChangedAt(),
+            ObjUtil.isNull(botChannelSnapshot) ? null : botChannelSnapshot.lastError(), instance.getCreatedAt(),
+            instance.getUpdatedAt());
     }
 
+    /**
+     * 应用OneBot。
+     *
+     * @param instance 实例
+     * @param request 业务输入中的OneBot实例保存
+     * @param create 创建
+     */
     private void applyOneBot(BotChannelInstance instance, OneBotInstanceSaveDTO request, boolean create) {
         OneBotChannelConfig config = instance.getOneBotConfig();
         if (ObjUtil.isNull(config)) {
@@ -243,24 +323,40 @@ public class BotChannelManagementServiceImpl implements BotChannelManagementServ
         config.setReconnectIntervalSeconds(request.reconnectIntervalSeconds());
     }
 
+    /**
+     * 应用QQ 官方。
+     *
+     * @param instance 实例
+     * @param request 业务输入中的QQ 官方实例保存
+     * @param create 创建
+     */
     private void applyQqOfficial(BotChannelInstance instance, QqOfficialInstanceSaveDTO request, boolean create) {
-        QqOfficialChannelConfig config = instance.getQqOfficialConfig();
-        if (ObjUtil.isNull(config)) {
-            config = new QqOfficialChannelConfig();
-            instance.setQqOfficialConfig(config);
+        QqOfficialChannelConfig qqOfficialChannelConfig = instance.getQqOfficialConfig();
+        if (ObjUtil.isNull(qqOfficialChannelConfig)) {
+            qqOfficialChannelConfig = new QqOfficialChannelConfig();
+            instance.setQqOfficialConfig(qqOfficialChannelConfig);
         }
-        config.setAppId(CharSequenceUtil.trim(request.appId()));
+        qqOfficialChannelConfig.setAppId(CharSequenceUtil.trim(request.appId()));
         if (create || hasText(request.clientSecret())) {
-            config.setClientSecret(credentialCipher.encrypt(trimToNull(request.clientSecret())));
+            qqOfficialChannelConfig.setClientSecret(credentialCipher.encrypt(trimToNull(request.clientSecret())));
         }
-        config.setTokenUrl(CharSequenceUtil.trim(request.tokenUrl()));
-        config.setApiBaseUrl(CharSequenceUtil.trim(request.apiBaseUrl()));
-        config.setGatewayUrl(trimToNull(request.gatewayUrl()));
-        config.setIntents(request.intents());
-        config.setGatewayConnectTimeoutSeconds(request.gatewayConnectTimeoutSeconds());
-        config.setReconnectDelaySeconds(request.reconnectDelaySeconds());
+        qqOfficialChannelConfig.setTokenUrl(CharSequenceUtil.trim(request.tokenUrl()));
+        qqOfficialChannelConfig.setApiBaseUrl(CharSequenceUtil.trim(request.apiBaseUrl()));
+        qqOfficialChannelConfig.setGatewayUrl(trimToNull(request.gatewayUrl()));
+        qqOfficialChannelConfig.setIntents(request.intents());
+        qqOfficialChannelConfig.setGatewayConnectTimeoutSeconds(request.gatewayConnectTimeoutSeconds());
+        qqOfficialChannelConfig.setReconnectDelaySeconds(request.reconnectDelaySeconds());
     }
 
+    /**
+     * 应用公共。
+     *
+     * @param instance 实例
+     * @param instanceId 实例标识
+     * @param displayName 展示名
+     * @param botAccountId 机器人账号标识
+     * @param enabled 启用
+     */
     private void applyCommon(BotChannelInstance instance, String instanceId, String displayName, String botAccountId,
         boolean enabled) {
         instance.setInstanceId(CharSequenceUtil.trim(instanceId));
@@ -269,29 +365,56 @@ public class BotChannelManagementServiceImpl implements BotChannelManagementServ
         instance.setEnabled(enabled);
     }
 
+    /**
+     * 校验必需的{@code Unique}。
+     *
+     * @param currentId 当前标识
+     * @param instanceId 实例标识
+     * @param platform 平台
+     * @param botAccountId 机器人账号标识
+     */
     private void requireUnique(Long currentId, String instanceId, BotPlatform platform, String botAccountId) {
-        repository.findByInstanceIdIgnoreCase(CharSequenceUtil.trim(instanceId))
+        botChannelInstanceRepository.findByInstanceIdIgnoreCase(CharSequenceUtil.trim(instanceId))
             .filter(existing -> !existing.getId().equals(currentId)).ifPresent(existing -> {
                 throw new BusinessException(BotManagementErrorCode.INSTANCE_ID_CONFLICT);
             });
-        repository.findByPlatformAndBotAccountId(platform, CharSequenceUtil.trim(botAccountId))
+        botChannelInstanceRepository.findByPlatformAndBotAccountId(platform, CharSequenceUtil.trim(botAccountId))
             .filter(existing -> !existing.getId().equals(currentId)).ifPresent(existing -> {
                 throw new BusinessException(BotManagementErrorCode.ACCOUNT_CONFLICT);
             });
     }
 
+    /**
+     * 返回实例。
+     *
+     * @param id 目标机器人渠道管理的标识
+     * @param expectedPlatform 预期平台
+     * @return 机器人渠道实例
+     */
     private BotChannelInstance instance(long id, BotPlatform expectedPlatform) {
-        BotChannelInstance instance =
-            repository.findById(id).orElseThrow(() -> new BusinessException(BotManagementErrorCode.INSTANCE_NOT_FOUND));
+        BotChannelInstance instance = botChannelInstanceRepository.findById(id)
+            .orElseThrow(() -> new BusinessException(BotManagementErrorCode.INSTANCE_NOT_FOUND));
         BusinessAssert.isTrue(instance.getPlatform() == expectedPlatform,
             BotManagementErrorCode.INSTANCE_PLATFORM_MISMATCH);
         return instance;
     }
 
+    /**
+     * 去除边界空白到空值。
+     *
+     * @param value 本次操作接收的值
+     * @return 将空白值修剪并归一为空值文本
+     */
     private static String trimToNull(String value) {
         return CharSequenceUtil.isBlank(value) ? null : CharSequenceUtil.trim(value);
     }
 
+    /**
+     * 判断是否存在文本。
+     *
+     * @param value 本次操作接收的值
+     * @return 是否存在文本
+     */
     private static boolean hasText(String value) {
         return CharSequenceUtil.isNotBlank(value);
     }

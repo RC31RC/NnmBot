@@ -29,7 +29,7 @@ import java.util.Map;
 public class CommandDataTextFormatter {
 
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
 
     /**
      * 将数据按稳定的缩进结构转换成可直接发送的文字。
@@ -42,16 +42,16 @@ public class CommandDataTextFormatter {
         if (data == null) {
             return "";
         }
-        Object serialized = objectMapper.convertValue(data, Object.class);
+        Object serialized = jsonObjectMapper.convertValue(data, Object.class);
         if (serialized == null) {
             return "";
         }
         Map<?, ?> fields = serialized instanceof Map<?, ?> map ? map : Map.of("items", serialized);
         Map<String, BeanPropertyDefinition> properties = properties(data);
-        StringBuilder result = new StringBuilder();
+        StringBuilder textBuilder = new StringBuilder();
         if (serialized instanceof Map<?, ?> map && inline(data)) {
-            appendInline(result, map, data, 0);
-            return CharSequenceUtil.trim(result.toString());
+            appendInline(textBuilder, map, data, 0);
+            return CharSequenceUtil.trim(textBuilder.toString());
         }
         for (Entry<?, ?> entry : fields.entrySet()) {
             String key = String.valueOf(entry.getKey());
@@ -59,11 +59,20 @@ public class CommandDataTextFormatter {
             if (hidden(property))
                 continue;
             Object original = serialized instanceof Map<?, ?> ? propertyValue(data, key, property) : data;
-            appendField(result, displayLabel(key, property), entry.getValue(), original, 0);
+            appendField(textBuilder, displayLabel(key, property), entry.getValue(), original, 0);
         }
-        return CharSequenceUtil.trim(result.toString());
+        return CharSequenceUtil.trim(textBuilder.toString());
     }
 
+    /**
+     * 追加字段。
+     *
+     * @param output 输出
+     * @param label 标签
+     * @param value 本次操作接收的值
+     * @param original 原始
+     * @param depth 深度
+     */
     private void appendField(StringBuilder output, String label, Object value, Object original, int depth) {
         indent(output, depth);
         output.append(label).append(": ");
@@ -87,6 +96,14 @@ public class CommandDataTextFormatter {
         }
     }
 
+    /**
+     * 追加映射表。
+     *
+     * @param output 输出
+     * @param map 映射表
+     * @param original 原始
+     * @param depth 深度
+     */
     private void appendMap(StringBuilder output, Map<?, ?> map, Object original, int depth) {
         Map<String, BeanPropertyDefinition> properties = properties(original);
         for (Entry<?, ?> entry : map.entrySet()) {
@@ -99,10 +116,24 @@ public class CommandDataTextFormatter {
         }
     }
 
+    /**
+     * 检查{@code inline}是否满足条件。
+     *
+     * @param original 原始
+     * @return 检查通过时返回 true
+     */
     private static boolean inline(Object original) {
         return original != null && original.getClass().isAnnotationPresent(CommandTextInline.class);
     }
 
+    /**
+     * 追加{@code Inline}。
+     *
+     * @param output 输出
+     * @param map 映射表
+     * @param original 原始
+     * @param depth 深度
+     */
     private void appendInline(StringBuilder output, Map<?, ?> map, Object original, int depth) {
         Map<String, BeanPropertyDefinition> properties = properties(original);
         List<String> columns = new ArrayList<>();
@@ -125,10 +156,24 @@ public class CommandDataTextFormatter {
         });
     }
 
+    /**
+     * 返回{@code scalar}。
+     *
+     * @param value 本次操作接收的值
+     * @return {@code scalar}文本
+     */
     private static String scalar(Object value) {
         return value == null ? "未提供" : value instanceof Boolean flag ? (flag ? "是" : "否") : String.valueOf(value);
     }
 
+    /**
+     * 追加{@code Collection}。
+     *
+     * @param output 输出
+     * @param collection {@code collection}
+     * @param original 原始
+     * @param depth 深度
+     */
     private void appendCollection(StringBuilder output, Collection<?> collection, Object original, int depth) {
         List<?> originals = original instanceof Collection<?> values ? new ArrayList<>(values) : List.of();
         int index = 0;
@@ -163,11 +208,19 @@ public class CommandDataTextFormatter {
             return Map.of();
         }
         Map<String, BeanPropertyDefinition> result = new LinkedHashMap<>();
-        objectMapper.getSerializationConfig().introspect(objectMapper.constructType(value.getClass())).findProperties()
-            .forEach(property -> result.put(property.getName(), property));
+        jsonObjectMapper.getSerializationConfig().introspect(jsonObjectMapper.constructType(value.getClass()))
+            .findProperties().forEach(property -> result.put(property.getName(), property));
         return result;
     }
 
+    /**
+     * 返回属性值。
+     *
+     * @param owner 持有者
+     * @param key 用于检索或存储的键
+     * @param property 属性
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     private static Object propertyValue(Object owner, String key, BeanPropertyDefinition property) {
         if (owner instanceof Map<?, ?> map) {
             return map.entrySet().stream().filter(entry -> String.valueOf(entry.getKey()).equals(key))
@@ -180,16 +233,35 @@ public class CommandDataTextFormatter {
         return property.getAccessor().getValue(owner);
     }
 
+    /**
+     * 整理展示用的标签。
+     *
+     * @param key 用于检索或存储的键
+     * @param property 属性
+     * @return 展示标签文本
+     */
     private static String displayLabel(String key, BeanPropertyDefinition property) {
         String description = property == null ? null : property.getMetadata().getDescription();
         return CharSequenceUtil.isBlank(description) ? ("items".equals(key) ? "项目" : key) : description;
     }
 
+    /**
+     * 检查{@code hidden}是否满足条件。
+     *
+     * @param property 属性
+     * @return 检查通过时返回 true
+     */
     private static boolean hidden(BeanPropertyDefinition property) {
         return property != null && property.getPrimaryMember() != null
             && property.getPrimaryMember().hasAnnotation(CommandTextHidden.class);
     }
 
+    /**
+     * 处理{@code indent}相关状态。
+     *
+     * @param output 输出
+     * @param depth 深度
+     */
     private static void indent(StringBuilder output, int depth) {
         output.append("  ".repeat(Math.max(0, depth)));
     }

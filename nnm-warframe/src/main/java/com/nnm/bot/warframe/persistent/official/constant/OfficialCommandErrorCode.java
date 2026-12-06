@@ -18,7 +18,7 @@ public enum OfficialCommandErrorCode implements ErrorCode {
     RELATION_OPTION_INVALID(400107, "仅支持末尾 --type 和 --page 参数，不能重复", HttpStatus.BAD_REQUEST),
     RELATION_TYPE_INVALID(400108, "物品类型不支持组件或掉落查询", HttpStatus.BAD_REQUEST),
     RELATION_PAGE_INVALID(400109, "页码必须为有效的正整数", HttpStatus.BAD_REQUEST),
-    WIKI_PAGE_NOT_FOUND(400110, "没有找到相关 Wiki 页面，请尝试更换关键词", HttpStatus.NOT_FOUND),
+    WIKI_PAGE_NOT_FOUND(400110, "没有找到已收录的 Wiki 页面，请尝试更换关键词", HttpStatus.NOT_FOUND),
     WIKI_CHOICE_INVALID(400111, "候选序号无效，请选择回复中列出的序号", HttpStatus.BAD_REQUEST);
 
     private final int code;

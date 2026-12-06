@@ -56,6 +56,7 @@ public class SysPermission {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
+    /** 在新记录首次持久化前初始化创建与修改时间。 */
     @PrePersist
     void onCreate() {
         LocalDateTime now = LocalDateTime.now();
@@ -63,6 +64,7 @@ public class SysPermission {
         updatedAt = now;
     }
 
+    /** 在记录更新前写入最近修改时间。 */
     @PreUpdate
     void onUpdate() {
         updatedAt = LocalDateTime.now();

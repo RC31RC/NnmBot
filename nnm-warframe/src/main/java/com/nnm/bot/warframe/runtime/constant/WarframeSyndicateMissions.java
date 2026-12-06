@@ -7,6 +7,7 @@ public final class WarframeSyndicateMissions {
     private static final Set<String> GROUPS = Set.of("SteelMeridianSyndicate", "RedVeilSyndicate", "PerrinSyndicate",
         "ArbitersSyndicate", "NewLokaSyndicate", "CephalonSudaSyndicate");
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeSyndicateMissions() {}
 
     /** @param code 官方集团代码；@return 是否属于六个常规集团。 */

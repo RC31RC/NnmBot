@@ -16,12 +16,24 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class SaTokenExceptionHandler {
 
+    /**
+     * 处理不登录。
+     *
+     * @param ignored 触发本次处理的异常或失败原因
+     * @return 本次操作的响应状态
+     */
     @ExceptionHandler(NotLoginException.class)
     public ResponseEntity<ApiResponse<Void>> handleNotLogin(NotLoginException ignored) {
         return ResponseEntity.status(CommonErrorCode.AUTHENTICATION_REQUIRED.getStatus())
             .body(ApiResponse.error(CommonErrorCode.AUTHENTICATION_REQUIRED));
     }
 
+    /**
+     * 处理{@code Forbidden}。
+     *
+     * @param ignored 触发本次处理的异常或失败原因
+     * @return 本次操作的响应状态
+     */
     @ExceptionHandler({NotPermissionException.class, NotRoleException.class})
     public ResponseEntity<ApiResponse<Void>> handleForbidden(RuntimeException ignored) {
         return ResponseEntity.status(CommonErrorCode.PERMISSION_DENIED.getStatus())

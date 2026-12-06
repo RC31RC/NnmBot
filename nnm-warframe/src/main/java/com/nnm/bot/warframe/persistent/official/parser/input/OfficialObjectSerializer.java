@@ -13,22 +13,22 @@ public class OfficialObjectSerializer extends JsonSerializer<OfficialObjectDTO> 
     /**
      * 按 @JsonProperty 的真实协议键输出固定字段。
      *
-     * @param value 待处理的字段值。
+     * @param officialObject 待处理的字段值。
      * @param generator 生成器。
-     * @param provider 上游提供方。
+     * @param serializerProvider 上游提供方。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
     @Override
-    public void serialize(OfficialObjectDTO value, JsonGenerator generator, SerializerProvider provider)
-        throws IOException {
+    public void serialize(OfficialObjectDTO officialObject, JsonGenerator generator,
+        SerializerProvider serializerProvider) throws IOException {
         generator.writeStartObject();
-        for (Field field : OfficialObjectFields.fields(value.getClass())) {
+        for (Field field : OfficialObjectFields.fields(officialObject.getClass())) {
             String key = field.getAnnotation(JsonProperty.class).value();
-            if (!value.isPresent(key))
+            if (!officialObject.isPresent(key))
                 continue;
             generator.writeFieldName(key);
             try {
-                provider.defaultSerializeValue(field.get(value), generator);
+                serializerProvider.defaultSerializeValue(field.get(officialObject), generator);
             } catch (IllegalAccessException exception) {
                 throw new IOException("无法序列化官方字段：" + key, exception);
             }

@@ -35,13 +35,13 @@ public class JmComicCatalogClient {
 
     /** 复用移动端客户端的会话、代理及镜像选择。 */
     @Resource
-    private JmComicClient client;
+    private JmComicClient jmComicClient;
     /** 移动端暂时不可访问时提供经过身份校验的网页查询。 */
     @Resource
-    private JmComicWebClient web;
+    private JmComicWebClient jmComicWebClient;
     /** 控制 JM 查询的启用状态。 */
     @Resource
-    private JmComicProperties properties;
+    private JmComicProperties jmComicProperties;
 
     /**
      * 查询作品目录。移动端网络故障时可使用网页目录。
@@ -51,7 +51,7 @@ public class JmComicCatalogClient {
      */
     public JmComicAlbumDTO album(String id) {
         checkEnabled();
-        return preferMobile(() -> client.album(id), () -> web.album(id));
+        return preferMobile(() -> jmComicClient.album(id), () -> jmComicWebClient.album(id));
     }
 
     /**
@@ -62,7 +62,7 @@ public class JmComicCatalogClient {
      */
     public JmComicChapterDTO chapter(String id) {
         checkEnabled();
-        return client.chapter(id);
+        return jmComicClient.chapter(id);
     }
 
     /**
@@ -73,18 +73,26 @@ public class JmComicCatalogClient {
      * @return 摘要列表及上游总数
      */
     public PageResult<ComicDTO> searchComics(String keyword, int page) {
-        return preferMobile(() -> searchComicsFromMobile(keyword, page), () -> web.searchComics(keyword, page));
+        return preferMobile(() -> searchComicsFromMobile(keyword, page),
+            () -> jmComicWebClient.searchComics(keyword, page));
     }
 
+    /**
+     * 搜索{@code Comics}来源移动端。
+     *
+     * @param keyword 关键词
+     * @param page 页面
+     * @return 带总条目数的当前页结果
+     */
     private PageResult<ComicDTO> searchComicsFromMobile(String keyword, int page) {
-        JsonNode result = query(url -> url.addPathSegment("search").addQueryParameter("main_tag", "0")
+        JsonNode jsonNode = query(url -> url.addPathSegment("search").addQueryParameter("main_tag", "0")
             .addQueryParameter("search_query", keyword).addQueryParameter("page", pageNumber(page))
             .addQueryParameter("o", LATEST_ORDER).addQueryParameter("t", "a"));
-        String redirect = result.path("redirect_aid").asText();
+        String redirect = jsonNode.path("redirect_aid").asText();
         if (StrUtil.isNotBlank(redirect)) {
             return PageResult.of(List.of(new ComicDTO(redirect, "")), 1, 1, 1);
         }
-        return page(result, "content", page, JmComicCatalogClient::comic);
+        return page(jsonNode, "content", page, JmComicCatalogClient::comic);
     }
 
     /**
@@ -108,9 +116,17 @@ public class JmComicCatalogClient {
      * @return 按上架时间排序的摘要页
      */
     public PageResult<ComicDTO> comicsByCategory(String slug, int page) {
-        return preferMobile(() -> comicsByCategoryFromMobile(slug, page), () -> web.comicsByCategory(slug, page));
+        return preferMobile(() -> comicsByCategoryFromMobile(slug, page),
+            () -> jmComicWebClient.comicsByCategory(slug, page));
     }
 
+    /**
+     * 返回{@code comics}按分类来源移动端。
+     *
+     * @param slug 路由短名
+     * @param page 页面
+     * @return 带总条目数的当前页结果
+     */
     private PageResult<ComicDTO> comicsByCategoryFromMobile(String slug, int page) {
         JsonNode result = query(
             url -> url.addPathSegment("categories").addPathSegment("filter").addQueryParameter("page", pageNumber(page))
@@ -236,15 +252,29 @@ public class JmComicCatalogClient {
             optionalItems(result.path("related_works"), JmComicCatalogClient::creatorWork));
     }
 
+    /**
+     * queryJSON节点。
+     *
+     * @param endpoint 端点
+     * @return JSON节点
+     */
     private JsonNode query(UnaryOperator<HttpUrl.Builder> endpoint) {
         checkEnabled();
-        return client.query(endpoint);
+        return jmComicClient.query(endpoint);
     }
 
+    /** 校验启用。 */
     private void checkEnabled() {
-        BusinessAssert.isTrue(properties.isEnabled(), JmComicErrorCode.DISABLED);
+        BusinessAssert.isTrue(jmComicProperties.isEnabled(), JmComicErrorCode.DISABLED);
     }
 
+    /**
+     * 返回{@code prefer}移动端。
+     *
+     * @param mobile 移动端
+     * @param fallback 降级结果
+     * @return T
+     */
     private <T> T preferMobile(Supplier<T> mobile, Supplier<T> fallback) {
         try {
             return mobile.get();
@@ -261,29 +291,70 @@ public class JmComicCatalogClient {
         }
     }
 
+    /**
+     * 返回漫画。
+     *
+     * @param row 当前操作使用的JSON节点
+     * @return 漫画
+     */
     private static ComicDTO comic(JsonNode row) {
         return new ComicDTO(required(row, "id"), required(row, "name"));
     }
 
+    /**
+     * 返回{@code novel}。
+     *
+     * @param row 当前操作使用的JSON节点
+     * @return {@code Novel}
+     */
     private static NovelDTO novel(JsonNode row) {
         return new NovelDTO(required(row, "id"), required(row, "name"), row.path("author").asText());
     }
 
+    /**
+     * 返回{@code creator}工作项。
+     *
+     * @param row 当前操作使用的JSON节点
+     * @return {@code Creator}工作项
+     */
     private static CreatorWorkDTO creatorWork(JsonNode row) {
         return new CreatorWorkDTO(required(row, "id"),
             requireText(StrUtil.blankToDefault(row.path("name").asText(), row.path("work_title").asText())),
             row.path("author_name").asText());
     }
 
+    /**
+     * 返回页面。
+     *
+     * @param payload 载荷
+     * @param field 字段
+     * @param page 页面
+     * @param map 映射表
+     * @return 带总条目数的当前页结果
+     */
     private static <T> PageResult<T> page(JsonNode payload, String field, int page, Function<JsonNode, T> map) {
         List<T> rows = items(payload.path(field), map);
         return PageResult.of(rows, page, rows.size(), Math.max(rows.size(), payload.path("total").asLong()));
     }
 
+    /**
+     * 返回符合当前条件的{@code optional}条目集合。
+     *
+     * @param array {@code array}
+     * @param map 映射表
+     * @return 匹配到的T列表
+     */
     private static <T> List<T> optionalItems(JsonNode array, Function<JsonNode, T> map) {
         return array.isMissingNode() || array.isNull() ? List.of() : items(array, map);
     }
 
+    /**
+     * 返回符合当前条件的条目集合。
+     *
+     * @param array {@code array}
+     * @param map 映射表
+     * @return 匹配到的T列表
+     */
     private static <T> List<T> items(JsonNode array, Function<JsonNode, T> map) {
         if (!array.isArray()) {
             throw new BusinessException(JmComicErrorCode.CATALOG_RESPONSE_INVALID);
@@ -291,15 +362,34 @@ public class JmComicCatalogClient {
         return StreamSupport.stream(array.spliterator(), false).map(map).toList();
     }
 
+    /**
+     * 返回必需的。
+     *
+     * @param row 当前操作使用的JSON节点
+     * @param field 字段
+     * @return 必需的文本
+     */
     private static String required(JsonNode row, String field) {
         return requireText(row.path(field).asText());
     }
 
+    /**
+     * 校验必需的文本。
+     *
+     * @param value 接受本次校验或规范化的值
+     * @return 必需文本文本
+     */
     private static String requireText(String value) {
         BusinessAssert.isTrue(StrUtil.isNotBlank(value), JmComicErrorCode.CATALOG_RESPONSE_INVALID);
         return value;
     }
 
+    /**
+     * 返回页面数值。
+     *
+     * @param page 页面
+     * @return 页面数值文本
+     */
     private static String pageNumber(int page) {
         if (page < 1) {
             throw new IllegalArgumentException("JM 查询页码必须从 1 开始");

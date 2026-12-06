@@ -28,6 +28,9 @@
     </appender>
 
     <!-- PDFBox 扫描到 Windows 自带的损坏字体时只会跳过；避免输出无意义的 EOF 警告堆栈。 -->
+    <!-- RapidOCR 的 INFO 日志会逐遍输出群聊图片路径和识别原文。应用日志记录阶段耗时。 -->
+    <logger name="io.github.mymonstercat.ocr.InferenceEngine" level="WARN"/>
+    <logger name="com.benjaminwan.ocrlibrary.OcrEngine" level="WARN"/>
     <logger name="org.apache.pdfbox.pdmodel.font.FileSystemFontProvider" level="ERROR"/>
 
     <root level="INFO">

@@ -29,15 +29,22 @@ public class BotCredentialCipher {
     private static final int TAG_LENGTH_BITS = 128;
 
     @Resource
-    private BotCredentialProperties properties;
+    private BotCredentialProperties botCredentialProperties;
     private SecretKeySpec key;
     private final SecureRandom secureRandom = new SecureRandom();
 
+    /** 初始化机器人凭据加密器的运行状态与依赖资源。 */
     @PostConstruct
     void initialize() {
-        this.key = new SecretKeySpec(sha256(this.properties.getEncryptionKey()), "AES");
+        this.key = new SecretKeySpec(sha256(this.botCredentialProperties.getEncryptionKey()), "AES");
     }
 
+    /**
+     * 加密要持久化的机器人连接凭据。
+     *
+     * @param plaintext {@code plaintext}
+     * @return {@code encrypt}文本
+     */
     public String encrypt(String plaintext) {
         if (CharSequenceUtil.isBlank(plaintext)) {
             return null;
@@ -55,6 +62,12 @@ public class BotCredentialCipher {
         }
     }
 
+    /**
+     * 将持久化密文解密为建立连接所需的凭据。
+     *
+     * @param ciphertext {@code ciphertext}
+     * @return {@code decrypt}文本
+     */
     public String decrypt(String ciphertext) {
         if (CharSequenceUtil.isBlank(ciphertext)) {
             return null;
@@ -80,6 +93,12 @@ public class BotCredentialCipher {
         }
     }
 
+    /**
+     * 返回SHA-256。
+     *
+     * @param value 本次操作接收的值
+     * @return SHA-256
+     */
     private static byte[] sha256(String value) {
         try {
             return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));

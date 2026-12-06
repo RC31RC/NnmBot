@@ -55,11 +55,11 @@ public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyServic
     private final ReentrantLock snapshotLock = new ReentrantLock();
 
     @Resource
-    private WarframeRivenWeeklyProperties properties;
+    private WarframeRivenWeeklyProperties warframeRivenWeeklyProperties;
     @Resource
-    private WarframeRuntimeDataClient client;
+    private WarframeRuntimeDataClient warframeRuntimeDataClient;
     @Resource
-    private WarframeRivenWeeklyParser parser;
+    private WarframeRivenWeeklyParser warframeRivenWeeklyParser;
     @Resource
     private CacheManager cacheManager;
     @Resource
@@ -88,19 +88,19 @@ public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyServic
         int page = conditions.current() == null ? 1 : conditions.current();
         int pageSize = conditions.size() == null ? DEFAULT_PAGE_SIZE : conditions.size();
         BusinessAssert.isTrue(pageSize > 0 && pageSize <= MAX_PAGE_SIZE, WarframeRivenErrorCode.WEEKLY_QUERY_INVALID);
-        if (!properties.getSources().containsKey(platform) || page < 1) {
+        if (!warframeRivenWeeklyProperties.getSources().containsKey(platform) || page < 1) {
             throw new BusinessException(WarframeRivenErrorCode.WEEKLY_QUERY_INVALID);
         }
         Snapshot snapshot = snapshot(platform);
         List<EntryVO> entries = entries(snapshot, query, rerolled);
         int pages = Math.max(1, (int)((entries.size() + pageSize - 1L) / pageSize));
         int from = (int)Math.min((page - 1L) * pageSize, entries.size());
-        boolean stale = snapshot.fetchedAt() != null
-            && !warframeClock.instant().isBefore(snapshot.fetchedAt().plus(properties.getRefreshInterval()));
+        boolean stale = snapshot.fetchedAt() != null && !warframeClock.instant()
+            .isBefore(snapshot.fetchedAt().plus(warframeRivenWeeklyProperties.getRefreshInterval()));
         String notice = snapshot.fetchedAt() == null ? "官方周成交统计暂不可用" : stale ? "来源刷新失败，当前为上一份成功快照"
             : CollUtil.isEmpty(entries) ? "没有匹配的周成交统计" : from == entries.size() ? "该页没有统计记录" : null;
         return new WarframeRivenWeeklyVO(query, platform, page + "/" + pages + " 页，共 " + entries.size() + " 条",
-            properties.getSources().get(platform).getSourceCode(), snapshot.fetchedAt(), stale,
+            warframeRivenWeeklyProperties.getSources().get(platform).getSourceCode(), snapshot.fetchedAt(), stale,
             entries.subList(from, Math.min(from + pageSize, entries.size())), notice);
     }
 
@@ -115,9 +115,8 @@ public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyServic
         String platform = query.platform() == null ? "pc" : query.platform();
         int current = query.current() == null ? 1 : query.current();
         int size = query.size() == null ? DEFAULT_PAGE_SIZE : query.size();
-        BusinessAssert.isTrue(
-            properties.getSources().containsKey(platform) && current > 0 && size > 0 && size <= MAX_PAGE_SIZE,
-            WarframeRivenErrorCode.WEEKLY_QUERY_INVALID);
+        BusinessAssert.isTrue(warframeRivenWeeklyProperties.getSources().containsKey(platform) && current > 0
+            && size > 0 && size <= MAX_PAGE_SIZE, WarframeRivenErrorCode.WEEKLY_QUERY_INVALID);
         Cache cache = Objects.requireNonNull(cacheManager.getCache(WarframeCacheNames.RIVEN_WEEKLY));
         Snapshot snapshot = cache.get(platform, Snapshot.class);
         if (snapshot == null) {
@@ -125,10 +124,10 @@ public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyServic
         }
         List<EntryVO> entries = entries(snapshot, query.keyword(), query.rerolled());
         int start = (int)Math.min((current - 1L) * size, entries.size());
-        boolean stale = snapshot.fetchedAt() != null
-            && !warframeClock.instant().isBefore(snapshot.fetchedAt().plus(properties.getRefreshInterval()));
+        boolean stale = snapshot.fetchedAt() != null && !warframeClock.instant()
+            .isBefore(snapshot.fetchedAt().plus(warframeRivenWeeklyProperties.getRefreshInterval()));
         return new WarframeRivenWeeklyManagementVO(snapshot.fetchedAt() != null, stale,
-            properties.getSources().get(platform).getSourceCode(), platform, snapshot.fetchedAt(),
+            warframeRivenWeeklyProperties.getSources().get(platform).getSourceCode(), platform, snapshot.fetchedAt(),
             PageResult.of(entries.subList(start, Math.min(start + size, entries.size())), current, size,
                 entries.size()),
             snapshot.fetchedAt() == null ? "尚未完成采集，请等待后台任务拉取" : stale ? "当前为最近一次成功快照，后台正在按周期重试" : "官方周成交统计，价格单位为白金");
@@ -176,9 +175,18 @@ public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyServic
             .sorted(Comparator.comparing(EntryVO::weaponName).thenComparing(EntryVO::itemType)).toList();
     }
 
-    private static StatisticsVO statistics(RivenWeeklyStatisticsDTO value, String platinumIcon) {
-        return value == null ? null : new StatisticsVO(value.avg(), value.median(), value.min(), value.max(),
-            value.stddev(), value.pop(), PLATINUM_CURRENCY_KEY, platinumIcon);
+    /**
+     * 返回统计。
+     *
+     * @param rivenWeeklyStatistics 紫卡周统计统计
+     * @param platinumIcon {@code platinum}图标
+     * @return 统计
+     */
+    private static StatisticsVO statistics(RivenWeeklyStatisticsDTO rivenWeeklyStatistics, String platinumIcon) {
+        return rivenWeeklyStatistics == null ? null
+            : new StatisticsVO(rivenWeeklyStatistics.avg(), rivenWeeklyStatistics.median(), rivenWeeklyStatistics.min(),
+                rivenWeeklyStatistics.max(), rivenWeeklyStatistics.stddev(), rivenWeeklyStatistics.pop(),
+                PLATINUM_CURRENCY_KEY, platinumIcon);
     }
 
     /**
@@ -186,7 +194,7 @@ public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyServic
      */
     @Override
     public void refresh() {
-        for (String platform : properties.getSources().keySet()) {
+        for (String platform : warframeRivenWeeklyProperties.getSources().keySet()) {
             snapshot(platform);
         }
     }
@@ -208,13 +216,15 @@ public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyServic
             }
             Snapshot next;
             try {
-                Source source = properties.getSources().get(platform);
-                FetchedText fetched = client.fetch(source.getSourceCode(), source.getUrls());
-                next = new Snapshot(parser.parse(fetched.body(), properties.getMaxRecords()), now,
-                    now.plus(properties.getRefreshInterval()));
+                Source source = warframeRivenWeeklyProperties.getSources().get(platform);
+                FetchedText fetched = warframeRuntimeDataClient.fetch(source.getSourceCode(), source.getUrls());
+                next = new Snapshot(
+                    warframeRivenWeeklyParser.parse(fetched.body(), warframeRivenWeeklyProperties.getMaxRecords()), now,
+                    now.plus(warframeRivenWeeklyProperties.getRefreshInterval()));
             } catch (IOException | RuntimeException exception) {
                 next = new Snapshot(previous == null ? List.of() : previous.entries(),
-                    previous == null ? null : previous.fetchedAt(), now.plus(properties.getRetryInterval()));
+                    previous == null ? null : previous.fetchedAt(),
+                    now.plus(warframeRivenWeeklyProperties.getRetryInterval()));
                 log.warn("官方紫卡周统计刷新失败，保留上一份快照, platform={}, message={}", platform,
                     WarframeRuntimeDataClient.failureMessage(exception));
             }

@@ -19,21 +19,28 @@ import java.util.List;
 
 /** 以结构化卡片展示机器人进程和命令注册状态。 */
 @BotPluginCommand(code = SystemCommandCodes.STATUS, matchType = MatchType.EXACT)
-public class StatusPlugin extends BotPlugin<Void, Void> {
+public class StatusPlugin extends BotPlugin<Void> {
 
     private static final long MEBIBYTE = 1024L * 1024L;
     @Resource
     private ObjectProvider<CommandRegistry> commandRegistryProvider;
 
+    /**
+     * 执行状态插件命令，并组装可供回复层投递的数据。
+     *
+     * @param invocation 已经匹配的命令及其触发消息上下文
+     * @param parsed 解析完成的
+     * @return 包含业务状态和待回复内容的命令结果
+     */
     @Override
-    public CommandResult handle(CommandInvocation invocation, Void prepared, Void parsed) {
-        BotMessageContext context = invocation.context();
+    public CommandResult handle(CommandInvocation invocation, Void parsed) {
+        BotMessageContext botMessageContext = invocation.context();
         Runtime runtime = Runtime.getRuntime();
         long usedMemory = runtime.totalMemory() - runtime.freeMemory();
         Duration uptime = Duration.ofMillis(ManagementFactory.getRuntimeMXBean().getUptime());
 
-        String accountId = context.botAccountId();
-        String scope = context.isGroupMessage() ? "群聊" : context.isChannelMessage() ? "频道" : "私聊";
+        String accountId = botMessageContext.botAccountId();
+        String scope = botMessageContext.isGroupMessage() ? "群聊" : botMessageContext.isChannelMessage() ? "频道" : "私聊";
         String uptimeText = formatDuration(uptime);
         String javaVersion = System.getProperty("java.version");
         long usedMemoryMiB = usedMemory / MEBIBYTE;
@@ -50,6 +57,12 @@ public class StatusPlugin extends BotPlugin<Void, Void> {
         @JsonPropertyDescription("插件数量") int pluginCount) {
     }
 
+    /**
+     * 格式化时长。
+     *
+     * @param duration 本次操作的持续时间
+     * @return 时长文本
+     */
     private static String formatDuration(Duration duration) {
         long days = duration.toDays();
         long hours = duration.toHoursPart();

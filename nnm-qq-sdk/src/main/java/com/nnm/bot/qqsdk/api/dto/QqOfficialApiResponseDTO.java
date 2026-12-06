@@ -7,6 +7,7 @@ import java.util.List;
 
 /** QQ 官方 HTTP 端点中已知的响应合同；未知的上游新增字段不影响现有协议。 */
 public final class QqOfficialApiResponseDTO {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private QqOfficialApiResponseDTO() {}
 
     /** Gateway 握手使用的 WebSocket 地址。 */

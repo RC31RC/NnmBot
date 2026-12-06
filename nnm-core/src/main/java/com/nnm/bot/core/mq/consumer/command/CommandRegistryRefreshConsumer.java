@@ -13,10 +13,15 @@ import jakarta.annotation.Resource;
     group = CommandRegistryRefreshConsumerDescriptor.GROUP)
 public class CommandRegistryRefreshConsumer implements RdtMessageConsumer<CommandRegistryRefreshMessage> {
     @Resource
-    private CommandRegistry registry;
+    private CommandRegistry commandRegistry;
 
+    /**
+     * 接收命令注册表刷新事件并交给对应的业务处理。
+     *
+     * @param message 消息
+     */
     @Override
     public void consume(CommandRegistryRefreshMessage message) {
-        registry.refresh();
+        commandRegistry.refresh();
     }
 }

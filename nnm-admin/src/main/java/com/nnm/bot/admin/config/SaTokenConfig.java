@@ -30,6 +30,11 @@ public class SaTokenConfig implements WebMvcConfigurer {
     @Resource
     private WebCorsProperties corsProperties;
 
+    /**
+     * 添加{@code Interceptors}。
+     *
+     * @param registry 注册表
+     */
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new AdminSaInterceptor(handler -> {
@@ -38,6 +43,11 @@ public class SaTokenConfig implements WebMvcConfigurer {
         })).addPathPatterns("/api/admin/**").excludePathPatterns("/api/admin/auth/login", "/api/admin/auth/refresh");
     }
 
+    /**
+     * 添加CORS映射集合。
+     *
+     * @param registry 注册表
+     */
     @Override
     public void addCorsMappings(CorsRegistry registry) {
         registry.addMapping("/**").allowedOrigins(corsProperties.getAllowedOrigins().toArray(String[]::new))
@@ -47,6 +57,11 @@ public class SaTokenConfig implements WebMvcConfigurer {
             .allowCredentials(corsProperties.isAllowCredentials()).maxAge(corsProperties.getMaxAge());
     }
 
+    /**
+     * 返回密码编码器。
+     *
+     * @return 密码编码器
+     */
     @Bean
     PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
@@ -57,18 +72,32 @@ public class SaTokenConfig implements WebMvcConfigurer {
      */
     static final class AdminSaInterceptor extends SaInterceptor {
 
+        /**
+         * 初始化后台{@code Sa}拦截器持有的状态与依赖。
+         *
+         * @param auth 认证
+         */
         AdminSaInterceptor(SaParamFunction<Object> auth) {
             super(auth);
         }
 
+        /**
+         * 检查{@code preHandle}是否满足条件。
+         *
+         * @param servletRequest 当前请求的 HTTP 上下文
+         * @param servletResponse 供写入状态、标头或响应体的 HTTP 响应
+         * @param handler 由当前流程调用的业务回调
+         * @return 检查通过时返回 true
+         * @throws Exception 底层操作失败且无法在本层恢复
+         */
         @Override
-        public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
+        public boolean preHandle(HttpServletRequest servletRequest, HttpServletResponse servletResponse, Object handler)
             throws Exception {
-            if (request.getDispatcherType() == DispatcherType.ASYNC
-                || "OPTIONS".equalsIgnoreCase(request.getMethod())) {
+            if (servletRequest.getDispatcherType() == DispatcherType.ASYNC
+                || "OPTIONS".equalsIgnoreCase(servletRequest.getMethod())) {
                 return true;
             }
-            return super.preHandle(request, response, handler);
+            return super.preHandle(servletRequest, servletResponse, handler);
         }
     }
 }

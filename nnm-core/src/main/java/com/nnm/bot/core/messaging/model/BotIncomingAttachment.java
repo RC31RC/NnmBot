@@ -26,6 +26,19 @@ import java.util.Map;
 public record BotIncomingAttachment(BotIncomingAttachmentType type, String fileName, String contentType, String url,
     String fileId, Long size, Integer width, Integer height, Map<String, String> metadata) {
 
+    /**
+     * 初始化机器人入站附件持有的状态与依赖。
+     *
+     * @param type 类型
+     * @param fileName 文件名
+     * @param contentType 内容类型
+     * @param url URL
+     * @param fileId 文件标识
+     * @param size 本次处理的数据规模
+     * @param width 宽度
+     * @param height 高度
+     * @param metadata 元数据
+     */
     public BotIncomingAttachment {
         if (type == null) {
             throw new IllegalArgumentException("type must not be null");
@@ -40,10 +53,20 @@ public record BotIncomingAttachment(BotIncomingAttachmentType type, String fileN
         metadata = metadata == null ? Map.of() : Map.copyOf(metadata);
     }
 
+    /**
+     * 判断是否存在远端引用。
+     *
+     * @return 是否存在远端引用
+     */
     public boolean hasRemoteReference() {
         return CharSequenceUtil.isNotBlank(url) || CharSequenceUtil.isNotBlank(fileId);
     }
 
+    /**
+     * 判断图像是否成立。
+     *
+     * @return 图像是否成立
+     */
     public boolean isImage() {
         return type == BotIncomingAttachmentType.IMAGE;
     }

@@ -10,6 +10,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/health")
 public class HealthController {
 
+    /**
+     * 返回{@code health}。
+     *
+     * @return 包含字符串的响应
+     */
     @PostMapping
     public ApiResponse<String> health() {
         return ApiResponse.ok("NnmBot is running");

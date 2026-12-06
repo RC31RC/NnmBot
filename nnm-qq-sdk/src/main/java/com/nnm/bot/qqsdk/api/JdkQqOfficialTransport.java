@@ -54,12 +54,22 @@ public final class JdkQqOfficialTransport implements QqOfficialTransport {
         }
     }
 
+    /**
+     * requestT。
+     *
+     * @param method 方法
+     * @param uri URI
+     * @param headers 标头
+     * @param body 正文
+     * @param responseType 响应类型
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     @Override
     public <T> T request(QqOfficialHttpMethod method, URI uri, Map<String, String> headers, Object body,
         Class<T> responseType) {
-        HttpRequest.Builder request =
+        HttpRequest.Builder builder =
             HttpRequest.newBuilder(uri).timeout(policy.timeout()).header("Accept", "application/json");
-        headers.forEach(request::header);
+        headers.forEach(builder::header);
         HttpRequest.BodyPublisher publisher = BodyPublishers.noBody();
         if (body != null) {
             try {
@@ -67,25 +77,34 @@ public final class JdkQqOfficialTransport implements QqOfficialTransport {
             } catch (IOException failure) {
                 throw new QqOfficialException(QqOfficialErrorCode.RESPONSE_INVALID, failure);
             }
-            request.header("Content-Type", "application/json");
+            builder.header("Content-Type", "application/json");
         }
-        HttpResponse<byte[]> response = send(request.method(method.name(), publisher).build(),
+        HttpResponse<byte[]> response = send(builder.method(method.name(), publisher).build(),
             method == QqOfficialHttpMethod.GET ? policy.getAttempts() : 1);
         if (response.body().length == 0)
             return null;
         try {
-            JsonNode payload = mapper.readTree(response.body());
-            JsonNode errCode = payload.path("err_code");
+            JsonNode jsonNode = mapper.readTree(response.body());
+            JsonNode errCode = jsonNode.path("err_code");
             if (!errCode.isMissingNode() && errCode.asInt() != 0) {
                 throw apiError(response);
             }
             return responseType == Void.class ? null : mapper.readerFor(responseType)
-                .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).readValue(payload);
+                .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).readValue(jsonNode);
         } catch (IOException failure) {
             throw new QqOfficialException(QqOfficialErrorCode.RESPONSE_INVALID, failure);
         }
     }
 
+    /**
+     * 返回上传。
+     *
+     * @param uri URI
+     * @param contentType 内容类型
+     * @param length 待处理数据的长度
+     * @param body 正文
+     * @return 上传文本
+     */
     @Override
     public String upload(URI uri, String contentType, long length, Body body) {
         if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null) {
@@ -98,11 +117,18 @@ public final class JdkQqOfficialTransport implements QqOfficialTransport {
                 throw new UncheckedIOException(failure);
             }
         });
-        HttpRequest request = HttpRequest.newBuilder(uri).timeout(policy.timeout()).header("Content-Type", contentType)
-            .PUT(BodyPublishers.fromPublisher(stream, length)).build();
-        return send(request, 1).headers().firstValue("ETag").orElse(null);
+        HttpRequest httpRequest = HttpRequest.newBuilder(uri).timeout(policy.timeout())
+            .header("Content-Type", contentType).PUT(BodyPublishers.fromPublisher(stream, length)).build();
+        return send(httpRequest, 1).headers().firstValue("ETag").orElse(null);
     }
 
+    /**
+     * 在 QQ 接口的重试及速率策略下发送 HTTP 请求。
+     *
+     * @param request 业务输入中的HTTP请求
+     * @param attempts 尝试次数
+     * @return HTTP响应
+     */
     private HttpResponse<byte[]> send(HttpRequest request, int attempts) {
         for (int attempt = 1;; attempt++) {
             HttpResponse<byte[]> response;
@@ -133,11 +159,23 @@ public final class JdkQqOfficialTransport implements QqOfficialTransport {
         }
     }
 
+    /**
+     * 返回API错误。
+     *
+     * @param response 当前操作使用的HTTP响应
+     * @return QQ 官方HTTP异常
+     */
     private QqOfficialHttpException apiError(HttpResponse<byte[]> response) {
         return new QqOfficialHttpException(response.statusCode(), new String(response.body(), StandardCharsets.UTF_8),
             response.headers().firstValue("X-Tps-trace-ID").orElse(null), null);
     }
 
+    /**
+     * 执行单次 HTTP 请求，并限制允许收集的响应体长度。
+     *
+     * @param request 业务输入中的HTTP请求
+     * @return HTTP响应
+     */
     private HttpResponse<byte[]> sendOnce(HttpRequest request) {
         CompletableFuture<HttpResponse<byte[]>> pending =
             client.sendAsync(request, ignored -> new LimitedBody(policy.maxResponseBytes()));
@@ -160,6 +198,12 @@ public final class JdkQqOfficialTransport implements QqOfficialTransport {
         }
     }
 
+    /**
+     * 返回重试等待时长。
+     *
+     * @param value 本次操作接收的值
+     * @return 时长
+     */
     private Duration retryAfter(String value) {
         if (value == null) {
             return policy.retryDelay();
@@ -176,6 +220,11 @@ public final class JdkQqOfficialTransport implements QqOfficialTransport {
         }
     }
 
+    /**
+     * 处理{@code pause}相关状态。
+     *
+     * @param delay 开始执行前的等待时长
+     */
     private void pause(Duration delay) {
         try {
             Thread.sleep(delay);
@@ -193,25 +242,45 @@ public final class JdkQqOfficialTransport implements QqOfficialTransport {
         private Flow.Subscription subscription;
         private boolean exceeded;
 
+        /**
+         * 初始化受限的正文持有的状态与依赖。
+         *
+         * @param limit 最多处理的条目数
+         */
         private LimitedBody(int limit) {
             this.limit = limit;
         }
 
+        /**
+         * 获取正文。
+         *
+         * @return {@code Completion}阶段
+         */
         @Override
         public CompletionStage<byte[]> getBody() {
             return delegate.getBody();
         }
 
+        /**
+         * 处理{@code Subscribe}事件并更新受限的正文的状态。
+         *
+         * @param upstream {@code upstream}
+         */
         @Override
         public void onSubscribe(Flow.Subscription upstream) {
             subscription = upstream;
             delegate.onSubscribe(upstream);
         }
 
+        /**
+         * 累加本次收到的响应块，超出预算时取消订阅。
+         *
+         * @param items 条目集合
+         */
         @Override
         public void onNext(List<ByteBuffer> items) {
-            for (ByteBuffer item : items) {
-                int length = item.remaining();
+            for (ByteBuffer byteBuffer : items) {
+                int length = byteBuffer.remaining();
                 if (length > limit - received) {
                     exceeded = true;
                     subscription.cancel();
@@ -223,12 +292,18 @@ public final class JdkQqOfficialTransport implements QqOfficialTransport {
             delegate.onNext(items);
         }
 
+        /**
+         * 处理底层连接异常回调，记录失败并更新会话状态。
+         *
+         * @param failure 触发本次处理的异常或失败原因
+         */
         @Override
         public void onError(Throwable failure) {
             if (!exceeded)
                 delegate.onError(failure);
         }
 
+        /** 处理完成事件并更新受限的正文的状态。 */
         @Override
         public void onComplete() {
             if (!exceeded)

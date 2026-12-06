@@ -25,7 +25,7 @@ public class WarframeOfficialDetailServiceImpl implements WarframeOfficialDetail
     @Resource
     private OfficialRecordPersistenceService rootRepository;
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
 
     /**
      * 同步当前记录及其所属详情数据。
@@ -68,10 +68,10 @@ public class WarframeOfficialDetailServiceImpl implements WarframeOfficialDetail
     /**
      * 将类型化官方详情整理为后台属性展示条目。
      *
-     * @param value 待处理的字段值。
+     * @param officialRecord 待处理的字段值。
      * @return 以本方法约定的业务键组织的数据映射。
      */
-    private Map<String, Object> attributes(OfficialRecordDTO value) {
-        return objectMapper.convertValue(value, new TypeReference<LinkedHashMap<String, Object>>() {});
+    private Map<String, Object> attributes(OfficialRecordDTO officialRecord) {
+        return jsonObjectMapper.convertValue(officialRecord, new TypeReference<LinkedHashMap<String, Object>>() {});
     }
 }

@@ -39,6 +39,7 @@ public final class WarframePriceTrendChart {
     private static final Color MEDIAN = new Color(0x2d69be);
     private static final ZoneId DISPLAY_ZONE = ZoneId.of("Asia/Shanghai");
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframePriceTrendChart() {}
 
     /**
@@ -56,7 +57,7 @@ public final class WarframePriceTrendChart {
         double min = Arrays.stream(prices).min().orElseThrow();
         double max = Arrays.stream(prices).max().orElseThrow();
         double padding = Math.max(1, (max - min) * 0.12);
-        ChartScale scale = new ChartScale(points.getFirst().time().getEpochSecond(),
+        PriceTrendChartScale scale = new PriceTrendChartScale(points.getFirst().time().getEpochSecond(),
             Math.max(interval.toSeconds(),
                 Duration.between(points.getFirst().time(), points.getLast().time()).toSeconds()),
             Math.max(0, min - padding), max + padding);
@@ -80,7 +81,7 @@ public final class WarframePriceTrendChart {
             int labelCount = Math.min(6, points.size());
             for (int index = 0; index < labelCount; index++) {
                 WarframePricePointVO point = points.get(index * (points.size() - 1) / Math.max(1, labelCount - 1));
-                int x = scale.x(point);
+                int x = scale.xForTime(point);
                 graphics.setColor(GRID);
                 graphics.drawLine(x, TOP, x, BOTTOM);
                 graphics.setColor(AXIS);
@@ -88,8 +89,8 @@ public final class WarframePriceTrendChart {
                 int width = graphics.getFontMetrics().stringWidth(date);
                 graphics.drawString(date, Math.clamp(x - width / 2, 0, WIDTH - width - 3), BOTTOM + 21);
             }
-            series(graphics, scale, points, interval, WarframePricePointVO::average, AVERAGE);
-            series(graphics, scale, points, interval, WarframePricePointVO::median, MEDIAN);
+            drawPriceSeries(graphics, scale, points, interval, WarframePricePointVO::average, AVERAGE);
+            drawPriceSeries(graphics, scale, points, interval, WarframePricePointVO::median, MEDIAN);
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             ImageIO.write(canvas, "png", bytes);
             return "data:image/png;base64," + Base64.getEncoder().encodeToString(bytes.toByteArray());
@@ -101,8 +102,19 @@ public final class WarframePriceTrendChart {
         }
     }
 
-    private static void series(Graphics2D graphics, ChartScale scale, List<WarframePricePointVO> points,
-        Duration interval, Function<WarframePricePointVO, BigDecimal> value, Color color) {
+    /**
+     * 绘制均价或中位数曲线，缺少采样或相邻采样间隔过大时断开连线。
+     *
+     * @param graphics {@code graphics}
+     * @param scale 刻度
+     * @param points 积分
+     * @param interval 连续执行之间的时间间隔
+     * @param value 本次操作接收的值
+     * @param color {@code color}
+     */
+    private static void drawPriceSeries(Graphics2D graphics, PriceTrendChartScale scale,
+        List<WarframePricePointVO> points, Duration interval, Function<WarframePricePointVO, BigDecimal> value,
+        Color color) {
         WarframePricePointVO previous = null;
         graphics.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         graphics.setColor(color);
@@ -112,10 +124,10 @@ public final class WarframePriceTrendChart {
                 previous = null;
                 continue;
             }
-            int x = scale.x(point);
-            int y = scale.y(amount);
+            int x = scale.xForTime(point);
+            int y = scale.yForPrice(amount);
             if (previous != null && Duration.between(previous.time(), point.time()).compareTo(interval) <= 0)
-                graphics.drawLine(scale.x(previous), scale.y(value.apply(previous)), x, y);
+                graphics.drawLine(scale.xForTime(previous), scale.yForPrice(value.apply(previous)), x, y);
             graphics.fillOval(x - 3, y - 3, 6, 6);
             previous = point;
         }
@@ -126,15 +138,15 @@ public final class WarframePriceTrendChart {
         BigDecimal maximum = available.stream().map(value).max(BigDecimal::compareTo).orElseThrow();
         boolean paintedMin = false;
         boolean paintedMax = false;
-        for (WarframePricePointVO row : available) {
-            BigDecimal price = value.apply(row);
+        for (WarframePricePointVO warframePricePoint : available) {
+            BigDecimal price = value.apply(warframePricePoint);
             boolean low = !paintedMin && price.compareTo(minimum) == 0;
             boolean high = !paintedMax && price.compareTo(maximum) == 0;
-            if (available.size() <= 7 || low || high || row == available.getLast()) {
+            if (available.size() <= 7 || low || high || warframePricePoint == available.getLast()) {
                 String label = price.setScale(1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
                 int width = graphics.getFontMetrics().stringWidth(label);
-                int x = Math.clamp(scale.x(row) - width / 2, LEFT, WIDTH - width - 4);
-                int y = scale.y(price) + (AVERAGE.equals(color) ? -8 : 16);
+                int x = Math.clamp(scale.xForTime(warframePricePoint) - width / 2, LEFT, WIDTH - width - 4);
+                int y = scale.yForPrice(price) + (AVERAGE.equals(color) ? -8 : 16);
                 graphics.setColor(new Color(255, 255, 255, 220));
                 graphics.fillRect(x - 2, y - 12, width + 4, 15);
                 graphics.setColor(color);
@@ -149,15 +161,32 @@ public final class WarframePriceTrendChart {
     public record ChartedVO<T>(T data, @CommandTextHidden String chart) {
     }
 
-    private record ChartScale(long start, long seconds, double min, double max) {
-        int x(WarframePricePointVO point) {
-            return LEFT + (int)((RIGHT - LEFT) * (point.time().getEpochSecond() - start) / seconds);
+    private record PriceTrendChartScale(long start, long seconds, double min, double max) {
+        /**
+         * 将价格采样时间转换为绘图区的横坐标。
+         *
+         * @param pricePoint 价格积分
+         * @return {@code x}针对时间
+         */
+        int xForTime(WarframePricePointVO pricePoint) {
+            return LEFT + (int)((RIGHT - LEFT) * (pricePoint.time().getEpochSecond() - start) / seconds);
         }
 
-        int y(BigDecimal value) {
-            return BOTTOM - (int)((BOTTOM - TOP) * (value.doubleValue() - min) / span());
+        /**
+         * 将价格转换为绘图区的纵坐标。
+         *
+         * @param price 价格
+         * @return {@code y}针对价格
+         */
+        int yForPrice(BigDecimal price) {
+            return BOTTOM - (int)((BOTTOM - TOP) * (price.doubleValue() - min) / span());
         }
 
+        /**
+         * 计算纵轴最高与最低刻度之间的价格差。
+         *
+         * @return {@code span}
+         */
         double span() {
             return max - min;
         }

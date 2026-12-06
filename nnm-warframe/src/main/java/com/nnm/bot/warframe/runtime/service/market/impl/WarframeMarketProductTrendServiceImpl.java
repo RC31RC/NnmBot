@@ -37,30 +37,36 @@ public class WarframeMarketProductTrendServiceImpl implements WarframeMarketProd
     @Resource
     private WarframeOfficialRecordReadService officialRecords;
 
+    /**
+     * 查找Warframe Market商品趋势。
+     *
+     * @param query 查询
+     * @return 匹配到的结果，找不到时为空
+     */
     @Override
     public Optional<WarframeMarketProductTrendVO> find(WarframeMarketProductTrendQuery query) {
         Optional<WarframeMarketStatisticsDTO> snapshot = marketService.fetchStatistics(query.slug());
         if (snapshot.isEmpty())
             return Optional.empty();
-        WarframeMarketStatisticsDTO data = snapshot.get();
-        WarframeMarketItemDTO item = marketService.fetchItem(query.slug()).orElse(null);
-        Integer maxRank = item == null ? null : item.maxRank();
-        boolean ranked =
-            (maxRank != null && maxRank > 0) || data.days90().stream().anyMatch(row -> row.modRank() != null)
-                || data.hours48().stream().anyMatch(row -> row.modRank() != null);
+        WarframeMarketStatisticsDTO warframeMarketStatistics = snapshot.get();
+        WarframeMarketItemDTO warframeMarketItem = marketService.fetchItem(query.slug()).orElse(null);
+        Integer maxRank = warframeMarketItem == null ? null : warframeMarketItem.maxRank();
+        boolean ranked = (maxRank != null && maxRank > 0)
+            || warframeMarketStatistics.days90().stream().anyMatch(row -> row.modRank() != null)
+            || warframeMarketStatistics.hours48().stream().anyMatch(row -> row.modRank() != null);
         Integer rank = ranked ? 0 : null;
         if (ranked && query.maxRank()) {
             if (maxRank == null)
                 return Optional.empty();
             rank = maxRank;
         }
-        List<MarketStatisticDTO> hours = eligible(data.hours48(), rank);
-        List<MarketStatisticDTO> days = eligible(data.days90(), rank);
+        List<MarketStatisticDTO> hours = eligible(warframeMarketStatistics.hours48(), rank);
+        List<MarketStatisticDTO> days = eligible(warframeMarketStatistics.days90(), rank);
         List<WarframePricePointVO> points = (query.window() == TrendWindow.HOURS_48 ? hours : days).stream()
             .map(WarframeMarketProductTrendServiceImpl::point).filter(Objects::nonNull)
             .sorted(Comparator.comparing(WarframePricePointVO::time)).distinct().toList();
-        WarframeMarketItemI18nDTO localized =
-            item == null ? null : item.i18n().getOrDefault("zh-hans", item.i18n().get("en"));
+        WarframeMarketItemI18nDTO localized = warframeMarketItem == null ? null
+            : warframeMarketItem.i18n().getOrDefault("zh-hans", warframeMarketItem.i18n().get("en"));
         WarframeOfficialRecordReadDTO accepted =
             officialRecords.record(WarframeOfficialDataDomain.MARKET_ITEM, query.slug()).orElse(null);
         String marketName = localized == null ? query.slug() : localized.name();
@@ -70,10 +76,17 @@ public class WarframeMarketProductTrendServiceImpl implements WarframeMarketProd
         if (accepted != null && accepted.data() instanceof OfficialMarketItemDTO official)
             icon = CharSequenceUtil.blankToDefault(official.getIconUrl(), icon);
         return Optional.of(new WarframeMarketProductTrendVO(CharSequenceUtil.blankToDefault(name, query.slug()),
-            localized == null ? "" : localized.description(), icon, data.platform(), rank, query.window(),
-            summary(hours), summary(days), points));
+            localized == null ? "" : localized.description(), icon, warframeMarketStatistics.platform(), rank,
+            query.window(), summary(hours), summary(days), points));
     }
 
+    /**
+     * 返回符合当前条件的符合条件集合。
+     *
+     * @param data 数据
+     * @param rank 排名
+     * @return 匹配到的市场{@code Statistic}DTO列表
+     */
     private static List<MarketStatisticDTO> eligible(List<MarketStatisticDTO> data, Integer rank) {
         return data.stream()
             .filter(row -> Objects.equals(row.modRank(), rank) && row.volume() != null && row.volume() > 0
@@ -82,16 +95,29 @@ public class WarframeMarketProductTrendServiceImpl implements WarframeMarketProd
             .toList();
     }
 
-    private static WarframePricePointVO point(MarketStatisticDTO row) {
-        if (CharSequenceUtil.isBlank(row.datetime()))
+    /**
+     * 返回积分。
+     *
+     * @param marketStatistic 市场{@code Statistic}
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
+    private static WarframePricePointVO point(MarketStatisticDTO marketStatistic) {
+        if (CharSequenceUtil.isBlank(marketStatistic.datetime()))
             return null;
         try {
-            return new WarframePricePointVO(Instant.parse(row.datetime()), row.average(), row.median());
+            return new WarframePricePointVO(Instant.parse(marketStatistic.datetime()), marketStatistic.average(),
+                marketStatistic.median());
         } catch (DateTimeParseException invalidTimestamp) {
             return null;
         }
     }
 
+    /**
+     * 返回摘要。
+     *
+     * @param rows 数据行集合
+     * @return 摘要
+     */
     private static SummaryVO summary(List<MarketStatisticDTO> rows) {
         long count = rows.stream().mapToLong(MarketStatisticDTO::volume).sum();
         if (count == 0)

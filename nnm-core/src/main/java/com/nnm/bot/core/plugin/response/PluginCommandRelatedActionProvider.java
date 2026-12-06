@@ -7,7 +7,6 @@ import com.nnm.bot.core.group.service.BotGroupCommandContextResolver;
 import com.nnm.bot.core.group.service.BotGroupMemberIdentityResolver;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.core.plugin.api.CommandAccessPolicy;
-import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.core.plugin.api.RelatedCommand;
 import com.nnm.bot.core.plugin.api.ReplyAction;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
@@ -19,7 +18,7 @@ import org.springframework.stereotype.Component;
 import com.nnm.bot.core.group.service.BotGroupCommandContext;
 import java.util.Optional;
 
-/** 从源插件的静态关联声明生成可选导航；目标命令仍按实际身份逐项校验。 */
+/** 将当前回复中的导航目标解析为命令；目标命令仍按实际身份逐项校验。 */
 @Component
 public class PluginCommandRelatedActionProvider implements CommandRelatedActionProvider {
     @Resource
@@ -31,22 +30,27 @@ public class PluginCommandRelatedActionProvider implements CommandRelatedActionP
     @Resource
     private BotGroupMemberIdentityResolver groupMembers;
 
+    /**
+     * 提供当前场景可用的交互操作。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param current 当前
+     * @param related 关联
+     * @return 当前场景可用的交互操作
+     */
     @Override
-    public List<ReplyAction> actions(BotMessageContext context, RuntimeCommand current, CommandResult result) {
-        if (context == null || !result.successful())
-            return List.of();
-        List<RelatedCommand> related = current.plugin().relatedCommands(result);
-        if (related.isEmpty() || !current.configuration().enabled() || !groupAvailable(context))
+    public List<ReplyAction> actions(BotMessageContext context, RuntimeCommand current, List<RelatedCommand> related) {
+        if (context == null || related.isEmpty() || !current.configuration().enabled() || !groupAvailable(context))
             return List.of();
         List<ReplyAction> actions = new ArrayList<>();
         for (RelatedCommand link : related) {
-            RuntimeCommand target = commands.command(link.targetCode()).orElse(null);
-            if (target == null || target.descriptor().code().equalsIgnoreCase(current.descriptor().code())
-                || !target.configuration().enabled()
-                || !accessPolicy.allowed(context, target.descriptor(), target.configuration()))
+            RuntimeCommand runtimeCommand = commands.command(link.targetCode()).orElse(null);
+            if (runtimeCommand == null || !runtimeCommand.configuration().enabled()
+                || !accessPolicy.allowed(context, runtimeCommand.descriptor(), runtimeCommand.configuration()))
                 continue;
-            String trigger = target.descriptor().lookupTriggers().getFirst().name();
-            if (target.descriptor().matchType() == MatchType.EXACT && !link.arguments().isEmpty())
+            String trigger = runtimeCommand.descriptor().code().equals(current.descriptor().code())
+                ? runtimeCommand.descriptor().name() : runtimeCommand.descriptor().lookupTriggers().getFirst().name();
+            if (runtimeCommand.descriptor().matchType() == MatchType.EXACT && !link.arguments().isEmpty())
                 continue;
             StringBuilder text = new StringBuilder(trigger);
             for (RelatedCommand.Argument argument : link.arguments())
@@ -57,11 +61,17 @@ public class PluginCommandRelatedActionProvider implements CommandRelatedActionP
         return List.copyOf(actions);
     }
 
-    private boolean groupAvailable(BotMessageContext context) {
-        if (!context.isGroupMessage())
+    /**
+     * 检查组可用是否满足条件。
+     *
+     * @param botMessageContext 机器人消息上下文
+     * @return 检查通过时返回 true
+     */
+    private boolean groupAvailable(BotMessageContext botMessageContext) {
+        if (!botMessageContext.isGroupMessage())
             return true;
-        Optional<BotGroupCommandContext> scope = groupContexts.resolve(context);
-        return scope.isPresent() && groupMembers.findByContext(scope.get().group().getId(), context)
+        Optional<BotGroupCommandContext> scope = groupContexts.resolve(botMessageContext);
+        return scope.isPresent() && groupMembers.findByContext(scope.get().group().getId(), botMessageContext)
             .filter(member -> !member.isEnabled()).isEmpty();
     }
 }

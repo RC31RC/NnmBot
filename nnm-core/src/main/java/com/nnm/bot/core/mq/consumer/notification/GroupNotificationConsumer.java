@@ -40,49 +40,63 @@ public class GroupNotificationConsumer implements RdtMessageConsumer<GroupNotifi
     @Resource
     private NotificationCancellationStore cancellations;
 
+    /**
+     * 接收组通知事件并交给对应的业务处理。
+     *
+     * @param message 消息
+     */
     @Override
     @RdtLock
     public void consume(GroupNotificationMessage message) {
-        GroupNotificationDTO request = message.payload();
-        if (request == null || request.requestId() == null || request.expiresAt() == null
-            || !Instant.now().isBefore(request.expiresAt()))
+        GroupNotificationDTO groupNotification = message.payload();
+        if (groupNotification == null || groupNotification.requestId() == null || groupNotification.expiresAt() == null
+            || !Instant.now().isBefore(groupNotification.expiresAt()))
             return;
-        BotProactiveTarget target = request.target();
-        BotChannelKey key = new BotChannelKey(target.platform(), target.botAccountId());
+        BotProactiveTarget botProactiveTarget = groupNotification.target();
+        BotChannelKey key = new BotChannelKey(botProactiveTarget.platform(), botProactiveTarget.botAccountId());
         if (!runtime.isLocalOwner(key))
             return;
-        locks.lock(
-            LockKey.forOperation(GroupNotificationConsumer.class, LockPurpose.REQUEST.key(), request.requestId()));
-        if (results.find(request.requestId()).isPresent() || !runtime.isLocalOwner(key)
-            || !Instant.now().isBefore(request.expiresAt()))
+        locks.lock(LockKey.forOperation(GroupNotificationConsumer.class, LockPurpose.REQUEST.key(),
+            groupNotification.requestId()));
+        if (results.find(groupNotification.requestId()).isPresent() || !runtime.isLocalOwner(key)
+            || !Instant.now().isBefore(groupNotification.expiresAt()))
             return;
-        if (cancellations.cancelled(request.resources().submissionId())) {
-            results.save(request.requestId(),
+        if (cancellations.cancelled(groupNotification.resources().submissionId())) {
+            results.save(groupNotification.requestId(),
                 new GroupNotificationResult(GroupResultStatus.CANCELLED, "通知已取消，尚未发送", null));
             return;
         }
-        results.save(request.requestId(), new GroupNotificationResult(GroupResultStatus.IN_PROGRESS, "通知正在发送", null));
+        results.save(groupNotification.requestId(),
+            new GroupNotificationResult(GroupResultStatus.IN_PROGRESS, "通知正在发送", null));
         try {
-            DeliveryReport report =
-                dispatcher.dispatch(target, request.content(), request.resources(), request.expiresAt());
-            results.save(request.requestId(), outcome(report));
+            DeliveryReport report = dispatcher.dispatch(botProactiveTarget, groupNotification.content(),
+                groupNotification.resources(), groupNotification.expiresAt());
+            results.save(groupNotification.requestId(), outcome(report));
         } catch (RuntimeException error) {
-            GroupNotificationResult result =
+            GroupNotificationResult groupNotificationResult =
                 error instanceof ReplyDeliveryException delivery ? outcome(delivery.report())
                     : new GroupNotificationResult(GroupResultStatus.UNKNOWN, "渠道发送结果未知，请核实后再决定是否重试", null);
             try {
-                results.save(request.requestId(), result);
+                results.save(groupNotification.requestId(), groupNotificationResult);
             } catch (RuntimeException persistenceFailure) {
                 error.addSuppressed(persistenceFailure);
             }
             log.error("Group notification outcome unknown request={} platform={} account={} conversation={}",
-                request.requestId(), target.platform(), target.botAccountId(), target.conversationId(), error);
+                groupNotification.requestId(), botProactiveTarget.platform(), botProactiveTarget.botAccountId(),
+                botProactiveTarget.conversationId(), error);
             throw error;
         }
-        log.info("Group notification sent request={} platform={} account={} conversation={}", request.requestId(),
-            target.platform(), target.botAccountId(), target.conversationId());
+        log.info("Group notification sent request={} platform={} account={} conversation={}",
+            groupNotification.requestId(), botProactiveTarget.platform(), botProactiveTarget.botAccountId(),
+            botProactiveTarget.conversationId());
     }
 
+    /**
+     * 提供处理结果。
+     *
+     * @param report 报告
+     * @return 处理结果
+     */
     private GroupNotificationResult outcome(DeliveryReport report) {
         return switch (report.outcome()) {
             case COMPLETE -> new GroupNotificationResult(GroupResultStatus.SUCCEEDED, "全部平台消息已接受", report);

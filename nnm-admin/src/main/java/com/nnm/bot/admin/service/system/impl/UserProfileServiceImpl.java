@@ -27,43 +27,74 @@ public class UserProfileServiceImpl implements UserProfileService {
     @Resource
     private PasswordEncoder passwordEncoder;
 
+    /**
+     * 返回个人资料。
+     *
+     * @param userId 后台用户标识
+     * @return 用户个人资料快照
+     */
     @Override
     public UserProfileSnapshotDTO profile(long userId) {
         return snapshot(userRepository.findById(userId).filter(SysUser::isEnabled)
             .orElseThrow(() -> new BusinessException(AdminAuthErrorCode.ACCOUNT_UNAVAILABLE)));
     }
 
+    /**
+     * 更新个人资料。
+     *
+     * @param userId 后台用户标识
+     * @param userProfile 用户个人资料
+     * @return 用户个人资料快照
+     */
     @Override
     @Transactional
-    public UserProfileSnapshotDTO updateProfile(long userId, UserProfileDTO request) {
+    public UserProfileSnapshotDTO updateProfile(long userId, UserProfileDTO userProfile) {
         SysUser user = lockedUser(userId);
-        user.setNickname(CharSequenceUtil.trimToNull(request.nickName()));
-        user.setEmail(CharSequenceUtil.trimToNull(request.email()));
-        user.setPhone(CharSequenceUtil.trimToNull(request.phone()));
-        user.setGender(CharSequenceUtil.trimToNull(request.gender()));
-        user.setAvatar(UserProfileMediaValidator.avatar(request.avatar()));
-        user.setCardBackground(UserProfileMediaValidator.cardBackground(request.cardBackground()));
+        user.setNickname(CharSequenceUtil.trimToNull(userProfile.nickName()));
+        user.setEmail(CharSequenceUtil.trimToNull(userProfile.email()));
+        user.setPhone(CharSequenceUtil.trimToNull(userProfile.phone()));
+        user.setGender(CharSequenceUtil.trimToNull(userProfile.gender()));
+        user.setAvatar(UserProfileMediaValidator.avatar(userProfile.avatar()));
+        user.setCardBackground(UserProfileMediaValidator.cardBackground(userProfile.cardBackground()));
         return snapshot(user);
     }
 
+    /**
+     * 更新密码。
+     *
+     * @param userId 后台用户标识
+     * @param userPassword 用户密码
+     */
     @Override
     @Transactional
-    public void updatePassword(long userId, UserPasswordDTO request) {
+    public void updatePassword(long userId, UserPasswordDTO userPassword) {
         SysUser user = lockedUser(userId);
         BusinessAssert.isTrue(
-            request.currentPassword().getBytes(StandardCharsets.UTF_8).length <= PASSWORD_MAX_BYTES
-                && passwordEncoder.matches(request.currentPassword(), user.getPassword()),
+            userPassword.currentPassword().getBytes(StandardCharsets.UTF_8).length <= PASSWORD_MAX_BYTES
+                && passwordEncoder.matches(userPassword.currentPassword(), user.getPassword()),
             AdminAuthErrorCode.CURRENT_PASSWORD_INVALID);
-        BusinessAssert.isTrue(request.newPassword().getBytes(StandardCharsets.UTF_8).length <= PASSWORD_MAX_BYTES,
+        BusinessAssert.isTrue(userPassword.newPassword().getBytes(StandardCharsets.UTF_8).length <= PASSWORD_MAX_BYTES,
             AdminAuthErrorCode.PASSWORD_TOO_LONG);
-        user.setPassword(passwordEncoder.encode(request.newPassword()));
+        user.setPassword(passwordEncoder.encode(userPassword.newPassword()));
     }
 
+    /**
+     * 返回{@code locked}用户。
+     *
+     * @param userId 后台用户标识
+     * @return 后台用户
+     */
     private SysUser lockedUser(long userId) {
         return userRepository.lockById(userId).filter(SysUser::isEnabled)
             .orElseThrow(() -> new BusinessException(AdminAuthErrorCode.ACCOUNT_UNAVAILABLE));
     }
 
+    /**
+     * 返回快照。
+     *
+     * @param user 用户
+     * @return 用户个人资料快照
+     */
     private UserProfileSnapshotDTO snapshot(SysUser user) {
         UserProfileDTO profile = new UserProfileDTO(user.getNickname(), user.getEmail(), user.getPhone(),
             user.getGender(), user.getAvatar(), user.getCardBackground());

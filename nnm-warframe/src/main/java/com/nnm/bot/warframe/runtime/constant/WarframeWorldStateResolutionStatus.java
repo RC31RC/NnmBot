@@ -24,6 +24,15 @@ public enum WarframeWorldStateResolutionStatus {
     private final String label;
     private final String[] aliases;
 
+    /**
+     * 初始化Warframe世界状态解析结果状态持有的状态与依赖。
+     *
+     * @param code 协议或业务定义中的编码
+     * @param complete 完成
+     * @param choiceRequired {@code choice}必需的
+     * @param label 标签
+     * @param aliases 别名集合
+     */
     WarframeWorldStateResolutionStatus(String code, boolean complete, boolean choiceRequired, String label,
         String... aliases) {
         this.code = code;
@@ -73,6 +82,12 @@ public enum WarframeWorldStateResolutionStatus {
         return status == RESOLVED || status == DIRECT;
     }
 
+    /**
+     * 判断是否匹配Warframe世界状态解析结果状态。
+     *
+     * @param value 本次操作接收的值
+     * @return 是否匹配Warframe世界状态解析结果状态
+     */
     private boolean matches(String value) {
         if (code.equalsIgnoreCase(value))
             return true;

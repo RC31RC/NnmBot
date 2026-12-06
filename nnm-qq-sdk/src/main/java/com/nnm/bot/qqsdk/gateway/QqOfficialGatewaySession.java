@@ -148,6 +148,7 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
         }
     }
 
+    /** 关闭QQ 官方网关会话并停止关联的执行器。 */
     @Override
     public void close() {
         connectionLock.lock();
@@ -162,6 +163,11 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
         }
     }
 
+    /**
+     * 处理底层连接建立回调，并推进该连接的握手。
+     *
+     * @param socket 套接字
+     */
     @Override
     public void onOpen(WebSocket socket) {
         connectionLock.lock();
@@ -182,6 +188,11 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
         }
     }
 
+    /**
+     * 检查当前网关连接代次是否在期限内进入就绪状态。
+     *
+     * @param socket 套接字
+     */
     private void checkReadyTimeout(WebSocket socket) {
         connectionLock.lock();
         try {
@@ -193,8 +204,16 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
         }
     }
 
+    /**
+     * 接收 WebSocket 文本帧，并传给当前会话的消息处理链。
+     *
+     * @param socket 套接字
+     * @param charSequence {@code char}序号
+     * @param last 末尾
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     @Override
-    public CompletionStage<?> onText(WebSocket socket, CharSequence data, boolean last) {
+    public CompletionStage<?> onText(WebSocket socket, CharSequence charSequence, boolean last) {
         // 不在分片锁内查询租约或停止连接，保持连接锁 -> 分片锁的顺序。
         if (!accepts(socket))
             return null;
@@ -207,11 +226,11 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
                 socket.abort();
                 return null;
             }
-            if (data.length() > options.maxPayloadChars() - incoming.length()) {
+            if (charSequence.length() > options.maxPayloadChars() - incoming.length()) {
                 incoming.setLength(0);
                 tooLarge = true;
             } else {
-                incoming.append(data);
+                incoming.append(charSequence);
                 if (last) {
                     payload = incoming.toString();
                     incoming.setLength(0);
@@ -233,6 +252,12 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
         return null;
     }
 
+    /**
+     * 判断回调是否属于当前仍有效的 WebSocket 连接。
+     *
+     * @param socket 套接字
+     * @return 回调是否属于当前仍有效的 WebSocket 连接
+     */
     private boolean accepts(WebSocket socket) {
         if (socket != webSocket) {
             log.debug("忽略已替换的 QQ Gateway 连接");
@@ -256,6 +281,14 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
         return false;
     }
 
+    /**
+     * 处理底层连接关闭回调，更新当前会话的状态。
+     *
+     * @param socket 套接字
+     * @param statusCode 状态码
+     * @param reason 原因
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     @Override
     public CompletionStage<?> onClose(WebSocket socket, int statusCode, String reason) {
         connectionLock.lock();
@@ -282,6 +315,12 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
         }
     }
 
+    /**
+     * 处理底层连接异常回调，记录失败并更新会话状态。
+     *
+     * @param socket 套接字
+     * @param error 触发本次处理的异常或失败原因
+     */
     @Override
     public void onError(WebSocket socket, Throwable error) {
         connectionLock.lock();
@@ -300,6 +339,11 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
         }
     }
 
+    /**
+     * 提交{@code Connect}。
+     *
+     * @param expected 预期
+     */
     private void submitConnect(long expected) {
         try {
             connectionExecutor.execute(() -> connect(expected));
@@ -308,6 +352,11 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
         }
     }
 
+    /**
+     * 处理{@code connect}相关状态。
+     *
+     * @param expected 预期
+     */
     private void connect(long expected) {
         connectionLock.lock();
         try {
@@ -339,10 +388,22 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
         }
     }
 
+    /**
+     * 检查当前是否满足条件。
+     *
+     * @param expected 预期
+     * @return 检查通过时返回 true
+     */
     private boolean current(long expected) {
         return active.get() && generation == expected && ownership.getAsBoolean();
     }
 
+    /**
+     * 记录建连失败并判断是否需要重试。
+     *
+     * @param expected 预期
+     * @param failure 触发本次处理的异常或失败原因
+     */
     private void connectionFailed(long expected, Throwable failure) {
         connectionLock.lock();
         try {
@@ -361,10 +422,20 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
     private final class Handshake implements WebSocket.Listener {
         private final long expected;
 
+        /**
+         * 初始化QQ 官方网关会话握手持有的状态与依赖。
+         *
+         * @param expected 预期
+         */
         private Handshake(long expected) {
             this.expected = expected;
         }
 
+        /**
+         * 处理底层连接建立回调，并推进该连接的握手。
+         *
+         * @param socket 套接字
+         */
         @Override
         public void onOpen(WebSocket socket) {
             connectionLock.lock();
@@ -378,22 +449,50 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
             }
         }
 
+        /**
+         * 把握手监听器收到的 WebSocket 文本片段交给对应会话。
+         *
+         * @param socket 套接字
+         * @param data 业务输入中的{@code Char}序号
+         * @param last 末尾
+         * @return {@code Completion}阶段
+         */
         @Override
         public CompletionStage<?> onText(WebSocket socket, CharSequence data, boolean last) {
             return QqOfficialGatewaySession.this.onText(socket, data, last);
         }
 
+        /**
+         * 处理底层连接关闭回调，更新当前会话的状态。
+         *
+         * @param socket 套接字
+         * @param statusCode 状态码
+         * @param reason 原因
+         * @return {@code Completion}阶段
+         */
         @Override
         public CompletionStage<?> onClose(WebSocket socket, int statusCode, String reason) {
             return QqOfficialGatewaySession.this.onClose(socket, statusCode, reason);
         }
 
+        /**
+         * 处理底层连接异常回调，记录失败并更新会话状态。
+         *
+         * @param socket 套接字
+         * @param error 触发本次处理的异常或失败原因
+         */
         @Override
         public void onError(WebSocket socket, Throwable error) {
             QqOfficialGatewaySession.this.onError(socket, error);
         }
     }
 
+    /**
+     * 处理载荷。
+     *
+     * @param socket 套接字
+     * @param payload 载荷
+     */
     private void handlePayload(WebSocket socket, String payload) {
         if (!accepts(socket))
             return;
@@ -439,7 +538,7 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
             }
             protocolHandled = true;
             if (op == DISPATCH && !"READY".equals(eventType) && !"RESUMED".equals(eventType)) {
-                submitDispatch(socket, eventType, data, System.currentTimeMillis());
+                submitDispatch(socket, root, System.currentTimeMillis());
             }
         } catch (Exception exception) {
             connectionLock.lock();
@@ -456,27 +555,41 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
         }
     }
 
-    private void submitDispatch(WebSocket socket, String eventType, Object data, long receivedAt) {
+    /**
+     * 把已解码的业务事件交给有界执行器。
+     *
+     * @param socket 套接字
+     * @param frame 帧
+     * @param receivedAt 接收时间时间
+     */
+    private void submitDispatch(WebSocket socket, QqOfficialGatewayFrameDTO frame, long receivedAt) {
         try {
             dispatchExecutor.execute(() -> {
                 if (!accepts(socket)) {
                     return;
                 }
                 try {
-                    listener.onDispatch(eventType, data, receivedAt,
+                    listener.onDispatch(frame, receivedAt,
                         () -> socket == webSocket && active.get() && ownership.getAsBoolean());
                 } catch (Exception failure) {
-                    log.warn("QQ Gateway 入站事件处理失败，事件={}", eventType, failure);
+                    log.warn("QQ Gateway 入站事件处理失败，事件={}", frame.t(), failure);
                 }
             });
         } catch (RejectedExecutionException failure) {
-            listener.onDispatchRejected(eventType, failure);
+            listener.onDispatchRejected(frame.t(), failure);
         }
     }
 
-    private void handleHello(WebSocket socket, QqOfficialGatewayEventDTO data) {
+    /**
+     * 处理网关 HELLO 并建立该连接代次的心跳。
+     *
+     * @param socket 套接字
+     * @param qqOfficialGatewayEvent QQ 官方网关事件
+     */
+    private void handleHello(WebSocket socket, QqOfficialGatewayEventDTO qqOfficialGatewayEvent) {
         long interval =
-            Math.max(1000L, data == null || data.heartbeatInterval() == null ? 45000L : data.heartbeatInterval());
+            Math.max(1000L, qqOfficialGatewayEvent == null || qqOfficialGatewayEvent.heartbeatInterval() == null
+                ? 45000L : qqOfficialGatewayEvent.heartbeatInterval());
         String token = handshakeToken;
         if (token == null)
             throw new QqOfficialException(QqOfficialErrorCode.TOKEN_MISSING);
@@ -504,6 +617,11 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
         });
     }
 
+    /**
+     * 通过当前网关连接发送心跳。
+     *
+     * @param socket 套接字
+     */
     private void sendHeartbeat(WebSocket socket) {
         connectionLock.lock();
         try {
@@ -526,6 +644,12 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
         }
     }
 
+    /**
+     * 结束失效连接，并根据会话状态安排重连。
+     *
+     * @param socket 套接字
+     * @param failure 触发本次处理的异常或失败原因
+     */
     private void failAndReconnect(WebSocket socket, Throwable failure) {
         connectionLock.lock();
         try {
@@ -538,6 +662,11 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
         }
     }
 
+    /**
+     * 按退避策略安排本会话的下一次连接。
+     *
+     * @param expected 预期
+     */
     private void scheduleReconnect(WebSocket expected) {
         connectionLock.lock();
         try {
@@ -549,6 +678,7 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
         }
     }
 
+    /** 按退避策略安排本会话的下一次连接。 */
     private void scheduleReconnect() {
         connectionLock.lock();
         try {
@@ -578,6 +708,11 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
         }
     }
 
+    /**
+     * 处理取消相关状态。
+     *
+     * @param future {@code future}
+     */
     private static void cancel(ScheduledFuture<?> future) {
         if (Objects.nonNull(future)) {
             future.cancel(false);

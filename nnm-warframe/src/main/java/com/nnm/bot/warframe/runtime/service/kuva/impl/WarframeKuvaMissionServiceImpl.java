@@ -29,13 +29,13 @@ public class WarframeKuvaMissionServiceImpl implements WarframeKuvaMissionServic
     private static final int MAX_PAGE_SIZE = 100;
     private static final int DEFAULT_PAGE_SIZE = 20;
     @Resource
-    private WarframeKuvaMissionClient client;
+    private WarframeKuvaMissionClient warframeKuvaMissionClient;
     @Resource
-    private WarframeKuvaMissionParser parser;
+    private WarframeKuvaMissionParser warframeKuvaMissionParser;
     @Resource
     private WarframeKuvaMissionSnapshotStore snapshots;
     @Resource
-    private WarframeKuvaMissionProperties properties;
+    private WarframeKuvaMissionProperties warframeKuvaMissionProperties;
     @Resource
     private Clock warframeClock;
 
@@ -43,10 +43,10 @@ public class WarframeKuvaMissionServiceImpl implements WarframeKuvaMissionServic
     @Override
     public void refresh() {
         try {
-            List<KuvaMissionDTO> missions = parser.parse(client.fetch());
+            List<KuvaMissionDTO> missions = warframeKuvaMissionParser.parse(warframeKuvaMissionClient.fetch());
             snapshots.replace(missions, warframeClock.instant());
         } catch (IOException | RuntimeException exception) {
-            log.warn("赤毒任务流刷新失败，保留最近一次有效快照 source={}", properties.requestUrl(), exception);
+            log.warn("赤毒任务流刷新失败，保留最近一次有效快照 source={}", warframeKuvaMissionProperties.requestUrl(), exception);
         }
     }
 
@@ -68,11 +68,11 @@ public class WarframeKuvaMissionServiceImpl implements WarframeKuvaMissionServic
             .toList();
         int start = (int)Math.min((current - 1L) * size, matches.size());
         Instant fetchedAt = snapshot.fetchedAt();
-        boolean stale = fetchedAt != null && !now.isBefore(fetchedAt.plus(properties.getInterval()));
+        boolean stale = fetchedAt != null && !now.isBefore(fetchedAt.plus(warframeKuvaMissionProperties.getInterval()));
         String notice = fetchedAt == null ? "等待独立赤毒任务轮询首次成功" : "10o.io 结构化任务流；数据与官方世界状态分开采集和展示";
-        return new WarframeKuvaMissionManagementVO(fetchedAt != null, stale, properties.requestUrl().toString(),
-            fetchedAt, PageResult.of(matches.subList(start, Math.min(start + size, matches.size())), current, size,
-                matches.size()),
+        return new WarframeKuvaMissionManagementVO(fetchedAt != null, stale,
+            warframeKuvaMissionProperties.requestUrl().toString(), fetchedAt, PageResult.of(
+                matches.subList(start, Math.min(start + size, matches.size())), current, size, matches.size()),
             notice);
     }
 

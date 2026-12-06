@@ -49,6 +49,18 @@ public class MultiOneBotWebSocketClientHandler extends WebSocketClientHandler {
     @Resource
     private OneBotMessageArrivalCache messageArrivals;
 
+    /**
+     * 初始化多项OneBot WebSocket客户端处理器持有的状态与依赖。
+     *
+     * @param eventHandler 事件处理器
+     * @param botFactory 机器人工厂
+     * @param actionHandler 交互处理器
+     * @param shiroAsyncTask Shiro{@code Async}任务
+     * @param botContainer 机器人{@code Container}
+     * @param coreEvent {@code core}事件
+     * @param wsProperties {@code ws}配置项
+     * @param shiroTaskExecutor Shiro任务执行器
+     */
     public MultiOneBotWebSocketClientHandler(EventHandler eventHandler, BotFactory botFactory,
         ActionHandler actionHandler, ShiroAsyncTask shiroAsyncTask, BotContainer botContainer, CoreEvent coreEvent,
         WebSocketProperties wsProperties, @Qualifier("shiroTaskExecutor") ThreadPoolTaskExecutor shiroTaskExecutor) {
@@ -59,20 +71,34 @@ public class MultiOneBotWebSocketClientHandler extends WebSocketClientHandler {
         this.shiroTaskExecutor = shiroTaskExecutor;
     }
 
-    public void trackAccount(WebSocketSession session, long accountId) {
-        sessionAccounts.computeIfAbsent(session.getId(), ignored -> ConcurrentHashMap.newKeySet()).add(accountId);
+    /**
+     * 处理{@code track}账号相关状态。
+     *
+     * @param webSocketSession WebSocket会话
+     * @param accountId 账号标识
+     */
+    public void trackAccount(WebSocketSession webSocketSession, long accountId) {
+        sessionAccounts.computeIfAbsent(webSocketSession.getId(), ignored -> ConcurrentHashMap.newKeySet())
+            .add(accountId);
     }
 
+    /**
+     * 处理文本消息。
+     *
+     * @param session 会话
+     * @param message 消息
+     */
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) {
         long receivedAt = System.currentTimeMillis();
-        JsonObjectWrapper payload =
+        JsonObjectWrapper jsonObjectWrapper =
             JsonUtils.isValid(message.getPayload()) ? JsonObjectWrapper.parseObject(message.getPayload()) : null;
-        Object selfId = payload == null ? null : payload.get(Connection.SELF_ID);
+        Object selfId = jsonObjectWrapper == null ? null : jsonObjectWrapper.get(Connection.SELF_ID);
         String accountId = selfId == null ? null : selfId.toString();
-        if (payload != null && accountId != null && "message".equals(payload.get("post_type"))
-            && payload.get("message_id") != null) {
-            messageArrivals.record(session.getId(), accountId, payload.get("message_id").toString(), receivedAt);
+        if (jsonObjectWrapper != null && accountId != null && "message".equals(jsonObjectWrapper.get("post_type"))
+            && jsonObjectWrapper.get("message_id") != null) {
+            messageArrivals.record(session.getId(), accountId, jsonObjectWrapper.get("message_id").toString(),
+                receivedAt);
         }
         if (ObjUtil.isNotNull(accountId)) {
             session.getAttributes().put(Connection.X_SELF_ID, accountId);
@@ -87,6 +113,12 @@ public class MultiOneBotWebSocketClientHandler extends WebSocketClientHandler {
         super.handleTextMessage(session, message);
     }
 
+    /**
+     * 处理之后连接{@code Closed}相关状态。
+     *
+     * @param session 会话
+     * @param status 状态
+     */
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         PayloadSender.cleanupSessionLock(session.getId());
@@ -101,6 +133,12 @@ public class MultiOneBotWebSocketClientHandler extends WebSocketClientHandler {
     }
 
     // 移除当前会话的机器人
+    /**
+     * 移除会话机器人。
+     *
+     * @param session 会话
+     * @param accountId 账号标识
+     */
     private void removeSessionBot(WebSocketSession session, long accountId) {
         AtomicReference<Bot> removed = new AtomicReference<>();
         botContainer.robots.computeIfPresent(accountId, (key, bot) -> {
@@ -116,6 +154,12 @@ public class MultiOneBotWebSocketClientHandler extends WebSocketClientHandler {
         CompletableFuture.runAsync(() -> coreEvent.offline(accountId), shiroTaskExecutor);
     }
 
+    /**
+     * 解析账号标识。
+     *
+     * @param accountId 账号标识
+     * @return 解析账号标识
+     */
     private static long parseAccountId(String accountId) {
         if (CharSequenceUtil.isBlank(accountId)) {
             return 0L;
@@ -132,6 +176,12 @@ public class MultiOneBotWebSocketClientHandler extends WebSocketClientHandler {
         return Long.parseLong(normalized);
     }
 
+    /**
+     * 计算或读取账号标识。
+     *
+     * @param session 会话
+     * @return 账号标识
+     */
     private static long accountId(WebSocketSession session) {
         Object value = session.getAttributes().get("x-self-id");
         if (value instanceof Number number) {

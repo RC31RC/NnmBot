@@ -4,11 +4,14 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.market.OfficialMarketItemDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemDTO.WarframeMarketItemI18nDTO;
 import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData.ItemRawData;
 import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData.I18nRawData;
 import jakarta.annotation.Resource;
+import java.math.BigDecimal;
+import java.util.List;
 import org.springframework.stereotype.Component;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -22,35 +25,73 @@ public class WarframeMarketItemMapper {
     /**
      * 补齐目录中可缺省的说明字段，不通过字符串键查找业务属性。
      *
-     * @param item Jackson 已绑定的市场物品；订单未内嵌详情时可为空
+     * @param itemRawData Jackson 已绑定的市场物品；订单未内嵌详情时可为空
      * @return 非受管物品 DTO，空输入返回无详情的物品对象
      */
-    public WarframeMarketItemDTO parse(ItemRawData item) {
-        if (item == null)
+    public WarframeMarketItemDTO parse(ItemRawData itemRawData) {
+        if (itemRawData == null)
             return new WarframeMarketItemDTO("", null);
         Map<String, WarframeMarketItemI18nDTO> i18n = new LinkedHashMap<>();
-        if (CollUtil.isNotEmpty(item.getI18n()))
-            item.getI18n().forEach((language, value) -> i18n.put(language, i18n(value)));
-        if (item.getEnglish() != null && CharSequenceUtil.isNotBlank(item.getEnglish().getName())) {
-            i18n.putIfAbsent("en", i18n(item.getEnglish()));
+        if (CollUtil.isNotEmpty(itemRawData.getI18n()))
+            itemRawData.getI18n().forEach((language, value) -> i18n.put(language, i18n(value)));
+        if (itemRawData.getEnglish() != null && CharSequenceUtil.isNotBlank(itemRawData.getEnglish().getName())) {
+            i18n.putIfAbsent("en", i18n(itemRawData.getEnglish()));
         }
-        return new WarframeMarketItemDTO(item.getId(), item.getSlug(), item.getGameRef(), item.getTags(),
-            item.getSetRoot(), item.getSetParts(), item.getQuantityInSet(), item.getRarity(), item.getBulkTradable(),
-            item.getSubtypes(), item.getMaxRank(), item.getMaxCharges(), item.getMaxAmberStars(),
-            item.getMaxCyanStars(), item.getBaseEndo(), item.getEndoMultiplier(), item.getDucats(), item.getVosfor(),
-            item.getReqMasteryRank(), item.getVaulted(), item.getTradingTax(), item.getTradable(), i18n,
-            objectMapper.convertValue(item, new TypeReference<>() {}));
+        return new WarframeMarketItemDTO(itemRawData.getId(), itemRawData.getSlug(), itemRawData.getGameRef(),
+            itemRawData.getTags(), itemRawData.getSetRoot(), itemRawData.getSetParts(), itemRawData.getQuantityInSet(),
+            itemRawData.getRarity(), itemRawData.getBulkTradable(), itemRawData.getSubtypes(), itemRawData.getMaxRank(),
+            itemRawData.getMaxCharges(), itemRawData.getMaxAmberStars(), itemRawData.getMaxCyanStars(),
+            itemRawData.getBaseEndo(), itemRawData.getEndoMultiplier(), itemRawData.getDucats(),
+            itemRawData.getVosfor(), itemRawData.getReqMasteryRank(), itemRawData.getVaulted(),
+            itemRawData.getTradingTax(), itemRawData.getTradable(), i18n,
+            objectMapper.convertValue(itemRawData, new TypeReference<>() {}));
+    }
+
+    /**
+     * 将已采纳目录的静态属性投影为订单所需的商品详情。
+     *
+     * @param officialMarketItem 已采纳的商品
+     * @return 本地化名称、图标及等级；订单实时数据独立读取
+     */
+    public WarframeMarketItemDTO fromOfficial(OfficialMarketItemDTO officialMarketItem) {
+        String slug = CharSequenceUtil.blankToDefault(officialMarketItem.getSlug(), officialMarketItem.getRecordKey());
+        String english = CharSequenceUtil.blankToDefault(officialMarketItem.getNameEn(), officialMarketItem.getName());
+        String localized = CharSequenceUtil.blankToDefault(officialMarketItem.getZhName(), english);
+        return new WarframeMarketItemDTO(officialMarketItem.getId(), slug, officialMarketItem.getGameRef(),
+            officialMarketItem.getTags(), slug.endsWith("_set"), List.of(), null, null,
+            officialMarketItem.getBulkTradable(), officialMarketItem.getSubtypes(),
+            integer(officialMarketItem.getMaxRank()), null, integer(officialMarketItem.getMaxAmberStars()),
+            integer(officialMarketItem.getMaxCyanStars()), integer(officialMarketItem.getBaseEndo()),
+            officialMarketItem.getEndoMultiplier() == null ? null
+                : officialMarketItem.getEndoMultiplier().doubleValue(),
+            integer(officialMarketItem.getDucats()), null, null, officialMarketItem.getVaulted(), null, true,
+            Map.of("en",
+                new WarframeMarketItemI18nDTO(english, "", "", officialMarketItem.getIconUrl(),
+                    officialMarketItem.getThumbUrl(), officialMarketItem.getSubIcon()),
+                "zh-hans", new WarframeMarketItemI18nDTO(localized, "", "", officialMarketItem.getIconUrl(),
+                    officialMarketItem.getThumbUrl(), officialMarketItem.getSubIcon())),
+            Map.of());
+    }
+
+    /**
+     * 计算或读取整数。
+     *
+     * @param value 本次操作接收的值
+     * @return 整数
+     */
+    private static Integer integer(BigDecimal value) {
+        return value == null ? null : value.intValueExact();
     }
 
     /**
      * 构造单个语言的展示文本。
      *
-     * @param value 原始语言分区，可为空
+     * @param i18nRawData 原始语言分区，可为空
      * @return 字段缺省时使用空文本的语言 DTO
      */
-    private WarframeMarketItemI18nDTO i18n(I18nRawData value) {
-        return value == null ? new WarframeMarketItemI18nDTO("", "", "", "", "", "")
-            : new WarframeMarketItemI18nDTO(value.getName(), value.getDescription(), value.getWikiLink(),
-                value.getIcon(), value.getThumb(), value.getSubIcon());
+    private WarframeMarketItemI18nDTO i18n(I18nRawData i18nRawData) {
+        return i18nRawData == null ? new WarframeMarketItemI18nDTO("", "", "", "", "", "")
+            : new WarframeMarketItemI18nDTO(i18nRawData.getName(), i18nRawData.getDescription(),
+                i18nRawData.getWikiLink(), i18nRawData.getIcon(), i18nRawData.getThumb(), i18nRawData.getSubIcon());
     }
 }

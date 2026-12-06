@@ -18,11 +18,11 @@ public final class WarframeInputBinding {
     /**
      * 在组件初始化时创建专用绑定器，禁止将错误标量类型静默转为有效字段。
      *
-     * @param mapper 组件已经配置的 Jackson 映射器。
+     * @param jsonObjectMapper 组件已经配置的 Jackson 映射器。
      * @return 仅用于当前固定协议的专用绑定器。
      */
-    public static ObjectMapper strictMapper(ObjectMapper mapper) {
-        ObjectMapper input = mapper.copy().disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
+    public static ObjectMapper strictMapper(ObjectMapper jsonObjectMapper) {
+        ObjectMapper input = jsonObjectMapper.copy().disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
             .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT).enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
         for (CoercionInputShape shape : List.of(CoercionInputShape.Integer, CoercionInputShape.Float,
             CoercionInputShape.Boolean)) {

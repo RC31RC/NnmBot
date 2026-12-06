@@ -16,21 +16,20 @@ import com.nnm.bot.warframe.persistent.official.pojo.vo.reference.WarframeTransl
 /** 查询游戏文本翻译。 */
 @BotPluginCommand(code = WarframeCommandCodes.TRANSLATION, matchType = MatchType.PREFIX)
 // 从当前生效的官方语言根树查询，自维护完整根优先。
-public final class TranslationPlugin extends BotPlugin<Void, String> {
+public final class TranslationPlugin extends BotPlugin<String> {
     /**
      * 取得已匹配的命令参数，供业务命令解析。
      *
      * @param invocation 当前命令调用
-     * @param prepared 无额外准备输入
      * @return 已规范化的命令参数
      */
     @Override
-    protected String parse(CommandInvocation invocation, Void prepared) {
+    public String parse(CommandInvocation invocation) {
         return invocation.arguments() == null ? "" : CharSequenceUtil.trim(invocation.arguments());
     }
 
     @Resource
-    private WarframeTranslationService catalog;
+    private WarframeTranslationService warframeTranslationService;
 
     /**
      * 根据命令参数调用业务服务并组装命令结果。
@@ -39,8 +38,8 @@ public final class TranslationPlugin extends BotPlugin<Void, String> {
      * @return 命令处理结果，包含文本、展示对象或明确的输入错误。
      */
     @Override
-    public CommandResult handle(CommandInvocation invocation, Void prepared, String parsed) {
-        WarframeTranslationCommandVO display = catalog.translations(parsed);
-        return CommandResult.html("翻译查询", display);
+    public CommandResult handle(CommandInvocation invocation, String parsed) {
+        WarframeTranslationCommandVO display = warframeTranslationService.translations(parsed);
+        return CommandResult.html(display);
     }
 }

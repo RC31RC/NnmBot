@@ -9,6 +9,7 @@ import java.math.BigInteger;
 
 /** 群资料、成员、入群审批、黑名单和禁言接口的协议模型。 */
 public final class QqOfficialGroupDTO {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private QqOfficialGroupDTO() {}
 
     /** 公开的群资料。 */

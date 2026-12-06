@@ -11,10 +11,11 @@ import org.springframework.context.annotation.Configuration;
 public class OneBotConfiguration {
 
     @Resource
-    private OneBotProperties properties;
+    private OneBotProperties oneBotProperties;
 
+    /** 校验配置项。 */
     @PostConstruct
     void validateProperties() {
-        this.properties.validateDefaults();
+        this.oneBotProperties.validateDefaults();
     }
 }

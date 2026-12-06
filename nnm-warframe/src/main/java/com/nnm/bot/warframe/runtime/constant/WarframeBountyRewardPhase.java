@@ -19,6 +19,11 @@ public enum WarframeBountyRewardPhase {
 
     private final int bucket;
 
+    /**
+     * 初始化Warframe赏金奖励{@code Phase}持有的状态与依赖。
+     *
+     * @param bucket 存储桶
+     */
     WarframeBountyRewardPhase(int bucket) {
         this.bucket = bucket;
     }

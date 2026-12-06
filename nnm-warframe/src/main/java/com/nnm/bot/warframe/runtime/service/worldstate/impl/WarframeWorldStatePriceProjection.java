@@ -60,6 +60,15 @@ record WarframeWorldStatePriceProjection(String creditsIcon, String platinumIcon
             display.put("prices", List.copyOf(prices));
     }
 
+    /**
+     * 添加价格。
+     *
+     * @param prices 价格
+     * @param value 本次操作接收的值
+     * @param currencyKey 货币键
+     * @param icon 图标
+     * @param label 标签
+     */
     private static void addPrice(List<WarframeWorldPriceVO> prices, Object value, String currencyKey, Object icon,
         String label) {
         if (value instanceof Number amount && amount.doubleValue() > 0)

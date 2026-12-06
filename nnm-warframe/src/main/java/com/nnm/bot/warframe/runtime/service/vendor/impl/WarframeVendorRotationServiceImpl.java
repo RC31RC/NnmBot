@@ -72,6 +72,12 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
     /** 保护本实例人工确认快照，避免并发确认与读取交叉修改。 */
     private final ReentrantLock observationLock = new ReentrantLock();
 
+    /**
+     * 返回钢铁之路。
+     *
+     * @param state 状态
+     * @return Warframe世界状态命令
+     */
     @Override
     public WarframeWorldStateCommandVO steelPath(WorldStateDTO state) {
         WarframeWorldStateCommandVO supplied = WarframeWorldStateProjector.steelPath(state);
@@ -84,7 +90,7 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
             .map(WarframeVendorRotationServiceImpl::product).toList();
         List<Product> candidates = weekly.stream().filter(item -> !hasProbability(item, BigDecimal.ONE))
             .map(WarframeVendorRotationServiceImpl::product).toList();
-        LinkedHashMap<String, Object> data = new LinkedHashMap<>(supplied.data());
+        LinkedHashMap<String, Object> linkedHashMap = new LinkedHashMap<>(supplied.data());
         List<Product> ordered = orderedSteelItems(candidates);
         if (ordered.isEmpty()) {
             if (!suppliedItems.isEmpty())
@@ -92,9 +98,9 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
             List<Map<String, Object>> rows = new ArrayList<>();
             candidates.forEach(item -> rows.add(steelItem(item, null, "轮换候选")));
             fixed.forEach(item -> rows.add(steelItem(item, null, "每周固定")));
-            data.put("items", rows);
-            data.put("itemCount", rows.size());
-            return new WarframeWorldStateCommandVO(supplied.text(), data);
+            linkedHashMap.put("items", rows);
+            linkedHashMap.put("itemCount", rows.size());
+            return new WarframeWorldStateCommandVO(supplied.text(), linkedHashMap);
         }
         List<Map<String, Object>> cycle = new ArrayList<>();
         for (int i = 0; i < ordered.size(); i++)
@@ -131,11 +137,16 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
             offer.put("expiry", current.get("expiry"));
             rows.add(offer);
         }
-        data.put("items", rows);
-        data.put("itemCount", rows.size());
-        return new WarframeWorldStateCommandVO("本周钢铁奖励：" + current.get("reward"), data);
+        linkedHashMap.put("items", rows);
+        linkedHashMap.put("itemCount", rows.size());
+        return new WarframeWorldStateCommandVO("本周钢铁奖励：" + current.get("reward"), linkedHashMap);
     }
 
+    /**
+     * 返回武器。
+     *
+     * @return Warframe武器商人
+     */
     @Override
     public WarframeWeaponVendorVO weapons() {
         Instant now = clock.instant();
@@ -146,19 +157,30 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
         return new WarframeWeaponVendorVO(elements, vendors);
     }
 
+    /**
+     * 返回{@code observe}。
+     *
+     * @param observation 观察记录
+     * @return Warframe武器商人
+     */
     @Override
     public WarframeWeaponVendorVO observe(WarframeVendorObservationDTO observation) {
-        ObservationInput input = validateObservation(observation);
-        Rotation rotation = weaponRound(input.vendor(), clock.instant());
+        ObservationInput observationInput = validateObservation(observation);
+        Rotation rotation = weaponRound(observationInput.vendor(), clock.instant());
         BusinessAssert.isTrue(rotation.id().equals(observation.round()),
             WarframeWorldStateErrorCode.VENDOR_ROUND_CHANGED);
-        BusinessAssert.isTrue(hasWeapon(input.vendor(), rotation, observation.weaponKey()),
+        BusinessAssert.isTrue(hasWeapon(observationInput.vendor(), rotation, observation.weaponKey()),
             WarframeWorldStateErrorCode.VENDOR_OBSERVATION_INVALID);
-        save(input.vendor(), rotation, observation.weaponKey(), input.bonus());
+        save(observationInput.vendor(), rotation, observation.weaponKey(), observationInput.bonus());
         confirmationPublisher.publishVendorObservation(observation);
         return weapons();
     }
 
+    /**
+     * 应用远端观察记录。
+     *
+     * @param observation 观察记录
+     */
     @Override
     public void applyRemoteObservation(WarframeVendorObservationDTO observation) {
         if (observation == null)
@@ -172,6 +194,12 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
         save(input.vendor(), rotation, observation.weaponKey(), input.bonus());
     }
 
+    /**
+     * 校验观察记录。
+     *
+     * @param observation 观察记录
+     * @return 观察记录输入
+     */
     private ObservationInput validateObservation(WarframeVendorObservationDTO observation) {
         WarframeWeaponVendor vendor = observation == null ? null : WarframeWeaponVendor.find(observation.vendor());
         WarframeValenceElement element =
@@ -183,6 +211,12 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
         return new ObservationInput(vendor, clear ? null : new Bonus(element, percentage));
     }
 
+    /**
+     * 校验远端观察记录。
+     *
+     * @param observation 观察记录
+     * @return 观察记录输入
+     */
     private ObservationInput validateRemoteObservation(WarframeVendorObservationDTO observation) {
         WarframeWeaponVendor vendor = WarframeWeaponVendor.find(observation.vendor());
         WarframeValenceElement element = WarframeValenceElement.find(observation.element());
@@ -192,16 +226,39 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
             ? new ObservationInput(vendor, clear ? null : new Bonus(element, percentage)) : null;
     }
 
+    /**
+     * 判断加成是否满足约束。
+     *
+     * @param element 元素
+     * @param percentage {@code percentage}
+     * @return 加成是否满足约束
+     */
     private static boolean validBonus(WarframeValenceElement element, BigDecimal percentage) {
         return element != null && percentage != null && percentage.compareTo(MIN_BONUS) >= 0
             && percentage.compareTo(MAX_BONUS) <= 0 && percentage.stripTrailingZeros().scale() <= 2;
     }
 
+    /**
+     * 判断是否存在武器。
+     *
+     * @param vendor 商人
+     * @param rotation 轮换
+     * @param weaponKey 武器键
+     * @return 是否存在武器
+     */
     private boolean hasWeapon(WarframeWeaponVendor vendor, Rotation rotation, String weaponKey) {
         return StrUtil.isNotBlank(weaponKey)
             && weapons(vendor, rotation).weapons().stream().anyMatch(item -> item.key().equals(weaponKey));
     }
 
+    /**
+     * 保存Warframe商人轮换。
+     *
+     * @param vendor 商人
+     * @param rotation 轮换
+     * @param weapon 武器
+     * @param bonus 加成
+     */
     private void save(WarframeWeaponVendor vendor, Rotation rotation, String weapon, Bonus bonus) {
         observationLock.lock();
         try {
@@ -221,6 +278,13 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
         }
     }
 
+    /**
+     * 返回观察记录。
+     *
+     * @param vendor 商人
+     * @param rotation 轮换
+     * @return 按键组织的加成映射
+     */
     private Map<String, Bonus> observations(WarframeWeaponVendor vendor, Rotation rotation) {
         observationLock.lock();
         try {
@@ -231,6 +295,13 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
         }
     }
 
+    /**
+     * 返回武器。
+     *
+     * @param vendor 商人
+     * @param rotation 轮换
+     * @return 商人
+     */
     private VendorVO weapons(WarframeWeaponVendor vendor, Rotation rotation) {
         OfficialVendorDTO manifest = vendor(vendor.getManifest());
         List<ItemsDTO> entries = items(manifest);
@@ -252,17 +323,36 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
             grouped ? (bin == 0 ? "B" : "A") : null, weapons);
     }
 
+    /**
+     * 返回商人。
+     *
+     * @param key 目标Warframe商人轮换的键
+     * @return 官方商人
+     */
     private OfficialVendorDTO vendor(String key) {
-        WarframeOfficialRecordReadDTO row =
+        WarframeOfficialRecordReadDTO warframeOfficialRecordRead =
             officialLookup.records(WarframeOfficialDataDomain.VENDOR, List.of(key)).get(key.toLowerCase(Locale.ROOT));
-        return row != null && row.data() instanceof OfficialVendorDTO dto ? dto : null;
+        return warframeOfficialRecordRead != null && warframeOfficialRecordRead.data() instanceof OfficialVendorDTO dto
+            ? dto : null;
     }
 
+    /**
+     * 返回符合当前条件的条目集合。
+     *
+     * @param vendor 商人
+     * @return 匹配到的条目集合DTO列表
+     */
     private static List<ItemsDTO> items(OfficialVendorDTO vendor) {
         return vendor == null || vendor.getItems() == null ? List.of() : vendor.getItems().stream()
             .filter(item -> item != null && StrUtil.isNotBlank(item.getStoreItem())).toList();
     }
 
+    /**
+     * 返回商品。
+     *
+     * @param entry 记录
+     * @return 商品
+     */
     private static Product product(ItemsDTO entry) {
         String key = entry.getStoreItem();
         List<String> identities = WarframeOfficialReferenceKeys.candidates(key);
@@ -286,14 +376,33 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
             entry.getPurchaseLimit());
     }
 
+    /**
+     * 判断是否存在{@code Probability}。
+     *
+     * @param item 条目
+     * @param probability {@code probability}
+     * @return 是否存在{@code Probability}
+     */
     private static boolean hasProbability(ItemsDTO item, BigDecimal probability) {
         return item.getProbability() != null && item.getProbability().compareTo(probability) == 0;
     }
 
+    /**
+     * 返回第一项。
+     *
+     * @param values 值集合
+     * @return 第一项文本
+     */
     private static String first(String... values) {
         return Arrays.stream(values).filter(StrUtil::isNotBlank).findFirst().orElse(null);
     }
 
+    /**
+     * 返回符合当前条件的{@code ordered}钢铁条目集合。
+     *
+     * @param candidates 候选项
+     * @return 匹配到的商品列表
+     */
     private static List<Product> orderedSteelItems(List<Product> candidates) {
         if (candidates.size() != STEEL_ROTATION_LENGTH
             || candidates.stream().map(Product::key).distinct().count() != STEEL_ROTATION_LENGTH)
@@ -308,6 +417,14 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
         return List.of();
     }
 
+    /**
+     * 返回钢铁条目。
+     *
+     * @param product 商品
+     * @param index 待处理元素的位置
+     * @param status 状态
+     * @return 按键组织的对象映射
+     */
     private static Map<String, Object> steelItem(Product product, Integer index, String status) {
         LinkedHashMap<String, Object> item = new LinkedHashMap<String, Object>();
         item.put("item", product.name());
@@ -332,10 +449,25 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
         return item;
     }
 
+    /**
+     * 计算从轮换基准到查询时刻经过的完整轮次。
+     *
+     * @param anchor 本次操作使用的{@code anchor}
+     * @param asOf 本次操作使用的{@code asOf}
+     * @param days {@code days}
+     * @return 截至当前的耗时
+     */
     private static long elapsedWindows(Instant anchor, Instant asOf, int days) {
         return Math.floorDiv(asOf.getEpochSecond() - anchor.getEpochSecond(), days * 86_400L);
     }
 
+    /**
+     * 返回武器轮次。
+     *
+     * @param vendor 商人
+     * @param now 执行本操作使用的当前时刻
+     * @return 轮换
+     */
     private static Rotation weaponRound(WarframeWeaponVendor vendor, Instant now) {
         Instant anchor = vendor.getAnchor();
         long index = elapsedWindows(anchor, now, WEAPON_ROTATION_DAYS);
@@ -345,6 +477,11 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
     /** Vendor 中确认的商品。 */
     private record Product(String key, String name, String image, List<Price> prices, BigDecimal quantity,
         BigDecimal purchaseLimit) {
+        /**
+         * 整理展示用的价格。
+         *
+         * @return 匹配到的Warframe世界价格VO列表
+         */
         List<WarframeWorldPriceVO> displayPrices() {
             return prices.stream()
                 .map(price -> WarframeWorldPriceVO.of(price.key(), price.count(), price.image(), price.name()))
@@ -358,10 +495,20 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
 
     /** 四日窗口。 */
     private record Rotation(long index, Instant start) {
+        /**
+         * 返回标识。
+         *
+         * @return 标识文本
+         */
         String id() {
             return start.toString();
         }
 
+        /**
+         * 返回过期时间。
+         *
+         * @return {@code Instant}
+         */
         Instant expiry() {
             return start.plus(WEAPON_ROTATION_DAYS, ChronoUnit.DAYS);
         }

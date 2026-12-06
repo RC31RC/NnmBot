@@ -41,6 +41,12 @@ public interface QqOfficialTransport {
     /** 可重新打开的上传正文，用于流式发送及关闭资源。 */
     @FunctionalInterface
     interface Body {
+        /**
+         * 打开输入流。
+         *
+         * @return 供调用方继续使用并关闭的流
+         * @throws IOException 发生读取、写入或传输错误
+         */
         InputStream open() throws IOException;
     }
 }

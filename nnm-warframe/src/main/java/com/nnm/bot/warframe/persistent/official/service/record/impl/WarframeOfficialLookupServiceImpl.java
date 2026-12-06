@@ -26,7 +26,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class WarframeOfficialLookupServiceImpl implements WarframeOfficialLookupService {
     @Resource
-    private WarframeDatasetCache cache;
+    private WarframeDatasetCache warframeDatasetCache;
     @Resource
     private WarframeOfficialRecordReadService records;
 
@@ -38,8 +38,8 @@ public class WarframeOfficialLookupServiceImpl implements WarframeOfficialLookup
      */
     @Override
     public WarframeOfficialNameIndexDTO nameIndex(WarframeOfficialDataDomain domain) {
-        return cache.snapshot(WarframeDatasetCacheNames.official(domain), WarframeDatasetCacheNames.NAMES,
-            () -> buildNameIndex(domain));
+        return warframeDatasetCache.snapshot(WarframeDatasetCacheNames.official(domain),
+            WarframeDatasetCacheNames.NAMES, () -> buildNameIndex(domain));
     }
 
     /**
@@ -51,13 +51,13 @@ public class WarframeOfficialLookupServiceImpl implements WarframeOfficialLookup
     private WarframeOfficialNameIndexDTO buildNameIndex(WarframeOfficialDataDomain domain) {
         Map<String, WarframeOfficialNameDTO> items = new LinkedHashMap<>();
         Map<String, List<String>> names = new LinkedHashMap<>();
-        for (WarframeOfficialNameDTO row : records.names(domain)) {
-            String key = WarframeOfficialNameIndexDTO.identity(domain.domainCode(), row.bkey());
-            items.put(key, row);
-            String terminal = row.bkey().substring(row.bkey().lastIndexOf('/') + 1);
+        for (WarframeOfficialNameDTO warframeOfficialName : records.names(domain)) {
+            String key = WarframeOfficialNameIndexDTO.identity(domain.domainCode(), warframeOfficialName.bkey());
+            items.put(key, warframeOfficialName);
+            String terminal = warframeOfficialName.bkey().substring(warframeOfficialName.bkey().lastIndexOf('/') + 1);
             Stream
-                .concat(WarframeOfficialReferenceKeys.identities(domain, row.bkey()).stream(),
-                    Stream.of(row.officialName(), row.localizedName(), terminal))
+                .concat(WarframeOfficialReferenceKeys.identities(domain, warframeOfficialName.bkey()).stream(),
+                    Stream.of(warframeOfficialName.officialName(), warframeOfficialName.localizedName(), terminal))
                 .filter(Objects::nonNull).flatMap(value -> WarframeNameNormalizer.itemSearchNames(value).stream())
                 .map(WarframeNameNormalizer::item).filter(value -> !CharSequenceUtil.isBlank(value)).distinct()
                 .forEach(name -> names.computeIfAbsent(name, ignored -> new ArrayList<>()).add(key));
@@ -79,7 +79,7 @@ public class WarframeOfficialLookupServiceImpl implements WarframeOfficialLookup
         Collection<String> keys) {
         List<String> normalized = keys.stream().filter(key -> key != null && !CharSequenceUtil.isBlank(key))
             .map(key -> CharSequenceUtil.trim(key).toLowerCase(Locale.ROOT)).distinct().toList();
-        return cache.records(WarframeDatasetCacheNames.official(domain), normalized, missing -> {
+        return warframeDatasetCache.records(WarframeDatasetCacheNames.official(domain), normalized, missing -> {
             Map<String, WarframeOfficialRecordReadDTO> loaded = new LinkedHashMap<>();
             records.recordsByKeys(domain, List.copyOf(missing))
                 .forEach(row -> loaded.put(row.bkey().toLowerCase(Locale.ROOT), row));
@@ -97,7 +97,7 @@ public class WarframeOfficialLookupServiceImpl implements WarframeOfficialLookup
     @Override
     public Map<Long, WarframeOfficialRecordReadDTO> recordsByIds(WarframeOfficialDataDomain domain,
         Collection<Long> ids) {
-        return cache.records(WarframeDatasetCacheNames.official(domain), ids, missing -> {
+        return warframeDatasetCache.records(WarframeDatasetCacheNames.official(domain), ids, missing -> {
             Map<Long, WarframeOfficialRecordReadDTO> loaded = new LinkedHashMap<>();
             records.recordsByIds(domain, List.copyOf(missing)).forEach(row -> loaded.put(row.databaseId(), row));
             return loaded;

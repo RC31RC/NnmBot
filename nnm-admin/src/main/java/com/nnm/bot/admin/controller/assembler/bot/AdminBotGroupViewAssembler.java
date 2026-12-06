@@ -10,43 +10,83 @@ import java.util.List;
 
 /** 在 HTTP 展示边界转换数据，保持服务传输合同独立。 */
 public final class AdminBotGroupViewAssembler {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private AdminBotGroupViewAssembler() {}
 
-    public static BotGroupBindingPreviewVO toBotGroupBindingPreviewVO(BotGroupBindingPreviewDTO value) {
-        if (value == null)
+    /**
+     * 将当前数据转换为机器人业务群绑定预览VO。
+     *
+     * @param botGroupBindingPreview 机器人业务群绑定预览
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
+    public static BotGroupBindingPreviewVO
+        toBotGroupBindingPreviewVO(BotGroupBindingPreviewDTO botGroupBindingPreview) {
+        if (botGroupBindingPreview == null)
             return null;
-        return new BotGroupBindingPreviewVO(value.requiresConfirmation(), value.confirmationToken(), value.moves());
+        return new BotGroupBindingPreviewVO(botGroupBindingPreview.requiresConfirmation(),
+            botGroupBindingPreview.confirmationToken(), botGroupBindingPreview.moves());
     }
 
-    public static BotGroupVO toBotGroupVO(BotGroupDTO value) {
-        if (value == null)
+    /**
+     * 将当前数据转换为机器人业务群VO。
+     *
+     * @param botGroup 机器人业务群
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
+    public static BotGroupVO toBotGroupVO(BotGroupDTO botGroup) {
+        if (botGroup == null)
             return null;
-        return new BotGroupVO(value.id(), value.name(), value.description(), value.templateThemeId(),
-            value.oneBotGroupId(), value.qqOfficialGroupOpenid(), value.enabled(), value.memberCount(),
-            value.bots() == null ? null
-                : value.bots().stream().map(AdminBotGroupViewAssembler::toBotGroupDTOBotBindingVO).toList(),
-            value.createdAt(), value.updatedAt());
+        return new BotGroupVO(botGroup.id(), botGroup.name(), botGroup.description(), botGroup.templateThemeId(),
+            botGroup.oneBotGroupId(), botGroup.qqOfficialGroupOpenid(), botGroup.enabled(), botGroup.memberCount(),
+            botGroup.bots() == null ? null
+                : botGroup.bots().stream().map(AdminBotGroupViewAssembler::toBotGroupDTOBotBindingVO).toList(),
+            botGroup.createdAt(), botGroup.updatedAt());
     }
 
+    /**
+     * 将当前数据转换为机器人业务群VO。
+     *
+     * @param values 值集合
+     * @return 匹配到的机器人业务群VO列表
+     */
     public static List<BotGroupVO> toBotGroupVO(List<BotGroupDTO> values) {
         return values.stream().map(AdminBotGroupViewAssembler::toBotGroupVO).toList();
     }
 
-    public static BotGroupVO.BotBindingVO toBotGroupDTOBotBindingVO(BotGroupDTO.BotBindingDTO value) {
-        if (value == null)
+    /**
+     * 将当前数据转换为机器人业务群DTO机器人绑定VO。
+     *
+     * @param botBinding 机器人绑定
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
+    public static BotGroupVO.BotBindingVO toBotGroupDTOBotBindingVO(BotGroupDTO.BotBindingDTO botBinding) {
+        if (botBinding == null)
             return null;
-        return new BotGroupVO.BotBindingVO(value.id(), value.botInstanceId(), value.instanceId(), value.displayName(),
-            value.platform(), value.enabled(), value.replyPriority(), value.runtimeStatus(),
-            value.runtimeStatusChangedAt(), value.lastError());
+        return new BotGroupVO.BotBindingVO(botBinding.id(), botBinding.botInstanceId(), botBinding.instanceId(),
+            botBinding.displayName(), botBinding.platform(), botBinding.enabled(), botBinding.replyPriority(),
+            botBinding.runtimeStatus(), botBinding.runtimeStatusChangedAt(), botBinding.lastError());
     }
 
-    public static BotGroupMemberVO toBotGroupMemberVO(BotGroupMemberDTO value) {
-        if (value == null)
+    /**
+     * 将当前数据转换为机器人业务群成员VO。
+     *
+     * @param botGroupMember 机器人业务群成员
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
+    public static BotGroupMemberVO toBotGroupMemberVO(BotGroupMemberDTO botGroupMember) {
+        if (botGroupMember == null)
             return null;
-        return new BotGroupMemberVO(value.id(), value.qqId(), value.memberOpenid(), value.qqBoundAt(), value.enabled(),
-            value.points(), value.totalEarned(), value.totalSpent());
+        return new BotGroupMemberVO(botGroupMember.id(), botGroupMember.qqId(), botGroupMember.memberOpenid(),
+            botGroupMember.qqBoundAt(), botGroupMember.enabled(), botGroupMember.points(), botGroupMember.totalEarned(),
+            botGroupMember.totalSpent());
     }
 
+    /**
+     * 将当前数据转换为机器人业务群成员VO。
+     *
+     * @param values 值集合
+     * @return 匹配到的机器人业务群成员VO列表
+     */
     public static List<BotGroupMemberVO> toBotGroupMemberVO(List<BotGroupMemberDTO> values) {
         return values.stream().map(AdminBotGroupViewAssembler::toBotGroupMemberVO).toList();
     }

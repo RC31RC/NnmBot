@@ -9,11 +9,21 @@ import org.springframework.stereotype.Component;
 @Component
 public class QqOfficialUnknownDeliveryHandler implements UnknownDeliveryHandler {
 
+    /**
+     * 提供该实现适用的机器人渠道平台。
+     *
+     * @return 该实现适用的机器人渠道平台
+     */
     @Override
     public BotPlatform platform() {
         return BotPlatform.QQ_OFFICIAL;
     }
 
+    /**
+     * QQ 官方未知投递处理器在此实现中无需执行额外操作。
+     *
+     * @param delivery 投递
+     */
     @Override
     public void handle(UnknownDeliveryDTO delivery) {
         // 供后续解析本渠道原始错误，公共处理由回执服务统一组织。

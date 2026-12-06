@@ -6,6 +6,8 @@ import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.core.plugin.api.ReplyBlock;
+import com.nnm.bot.core.messaging.model.BotMarkdownMessage;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
@@ -15,66 +17,88 @@ import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeWikiSea
 import com.nnm.bot.warframe.persistent.official.constant.OfficialCommandErrorCode;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
 import jakarta.annotation.Resource;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.springframework.web.util.UriUtils;
 
-/** 返回最相关的 Wiki 页面，并允许玩家通过序号重新选择。 */
+/** 将 Wiki 候选输出为统一的 Markdown 跳转按钮。 */
 @BotPluginCommand(code = WarframeCommandCodes.WIKI, matchType = MatchType.PREFIX)
-public class WikiPlugin extends BotPlugin<Void, WarframeWikiQuery> {
-    private static final String WIKI_BASE_URL = "https://warframe.huijiwiki.com/wiki/";
+public class WikiPlugin extends BotPlugin<WarframeWikiQuery> {
+    private static final String WIKI_ARTICLE_BASE_URL = "https://warframe.huijiwiki.com/wiki/";
     private static final Pattern CHOICE_SUFFIX = Pattern.compile("\\s+([0-9]+)$");
-    private static final int CANDIDATES_PER_REPLY = 12;
+    // 每个候选占一行，按 QQ 原生键盘的最大行数分页。
+    private static final int CANDIDATES_PER_REPLY = 5;
+    private static final int MAX_BUTTON_LABEL_LENGTH = 80;
 
-    /** 匹配受管资料和 Wiki 页名，提供稳定的候选顺序。 */
+    /** 从已确认的 Wiki 页名中提供稳定排序的候选。 */
     @Resource
-    private WarframeWikiSearchService wikiSearch;
+    private WarframeWikiSearchService warframeWikiSearchService;
 
+    /**
+     * @param commandInvocation 当前命令的触发上下文
+     * @return 包含触发别名和可选候选序号的用法块
+     */
     @Override
-    protected String usageText(CommandInvocation invocation) {
-        return "格式：%s 关键词 [候选序号]，例如：%s 暗影福马 1".formatted(invocation.matchedAlias(), invocation.matchedAlias());
+    public ReplyBlock.HtmlData<?> usage(CommandInvocation commandInvocation) {
+        String matchedCommandAlias = commandInvocation.matchedAlias();
+        return ReplyBlock.HtmlData
+            .usage("格式：%s 关键词 [候选序号]，例如：%s 暗影福马 1".formatted(matchedCommandAlias, matchedCommandAlias));
     }
 
+    /**
+     * 解析关键词和作为最后一个参数传入的候选序号。
+     *
+     * @param commandInvocation 当前命令的触发上下文
+     * @return 本地查询用的关键词及候选位置
+     */
     @Override
-    protected WarframeWikiQuery parse(CommandInvocation invocation, Void prepared) {
-        String input = StrUtil.trim(StrUtil.nullToEmpty(invocation.arguments()));
-        BusinessAssert.isTrue(input.length() <= WarframeCommandInputConstants.MAX_QUERY_LENGTH,
+    public WarframeWikiQuery parse(CommandInvocation commandInvocation) {
+        String commandArguments = StrUtil.trim(StrUtil.nullToEmpty(commandInvocation.arguments()));
+        BusinessAssert.isTrue(commandArguments.length() <= WarframeCommandInputConstants.MAX_QUERY_LENGTH,
             OfficialCommandErrorCode.QUERY_TOO_LONG);
-        Matcher suffix = CHOICE_SUFFIX.matcher(input);
-        if (!suffix.find())
-            return new WarframeWikiQuery(input, 1);
-        return new WarframeWikiQuery(input.substring(0, suffix.start()),
-            WarframeCommandArguments.readPageNumber(suffix.group(1)));
+        Matcher candidateNumberSuffix = CHOICE_SUFFIX.matcher(commandArguments);
+        if (!candidateNumberSuffix.find())
+            return new WarframeWikiQuery(commandArguments, 1);
+        return new WarframeWikiQuery(commandArguments.substring(0, candidateNumberSuffix.start()),
+            WarframeCommandArguments.readPageNumber(candidateNumberSuffix.group(1)));
     }
 
+    /**
+     * 将当前页的 Wiki 直达按钮放进一个 Markdown 回复块，每个按钮单独占一行。
+     *
+     * @param commandInvocation 当前命令的触发上下文
+     * @param warframeWikiQuery 关键词及请求显示的候选
+     * @return 当前组的链接按钮，缺少参数时返回用法
+     */
     @Override
-    public CommandResult handle(CommandInvocation invocation, Void prepared, WarframeWikiQuery query) {
-        if (StrUtil.isBlank(query.keyword()))
-            return CommandResult.text(usageText(invocation));
-        List<WarframeWikiPageDTO> pages = wikiSearch.search(query.keyword());
+    public CommandResult handle(CommandInvocation commandInvocation, WarframeWikiQuery warframeWikiQuery) {
+        if (StrUtil.isBlank(warframeWikiQuery.keyword()))
+            return CommandResult.rejected(usage(commandInvocation));
+        List<WarframeWikiPageDTO> pages = warframeWikiSearchService.search(warframeWikiQuery.keyword());
         BusinessAssert.isTrue(!pages.isEmpty(), OfficialCommandErrorCode.WIKI_PAGE_NOT_FOUND);
-        int choice = query.choice();
+        int choice = warframeWikiQuery.choice();
         BusinessAssert.isTrue(choice > 0 && choice <= pages.size(), OfficialCommandErrorCode.WIKI_CHOICE_INVALID);
-        WarframeWikiPageDTO selected = pages.get(choice - 1);
-        String slug = URLEncoder.encode(selected.pageName(), StandardCharsets.UTF_8).replace("+", "%20");
-        StringBuilder reply = new StringBuilder("Warframe Wiki：").append(selected.title()).append('\n')
-            .append(WIKI_BASE_URL).append(slug);
-        if (pages.size() == 1)
-            return CommandResult.text(reply.toString());
-
         int start = (choice - 1) / CANDIDATES_PER_REPLY * CANDIDATES_PER_REPLY;
         int end = Math.min(start + CANDIDATES_PER_REPLY, pages.size());
-        reply.append("\n候选（共 ").append(pages.size()).append(" 项）");
-        for (int index = start; index < end; index++) {
-            reply.append('\n').append(index + 1).append(". ").append(pages.get(index).title());
-            if (index + 1 == choice)
-                reply.append("（当前）");
+        List<WarframeWikiPageDTO> shown = new ArrayList<>(pages.subList(start, end));
+        WarframeWikiPageDTO selected = shown.remove(choice - start - 1);
+        shown.addFirst(selected);
+        List<BotMarkdownMessage.Button> buttons = new ArrayList<>(shown.size());
+        for (WarframeWikiPageDTO warframeWikiPage : shown) {
+            String pageTitle = warframeWikiPage.pageTitle();
+            buttons.add(new BotMarkdownMessage.Button(StrUtil.subPre(pageTitle, MAX_BUTTON_LABEL_LENGTH),
+                WIKI_ARTICLE_BASE_URL + UriUtils.encodePath(pageTitle, StandardCharsets.UTF_8), true, buttons.size()));
         }
-        reply.append("\n使用「").append(invocation.matchedAlias()).append(' ').append(query.keyword()).append(" 序号」选择候选。");
+        String text = "Warframe Wiki";
+        if (pages.size() > 1)
+            text += "\n第 %d–%d 项，共 %d 项。".formatted(start + 1, end, pages.size());
         if (end < pages.size())
-            reply.append(" 输入序号 ").append(end + 1).append(" 可查看下一组。");
-        return CommandResult.text(reply.toString());
+            text += "\n更多结果可用「%s %s %d」查看。".formatted(commandInvocation.matchedAlias(), warframeWikiQuery.keyword(),
+                end + 1);
+        return CommandResult
+            .of(List.of(new ReplyBlock.Markdown(BotMarkdownMessage.content(text).withButtons(buttons), text)));
     }
 }

@@ -35,11 +35,23 @@ public class RbacController {
     @Resource
     private RbacQueryService rbacQueryService;
 
+    /**
+     * 返回{@code me}。
+     *
+     * @param ignored 框架回调要求传入的参数
+     * @return 包含用户信息VO的响应
+     */
     @PostMapping("/me")
     public ApiResponse<UserInfoVO> me(@RequestBody(required = false) EmptyDTO ignored) {
         return ApiResponse.ok(AdminAuthViewAssembler.toUserInfoVO(authService.currentUser(StpUtil.getLoginIdAsLong())));
     }
 
+    /**
+     * 返回{@code users}。
+     *
+     * @param request 业务输入中的用户查询
+     * @return 包含页面结果的响应
+     */
     @PostMapping("/users/query")
     @SaCheckPermission("system:user:view")
     public ApiResponse<PageResult<UserListVO>> users(@RequestBody UserQuery request) {
@@ -48,6 +60,12 @@ public class RbacController {
                 ObjUtil.defaultIfNull(request.current(), 1), ObjUtil.defaultIfNull(request.size(), 20))));
     }
 
+    /**
+     * 提供匹配到的角色。
+     *
+     * @param request 业务输入中的角色查询
+     * @return 匹配到的角色
+     */
     @PostMapping("/roles/query")
     @SaCheckPermission("system:role:view")
     public ApiResponse<PageResult<RoleListVO>> roles(@RequestBody RoleQuery request) {
@@ -56,17 +74,35 @@ public class RbacController {
             keyword, ObjUtil.defaultIfNull(request.current(), 1), ObjUtil.defaultIfNull(request.size(), 20))));
     }
 
+    /**
+     * 提供当前用户可用的权限。
+     *
+     * @param ignored 框架回调要求传入的参数
+     * @return 当前用户可用的权限
+     */
     @PostMapping("/permissions/query")
     @SaCheckPermission("system:role:assign")
     public ApiResponse<List<PermissionVO>> permissions(@RequestBody(required = false) EmptyDTO ignored) {
         return ApiResponse.ok(AdminSystemViewAssembler.toPermissionVO(rbacQueryService.permissions()));
     }
 
+    /**
+     * 提供符合查询范围的菜单。
+     *
+     * @param ignored 框架回调要求传入的参数
+     * @return 符合查询范围的菜单
+     */
     @PostMapping("/menus/query")
     public ApiResponse<List<MenuVO>> menus(@RequestBody(required = false) EmptyDTO ignored) {
         return ApiResponse.ok(AdminSystemViewAssembler.toMenuVO(rbacQueryService.menus(StpUtil.getLoginIdAsLong())));
     }
 
+    /**
+     * 返回全部{@code Menus}。
+     *
+     * @param ignored 框架回调要求传入的参数
+     * @return 包含业务结果的响应
+     */
     @PostMapping("/menus/all/query")
     @SaCheckPermission("system:menu:view")
     public ApiResponse<List<MenuVO>> allMenus(@RequestBody(required = false) EmptyDTO ignored) {

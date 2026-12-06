@@ -46,19 +46,19 @@ public class DefaultJmComicDownloadService implements JmComicDownloadService {
 
     /** 本地下载、暂存及资源预算。 */
     @Resource
-    private JmComicProperties properties;
+    private JmComicProperties jmComicProperties;
     /** 移动端签发各章文件地址。 */
     @Resource
-    private JmComicClient client;
+    private JmComicClient jmComicClient;
     /** 提供经过校验的章节目录，支持网页读取。 */
     @Resource
-    private JmComicCatalogClient catalog;
+    private JmComicCatalogClient jmComicCatalogClient;
     /** 目录展示补查章名，不影响整包下载所需的编号解析。 */
     @Resource
     private JmComicChapterDirectory directory;
     /** 流式传输上游章节文件。 */
     @Resource
-    private JmComicArchiveDownloader downloader;
+    private JmComicArchiveDownloader jmComicArchiveDownloader;
     /** 全部章节就绪后按上游顺序校验和合成。 */
     @Resource
     private JmComicArchiveAssembler assembler;
@@ -67,36 +67,59 @@ public class DefaultJmComicDownloadService implements JmComicDownloadService {
     private JmComicArtifactCache artifacts;
     /** 各任务共享的章节下载线程池。 */
     @Resource(name = "jmDownloadExecutor")
-    private ThreadPoolTaskExecutor executor;
+    private ThreadPoolTaskExecutor threadPoolTaskExecutor;
 
     private Semaphore taskPermits;
 
+    /** 初始化默认JM下载的运行状态与依赖资源。 */
     @PostConstruct
     void initialize() {
-        taskPermits = new Semaphore(properties.getMaxConcurrentTasks(), true);
+        taskPermits = new Semaphore(jmComicProperties.getMaxConcurrentTasks(), true);
     }
 
+    /**
+     * 查找作品。
+     *
+     * @param albumId 作品标识
+     * @return JM作品
+     */
     @Override
     public JmComicAlbumDTO findAlbum(String albumId) {
-        return directory.complete(catalog.album(normalizeAlbumId(albumId)));
+        return directory.complete(jmComicCatalogClient.album(normalizeAlbumId(albumId)));
     }
 
+    /**
+     * 下载作品。
+     *
+     * @param albumId 作品标识
+     * @param traceId 跟踪标识
+     * @return JM下载链接
+     */
     @Override
     public JmComicDownloadLinkVO downloadAlbum(String albumId, String traceId) {
-        JmComicDownloadTarget target = new JmComicDownloadTarget(normalizeAlbumId(albumId), null);
+        JmComicDownloadTarget jmComicDownloadTarget = new JmComicDownloadTarget(normalizeAlbumId(albumId), null);
         // 只有缓存未命中才分配下载许可和目录，ZIP 上传后立即清理本地文件。
-        return artifacts.resolveAlbum(target, traceId, () -> prepareDownload(target, traceId, false, workspace -> {
-            JmComicAlbumDTO album = catalog.album(target.albumId());
-            return artifacts
-                .storeAlbum(downloadFromUpstream(target, album.title(), album.chapterIds(), workspace, traceId));
-        }));
+        return artifacts.resolveAlbum(jmComicDownloadTarget, traceId,
+            () -> prepareDownload(jmComicDownloadTarget, traceId, false, workspace -> {
+                JmComicAlbumDTO album = jmComicCatalogClient.album(jmComicDownloadTarget.albumId());
+                return artifacts.storeAlbum(
+                    downloadFromUpstream(jmComicDownloadTarget, album.title(), album.chapterIds(), workspace, traceId));
+            }));
     }
 
+    /**
+     * 下载章节。
+     *
+     * @param albumId 作品标识
+     * @param chapterNumber 章节数值
+     * @param traceId 跟踪标识
+     * @return JM文档
+     */
     @Override
     public JmComicDocument downloadChapter(String albumId, int chapterNumber, String traceId) {
         String id = normalizeAlbumId(albumId);
         BusinessAssert.isTrue(chapterNumber > 0, JmComicErrorCode.INVALID_CHAPTER_NUMBER);
-        JmComicAlbumDTO album = catalog.album(id);
+        JmComicAlbumDTO album = jmComicCatalogClient.album(id);
         List<String> chapterIds = album.chapterIds();
         BusinessAssert.isTrue(chapterNumber <= chapterIds.size(), JmComicErrorCode.CHAPTER_NUMBER_OUT_OF_RANGE);
         String chapter = chapterIds.get(chapterNumber - 1);
@@ -106,13 +129,22 @@ public class DefaultJmComicDownloadService implements JmComicDownloadService {
             () -> downloadFromUpstream(target, album.title(), List.of(chapter), workspace, traceId)));
     }
 
+    /**
+     * 准备下载。
+     *
+     * @param target 当前操作使用的JM下载目标
+     * @param traceId 跟踪标识
+     * @param retainOnSuccess 保留{@code On}成功
+     * @param prepare {@code prepare}
+     * @return T
+     */
     private <T> T prepareDownload(JmComicDownloadTarget target, String traceId, boolean retainOnSuccess,
         Function<Path, T> prepare) {
         acquireTaskPermit();
         Path workspace = null;
         boolean retained = false;
         try {
-            Path root = Files.createDirectories(properties.getTemporaryDirectory().toAbsolutePath().normalize());
+            Path root = Files.createDirectories(jmComicProperties.getTemporaryDirectory().toAbsolutePath().normalize());
             workspace = Files.createTempDirectory(root, "album-" + target.albumId() + "-");
             T result = prepare.apply(workspace);
             retained = retainOnSuccess;
@@ -127,6 +159,16 @@ public class DefaultJmComicDownloadService implements JmComicDownloadService {
         }
     }
 
+    /**
+     * 下载来源{@code Upstream}。
+     *
+     * @param target 当前操作使用的JM下载目标
+     * @param title 标题
+     * @param chapterIds 章节标识集合
+     * @param workspace 工作区
+     * @param traceId 跟踪标识
+     * @return JM文档
+     */
     private JmComicDocument downloadFromUpstream(JmComicDownloadTarget target, String title, List<String> chapterIds,
         Path workspace, String traceId) {
         long started = System.nanoTime();
@@ -139,8 +181,15 @@ public class DefaultJmComicDownloadService implements JmComicDownloadService {
         return document;
     }
 
+    /**
+     * 下载{@code Chapters}。
+     *
+     * @param ids 标识集合
+     * @param workspace 工作区
+     * @return 匹配到的路径列表
+     */
     private List<Path> downloadChapters(List<String> ids, Path workspace) {
-        Budget budget = new Budget(properties.getMaxDownloadBytes());
+        Budget budget = new Budget(jmComicProperties.getMaxDownloadBytes());
         Set<String> links = ConcurrentHashMap.newKeySet();
         Set<String> digests = ConcurrentHashMap.newKeySet();
         AtomicInteger next = new AtomicInteger();
@@ -148,16 +197,16 @@ public class DefaultJmComicDownloadService implements JmComicDownloadService {
         Path[] files = new Path[ids.size()];
         List<CompletableFuture<Void>> tasks = new ArrayList<>();
         try {
-            for (int slot = 0; slot < Math.min(ids.size(), properties.getDownloadThreads()); slot++) {
+            for (int slot = 0; slot < Math.min(ids.size(), jmComicProperties.getDownloadThreads()); slot++) {
                 tasks.add(CompletableFuture.runAsync(() -> {
                     int index;
                     while (firstFailure.get() == null && (index = next.getAndIncrement()) < ids.size()) {
                         String id = ids.get(index);
                         Path target = workspace.resolve("chapter-" + id + ".part");
                         try {
-                            HttpUrl url = client.archive(id);
+                            HttpUrl url = jmComicClient.archive(id);
                             requireDistinct(links, url.toString(), id);
-                            requireDistinct(digests, downloader.download(url, target, budget), id);
+                            requireDistinct(digests, jmComicArchiveDownloader.download(url, target, budget), id);
                             files[index] = target;
                         } catch (IOException failure) {
                             firstFailure.compareAndSet(null, chapterFailure(id, failure));
@@ -165,7 +214,7 @@ public class DefaultJmComicDownloadService implements JmComicDownloadService {
                             firstFailure.compareAndSet(null, describeChapterFailure(id, failure));
                         }
                     }
-                }, executor));
+                }, threadPoolTaskExecutor));
             }
         } catch (RejectedExecutionException failure) {
             firstFailure.compareAndSet(null, new BusinessException(JmComicErrorCode.BUSY, failure));
@@ -178,6 +227,13 @@ public class DefaultJmComicDownloadService implements JmComicDownloadService {
         return List.of(files);
     }
 
+    /**
+     * 校验必需的{@code Distinct}。
+     *
+     * @param observed {@code observed}
+     * @param key 用于检索或存储的键
+     * @param chapterId 章节标识
+     */
     private void requireDistinct(Set<String> observed, String key, String chapterId) {
         if (!observed.add(key)) {
             JmComicErrorCode error = JmComicErrorCode.DUPLICATE_CHAPTER_ARCHIVE;
@@ -185,6 +241,13 @@ public class DefaultJmComicDownloadService implements JmComicDownloadService {
         }
     }
 
+    /**
+     * 描述章节失败。
+     *
+     * @param id 当前业务对象的唯一标识
+     * @param failure 触发本次处理的异常或失败原因
+     * @return 运行时异常
+     */
     private RuntimeException describeChapterFailure(String id, RuntimeException failure) {
         if (failure instanceof BusinessException business
             && business.getCode() == JmComicErrorCode.ARCHIVE_UNAVAILABLE.getCode()) {
@@ -193,22 +256,36 @@ public class DefaultJmComicDownloadService implements JmComicDownloadService {
         return failure;
     }
 
+    /**
+     * 返回章节失败。
+     *
+     * @param id 当前业务对象的唯一标识
+     * @param cause 提供底层诊断的原始异常
+     * @return 业务异常
+     */
     private BusinessException chapterFailure(String id, Exception cause) {
         JmComicErrorCode error = JmComicErrorCode.CHAPTER_DOWNLOAD_FAILED;
         return new BusinessException(error, error.getMessage().formatted(id), cause);
     }
 
+    /**
+     * 规范化作品标识。
+     *
+     * @param albumId 作品标识
+     * @return 对应的规范化作品标识
+     */
     private String normalizeAlbumId(String albumId) {
-        BusinessAssert.isTrue(properties.isEnabled(), JmComicErrorCode.DISABLED);
+        BusinessAssert.isTrue(jmComicProperties.isEnabled(), JmComicErrorCode.DISABLED);
         String id = StrUtil.trimToEmpty(albumId);
         BusinessAssert.isTrue(ID.matcher(id).matches(), JmComicErrorCode.INVALID_ALBUM_ID);
         return id.replaceFirst("^0+(?!$)", "");
     }
 
+    /** 处理获取任务许可相关状态。 */
     private void acquireTaskPermit() {
         try {
             BusinessAssert.isTrue(
-                taskPermits.tryAcquire(properties.getDownloadWaitTimeout().toMillis(), TimeUnit.MILLISECONDS),
+                taskPermits.tryAcquire(jmComicProperties.getDownloadWaitTimeout().toMillis(), TimeUnit.MILLISECONDS),
                 JmComicErrorCode.BUSY);
         } catch (InterruptedException failure) {
             Thread.currentThread().interrupt();
@@ -216,6 +293,12 @@ public class DefaultJmComicDownloadService implements JmComicDownloadService {
         }
     }
 
+    /**
+     * 处理清理相关状态。
+     *
+     * @param workspace 工作区
+     * @param traceId 跟踪标识
+     */
     private void cleanup(Path workspace, String traceId) {
         try {
             FileSystemUtils.deleteRecursively(workspace);

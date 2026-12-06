@@ -61,11 +61,11 @@ public class WarframeOfficialWorldStateIndex {
     private static final Pattern BOUNTY_LEVEL = Pattern.compile("^Level\\s+(\\d{1,3})\\s*-\\s*\\d{1,3}\\b");
 
     @Resource
-    private WarframeOfficialRecordReadService catalog;
+    private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
     @Resource
-    private WarframeOfficialLookupService lookup;
+    private WarframeOfficialLookupService warframeOfficialLookupService;
     @Resource
-    private WarframeDatasetCache cache;
+    private WarframeDatasetCache warframeDatasetCache;
     @Resource
     private WarframeWorldStateDataProperties codebookProperties;
 
@@ -96,16 +96,25 @@ public class WarframeOfficialWorldStateIndex {
         return new Snapshot(nodes, challengeReferences, readPools(query.poolsBySyndicate()));
     }
 
+    /**
+     * 返回{@code references}。
+     *
+     * @param domain 数据域
+     * @param keys 键集合
+     * @param type 类型
+     * @param recordMapper 记录映射器
+     * @return 按键组织的引用映射
+     */
     private <T extends OfficialRecordDTO> Map<String, Reference> references(WarframeOfficialDataDomain domain,
-        Collection<String> keys, Class<T> type, RecordMapper<T, Reference> mapper) {
+        Collection<String> keys, Class<T> type, RecordMapper<T, Reference> recordMapper) {
         if (keys.isEmpty())
             return Map.of();
-        Map<String, WarframeOfficialRecordReadDTO> records = lookup.records(domain, keys);
+        Map<String, WarframeOfficialRecordReadDTO> records = warframeOfficialLookupService.records(domain, keys);
         Map<String, Reference> result = new LinkedHashMap<>();
         for (String key : keys) {
             WarframeOfficialRecordReadDTO record = records.get(normalize(key));
             if (record != null)
-                result.put(key, mapper.map(record.bkey(), type.cast(record.data())));
+                result.put(key, recordMapper.map(record.bkey(), type.cast(record.data())));
         }
         return Map.copyOf(result);
     }
@@ -140,8 +149,8 @@ public class WarframeOfficialWorldStateIndex {
             OfficialUpgradeTypeDTO::getNameEn, OfficialUpgradeTypeDTO::getNameZh, value -> null, batchId);
 
         if (type == WarframeReferenceType.NODE)
-            return cache.snapshot(WarframeDatasetCacheNames.official(WarframeOfficialDataDomain.REGION), "codebook",
-                this::nodeCodebook);
+            return warframeDatasetCache.snapshot(WarframeDatasetCacheNames.official(WarframeOfficialDataDomain.REGION),
+                "codebook", this::nodeCodebook);
         return codebooks.getOrDefault(type, Map.of());
     }
 
@@ -163,14 +172,14 @@ public class WarframeOfficialWorldStateIndex {
             String system = localized(value.getZhSystemName(), value.getSystemName(), null);
             if (!WarframeNameNormalizer.isReadableDisplayName(system))
                 system = null;
-            WarframeWorldStateCodebookEntryDTO entry = new WarframeWorldStateCodebookEntryDTO(key,
-                name == null ? key : name + (system == null ? "" : "（" + system + "）"), "", value.getMissionType(),
+            WarframeWorldStateCodebookEntryDTO warframeWorldStateCodebookEntry = new WarframeWorldStateCodebookEntryDTO(
+                key, name == null ? key : name + (system == null ? "" : "（" + system + "）"), "", value.getMissionType(),
                 "dataset:REGION",
                 name == null ? WarframeReferenceResolutionStatus.UNRESOLVED
                     : WarframeReferenceResolutionStatus.RESOLVED,
                 value.getFaction(), false, value.getNameKey(), List.of());
-            entries.put(normalize(key), entry);
-            return entry;
+            entries.put(normalize(key), warframeWorldStateCodebookEntry);
+            return warframeWorldStateCodebookEntry;
         });
         return Map.copyOf(entries);
     }
@@ -183,9 +192,10 @@ public class WarframeOfficialWorldStateIndex {
      */
     public Map<String, String> language(Collection<String> keys) {
         Map<String, String> result = new LinkedHashMap<>();
-        lookup.records(WarframeOfficialDataDomain.LANGUAGE_STRING, keys).forEach((key, row) -> {
-            OfficialLanguageStringDTO value = (OfficialLanguageStringDTO)row.data();
-            String text = english() ? value.getText() : first(value.getZhText(), value.getText());
+        warframeOfficialLookupService.records(WarframeOfficialDataDomain.LANGUAGE_STRING, keys).forEach((key, row) -> {
+            OfficialLanguageStringDTO officialLanguageString = (OfficialLanguageStringDTO)row.data();
+            String text = english() ? officialLanguageString.getText()
+                : first(officialLanguageString.getZhText(), officialLanguageString.getText());
             if (CharSequenceUtil.isNotBlank(text))
                 result.put(key, text);
         });
@@ -204,23 +214,24 @@ public class WarframeOfficialWorldStateIndex {
         Map<String, List<RewardPool>> result = new LinkedHashMap<>();
         List<String> keys = poolsBySyndicate.values().stream().distinct().toList();
         Map<String, OfficialBountyDTO> byKey = new LinkedHashMap<>();
-        lookup.records(WarframeOfficialDataDomain.BOUNTY, keys)
+        warframeOfficialLookupService.records(WarframeOfficialDataDomain.BOUNTY, keys)
             .forEach((key, row) -> byKey.put(key, (OfficialBountyDTO)row.data()));
         for (Map.Entry<String, String> category : poolsBySyndicate.entrySet()) {
             OfficialBountyDTO bounty = byKey.get(normalize(category.getValue()));
             List<RewardPool> values = new ArrayList<>();
             if (bounty != null && bounty.getStages() != null) {
                 for (OfficialBountyStageDTO stage : bounty.getStages()) {
-                    RewardPoolDTO source = stage.rewardPool();
-                    if (source == null)
+                    RewardPoolDTO rewardPool = stage.rewardPool();
+                    if (rewardPool == null)
                         continue;
-                    String name = localized(source.getSourceNameZh(), source.getSourceNameEn(), source.getSourceName());
+                    String name = localized(rewardPool.getSourceNameZh(), rewardPool.getSourceNameEn(),
+                        rewardPool.getSourceName());
                     List<WarframeBountyPoolRewardDTO> rewards = new ArrayList<>();
-                    if (source.getGroups() != null)
-                        for (StagesGroupsDTO group : source.getGroups())
+                    if (rewardPool.getGroups() != null)
+                        for (StagesGroupsDTO group : rewardPool.getGroups())
                             collectRewards(group, rewards);
-                    values.add(new RewardPool(source.getPoolId(), name, List.copyOf(rewards),
-                        minimumLevel(source.getSourceNameEn())));
+                    values.add(new RewardPool(rewardPool.getPoolId(), name, List.copyOf(rewards),
+                        minimumLevel(rewardPool.getSourceNameEn())));
                 }
             }
             values.sort(Comparator.comparing(RewardPool::minLevel, Comparator.nullsLast(Integer::compareTo))
@@ -239,11 +250,16 @@ public class WarframeOfficialWorldStateIndex {
     private void collectRewards(OfficialBountyDTO.StagesGroupsGroupsGroupsGroupsDTO group,
         List<WarframeBountyPoolRewardDTO> result) {
         if (group.getRewards() != null)
-            for (StagesGroupsGroupsGroupsGroupsRewardsDTO item : group.getRewards()) {
-                String name = localized(item.getItemNameZh(), item.getItemNameEn(), item.getItemName());
-                if (name != null || item.getItemUniqueName() != null)
-                    result.add(new WarframeBountyPoolRewardDTO(item.getItemUniqueName(), name, item.getItemCount(),
-                        item.getProbability(), item.getItemIconUrl()));
+            for (StagesGroupsGroupsGroupsGroupsRewardsDTO stagesGroupsGroupsGroupsGroupsRewards : group.getRewards()) {
+                String name = localized(stagesGroupsGroupsGroupsGroupsRewards.getItemNameZh(),
+                    stagesGroupsGroupsGroupsGroupsRewards.getItemNameEn(),
+                    stagesGroupsGroupsGroupsGroupsRewards.getItemName());
+                if (name != null || stagesGroupsGroupsGroupsGroupsRewards.getItemUniqueName() != null)
+                    result
+                        .add(new WarframeBountyPoolRewardDTO(stagesGroupsGroupsGroupsGroupsRewards.getItemUniqueName(),
+                            name, stagesGroupsGroupsGroupsGroupsRewards.getItemCount(),
+                            stagesGroupsGroupsGroupsGroupsRewards.getProbability(),
+                            stagesGroupsGroupsGroupsGroupsRewards.getItemIconUrl()));
             }
     }
 
@@ -259,11 +275,15 @@ public class WarframeOfficialWorldStateIndex {
             for (StagesGroupsGroupsGroupsGroupsDTO child : group.getGroups())
                 collectRewards(child, result);
         if (group.getRewards() != null)
-            for (StagesGroupsGroupsGroupsRewardsDTO item : group.getRewards()) {
-                String name = localized(item.getItemNameZh(), item.getItemNameEn(), item.getItemDisplayName());
-                if (name != null || item.getItemUniqueName() != null)
-                    result.add(new WarframeBountyPoolRewardDTO(item.getItemUniqueName(), name, item.getItemCount(),
-                        item.getProbability(), item.getItemIconUrl()));
+            for (StagesGroupsGroupsGroupsRewardsDTO stagesGroupsGroupsGroupsRewards : group.getRewards()) {
+                String name = localized(stagesGroupsGroupsGroupsRewards.getItemNameZh(),
+                    stagesGroupsGroupsGroupsRewards.getItemNameEn(),
+                    stagesGroupsGroupsGroupsRewards.getItemDisplayName());
+                if (name != null || stagesGroupsGroupsGroupsRewards.getItemUniqueName() != null)
+                    result.add(new WarframeBountyPoolRewardDTO(stagesGroupsGroupsGroupsRewards.getItemUniqueName(),
+                        name, stagesGroupsGroupsGroupsRewards.getItemCount(),
+                        stagesGroupsGroupsGroupsRewards.getProbability(),
+                        stagesGroupsGroupsGroupsRewards.getItemIconUrl()));
             }
     }
 
@@ -279,11 +299,13 @@ public class WarframeOfficialWorldStateIndex {
             for (StagesGroupsGroupsGroupsDTO child : group.getGroups())
                 collectRewards(child, result);
         if (group.getRewards() != null)
-            for (StagesGroupsGroupsRewardsDTO item : group.getRewards()) {
-                String name = localized(item.getItemNameZh(), item.getItemNameEn(), item.getItemDisplayName());
-                if (name != null || item.getItemUniqueName() != null)
-                    result.add(new WarframeBountyPoolRewardDTO(item.getItemUniqueName(), name, item.getItemCount(),
-                        item.getProbability(), item.getItemIconUrl()));
+            for (StagesGroupsGroupsRewardsDTO stagesGroupsGroupsRewards : group.getRewards()) {
+                String name = localized(stagesGroupsGroupsRewards.getItemNameZh(),
+                    stagesGroupsGroupsRewards.getItemNameEn(), stagesGroupsGroupsRewards.getItemDisplayName());
+                if (name != null || stagesGroupsGroupsRewards.getItemUniqueName() != null)
+                    result.add(new WarframeBountyPoolRewardDTO(stagesGroupsGroupsRewards.getItemUniqueName(), name,
+                        stagesGroupsGroupsRewards.getItemCount(), stagesGroupsGroupsRewards.getProbability(),
+                        stagesGroupsGroupsRewards.getItemIconUrl()));
             }
     }
 
@@ -298,11 +320,13 @@ public class WarframeOfficialWorldStateIndex {
             for (StagesGroupsGroupsDTO child : group.getGroups())
                 collectRewards(child, result);
         if (group.getRewards() != null)
-            for (StagesGroupsRewardsDTO item : group.getRewards()) {
-                String name = localized(item.getItemNameZh(), item.getItemNameEn(), item.getItemDisplayName());
-                if (name != null || item.getItemUniqueName() != null)
-                    result.add(new WarframeBountyPoolRewardDTO(item.getItemUniqueName(), name, item.getItemCount(),
-                        item.getProbability(), item.getItemIconUrl()));
+            for (StagesGroupsRewardsDTO stagesGroupsRewards : group.getRewards()) {
+                String name = localized(stagesGroupsRewards.getItemNameZh(), stagesGroupsRewards.getItemNameEn(),
+                    stagesGroupsRewards.getItemDisplayName());
+                if (name != null || stagesGroupsRewards.getItemUniqueName() != null)
+                    result.add(new WarframeBountyPoolRewardDTO(stagesGroupsRewards.getItemUniqueName(), name,
+                        stagesGroupsRewards.getItemCount(), stagesGroupsRewards.getProbability(),
+                        stagesGroupsRewards.getItemIconUrl()));
             }
     }
 
@@ -328,7 +352,7 @@ public class WarframeOfficialWorldStateIndex {
         if (requested != type)
             return;
         Map<String, WarframeWorldStateCodebookEntryDTO> entries =
-            cache.snapshot(WarframeDatasetCacheNames.official(domain), "codebook",
+            warframeDatasetCache.snapshot(WarframeDatasetCacheNames.official(domain), "codebook",
                 () -> buildCodebook(domain, dtoType, nameKey, name, nameEn, nameZh, description, batchId));
         codebooks.put(type, entries);
     }
@@ -397,11 +421,12 @@ public class WarframeOfficialWorldStateIndex {
     private <T extends OfficialRecordDTO, R> Map<String, R> readUncached(WarframeOfficialDataDomain domain,
         Class<T> dtoType, RecordMapper<T, R> mapper) {
         Map<String, R> result = new LinkedHashMap<>();
-        for (WarframeOfficialRecordReadDTO row : catalog.records(domain)) {
-            T value = dtoType.cast(row.data());
-            R mapped = mapper.map(row.bkey(), value);
+        for (WarframeOfficialRecordReadDTO warframeOfficialRecordRead : warframeOfficialRecordReadService
+            .records(domain)) {
+            T value = dtoType.cast(warframeOfficialRecordRead.data());
+            R mapped = mapper.map(warframeOfficialRecordRead.bkey(), value);
             if (mapped != null)
-                result.put(row.bkey(), mapped);
+                result.put(warframeOfficialRecordRead.bkey(), mapped);
         }
         return Map.copyOf(result);
     }

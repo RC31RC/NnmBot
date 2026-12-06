@@ -1,13 +1,20 @@
 package com.nnm.bot.warframe.runtime.constant;
 
+import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.common.error.ErrorCode;
 import com.nnm.bot.core.plugin.constant.CommandTemplateScene;
+import java.time.ZoneId;
+import java.util.regex.Pattern;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 
 /** 同一业务域的稳定枚举；持久化值与 API 枚举字符串保持不变。 */
 public final class WarframeMarketConstants {
+    /** 紫卡历史的日界线与夜间采样计划使用同一时区。 */
+    public static final String MARKET_HISTORY_ZONE_ID = "Asia/Shanghai";
+    public static final ZoneId MARKET_HISTORY_ZONE = ZoneId.of(MARKET_HISTORY_ZONE_ID);
+
     /** 普通市场订单与商品走势的独立模板。 */
     @Getter
     @RequiredArgsConstructor
@@ -17,11 +24,21 @@ public final class WarframeMarketConstants {
         private final String code;
         private final String label;
 
+        /**
+         * 提供稳定编码。
+         *
+         * @return 稳定编码
+         */
         @Override
         public String code() {
             return code;
         }
 
+        /**
+         * 提供展示标签。
+         *
+         * @return 展示标签
+         */
         @Override
         public String label() {
             return label;
@@ -61,6 +78,13 @@ public final class WarframeMarketConstants {
         private final String label;
         private final boolean visible;
 
+        /**
+         * 初始化{@code Presence}状态持有的状态与依赖。
+         *
+         * @param code 协议或业务定义中的编码
+         * @param label 标签
+         * @param visible {@code visible}
+         */
         PresenceStatus(String code, String label, boolean visible) {
             this.code = code;
             this.label = label;
@@ -111,16 +135,88 @@ public final class WarframeMarketConstants {
         }
     }
 
+    /** 拍卖搜索按一口价取最高或最低的窗口。 */
+    @Getter
+    @RequiredArgsConstructor
+    public enum AuctionPriceSort {
+        HIGHEST_FIRST("price_desc"), LOWEST_FIRST("price_asc");
+
+        private final String code;
+    }
+
+    /** 拍卖武器解析允许使用的最宽匹配阶段。 */
+    public enum WeaponNameMatch {
+        EXACT, FRAGMENT, TYPO
+    }
+
+    /** 普通市场的候选优先级，从较明确的查询意图开始。 */
+    public enum MarketProductIntent {
+        PRIME_FAMILY, EXACT_NAME, SEARCH
+    }
+
+    /** 普通市场名称匹配的强度，从未命中到完整命中。 */
+    public enum MarketNameMatch {
+        NONE, SUBSEQUENCE, CONTAINS, EXACT
+    }
+
+    /** 查询意图和名称强度相同时，优先选择的普通市场商品类别。 */
+    public enum MarketProductKind {
+        SET, PRIME, OTHER
+    }
+
+    /** 仅用于将紫卡搜索拆成两个不重叠的高价窗口，覆盖协议允许的段位。 */
+    @Getter
+    @RequiredArgsConstructor
+    public enum RivenMasteryWindow {
+        LOWER(7, 12), UPPER(13, 16);
+
+        private final int minimum;
+        private final int maximum;
+
+        /**
+         * 核对挂牌所在的采样窗口。
+         *
+         * @param masteryLevel 挂牌所需的游戏账号段位
+         * @return 段位处于当前窗口时为真
+         */
+        public boolean contains(Integer masteryLevel) {
+            return masteryLevel != null && masteryLevel >= minimum && masteryLevel <= maximum;
+        }
+    }
+
     /** 市场模块的上游协议故障。 */
     @Getter
     @RequiredArgsConstructor
     public enum MarketErrorCode implements ErrorCode {
         RESPONSE_INVALID(502, "市场上游数据格式异常，请稍后重试", HttpStatus.BAD_GATEWAY),
         STATISTICS_UNAVAILABLE(503160, "该商品暂时没有可用的成交统计", HttpStatus.SERVICE_UNAVAILABLE),
-        UNSUPPORTED_AUCTION_TYPE(400160, "不支持的拍卖类型", HttpStatus.BAD_REQUEST);
+        UNSUPPORTED_AUCTION_TYPE(400160, "不支持的拍卖类型", HttpStatus.BAD_REQUEST),
+        RIVEN_AUCTION_WEAPON_NOT_FOUND(404161, "没有找到对应的拍卖武器，请检查武器名称", HttpStatus.NOT_FOUND),
+        RIVEN_NEGATIVE_ATTRIBUTE_EMPTY(400161, "负面词条不能为空", HttpStatus.BAD_REQUEST),
+        RIVEN_AUCTION_ATTRIBUTE_UNKNOWN(400162, "无法识别词条，请检查或在管理端维护别名", HttpStatus.BAD_REQUEST),
+        RIVEN_AUCTION_ATTRIBUTE_AMBIGUOUS(409161, "词条存在多个候选，请使用完整词条名称", HttpStatus.CONFLICT),
+        RIVEN_AUCTION_ATTRIBUTES_INVALID(400163, "紫卡最多指定三个不同正面词条和一个负面词条，正负词条不能重复",
+            HttpStatus.BAD_REQUEST);
+
+        private static final int MAX_ATTRIBUTE_HINT_LENGTH = 48;
+        private static final Pattern NON_ATTRIBUTE_HINT =
+            Pattern.compile("[^\\p{L}\\p{N}_/,+-]");
 
         private final int code;
         private final String message;
         private final HttpStatus status;
+
+        /**
+         * 展示条件错误，允许提示经过字符过滤和限长的词段。
+         *
+         * @param attributeToken 导致条件错误的玩家输入词段，可为空
+         * @return 可直接展示的错误文案
+         */
+        public String describeRivenAuctionCondition(String attributeToken) {
+            String sourceHint = CharSequenceUtil.subPre(CharSequenceUtil.nullToEmpty(attributeToken),
+                MAX_ATTRIBUTE_HINT_LENGTH);
+            String safeHint = NON_ATTRIBUTE_HINT.matcher(sourceHint).replaceAll("");
+            return safeHint.isEmpty() ? message : message + "：" + safeHint;
+        }
     }
 }

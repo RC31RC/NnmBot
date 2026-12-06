@@ -1,0 +1,127 @@
+package com.nnm.bot.warframe.runtime.service.market.impl;
+
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemResolutionDTO;
+import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
+import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeItemResolverService;
+import com.nnm.bot.warframe.persistent.curated.service.reference.impl.WarframeItemResolverServiceImpl;
+import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameIndexDTO;
+import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
+import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.WeaponNameMatch;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemMatchDTO;
+import com.nnm.bot.warframe.support.DatasetCacheTestSupport;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/** 验证普通市场和不同拍卖目录各自的候选规则。 */
+class WarframeMarketItemMatcherImplTest {
+    @Test
+    void expandsShortPrimeAliasAndPreservesExactSetPart() {
+        WarframeMarketItemMatcherImpl matcher = new WarframeMarketItemMatcherImpl();
+        WarframeOfficialLookupService lookup = mock(WarframeOfficialLookupService.class);
+        WarframeCommunityCatalogService community = mock(WarframeCommunityCatalogService.class);
+        WarframeItemResolverServiceImpl resolver = new WarframeItemResolverServiceImpl();
+        ReflectionTestUtils.setField(resolver, "communityCatalogService", community);
+        ReflectionTestUtils.setField(resolver, "officialLookup", lookup);
+        when(lookup.nameIndex(any())).thenReturn(new WarframeOfficialNameIndexDTO(Map.of(), Map.of()));
+        ReflectionTestUtils.setField(matcher, "officialLookup", lookup);
+        ReflectionTestUtils.setField(matcher, "itemResolver", resolver);
+        ReflectionTestUtils.setField(matcher, "datasetCache", DatasetCacheTestSupport.cache());
+        when(community.aliasTargets()).thenReturn(Map.of("猫甲", List.of("Khora"), "猫甲p", List.of("Khora Prime")));
+        WarframeOfficialNameDTO set = item("khora_prime_set", "Khora Prime Set", "Khora Prime");
+        WarframeOfficialNameDTO part = item("khora_prime_blueprint", "Khora Prime Blueprint", "Khora Prime 蓝图");
+        when(lookup.nameIndex(WarframeOfficialDataDomain.MARKET_ITEM))
+            .thenReturn(new WarframeOfficialNameIndexDTO(Map.of(set.bkey(), set, part.bkey(), part), Map.of()));
+
+        assertThat(matcher.match("猫p")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(set);
+        assertThat(matcher.match("Khora Prime 蓝图")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(part);
+        assertThat(matcher.match("khora_prime_set")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(set);
+    }
+
+    @Test
+    void shortFragmentsPreferSetsAndKeepAmbiguousSetMatches() {
+        WarframeMarketItemMatcherImpl matcher = new WarframeMarketItemMatcherImpl();
+        WarframeOfficialLookupService lookup = mock(WarframeOfficialLookupService.class);
+        ReflectionTestUtils.setField(matcher, "officialLookup", lookup);
+        WarframeItemResolverService resolver = mock(WarframeItemResolverService.class);
+        ReflectionTestUtils.setField(matcher, "itemResolver", resolver);
+        when(resolver.resolve(any())).thenReturn(WarframeItemResolutionDTO.notFound());
+        ReflectionTestUtils.setField(matcher, "datasetCache", DatasetCacheTestSupport.cache());
+        WarframeOfficialNameDTO guandao = item("guandao_prime_set", "Guandao Prime Set", "关刀 Prime");
+        WarframeOfficialNameDTO blade = item("guandao_prime_blade", "Guandao Prime Blade", "关刀 Prime 刀刃");
+        WarframeOfficialNameDTO critical = item("critical_delay", "Critical Delay", "关键延迟");
+        WarframeOfficialNameDTO sevagoth = item("sevagoth_prime_set", "Sevagoth Prime Set", "Sevagoth Prime");
+        WarframeOfficialNameDTO blueprint =
+            item("sevagoth_prime_blueprint", "Sevagoth Prime Blueprint", "Sevagoth Prime 蓝图");
+        WarframeOfficialNameDTO gara = item("gara_prime_set", "Gara Prime Set", "Gara Prime");
+        WarframeOfficialNameDTO gauss = item("gauss_prime_set", "Gauss Prime Set", "Gauss Prime");
+        WarframeOfficialNameDTO frost = item("frost_prime_chassis", "Frost Prime Chassis", "Frost Prime 机体");
+        WarframeOfficialNameDTO normal = item("synth_chassis", "Synth Chassis", "合成机体");
+        List<WarframeOfficialNameDTO> catalog =
+            List.of(guandao, blade, critical, sevagoth, blueprint, gara, gauss, frost, normal);
+        when(lookup.nameIndex(WarframeOfficialDataDomain.MARKET_ITEM)).thenReturn(new WarframeOfficialNameIndexDTO(
+            catalog.stream().collect(Collectors.toMap(WarframeOfficialNameDTO::bkey, row -> row)), Map.of()));
+
+        assertThat(matcher.match("关")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(guandao);
+        assertThat(matcher.match("goth")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(sevagoth);
+        assertThat(matcher.match("svgt")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(sevagoth);
+        assertThat(matcher.match("Sevagoth Prime 蓝图")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(blueprint);
+        assertThat(matcher.match("chassis")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(frost);
+        assertThat(matcher.match("Synth Chassis")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(normal);
+        assertThat(matcher.match("ga")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(gara, gauss);
+        assertThat(matcher.match("q")).isEmpty();
+    }
+
+    @Test
+    void rivenPrefersTheTypedExactNameAndSortsFragmentCandidatesBySlug() {
+        WarframeMarketWeaponMatcherImpl matcher = new WarframeMarketWeaponMatcherImpl();
+        WarframeItemResolverServiceImpl resolver = mock(WarframeItemResolverServiceImpl.class);
+        ReflectionTestUtils.setField(matcher, "itemResolver", resolver);
+        WarframeMarketAuctionWeaponDTO base = weapon("latron", "Latron", "拉特昂");
+        WarframeMarketAuctionWeaponDTO prime = weapon("latron_prime", "Latron Prime", "拉特昂 Prime");
+        List<WarframeMarketAuctionWeaponDTO> catalog = List.of(prime, base);
+        when(resolver.auctionWeaponSearchTerms("拉特昂")).thenReturn(List.of("Latron Prime"));
+        when(resolver.auctionWeaponSearchTerms("拉特P")).thenReturn(List.of("Latron Prime"));
+
+        assertThat(matcher.match("拉特昂", catalog, WeaponNameMatch.FRAGMENT)).containsExactly(base);
+        assertThat(matcher.match("拉特P", catalog, WeaponNameMatch.EXACT)).containsExactly(prime);
+        assertThat(matcher.match("拉特", catalog, WeaponNameMatch.FRAGMENT)).containsExactly(base, prime);
+        assertThat(matcher.match("啦特昂", catalog, WeaponNameMatch.FRAGMENT)).isEmpty();
+    }
+
+    @Test
+    void correctsChineseTyposOnlyAfterExactAliasesAndFragments() {
+        WarframeMarketWeaponMatcherImpl matcher = new WarframeMarketWeaponMatcherImpl();
+        WarframeItemResolverService resolver = mock(WarframeItemResolverService.class);
+        ReflectionTestUtils.setField(matcher, "itemResolver", resolver);
+        WarframeMarketAuctionWeaponDTO latron = weapon("latron", "Latron", "拉特昂");
+        WarframeMarketAuctionWeaponDTO amanata = weapon("amanata", "Amanata", "天薙刀");
+        WarframeMarketAuctionWeaponDTO alternate = weapon("similar", "Similar", "天魁刀");
+        List<WarframeMarketAuctionWeaponDTO> catalog = List.of(alternate, latron, amanata);
+        assertThat(matcher.match("啦特昂", catalog, WeaponNameMatch.TYPO)).containsExactly(latron);
+        assertThat(matcher.match("天梯刀", catalog, WeaponNameMatch.TYPO)).containsExactly(amanata);
+        assertThat(matcher.match("墳薙刀", catalog, WeaponNameMatch.TYPO)).containsExactly(amanata);
+        assertThat(matcher.match("天梯刀", catalog, WeaponNameMatch.EXACT)).isEmpty();
+        when(resolver.auctionWeaponSearchTerms("天梯刀")).thenReturn(List.of("Similar"));
+        assertThat(matcher.match("天梯刀", catalog, WeaponNameMatch.TYPO)).containsExactly(alternate);
+    }
+
+    private static WarframeOfficialNameDTO item(String slug, String english, String chinese) {
+        return new WarframeOfficialNameDTO(1L, slug, WarframeOfficialDataDomain.MARKET_ITEM.domainCode(), english,
+            chinese, null, null, null, slug);
+    }
+
+    private static WarframeMarketAuctionWeaponDTO weapon(String slug, String english, String chinese) {
+        return new WarframeMarketAuctionWeaponDTO(slug, "", english, chinese);
+    }
+}

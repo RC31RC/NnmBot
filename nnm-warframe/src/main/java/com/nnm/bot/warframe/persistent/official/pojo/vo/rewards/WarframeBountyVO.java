@@ -25,23 +25,23 @@ public record WarframeBountyVO(String query, int page, int totalPages, int total
      * @return 按当前对象字段组成的文本内容。
      */
     public String text() {
-        StringBuilder result = new StringBuilder("赏金静态定义：").append(page).append("/").append(totalPages).append(" 页，共 ")
-            .append(totalCount).append(" 条");
+        StringBuilder textBuilder = new StringBuilder("赏金静态定义：").append(page).append("/").append(totalPages)
+            .append(" 页，共 ").append(totalCount).append(" 条");
         for (EntryVO entry : items) {
-            result.append("\n\n").append(entry.name());
+            textBuilder.append("\n\n").append(entry.name());
             if (CharSequenceUtil.isNotBlank(entry.description())) {
-                result.append("\n").append(entry.description());
+                textBuilder.append("\n").append(entry.description());
             }
             if (CollUtil.isEmpty(entry.stages()))
-                result.append("\n阶段未提供或未采纳");
+                textBuilder.append("\n阶段未提供或未采纳");
             for (StageOptionDTO option : entry.stages()) {
-                result.append("\n阶段 ").append(option.stage()).append(" · 选项 ").append(option.option()).append("：")
+                textBuilder.append("\n阶段 ").append(option.stage()).append(" · 选项 ").append(option.option()).append("：")
                     .append(option.jobReference());
             }
         }
         if (CollUtil.isEmpty(items))
-            result.append("\n没有找到匹配的赏金定义");
-        return result.toString();
+            textBuilder.append("\n没有找到匹配的赏金定义");
+        return textBuilder.toString();
     }
 
     public record EntryVO(String jobType, String name, String description, String imageReference, String iconUrl,

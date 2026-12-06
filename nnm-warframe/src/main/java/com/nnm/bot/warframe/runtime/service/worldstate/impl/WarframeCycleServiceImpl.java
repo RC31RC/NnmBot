@@ -19,7 +19,7 @@ import java.time.Instant;
 @Service
 public class WarframeCycleServiceImpl implements WarframeCycleService {
     @Resource
-    private WarframeCycleProperties properties;
+    private WarframeCycleProperties warframeCycleProperties;
     @Resource
     private Clock warframeClock;
 
@@ -28,7 +28,7 @@ public class WarframeCycleServiceImpl implements WarframeCycleService {
      */
     @PostConstruct
     void validate() {
-        properties.validate();
+        warframeCycleProperties.validate();
     }
 
     /**
@@ -44,12 +44,12 @@ public class WarframeCycleServiceImpl implements WarframeCycleService {
         Instant now = warframeClock.instant();
         Instant anchor = state.syndicateMissions().stream()
             .filter(mission -> WarframeOpenWorldSyndicate.CETUS.matches(mission.syndicate()))
-            .map(WorldStateDTO.SyndicateMissionDTO::expiry)
-            .filter(expiry -> WarframeCycleCalculator.validBountyAnchor(now, expiry, properties.getCetusAnchorMaxAge()))
+            .map(WorldStateDTO.SyndicateMissionDTO::expiry).filter(expiry -> WarframeCycleCalculator
+                .validBountyAnchor(now, expiry, warframeCycleProperties.getCetusAnchorMaxAge()))
             .max(Instant::compareTo).orElse(null);
         CetusCycleDTO cetus = state.cetusCycle();
         if (cetus == null || !valid(cetus.expiry(), now)) {
-            cetus = WarframeCycleCalculator.cetus(now, anchor, properties.getCetusAnchorMaxAge());
+            cetus = WarframeCycleCalculator.cetus(now, anchor, warframeCycleProperties.getCetusAnchorMaxAge());
         }
         CambionCycleDTO cambion = state.cambionCycle();
         if (cambion == null || !valid(cambion.expiry(), now)) {
@@ -58,19 +58,19 @@ public class WarframeCycleServiceImpl implements WarframeCycleService {
         }
         ZarimanCycleDTO zariman = state.zarimanCycle();
         if (zariman == null || !valid(zariman.expiry(), now)) {
-            zariman = WarframeCycleCalculator.zariman(now, anchor, properties.getZarimanBountyOffset(),
-                properties.getZarimanCorpusEpoch(), properties.getCetusAnchorMaxAge());
+            zariman = WarframeCycleCalculator.zariman(now, anchor, warframeCycleProperties.getZarimanBountyOffset(),
+                warframeCycleProperties.getZarimanCorpusEpoch(), warframeCycleProperties.getCetusAnchorMaxAge());
         }
         DuviriCycleDTO duviri = state.duviriCycle();
         if (duviri == null || !valid(duviri.expiry(), now)) {
-            duviri = WarframeCycleCalculator.duviri(now, properties.getDuviriEpoch());
+            duviri = WarframeCycleCalculator.duviri(now, warframeCycleProperties.getDuviriEpoch());
         }
         EarthCycleDTO earth = state.earthCycle();
         if (earth == null || !valid(earth.expiry(), now))
             earth = WarframeCycleCalculator.earth(now);
         VallisCycleDTO vallis = state.vallisCycle();
         if (vallis == null || !valid(vallis.expiry(), now)) {
-            vallis = WarframeCycleCalculator.vallis(now, properties.getVallisWarmEpoch());
+            vallis = WarframeCycleCalculator.vallis(now, warframeCycleProperties.getVallisWarmEpoch());
         }
         return state.withLocalCycles(cetus, vallis, cambion, earth, duviri, zariman);
     }

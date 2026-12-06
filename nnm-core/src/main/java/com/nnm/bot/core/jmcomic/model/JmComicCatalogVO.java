@@ -24,6 +24,13 @@ public record JmComicCatalogVO(String albumId, String title, List<ChapterVO> cha
         return new JmComicCatalogVO(album.id(), displayTitle(album.title(), simplified), chapters, pageHeight);
     }
 
+    /**
+     * 整理展示用的标题。
+     *
+     * @param title 标题
+     * @param simplified {@code simplified}
+     * @return 展示标题文本
+     */
     private static String displayTitle(String title, Transliterator simplified) {
         String cleaned = StrUtil.trimToEmpty(title).replaceAll("\\p{Cntrl}", " ").strip();
         if (StrUtil.isBlank(cleaned)) {
@@ -36,6 +43,11 @@ public record JmComicCatalogVO(String albumId, String title, List<ChapterVO> cha
 
     /** 章节序号与可见标题。 */
     public record ChapterVO(int number, String title) {
+        /**
+         * 计算或读取行高。
+         *
+         * @return 行高
+         */
         private int rowHeight() {
             return 36 + 24 * ((title.codePointCount(0, title.length()) - 1) / 20);
         }

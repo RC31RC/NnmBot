@@ -51,6 +51,11 @@ public class DatabaseCommandConfigurationProvider implements CommandConfiguratio
     @Resource
     private BotCommandCostRepository costRepository;
 
+    /**
+     * 加载当前范围内的所有命令定义。
+     *
+     * @return 按键组织的命令定义DTO映射
+     */
     @Override
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW, isolation = Isolation.REPEATABLE_READ)
     public Map<String, CommandDefinitionDTO> loadAll() {
@@ -63,17 +68,23 @@ public class DatabaseCommandConfigurationProvider implements CommandConfiguratio
         Map<Long, CommandPolicyDTO> policies = policiesByCommand(commands);
         Map<String, CommandDefinitionDTO> definitions = new LinkedHashMap<>();
 
-        for (BotCommand command : commands) {
-            CommandExecutionConfigurationDTO configuration = new CommandExecutionConfigurationDTO(command.isEnabled(),
-                triggersByCommand.get(command.getId()), command.getPermissionOverride(), command.getCooldownSeconds(),
-                command.isMentionInvoker(), policies.get(command.getId()));
-            CommandDefinitionDTO definition = new CommandDefinitionDTO(command.getCode(), command.getName(),
-                command.getGameCode(), command.getDescription(), configuration);
-            definitions.put(StrUtil.trim(command.getCode()).toLowerCase(Locale.ROOT), definition);
+        for (BotCommand botCommand : commands) {
+            CommandExecutionConfigurationDTO configuration = new CommandExecutionConfigurationDTO(
+                botCommand.isEnabled(), triggersByCommand.get(botCommand.getId()), botCommand.getPermissionOverride(),
+                botCommand.getCooldownSeconds(), botCommand.isMentionInvoker(), policies.get(botCommand.getId()));
+            CommandDefinitionDTO definition = new CommandDefinitionDTO(botCommand.getCode(), botCommand.getName(),
+                botCommand.getGameCode(), botCommand.getDescription(), configuration);
+            definitions.put(StrUtil.trim(botCommand.getCode()).toLowerCase(Locale.ROOT), definition);
         }
         return Map.copyOf(definitions);
     }
 
+    /**
+     * 按命令标识批量加载执行策略。
+     *
+     * @param commands 命令
+     * @return 按键组织的命令策略DTO映射
+     */
     private Map<Long, CommandPolicyDTO> policiesByCommand(List<BotCommand> commands) {
         Set<Long> configured =
             robotRoleRepository.findAll().stream().map(BotCommandRobotRole::getCommandId).collect(Collectors.toSet());
@@ -101,6 +112,11 @@ public class DatabaseCommandConfigurationProvider implements CommandConfiguratio
         return policies;
     }
 
+    /**
+     * 按命令标识批量加载触发词。
+     *
+     * @return 按键组织的列表映射
+     */
     private Map<Long, List<CommandTrigger>> triggersByCommand() {
         Map<Long, List<CommandTrigger>> result = new HashMap<>();
         for (BotCommandAlias alias : aliasRepository.findAll()) {

@@ -13,10 +13,23 @@ import java.util.List;
  */
 public record BotScopeDiscoveryResult(boolean supported, String message, List<BotDiscoveredScope> scopes) {
 
+    /**
+     * 初始化机器人作用域发现结果持有的状态与依赖。
+     *
+     * @param supported 支持的
+     * @param message 消息
+     * @param scopes 作用域
+     */
     public BotScopeDiscoveryResult {
         scopes = CollUtil.isEmpty(scopes) ? List.of() : List.copyOf(scopes);
     }
 
+    /**
+     * 返回{@code unsupported}。
+     *
+     * @param message 消息
+     * @return 机器人作用域发现结果
+     */
     public static BotScopeDiscoveryResult unsupported(String message) {
         return new BotScopeDiscoveryResult(false, message, List.of());
     }

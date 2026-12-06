@@ -9,6 +9,7 @@ import java.util.List;
 
 /** 消息、键盘、富媒体和签名上传的请求模型。 */
 public final class QqOfficialApiRequestDTO {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private QqOfficialApiRequestDTO() {}
 
     /** 申请 Markdown 图片的签名上传地址。 */

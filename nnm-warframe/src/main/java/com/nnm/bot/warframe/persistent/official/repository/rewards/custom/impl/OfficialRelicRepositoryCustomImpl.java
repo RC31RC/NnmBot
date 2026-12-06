@@ -68,6 +68,13 @@ public class OfficialRelicRepositoryCustomImpl implements OfficialRelicRepositor
             .orderBy(root.id.asc()).fetch();
     }
 
+    /**
+     * 返回优先采用的。
+     *
+     * @param root 根记录
+     * @param self {@code self}
+     * @return 布尔表达式
+     */
     private static BooleanExpression preferred(QOfficialRelicRoot root, QOfficialRelicRoot self) {
         return root.maintenanceType.eq(MaintenanceType.SELF_MAINTAINED)
             .or(JPAExpressions.selectOne().from(self)

@@ -23,10 +23,21 @@ public final class ResponseSizeLimitInterceptor implements ClientHttpRequestInte
     private final HttpClientProperties properties;
     private final long maxResponseBodyBytes;
 
+    /**
+     * 初始化响应大小上限拦截器持有的状态与依赖。
+     *
+     * @param properties 配置项
+     */
     public ResponseSizeLimitInterceptor(HttpClientProperties properties) {
         this(properties, Long.MAX_VALUE);
     }
 
+    /**
+     * 初始化响应大小上限拦截器持有的状态与依赖。
+     *
+     * @param properties 配置项
+     * @param maxResponseBodyBytes 最大响应体字节
+     */
     public ResponseSizeLimitInterceptor(HttpClientProperties properties, long maxResponseBodyBytes) {
         this.properties = properties;
         if (maxResponseBodyBytes < 1) {
@@ -35,11 +46,20 @@ public final class ResponseSizeLimitInterceptor implements ClientHttpRequestInte
         this.maxResponseBodyBytes = maxResponseBodyBytes;
     }
 
+    /**
+     * 执行 HTTP 请求并用限长响应流保护下游读取。
+     *
+     * @param httpRequest HTTP请求
+     * @param body 正文
+     * @param execution 执行
+     * @return 客户端HTTP响应
+     * @throws IOException 发生读取、写入或传输错误
+     */
     @Override
-    public ClientHttpResponse intercept(HttpRequest request, byte[] body, ClientHttpRequestExecution execution)
+    public ClientHttpResponse intercept(HttpRequest httpRequest, byte[] body, ClientHttpRequestExecution execution)
         throws IOException {
-        ClientHttpResponse response = execution.execute(request, body);
-        return limit(request, response);
+        ClientHttpResponse clientHttpResponse = execution.execute(httpRequest, body);
+        return limit(httpRequest, clientHttpResponse);
     }
 
     /** 限制绕过请求拦截器的流式 PUT 响应。 */
@@ -63,6 +83,13 @@ public final class ResponseSizeLimitInterceptor implements ClientHttpRequestInte
         }
     }
 
+    /**
+     * 返回超过限制过大。
+     *
+     * @param request 业务输入中的HTTP请求
+     * @param limit 最多处理的条目数
+     * @return 外部响应超过限制过大异常
+     */
     private static ExternalResponseTooLargeException tooLarge(HttpRequest request, long limit) {
         return new ExternalResponseTooLargeException(request.getMethod().name(),
             HttpClient.sanitizeUrl(request.getURI().toString()), limit, null);
@@ -74,33 +101,69 @@ public final class ResponseSizeLimitInterceptor implements ClientHttpRequestInte
         private final long limit;
         private InputStream input;
 
+        /**
+         * 初始化受限的响应持有的状态与依赖。
+         *
+         * @param delegate {@code delegate}
+         * @param request 业务输入中的HTTP请求
+         * @param limit 最多处理的条目数
+         */
         private LimitedResponse(ClientHttpResponse delegate, HttpRequest request, long limit) {
             this.delegate = delegate;
             this.request = request;
             this.limit = limit;
         }
 
+        /**
+         * 返回原始 HTTP 响应的状态码。
+         *
+         * @return HTTP状态码
+         * @throws IOException 发生读取、写入或传输错误
+         */
         @Override
         public HttpStatusCode getStatusCode() throws IOException {
             return delegate.getStatusCode();
         }
 
+        /**
+         * 返回原始 HTTP 响应的状态文本。
+         *
+         * @return 状态文本文本
+         * @throws IOException 发生读取、写入或传输错误
+         */
         @Override
         public String getStatusText() throws IOException {
             return delegate.getStatusText();
         }
 
+        /**
+         * 返回原始 HTTP 响应的标头。
+         *
+         * @return HTTP标头
+         */
         @Override
         public HttpHeaders getHeaders() {
             return delegate.getHeaders();
         }
 
+        /**
+         * 返回限制累计读取量的包装响应流。
+         *
+         * @return 供调用方继续使用并关闭的流
+         * @throws IOException 发生读取、写入或传输错误
+         */
         @Override
         public InputStream getBody() throws IOException {
             if (input == null) {
                 input = new FilterInputStream(delegate.getBody()) {
                     private long count;
 
+                    /**
+                     * 读取受限的响应。
+                     *
+                     * @return 读取
+                     * @throws IOException 发生读取、写入或传输错误
+                     */
                     @Override
                     public int read() throws IOException {
                         int value = in.read();
@@ -110,6 +173,15 @@ public final class ResponseSizeLimitInterceptor implements ClientHttpRequestInte
                         return value;
                     }
 
+                    /**
+                     * 读取受限的响应。
+                     *
+                     * @param bytes 字节
+                     * @param offset 开始读取的偏移量
+                     * @param length 待处理数据的长度
+                     * @return 读取
+                     * @throws IOException 发生读取、写入或传输错误
+                     */
                     @Override
                     public int read(byte[] bytes, int offset, int length) throws IOException {
                         Objects.checkFromIndexSize(offset, length, bytes.length);
@@ -125,6 +197,13 @@ public final class ResponseSizeLimitInterceptor implements ClientHttpRequestInte
                         return read;
                     }
 
+                    /**
+                     * 计算或读取{@code skip}。
+                     *
+                     * @param amount 数量
+                     * @return {@code skip}
+                     * @throws IOException 发生读取、写入或传输错误
+                     */
                     @Override
                     public long skip(long amount) throws IOException {
                         if (amount <= 0) {
@@ -142,21 +221,41 @@ public final class ResponseSizeLimitInterceptor implements ClientHttpRequestInte
                         return skipped;
                     }
 
+                    /**
+                     * 检查{@code mark}支持的是否满足条件。
+                     *
+                     * @return 始终返回 false
+                     */
                     @Override
                     public boolean markSupported() {
                         return false;
                     }
 
+                    /**
+                     * 受限的响应在此实现中无需执行额外操作。
+                     *
+                     * @param readLimit 读取上限
+                     */
                     @Override
                     public void mark(int readLimit) {
                         // 不允许回退读取位置绕过计数。
                     }
 
+                    /**
+                     * 处理{@code reset}相关状态。
+                     *
+                     * @throws IOException 发生读取、写入或传输错误
+                     */
                     @Override
                     public void reset() throws IOException {
                         throw new IOException("Response stream does not support reset");
                     }
 
+                    /**
+                     * 校验大小。
+                     *
+                     * @param read 读取
+                     */
                     private void checkSize(int read) {
                         count += read;
                         if (count > limit) {
@@ -168,6 +267,7 @@ public final class ResponseSizeLimitInterceptor implements ClientHttpRequestInte
             return input;
         }
 
+        /** 关闭被包装的响应，释放底层 HTTP 连接。 */
         @Override
         public void close() {
             delegate.close();

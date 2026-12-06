@@ -28,6 +28,7 @@ import java.util.Objects;
  */
 public final class OneBotMessageContextFactory {
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private OneBotMessageContextFactory() {}
 
     /**
@@ -59,6 +60,13 @@ public final class OneBotMessageContextFactory {
             .withReference(reference(event), null).withSenderGroupRole(groupRole(scope, event));
     }
 
+    /**
+     * 返回发送者标识。
+     *
+     * @param scope 作用域
+     * @param event 事件
+     * @return 对应的发送者标识
+     */
     private static String senderId(BotMessageScope scope, AnyMessageEvent event) {
         if (scope == BotMessageScope.GROUP && ObjUtil.isNotNull(event.getAnonymous())) {
             return "anonymous:" + event.getAnonymous().getId();
@@ -66,6 +74,14 @@ public final class OneBotMessageContextFactory {
         return String.valueOf(Objects.requireNonNullElse(event.getUserId(), 0L));
     }
 
+    /**
+     * 返回会话标识。
+     *
+     * @param scope 作用域
+     * @param event 事件
+     * @param senderId 发送者标识
+     * @return 对应的会话标识
+     */
     private static String conversationId(BotMessageScope scope, AnyMessageEvent event, String senderId) {
         if (scope != BotMessageScope.GROUP) {
             return senderId;
@@ -73,6 +89,12 @@ public final class OneBotMessageContextFactory {
         return String.valueOf(Objects.requireNonNullElse(event.getGroupId(), 0L));
     }
 
+    /**
+     * 返回消息标识。
+     *
+     * @param event 事件
+     * @return 对应的消息标识
+     */
     private static String messageId(AnyMessageEvent event) {
         if (ObjUtil.isNull(event.getMessageId())) {
             return null;
@@ -80,6 +102,13 @@ public final class OneBotMessageContextFactory {
         return String.valueOf(event.getMessageId());
     }
 
+    /**
+     * 返回群内角色。
+     *
+     * @param scope 作用域
+     * @param event 事件
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     private static SenderGroupRole groupRole(BotMessageScope scope, AnyMessageEvent event) {
         if (scope != BotMessageScope.GROUP) {
             return null;
@@ -87,6 +116,12 @@ public final class OneBotMessageContextFactory {
         return senderRole(event);
     }
 
+    /**
+     * 返回发送器角色。
+     *
+     * @param event 事件
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     private static SenderGroupRole senderRole(AnyMessageEvent event) {
         if (event.getSender() == null || event.getAnonymous() != null) {
             return null;
@@ -103,16 +138,28 @@ public final class OneBotMessageContextFactory {
             .findFirst().map(id -> new BotMessageReference(ReferenceKind.MESSAGE_ID, id, List.of())).orElse(null);
     }
 
-    private static AnyMessageEvent replyEvent(AnyMessageEvent source) {
+    /**
+     * 返回回复事件。
+     *
+     * @param anyMessageEvent {@code any}消息事件
+     * @return {@code Any}消息事件
+     */
+    private static AnyMessageEvent replyEvent(AnyMessageEvent anyMessageEvent) {
         // 发送只需要定位字段；排队不能额外持有完整消息段、Base64 或 SDK sender 对象。
         AnyMessageEvent reply = new AnyMessageEvent();
-        reply.setMessageType(source.getMessageType());
-        reply.setUserId(source.getUserId());
-        reply.setGroupId(source.getGroupId());
-        reply.setMessageId(source.getMessageId());
+        reply.setMessageType(anyMessageEvent.getMessageType());
+        reply.setUserId(anyMessageEvent.getUserId());
+        reply.setGroupId(anyMessageEvent.getGroupId());
+        reply.setMessageId(anyMessageEvent.getMessageId());
         return reply;
     }
 
+    /**
+     * 返回符合当前条件的附件集合。
+     *
+     * @param event 事件
+     * @return 匹配到的机器人入站附件列表
+     */
     private static List<BotIncomingAttachment> attachments(AnyMessageEvent event) {
         return OneBotMessageAttachmentMapper.from(event.getArrayMsg());
     }

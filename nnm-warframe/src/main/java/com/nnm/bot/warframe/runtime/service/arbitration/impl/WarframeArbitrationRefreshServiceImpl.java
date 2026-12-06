@@ -20,33 +20,35 @@ public class WarframeArbitrationRefreshServiceImpl implements WarframeArbitratio
     private final ReentrantLock refreshLock = new ReentrantLock();
 
     @Resource
-    private WarframeArbitrationClient client;
+    private WarframeArbitrationClient warframeArbitrationClient;
     @Resource
-    private WarframeArbitrationScheduleParser parser;
+    private WarframeArbitrationScheduleParser warframeArbitrationScheduleParser;
     @Resource
     private WarframeArbitrationSnapshotStore snapshots;
     @Resource
-    private WarframeArbitrationSourceProperties properties;
+    private WarframeArbitrationSourceProperties warframeArbitrationSourceProperties;
     @Resource
     private Clock warframeClock;
 
-    /** 仅在成功刷新间隔到期时请求上游；失败由定时任务按 retryInterval 再次触发。 */
+    /** 仅在成功刷新间隔到期时请求上游；失败由定时任务下次检查时重试。 */
     @Override
     public void refresh() {
         refreshLock.lock();
         try {
             Instant now = warframeClock.instant();
             Instant lastFetchedAt = snapshots.current().fetchedAt();
-            if (lastFetchedAt != null && now.isBefore(lastFetchedAt.plus(properties.getRefreshInterval()))) {
+            if (lastFetchedAt != null
+                && now.isBefore(lastFetchedAt.plus(warframeArbitrationSourceProperties.getRefreshInterval()))) {
                 return;
             }
             try {
-                List<ArbitrationScheduleEntryDTO> entries = parser.parse(client.fetch());
+                List<ArbitrationScheduleEntryDTO> entries =
+                    warframeArbitrationScheduleParser.parse(warframeArbitrationClient.fetch());
                 Instant completedAt = warframeClock.instant();
                 snapshots.replace(entries, completedAt);
             } catch (RuntimeException exception) {
-                log.warn("仲裁排期刷新失败，保留最近一次有效内存快照 source={} retryAfter={}", properties.requestUrl(),
-                    properties.getRetryInterval(), exception);
+                log.warn("仲裁排期刷新失败，保留最近一次有效内存快照，等待下次检查 source={}", warframeArbitrationSourceProperties.requestUrl(),
+                    exception);
             }
         } finally {
             refreshLock.unlock();

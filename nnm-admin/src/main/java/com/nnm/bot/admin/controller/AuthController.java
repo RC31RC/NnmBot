@@ -22,16 +22,33 @@ public class AuthController {
     @Resource
     private AuthService authService;
 
+    /**
+     * 返回登录。
+     *
+     * @param request 业务输入中的登录
+     * @return 包含登录令牌VO的响应
+     */
     @PostMapping("/login")
     public ApiResponse<LoginTokenVO> login(@Valid @RequestBody LoginDTO request) {
         return ApiResponse.ok(AdminAuthViewAssembler.toLoginTokenVO(authService.login(request)));
     }
 
+    /**
+     * 返回刷新。
+     *
+     * @param request 业务输入中的刷新令牌
+     * @return 包含登录令牌VO的响应
+     */
     @PostMapping("/refresh")
     public ApiResponse<LoginTokenVO> refresh(@Valid @RequestBody RefreshTokenDTO request) {
         return ApiResponse.ok(AdminAuthViewAssembler.toLoginTokenVO(authService.refresh(request)));
     }
 
+    /**
+     * 返回退出登录。
+     *
+     * @return 本次操作的响应状态
+     */
     @PostMapping("/logout")
     public ApiResponse<Void> logout() {
         authService.logout();

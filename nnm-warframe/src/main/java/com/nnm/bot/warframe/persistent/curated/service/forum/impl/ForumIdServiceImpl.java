@@ -9,7 +9,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class ForumIdServiceImpl implements ForumIdService {
     @Resource
-    private ForumArticleRepository repository;
+    private ForumArticleRepository forumArticleRepository;
 
     @Resource
     private DistributedIdGenerator ids;
@@ -21,7 +21,8 @@ public class ForumIdServiceImpl implements ForumIdService {
      */
     public long next() {
         // 使用 Redis ATOMIC 序列，并以数据库已有最大 ID 为包含式下界；不依赖本 JVM 的计数器。
-        long maximum = repository.findFirstProjectedByOrderByIdDesc().map(article -> article.getId()).orElse(0L);
+        long maximum =
+            forumArticleRepository.findFirstProjectedByOrderByIdDesc().map(article -> article.getId()).orElse(0L);
         return ids.nextAtLeast("warframe-forum-article", Math.addExact(maximum, 1));
     }
 }

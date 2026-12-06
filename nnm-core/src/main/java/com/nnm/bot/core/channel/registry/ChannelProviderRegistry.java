@@ -62,6 +62,14 @@ public class ChannelProviderRegistry {
         return Optional.ofNullable(messageReadByPlatform.get(platform));
     }
 
+    /**
+     * 返回索引。
+     *
+     * @param providers {@code providers}
+     * @param platformOf 平台{@code Of}
+     * @param capability 能力
+     * @return 按键组织的T映射
+     */
     private static <T> Map<BotPlatform, T> index(List<T> providers, Function<T, BotPlatform> platformOf,
         String capability) {
         Map<BotPlatform, T> indexed = new EnumMap<>(BotPlatform.class);

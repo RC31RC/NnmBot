@@ -13,14 +13,46 @@ import org.springframework.data.jpa.repository.Query;
 /** 查询群成员身份、状态和积分操作所需记录。 */
 public interface BotGroupMemberRepository extends JpaRepository<BotGroupMember, Long> {
 
+    /**
+     * 按群组标识查找机器人业务群成员，并按标识升序排序。
+     *
+     * @param groupId 群组标识
+     * @return 匹配到的机器人业务群成员列表
+     */
     List<BotGroupMember> findAllByGroupIdOrderByIdAsc(Long groupId);
 
+    /**
+     * 按标识在集合中与已启用查找机器人业务群成员。
+     *
+     * @param ids 标识集合
+     * @return 匹配到的机器人业务群成员列表
+     */
     List<BotGroupMember> findAllByIdInAndEnabledTrue(Collection<Long> ids);
 
+    /**
+     * 按群组标识统计机器人业务群成员。
+     *
+     * @param groupId 群组标识
+     * @return 符合条件的记录条数
+     */
     long countByGroupId(Long groupId);
 
+    /**
+     * 按群组标识与QQ标识查找机器人业务群成员。
+     *
+     * @param groupId 群组标识
+     * @param qqId QQ标识
+     * @return 匹配到的结果，找不到时为空
+     */
     Optional<BotGroupMember> findByGroupIdAndQqId(Long groupId, String qqId);
 
+    /**
+     * 按群组标识与群成员 OpenID查找机器人业务群成员。
+     *
+     * @param groupId 群组标识
+     * @param memberOpenid 群成员 OpenID
+     * @return 匹配到的结果，找不到时为空
+     */
     Optional<BotGroupMember> findByGroupIdAndMemberOpenid(Long groupId, String memberOpenid);
 
     /** 解绑官方实例时注销该 AppID 的成员 OpenID，保留 QQ 与账目。 */
@@ -31,6 +63,13 @@ public interface BotGroupMemberRepository extends JpaRepository<BotGroupMember, 
         """)
     void clearOfficialIdentities(Long groupId);
 
+    /**
+     * 按标识与群组标识查找机器人业务群成员。
+     *
+     * @param id 目标机器人业务群成员的标识
+     * @param groupId 群组标识
+     * @return 匹配到的结果，找不到时为空
+     */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<BotGroupMember> findByIdAndGroupId(Long id, Long groupId);
 
@@ -44,5 +83,10 @@ public interface BotGroupMemberRepository extends JpaRepository<BotGroupMember, 
     @Query("select m.id from BotGroupMember m where m.groupId = :groupId order by m.id")
     List<Long> lockIdsByGroupId(Long groupId);
 
+    /**
+     * 按群组标识删除机器人业务群成员。
+     *
+     * @param groupId 群组标识
+     */
     void deleteAllByGroupId(Long groupId);
 }

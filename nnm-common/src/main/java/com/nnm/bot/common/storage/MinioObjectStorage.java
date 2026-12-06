@@ -46,37 +46,54 @@ public class MinioObjectStorage implements ObjectStorage {
     private MinioClient objectStorageDownloadClient;
     /** 提供 bucket、键校验与并发上限。 */
     @Resource
-    private ObjectStorageProperties properties;
+    private ObjectStorageProperties objectStorageProperties;
     /** 公平信号量限制进程内的同步存储请求数。 */
     private Semaphore permits;
 
     /** 根据配置初始化请求许可数。 */
     @PostConstruct
     void initialize() {
-        permits = new Semaphore(properties.getMaxConcurrentRequests(), true);
+        permits = new Semaphore(objectStorageProperties.getMaxConcurrentRequests(), true);
     }
 
+    /**
+     * 返回{@code put}。
+     *
+     * @param objectId 对象标识
+     * @param inputStream 供本次操作读取的输入源
+     * @param size 本次处理的数据规模
+     * @param contentType 内容类型
+     * @return {@code put}文本
+     * @throws IOException 发生读取、写入或传输错误
+     */
     @Override
-    public String put(String objectId, InputStream input, long size, String contentType) throws IOException {
+    public String put(String objectId, InputStream inputStream, long size, String contentType) throws IOException {
         validateId(objectId);
-        Assert.notNull(input, "Object input is required");
+        Assert.notNull(inputStream, "Object input is required");
         Assert.isTrue(size >= 0, "Object size cannot be negative");
         return execute("put", () -> {
             // 限制 multipart part 为 5 MiB，避免 SDK 对大文件使用过大的内存缓冲。
-            objectStorageClient.putObject(PutObjectArgs.builder().bucket(properties.getBucket()).object(objectId)
-                .stream(input, size, 5L * 1024 * 1024).contentType(contentType).build());
+            objectStorageClient.putObject(PutObjectArgs.builder().bucket(objectStorageProperties.getBucket())
+                .object(objectId).stream(inputStream, size, 5L * 1024 * 1024).contentType(contentType).build());
             return objectId;
         });
     }
 
+    /**
+     * 读取对象元数据，供下载前获取类型、大小和有效期。
+     *
+     * @param objectId 对象标识
+     * @return 匹配到的结果，找不到时为空
+     */
     @Override
     public Optional<StoredObject> stat(String objectId) {
         validateId(objectId);
         return execute("stat", () -> {
             try {
-                StatObjectResponse result = objectStorageClient
-                    .statObject(StatObjectArgs.builder().bucket(properties.getBucket()).object(objectId).build());
-                return Optional.of(new StoredObject(objectId, result.size(), result.contentType()));
+                StatObjectResponse statObjectResponse = objectStorageClient.statObject(
+                    StatObjectArgs.builder().bucket(objectStorageProperties.getBucket()).object(objectId).build());
+                return Optional
+                    .of(new StoredObject(objectId, statObjectResponse.size(), statObjectResponse.contentType()));
             } catch (ErrorResponseException exception) {
                 // bucket 缺失、403、网络错误不能伪装成附件不存在。
                 if ("NoSuchKey".equals(exception.errorResponse().code())
@@ -88,17 +105,41 @@ public class MinioObjectStorage implements ObjectStorage {
         });
     }
 
+    /**
+     * 打开输入流。
+     *
+     * @param objectId 对象标识
+     * @return 供调用方继续使用并关闭的流
+     * @throws IOException 发生读取、写入或传输错误
+     */
     @Override
     public InputStream open(String objectId) throws IOException {
         return open(objectId, null, null);
     }
 
+    /**
+     * 打开指定的对象字节区间供流式读取。
+     *
+     * @param objectId 对象标识
+     * @param offset 开始读取的偏移量
+     * @param length 待处理数据的长度
+     * @return 供调用方继续使用并关闭的流
+     * @throws IOException 发生读取、写入或传输错误
+     */
     @Override
     public InputStream openRange(String objectId, long offset, long length) throws IOException {
         Assert.isTrue(offset >= 0 && length > 0, "Object range must be nonempty and nonnegative");
         return open(objectId, offset, length);
     }
 
+    /**
+     * 为已存储对象生成限时下载地址。
+     *
+     * @param objectId 对象标识
+     * @param validity 本次操作使用的{@code validity}
+     * @param fileName 文件名
+     * @return URI
+     */
     @Override
     public URI signDownload(String objectId, Duration validity, String fileName) {
         validateId(objectId);
@@ -113,16 +154,25 @@ public class MinioObjectStorage implements ObjectStorage {
             ContentDisposition.attachment().filename(fileName, StandardCharsets.UTF_8).build().toString();
         return execute("sign-download",
             () -> URI.create(objectStorageDownloadClient.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
-                .method(Method.GET).bucket(properties.getBucket()).object(objectId).expiry((int)seconds)
+                .method(Method.GET).bucket(objectStorageProperties.getBucket()).object(objectId).expiry((int)seconds)
                 .extraQueryParams(Map.of("response-content-disposition", disposition)).build())));
     }
 
+    /**
+     * 打开输入流。
+     *
+     * @param objectId 对象标识
+     * @param offset 开始读取的偏移量
+     * @param length 待处理数据的长度
+     * @return 供调用方继续使用并关闭的流
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private InputStream open(String objectId, Long offset, Long length) throws IOException {
         validateId(objectId);
         acquire();
         try {
             io.minio.GetObjectArgs.Builder args =
-                GetObjectArgs.builder().bucket(properties.getBucket()).object(objectId);
+                GetObjectArgs.builder().bucket(objectStorageProperties.getBucket()).object(objectId);
             if (offset != null)
                 args.offset(offset).length(length);
             InputStream input = objectStorageClient.getObject(args.build());
@@ -130,6 +180,11 @@ public class MinioObjectStorage implements ObjectStorage {
             return new FilterInputStream(input) {
                 private boolean closed;
 
+                /**
+                 * 释放MinIO对象存储持有的资源。
+                 *
+                 * @throws IOException 发生读取、写入或传输错误
+                 */
                 @Override
                 public void close() throws IOException {
                     if (!closed) {
@@ -148,27 +203,47 @@ public class MinioObjectStorage implements ObjectStorage {
         }
     }
 
+    /**
+     * 处理{@code copy}相关状态。
+     *
+     * @param sourceId 来源标识
+     * @param targetId 目标标识
+     */
     @Override
     public void copy(String sourceId, String targetId) {
         validateId(sourceId);
         validateId(targetId);
         execute("copy", () -> {
-            objectStorageClient.copyObject(CopyObjectArgs.builder().bucket(properties.getBucket()).object(targetId)
-                .source(CopySource.builder().bucket(properties.getBucket()).object(sourceId).build()).build());
+            objectStorageClient
+                .copyObject(CopyObjectArgs.builder().bucket(objectStorageProperties.getBucket()).object(targetId)
+                    .source(CopySource.builder().bucket(objectStorageProperties.getBucket()).object(sourceId).build())
+                    .build());
             return null;
         });
     }
 
+    /**
+     * 删除MinIO对象存储。
+     *
+     * @param objectId 对象标识
+     */
     @Override
     public void delete(String objectId) {
         validateId(objectId);
         execute("delete", () -> {
-            objectStorageClient
-                .removeObject(RemoveObjectArgs.builder().bucket(properties.getBucket()).object(objectId).build());
+            objectStorageClient.removeObject(
+                RemoveObjectArgs.builder().bucket(objectStorageProperties.getBucket()).object(objectId).build());
             return null;
         });
     }
 
+    /**
+     * 扫描并删除达到清理条件的对象。
+     *
+     * @param prefix 前缀
+     * @param cutoff 本次操作使用的截止点
+     * @return {@code delete}已过期
+     */
     @Override
     public int deleteExpired(String prefix, Instant cutoff) {
         validateId(prefix);
@@ -180,24 +255,24 @@ public class MinioObjectStorage implements ObjectStorage {
                 return execute("cleanup", () -> {
                     // 已有对象删除成功时不重试整次清理，避免重复计数；下次定时任务会继续清理。
                     for (Result<Item> result : objectStorageClient.listObjects(ListObjectsArgs.builder()
-                        .bucket(properties.getBucket()).prefix(prefix).recursive(true).build())) {
+                        .bucket(objectStorageProperties.getBucket()).prefix(prefix).recursive(true).build())) {
                         Item item = result.get();
                         if (!item.isDir() && item.lastModified().toInstant().isBefore(cutoff)) {
-                            objectStorageClient.removeObject(RemoveObjectArgs.builder().bucket(properties.getBucket())
-                                .object(item.objectName()).build());
+                            objectStorageClient.removeObject(RemoveObjectArgs.builder()
+                                .bucket(objectStorageProperties.getBucket()).object(item.objectName()).build());
                             deleted.incrementAndGet();
                         }
                     }
                     return deleted.get();
                 });
             } catch (ObjectStorageException failure) {
-                if (deleted.get() > 0 || attempt >= properties.getCleanupMaxAttempts()
+                if (deleted.get() > 0 || attempt >= objectStorageProperties.getCleanupMaxAttempts()
                     || !retryableCleanup(failure.getCause())) {
                     throw failure;
                 }
                 try {
                     // permit 已由 execute 释放；仅对幂等的过期清理进行有界重试。
-                    Thread.sleep(properties.getCleanupRetryDelay().toMillis());
+                    Thread.sleep(objectStorageProperties.getCleanupRetryDelay().toMillis());
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     failure.addSuppressed(interrupted);
@@ -207,12 +282,23 @@ public class MinioObjectStorage implements ObjectStorage {
         }
     }
 
+    /**
+     * 检查可重试清理是否满足条件。
+     *
+     * @param cause 提供底层诊断的原始异常
+     * @return 检查通过时返回 true
+     */
     private boolean retryableCleanup(Throwable cause) {
         return cause instanceof IOException || cause instanceof InvalidResponseException
             || cause instanceof ServerException
             || cause instanceof ErrorResponseException error && error.response().code() >= 500;
     }
 
+    /**
+     * 校验标识。
+     *
+     * @param objectId 对象标识
+     */
     static void validateId(String objectId) {
         Assert.isTrue(objectId != null && objectId.length() <= 1024 && objectId.matches("[A-Za-z0-9][A-Za-z0-9._/-]*")
             && !objectId.contains("//"), "Object ID must be a relative S3 key, not a URL or filesystem path");
@@ -221,6 +307,7 @@ public class MinioObjectStorage implements ObjectStorage {
         }
     }
 
+    /** 获取对象存储操作的并发名额。 */
     private void acquire() {
         try {
             permits.acquire();
@@ -230,6 +317,13 @@ public class MinioObjectStorage implements ObjectStorage {
         }
     }
 
+    /**
+     * 执行T。
+     *
+     * @param operation 操作
+     * @param call {@code call}
+     * @return T
+     */
     private <T> T execute(String operation, StorageCall<T> call) {
         acquire();
         try {
@@ -241,12 +335,25 @@ public class MinioObjectStorage implements ObjectStorage {
         }
     }
 
+    /**
+     * 将底层 SDK 异常转换为对象存储操作失败。
+     *
+     * @param operation 操作
+     * @param cause 提供底层诊断的原始异常
+     * @return 对象存储异常
+     */
     private ObjectStorageException failure(String operation, Exception cause) {
         return new ObjectStorageException("对象存储操作失败: " + operation, cause);
     }
 
     @FunctionalInterface
     private interface StorageCall<T> {
+        /**
+         * 返回{@code run}。
+         *
+         * @return T
+         * @throws Exception 底层操作失败且无法在本层恢复
+         */
         T run() throws Exception;
     }
 }

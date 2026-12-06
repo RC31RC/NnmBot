@@ -33,9 +33,9 @@ public class WarframeOfficialApplyPreparationServiceImpl implements WarframeOffi
     @Resource
     private WarframeOfficialSnapshotStore objects;
     @Resource
-    private WarframeOfficialImportProperties properties;
+    private WarframeOfficialImportProperties warframeOfficialImportProperties;
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
 
     /**
      * 在对象存储阶段生成冻结选择对应的差异计划。
@@ -53,11 +53,11 @@ public class WarframeOfficialApplyPreparationServiceImpl implements WarframeOffi
             return;
         String nextKey = WarframeOfficialSnapshotStore.nextChangesKey(batchId);
         try {
-            Files.createDirectories(properties.getStagingDirectory());
+            Files.createDirectories(warframeOfficialImportProperties.getStagingDirectory());
             WarframeOfficialApplyDTO selection =
-                objectMapper.readValue(batch.getApplySelectionJson(), WarframeOfficialApplyDTO.class);
-            OfficialFilteredChangesDTO plan =
-                objects.filterChanges(batch.getChangeObjectKey(), nextKey, selection, properties.getStagingDirectory());
+                jsonObjectMapper.readValue(batch.getApplySelectionJson(), WarframeOfficialApplyDTO.class);
+            OfficialFilteredChangesDTO plan = objects.filterChanges(batch.getChangeObjectKey(), nextKey, selection,
+                warframeOfficialImportProperties.getStagingDirectory());
             state.prepared(batchId, plan);
         } catch (IllegalArgumentException | BusinessException exception) {
             try {

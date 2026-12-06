@@ -7,6 +7,7 @@ import java.util.Map;
 
 /** 原始字段和展示投影共用的键与文本操作，仅服务世界状态投影。 */
 final class WarframeWorldStateProjectionFields {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeWorldStateProjectionFields() {}
 
     /**

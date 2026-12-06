@@ -24,31 +24,56 @@ import java.util.List;
 public class BotRobotRoleManagementController {
 
     @Resource
-    private BotRobotRoleManagementService service;
+    private BotRobotRoleManagementService botRobotRoleManagementService;
 
+    /**
+     * list机器人能力角色管理。
+     *
+     * @param ignored 框架回调要求传入的参数
+     * @return 包含业务结果的响应
+     */
     @PostMapping("/query")
     @SaCheckPermission("bot:command:view")
     public ApiResponse<List<BotRobotRoleVO>> list(@RequestBody(required = false) EmptyDTO ignored) {
-        return ApiResponse.ok(AdminBotRoleViewAssembler.toBotRobotRoleVO(service.list()));
+        return ApiResponse.ok(AdminBotRoleViewAssembler.toBotRobotRoleVO(botRobotRoleManagementService.list()));
     }
 
+    /**
+     * 创建机器人能力角色管理。
+     *
+     * @param request 业务输入中的机器人能力角色保存
+     * @return 包含长整数的响应
+     */
     @PostMapping
     @SaCheckPermission("bot:command:update")
     public ApiResponse<Long> create(@Valid @RequestBody BotRobotRoleSaveDTO request) {
-        return ApiResponse.ok(service.create(request));
+        return ApiResponse.ok(botRobotRoleManagementService.create(request));
     }
 
+    /**
+     * 更新机器人能力角色管理。
+     *
+     * @param id 目标机器人能力角色管理的标识
+     * @param request 业务输入中的机器人能力角色保存
+     * @return 本次操作的响应状态
+     */
     @PostMapping("/{id}/update")
     @SaCheckPermission("bot:command:update")
     public ApiResponse<Void> update(@PathVariable long id, @Valid @RequestBody BotRobotRoleSaveDTO request) {
-        service.update(id, request);
+        botRobotRoleManagementService.update(id, request);
         return ApiResponse.ok();
     }
 
+    /**
+     * 删除机器人能力角色管理。
+     *
+     * @param id 目标机器人能力角色管理的标识
+     * @return 本次操作的响应状态
+     */
     @PostMapping("/{id}/delete")
     @SaCheckPermission("bot:command:update")
     public ApiResponse<Void> delete(@PathVariable long id) {
-        service.delete(id);
+        botRobotRoleManagementService.delete(id);
         return ApiResponse.ok();
     }
 }

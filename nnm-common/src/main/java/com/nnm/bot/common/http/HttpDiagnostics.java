@@ -12,6 +12,7 @@ public final class HttpDiagnostics {
     private static final Pattern URL_PATTERN = Pattern.compile("(?i)(https?://[^\\s?#]+)(?:\\?[^\\s#]*)?(?:#[^\\s]*)?");
     private static final int MAX_MESSAGE_LENGTH = 300;
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private HttpDiagnostics() {}
 
     /**
@@ -48,12 +49,12 @@ public final class HttpDiagnostics {
             normalized = normalized.replace(requestUrl, safeUrl(requestUrl));
         }
         Matcher matcher = URL_PATTERN.matcher(normalized);
-        StringBuilder result = new StringBuilder(normalized.length());
+        StringBuilder textBuilder = new StringBuilder(normalized.length());
         while (matcher.find()) {
-            matcher.appendReplacement(result, Matcher.quoteReplacement(safeUrl(matcher.group())));
+            matcher.appendReplacement(textBuilder, Matcher.quoteReplacement(safeUrl(matcher.group())));
         }
-        matcher.appendTail(result);
-        String safeMessage = result.toString();
+        matcher.appendTail(textBuilder);
+        String safeMessage = textBuilder.toString();
         return safeMessage.length() <= MAX_MESSAGE_LENGTH ? safeMessage
             : safeMessage.substring(0, MAX_MESSAGE_LENGTH) + "...(truncated)";
     }

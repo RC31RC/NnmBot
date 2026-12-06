@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateErrorCode;
 import com.nnm.bot.core.messaging.render.BotImageRenderer;
+import com.nnm.bot.core.messaging.render.RenderedCommandImage;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 import com.nnm.bot.core.plugin.api.CommandTemplateDTO;
 import com.nnm.bot.core.plugin.response.CommandImageCache;
@@ -52,9 +53,10 @@ public class WorldStateCommandImageCache implements CommandImageCache {
     @Resource
     private CacheManager cacheManager;
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
 
-    private final ConcurrentHashMap<ImageCacheKey, CompletableFuture<byte[]>> inFlight = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<ImageCacheKey, CompletableFuture<RenderedCommandImage>> inFlight =
+        new ConcurrentHashMap<>();
 
     /**
      * 渲染条件支持。
@@ -66,34 +68,36 @@ public class WorldStateCommandImageCache implements CommandImageCache {
      * @return 匹配的业务结果；没有有效数据时为空。
      */
     @Override
-    public Optional<byte[]> renderIfSupported(RuntimeCommand command, CommandTemplateDTO template,
+    public Optional<RenderedCommandImage> renderIfSupported(RuntimeCommand command, CommandTemplateDTO template,
         Map<String, Object> data, BotImageRenderer renderer) {
         ImageCacheKey key = cacheKey(command.descriptor().code(), template.html(), data);
         Cache cache = requireCache();
-        byte[] cached = cache.get(key, byte[].class);
+        RenderedCommandImage cached = cache.get(key, RenderedCommandImage.class);
         if (cached != null) {
             return Optional.of(copy(cached));
         }
 
-        CompletableFuture<byte[]> created = new CompletableFuture<>();
-        CompletableFuture<byte[]> running = inFlight.putIfAbsent(key, created);
+        CompletableFuture<RenderedCommandImage> created = new CompletableFuture<>();
+        CompletableFuture<RenderedCommandImage> running = inFlight.putIfAbsent(key, created);
         if (running != null) {
             return Optional.of(await(running));
         }
 
         try {
-            byte[] rechecked = cache.get(key, byte[].class);
+            RenderedCommandImage rechecked = cache.get(key, RenderedCommandImage.class);
             if (rechecked != null) {
-                created.complete(copy(rechecked));
+                created.complete(rechecked);
                 return Optional.of(copy(rechecked));
             }
-            byte[] rendered = Objects.requireNonNull(renderer.renderHtml(template.html(), data),
-                "world state image renderer returned null");
-            byte[] cacheValue = copy(rendered);
-            cache.put(key, cacheValue);
-            created.complete(copy(cacheValue));
+            RenderedCommandImage rendered = Objects.requireNonNull(renderer.renderHtml(template.html(), data),
+                "command image renderer returned null");
+            RenderedCommandImage cacheValue = copy(rendered);
+            // 暂缺图标的图片仍可回复；后续查询重新尝试加载资源。
+            if (cacheValue.assetsComplete())
+                cache.put(key, cacheValue);
+            created.complete(cacheValue);
             return Optional.of(copy(cacheValue));
-        } catch (RuntimeException exception) {
+        } catch (RuntimeException | Error exception) {
             created.completeExceptionally(exception);
             throw exception;
         } finally {
@@ -136,7 +140,7 @@ public class WorldStateCommandImageCache implements CommandImageCache {
      */
     private String writeStableData(Map<String, Object> data) {
         try {
-            return objectMapper.writeValueAsString(stableValue(data));
+            return jsonObjectMapper.writeValueAsString(stableValue(data));
         } catch (JsonProcessingException exception) {
             throw new SystemException(WarframeWorldStateErrorCode.IMAGE_CACHE_SERIALIZATION_FAILED,
                 "failed to hash world state image data", exception);
@@ -178,13 +182,16 @@ public class WorldStateCommandImageCache implements CommandImageCache {
      * @param future 未来。
      * @return 字节对象。
      */
-    private byte[] await(CompletableFuture<byte[]> future) {
+    private RenderedCommandImage await(CompletableFuture<RenderedCommandImage> future) {
         try {
             return copy(future.join());
         } catch (CompletionException exception) {
             Throwable cause = exception.getCause();
             if (cause instanceof RuntimeException runtimeException) {
                 throw runtimeException;
+            }
+            if (cause instanceof Error error) {
+                throw error;
             }
             throw exception;
         }
@@ -205,14 +212,9 @@ public class WorldStateCommandImageCache implements CommandImageCache {
         }
     }
 
-    /**
-     * 复制当前数据，避免调用方修改共享状态。
-     *
-     * @param value 待处理的字段值。
-     * @return 字节对象。
-     */
-    private byte[] copy(byte[] value) {
-        return value.clone();
+    /** 缓存独占原始字节；每次交付给发送计划时返回防御性副本。 */
+    private static RenderedCommandImage copy(RenderedCommandImage image) {
+        return new RenderedCommandImage(image.content().clone(), image.assetsComplete());
     }
 
     private record ImageCacheKey(String commandCode, String templateDigest, String dataDigest, String dayBucket) {

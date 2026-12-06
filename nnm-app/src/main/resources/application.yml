@@ -34,10 +34,10 @@ spring:
       repositories:
         enabled: false
       # 默认仅连接本机；需要认证或其他连接时，通过 NNM_REDIS_* 显式提供。
-      host: ${NNM_SESSION_REDIS_HOST:${NNM_REDIS_HOST:123.206.232.72}}
+      host: ${NNM_SESSION_REDIS_HOST:${NNM_REDIS_HOST:127.0.0.1}}
       port: ${NNM_SESSION_REDIS_PORT:${NNM_REDIS_PORT:6379}}
       database: ${NNM_SESSION_REDIS_DATABASE:2}
-      password: ${NNM_SESSION_REDIS_PASSWORD:${NNM_REDIS_PASSWORD:6379736}}
+      password: ${NNM_SESSION_REDIS_PASSWORD:${NNM_REDIS_PASSWORD:}}
       # Redisson 命令超时需要覆盖正常网络抖动；锁获取失败时仍会保留原始 Redis 超时原因。
       timeout: 10s
   datasource:
@@ -124,9 +124,9 @@ rdt:
         threads: 2
         nettyThreads: 2
         singleServerConfig:
-          address: "redis://${NNM_REDIS_HOST:123.206.232.72}:${NNM_REDIS_PORT:6379}"
+          address: "redis://${NNM_REDIS_HOST:127.0.0.1}:${NNM_REDIS_PORT:6379}"
           database: ${NNM_REDIS_DATABASE:0}
-          password: ${NNM_REDIS_PASSWORD:6379736}
+          password: ${NNM_REDIS_PASSWORD:}
           timeout: 10000
           connectionMinimumIdleSize: 1
           connectionPoolSize: 12
@@ -137,9 +137,9 @@ rdt:
         threads: 2
         nettyThreads: 1
         singleServerConfig:
-          address: "redis://${NNM_CACHE_REDIS_HOST:${NNM_REDIS_HOST:123.206.232.72}}:${NNM_CACHE_REDIS_PORT:${NNM_REDIS_PORT:6379}}"
+          address: "redis://${NNM_CACHE_REDIS_HOST:${NNM_REDIS_HOST:127.0.0.1}}:${NNM_CACHE_REDIS_PORT:${NNM_REDIS_PORT:6379}}"
           database: ${NNM_CACHE_REDIS_DATABASE:1}
-          password: ${NNM_CACHE_REDIS_PASSWORD:${NNM_REDIS_PASSWORD:6379736}}
+          password: ${NNM_CACHE_REDIS_PASSWORD:${NNM_REDIS_PASSWORD:}}
           timeout: 10000
           connectionMinimumIdleSize: 1
           connectionPoolSize: 8
@@ -158,6 +158,8 @@ rdt:
     # 节点身份续期独立于机器人 owner lease。
     renew-interval: 10s
   schedule:
+    # 紫卡任务的围栏、认领和业务结果必须在同一个缓存库内原子提交。
+    shard-state-on-cache: true
     # 当前 JVM 调度模板的执行预算；不同于命令并发及数据库连接池大小。
     max-concurrent-tasks: 2
     # 到期索引每 2 秒检查一次，避免节点数乘任务数形成高频轮询。
@@ -180,5 +182,10 @@ rdt:
     max-backlog-messages: 2048
     # Redis 队列的集群共享积压字节上限。
     max-backlog-bytes: 16777216
+    # 命名空间分配给全部队列的积压容量上限（256 MiB）。
+    max-namespace-backlog-bytes: 268435456
+    # 死信按整个命名空间限制条数和序列化字节（32 MiB）。
+    max-dead-letter-records: 1024
+    max-dead-letter-bytes: 33554432
     # 本 JVM 本地暂存消息的总字节上限。
     local-buffer-bytes: 8388608

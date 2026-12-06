@@ -36,23 +36,30 @@ public class ClusterScopeDiscovery {
     @Resource
     private OneBotScopeDiscoveryResponseStore responses;
     @Resource
-    private ClusterProperties properties;
+    private ClusterProperties clusterProperties;
     @Resource
     private ChannelProviderRegistry providers;
 
+    /**
+     * 返回发现。
+     *
+     * @param instance 实例
+     * @return 机器人作用域发现结果
+     */
     public BotScopeDiscoveryResult discover(BotChannelInstanceRecord instance) {
         BotChannelKey key = new BotChannelKey(instance.platform(), instance.botAccountId());
-        BotLocalScopeDiscoveryProvider provider = providers.localScopeDiscovery(instance.platform()).orElse(null);
-        if (provider == null)
+        BotLocalScopeDiscoveryProvider botLocalScopeDiscoveryProvider =
+            providers.localScopeDiscovery(instance.platform()).orElse(null);
+        if (botLocalScopeDiscoveryProvider == null)
             return BotScopeDiscoveryResult.unsupported("渠道未注册本地发现服务");
         if (runtime.isLocalOwner(key))
-            return provider.discoverLocal(instance.botAccountId());
+            return botLocalScopeDiscoveryProvider.discoverLocal(instance.botAccountId());
         if (runtime.snapshot(key).isEmpty())
             return BotScopeDiscoveryResult.unsupported("机器人当前未连接");
-        OneBotScopeDiscoveryDTO request = new OneBotScopeDiscoveryDTO(UUID.randomUUID(), instance.platform(),
-            instance.botAccountId(), Instant.now().plus(properties.discoveryTimeout()));
+        OneBotScopeDiscoveryDTO oneBotScopeDiscovery = new OneBotScopeDiscoveryDTO(UUID.randomUUID(),
+            instance.platform(), instance.botAccountId(), Instant.now().plus(clusterProperties.discoveryTimeout()));
         try {
-            messages.send(new OneBotScopeDiscoveryMessage(request));
+            messages.send(new OneBotScopeDiscoveryMessage(oneBotScopeDiscovery));
         } catch (RdtQueueException rejected) {
             // 准入拒绝表示没有请求被接受，不能继续等待不存在的响应。
             if (rejected.code() == RdtErrorCode.QUEUE_CAPACITY)
@@ -61,13 +68,13 @@ public class ClusterScopeDiscovery {
                 return BotScopeDiscoveryResult.unsupported("群组发现请求超过消息大小限制");
             throw rejected;
         }
-        long deadline = System.nanoTime() + properties.discoveryTimeout().toNanos();
+        long deadline = System.nanoTime() + clusterProperties.discoveryTimeout().toNanos();
         while (System.nanoTime() < deadline) {
-            Optional<BotScopeDiscoveryResult> result = responses.find(request.requestId());
+            Optional<BotScopeDiscoveryResult> result = responses.find(oneBotScopeDiscovery.requestId());
             if (result.isPresent())
                 return result.get();
             try {
-                Thread.sleep(Math.min(250, properties.taskPollInterval().toMillis()));
+                Thread.sleep(Math.min(250, clusterProperties.taskPollInterval().toMillis()));
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
                 throw new SystemException(BotChannelErrorCode.SCOPE_DISCOVERY_INTERRUPTED,

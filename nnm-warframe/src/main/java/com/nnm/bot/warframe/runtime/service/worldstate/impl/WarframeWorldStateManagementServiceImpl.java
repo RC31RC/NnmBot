@@ -103,7 +103,7 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
     private WarframeReferenceProjectionEnrichmentService projectionEnricher;
     /** 将运行时投影转换为管理接口的结构化展示对象。 */
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
     /** 读取当前沉沦之地挑战的确认信息与受管候选。 */
     @Resource
     private WarframeDescendiaService descendiaService;
@@ -134,7 +134,7 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
      */
     private WarframeWorldStateManagementVO currentView(WorldStateDTO state) {
         Map<String, Object> modeledFields =
-            objectMapper.convertValue(state, new TypeReference<LinkedHashMap<String, Object>>() {});
+            jsonObjectMapper.convertValue(state, new TypeReference<LinkedHashMap<String, Object>>() {});
         List<SectionProjection> projections = orderedProjections(projections(state), modeledFields);
         List<WarframeWorldStateCommandVO> originals = projections.stream().map(SectionProjection::output).toList();
         List<WarframeWorldStateCommandVO> outputs = projectionEnricher.enrichForDisplay(originals);
@@ -153,16 +153,16 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
      */
     @Override
     public WarframeWorldStateFieldInspectionVO fields() {
-        WorldStateRuntimeSnapshot snapshot = worldStateService.getCurrentSnapshot();
-        if (snapshot == null || snapshot.state() == null) {
+        WorldStateRuntimeSnapshot worldStateRuntimeSnapshot = worldStateService.getCurrentSnapshot();
+        if (worldStateRuntimeSnapshot == null || worldStateRuntimeSnapshot.state() == null) {
             return new WarframeWorldStateFieldInspectionVO(false, false, null, null, null, List.of());
         }
 
-        WorldStateDTO state = cycleService.resolve(snapshot.state());
-        Map<String, Object> protocolModel = snapshot.rawData() == null ? Map.of()
-            : objectMapper.convertValue(snapshot.rawData(), new TypeReference<LinkedHashMap<String, Object>>() {});
+        WorldStateDTO state = cycleService.resolve(worldStateRuntimeSnapshot.state());
+        Map<String, Object> protocolModel = worldStateRuntimeSnapshot.rawData() == null ? Map.of() : jsonObjectMapper
+            .convertValue(worldStateRuntimeSnapshot.rawData(), new TypeReference<LinkedHashMap<String, Object>>() {});
         Map<String, Object> parsedModel =
-            objectMapper.convertValue(state, new TypeReference<LinkedHashMap<String, Object>>() {});
+            jsonObjectMapper.convertValue(state, new TypeReference<LinkedHashMap<String, Object>>() {});
         List<WarframeWorldStateFieldSectionVO> sections = currentView(state).sections().stream().map(section -> {
             FieldBinding binding = fieldBinding(section.key());
             Map<String, Object> protocolFields = selectFields(protocolModel, binding.protocolFields());
@@ -194,20 +194,41 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
                 Map.of("title", section.title(), "items", section.items()), section.pendingResolutions());
         }).toList();
 
-        return new WarframeWorldStateFieldInspectionVO(true, snapshot.rawData() != null, snapshot.source(),
-            instantValue(snapshot.fetchedAt()), snapshot.contentHash(), sections);
+        return new WarframeWorldStateFieldInspectionVO(true, worldStateRuntimeSnapshot.rawData() != null,
+            worldStateRuntimeSnapshot.source(), instantValue(worldStateRuntimeSnapshot.fetchedAt()),
+            worldStateRuntimeSnapshot.contentHash(), sections);
     }
 
+    /**
+     * 返回绑定。
+     *
+     * @param protocolField 协议字段
+     * @param parsedFields 解析完成的{@code Fields}
+     * @return 字段绑定
+     */
     private static FieldBinding binding(String protocolField, String... parsedFields) {
         return new FieldBinding(List.of(protocolField), List.of(parsedFields));
     }
 
+    /**
+     * 返回字段绑定。
+     *
+     * @param sectionKey 分区键
+     * @return 字段绑定
+     */
     private static FieldBinding fieldBinding(String sectionKey) {
         if (sectionKey.startsWith("bounty-cycle-"))
             return binding("SyndicateMissions", "syndicateMissions");
         return FIELD_BINDINGS.getOrDefault(sectionKey, FieldBinding.EMPTY);
     }
 
+    /**
+     * 选择{@code Fields}。
+     *
+     * @param model 模型
+     * @param fields {@code fields}
+     * @return 按键组织的对象映射
+     */
     private static Map<String, Object> selectFields(Map<String, Object> model, List<String> fields) {
         Map<String, Object> selected = new LinkedHashMap<>();
         for (String field : fields) {
@@ -225,6 +246,12 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
         return null;
     }
 
+    /**
+     * 返回{@code research}类型筛选条件。
+     *
+     * @param sectionKey 分区键
+     * @return {@code Predicate}
+     */
     private static Predicate<String> researchTypeFilter(String sectionKey) {
         return switch (sectionKey) {
             case WarframeCommandCodes.DEEP_ARCHIMEDEAS -> WarframeConquestType.DEEP::matches;
@@ -271,9 +298,17 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
             Map.entry("vaultTraders", "Prime 宝库商人"), Map.entry("descents", "沉沦之地"),
             Map.entry("marketCategories", "商城分类"), Map.entry("temporaryActivity", "社区活动与寻呼机"));
 
+    /**
+     * 返回{@code modeled}投影。
+     *
+     * @param key 目标Warframe世界状态管理的键
+     * @param title 标题
+     * @param values 值集合
+     * @return 分区投影
+     */
     private SectionProjection modeledProjection(String key, String title, Object values) {
         List<Map<String, Object>> rows = values == null ? List.of()
-            : objectMapper.convertValue(values, new TypeReference<List<Map<String, Object>>>() {});
+            : jsonObjectMapper.convertValue(values, new TypeReference<List<Map<String, Object>>>() {});
         return new SectionProjection(key,
             new WarframeWorldStateCommandVO(title, Map.of("title", title, "items", rows)));
     }
@@ -336,17 +371,18 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
      *
      * @param sections 分区集合。
      * @param key 当前记录或字段的查找键。
-     * @param output 需要补全或转换的输出数据。
+     * @param warframeWorldStateCommand 需要补全或转换的输出数据。
      */
     private static void add(List<WarframeWorldStateSectionVO> sections, String key,
-        WarframeWorldStateCommandVO output) {
-        List<Map<String, Object>> items = items(output.data().get("items"));
+        WarframeWorldStateCommandVO warframeWorldStateCommand) {
+        List<Map<String, Object>> items = items(warframeWorldStateCommand.data().get("items"));
         List<Map<String, Object>> displayItems =
             items.stream().map(item -> (Map<String, Object>)WarframeWorldStateMarkupCleaner.cleanValue(item)).toList();
         sections.add(new WarframeWorldStateSectionVO(WarframeWorldStateDisplayConstants.sectionKey(key),
-            WarframeWorldStateDisplayConstants.sectionTitle(key, stringValue(output.data(), "title")),
-            CollUtil.isNotEmpty(displayItems), displayItems.size(), displayItems,
-            WarframeWorldStateResolutionMapper.pending(output.data(), output.unresolvedReferences())));
+            WarframeWorldStateDisplayConstants.sectionTitle(key,
+                stringValue(warframeWorldStateCommand.data(), "title")),
+            CollUtil.isNotEmpty(displayItems), displayItems.size(), displayItems, WarframeWorldStateResolutionMapper
+                .pending(warframeWorldStateCommand.data(), warframeWorldStateCommand.unresolvedReferences())));
     }
 
     /**
@@ -457,6 +493,14 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
         return sections;
     }
 
+    /**
+     * 返回{@code research}投影。
+     *
+     * @param state 状态
+     * @param sectionKey 分区键
+     * @param title 标题
+     * @return 分区投影
+     */
     private static SectionProjection researchProjection(WorldStateDTO state, String sectionKey, String title) {
         Predicate<String> matches = researchTypeFilter(sectionKey);
         return new SectionProjection(sectionKey,

@@ -6,7 +6,7 @@ import com.nnm.bot.warframe.runtime.client.kuva.WarframeKuvaMissionHttpExchange;
 import com.nnm.bot.warframe.runtime.client.market.exchange.WarframeMarketV1HttpExchange;
 import com.nnm.bot.warframe.runtime.client.market.exchange.WarframeMarketV2HttpExchange;
 import com.nnm.bot.warframe.runtime.client.riven.WarframeRivenDpsHttpExchange;
-import com.nnm.bot.warframe.runtime.config.riven.WarframeRivenDpsProperties;
+import com.nnm.bot.warframe.runtime.client.riven.WarframeRivenLensHttpExchange;
 import com.nnm.bot.warframe.runtime.client.steelincursion.WarframeSteelIncursionHttpExchange;
 import com.nnm.bot.warframe.runtime.client.worldstate.exchange.WarframeBountyCycleHttpExchange;
 import com.nnm.bot.warframe.runtime.client.worldstate.exchange.WarframeInvasionHttpExchange;
@@ -15,14 +15,16 @@ import com.nnm.bot.warframe.runtime.client.worldstate.exchange.WarframeWorldStat
 import com.nnm.bot.warframe.runtime.config.arbitration.WarframeArbitrationSourceProperties;
 import com.nnm.bot.warframe.runtime.config.kuva.WarframeKuvaMissionProperties;
 import com.nnm.bot.warframe.runtime.config.market.WarframeMarketApiProperties;
+import com.nnm.bot.warframe.runtime.config.riven.WarframeRivenDpsProperties;
+import com.nnm.bot.warframe.runtime.config.riven.WarframeRivenLensProperties;
 import com.nnm.bot.warframe.runtime.config.steelincursion.WarframeSteelIncursionProperties;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeBountyCycleProperties;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeInvasionProperties;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeOfficialApiProperties;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import java.net.URI;
 import java.time.Clock;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 
 @Configuration(proxyBeanMethods = false)
 public class WarframeClientConfiguration {
@@ -35,7 +37,19 @@ public class WarframeClientConfiguration {
     public WarframeRivenDpsHttpExchange warframeRivenDpsHttpExchange(NnmRestClientFactory factory,
         WarframeRivenDpsProperties properties) {
         return factory.createClient(properties.getBaseUrl(), WarframeRivenDpsHttpExchange.class,
-            properties.getMaxResponseBytes());
+            properties.getMaxResponseBytes(), properties.getReadTimeout());
+    }
+
+    /**
+     * @param factory 共享 HTTP 代理工厂
+     * @param properties 推荐接口的来源和请求预算
+     * @return 有界 RivenLens 协议代理
+     */
+    @Bean
+    public WarframeRivenLensHttpExchange warframeRivenLensHttpExchange(NnmRestClientFactory factory,
+        WarframeRivenLensProperties properties) {
+        return factory.createClient(properties.getBaseUrl(), WarframeRivenLensHttpExchange.class,
+            properties.getMaxResponseBytes(), properties.getReadTimeout());
     }
 
     /**

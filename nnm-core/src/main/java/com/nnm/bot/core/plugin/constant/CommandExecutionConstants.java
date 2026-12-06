@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 
 /** 同一业务域的稳定枚举；持久化值与 API 枚举字符串保持不变。 */
 public final class CommandExecutionConstants {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private CommandExecutionConstants() {}
 
     /** 只决定参数是否需要文本解析，不改变准入、事务与异常处理边界。 */
@@ -23,6 +24,11 @@ public final class CommandExecutionConstants {
 
         private final String description;
 
+        /**
+         * 检查{@code handled}是否满足条件。
+         *
+         * @return 检查通过时返回 true
+         */
         public boolean handled() {
             return this != NOT_MATCHED;
         }

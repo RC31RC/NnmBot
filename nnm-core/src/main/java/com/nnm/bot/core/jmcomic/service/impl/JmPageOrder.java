@@ -8,8 +8,16 @@ import java.util.regex.Pattern;
 final class JmPageOrder {
     private static final Pattern PART = Pattern.compile("\\d+|\\D+");
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private JmPageOrder() {}
 
+    /**
+     * 计算或读取{@code compare}。
+     *
+     * @param left 左侧比较值
+     * @param right 右侧比较值
+     * @return 左侧较小、相等、较大时分别返回负数、零、正数
+     */
     static int compare(String left, String right) {
         String[] a = left.replace('\\', '/').split("/");
         String[] b = right.replace('\\', '/').split("/");
@@ -21,6 +29,13 @@ final class JmPageOrder {
         return Integer.compare(a.length, b.length);
     }
 
+    /**
+     * 比较部分。
+     *
+     * @param left 左侧比较值
+     * @param right 右侧比较值
+     * @return {@code compare}部分
+     */
     private static int comparePart(String left, String right) {
         Matcher a = PART.matcher(left);
         Matcher b = PART.matcher(right);

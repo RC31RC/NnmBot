@@ -55,43 +55,51 @@ public class DatabaseCommandAccessPolicy implements CommandAccessPolicy {
     @Resource
     private BotGroupMemberIdentityResolver groupMemberIdentityResolver;
 
+    /**
+     * 判断当前渠道、机器人实例和用户角色是否允许执行命令。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param descriptor 描述符
+     * @param configuration 配置
+     * @return 命令访问判定结果
+     */
     @Override
     public CommandAccessDecision check(BotMessageContext context, CommandDescriptor descriptor,
         CommandExecutionConfigurationDTO configuration) {
-        CommandPolicyDTO policy = configuration.policy();
+        CommandPolicyDTO commandPolicy = configuration.policy();
         boolean capabilityExempt = isCapabilityExempt(descriptor);
         if (isBindingCommand(descriptor)
             && (!context.isGroupMessage() || context.platform() != BotPlatform.QQ_OFFICIAL)) {
             return CommandAccessDecision.denied("绑定仅在 QQ 官方群聊中使用");
         }
-        if (!policy.configured()) {
+        if (!commandPolicy.configured()) {
             return capabilityExempt ? CommandAccessDecision.permit() : CommandAccessDecision.denied("当前业务命令未完成数据库配置");
         }
 
         if (!capabilityExempt) {
             CommandAccessDecision instanceDecision =
-                checkBotInstance(context.platform(), context.botAccountId(), policy);
+                checkBotInstance(context.platform(), context.botAccountId(), commandPolicy);
             if (!instanceDecision.allowed())
                 return instanceDecision;
         }
 
-        CommandAccessDecision groupDecision = checkGroupRole(context, policy.groupRoleRequired());
+        CommandAccessDecision groupDecision = checkGroupRole(context, commandPolicy.groupRoleRequired());
         if (!groupDecision.allowed()) {
             return groupDecision;
         }
-        boolean requiresSystemRole = !CollUtil.isEmpty(policy.systemRoleIds());
-        if (!policy.memberRecordRequired() && !requiresSystemRole) {
+        boolean requiresSystemRole = !CollUtil.isEmpty(commandPolicy.systemRoleIds());
+        if (!commandPolicy.memberRecordRequired() && !requiresSystemRole) {
             return CommandAccessDecision.permit();
         }
         if (!context.isGroupMessage()) {
             return CommandAccessDecision.denied("该命令只能在群组作用域中使用");
         }
-        if (!policy.memberRecordRequired() && context.platform() == BotPlatform.ONEBOT) {
-            return checkSystemRole(context.senderId(), policy.systemRoleIds());
+        if (!commandPolicy.memberRecordRequired() && context.platform() == BotPlatform.ONEBOT) {
+            return checkSystemRole(context.senderId(), commandPolicy.systemRoleIds());
         }
         Optional<BotGroupCommandContext> group = groupContextResolver.resolve(context);
         BotGroupMember member = null;
-        if (policy.memberRecordRequired()) {
+        if (commandPolicy.memberRecordRequired()) {
             member =
                 group.flatMap(value -> groupMemberIdentityResolver.findEligibleMember(value.group().getId(), context))
                     .orElse(null);
@@ -103,9 +111,17 @@ public class DatabaseCommandAccessPolicy implements CommandAccessPolicy {
             return CommandAccessDecision.permit();
         }
         String qqNumber = resolveSystemIdentity(context, group, member);
-        return checkSystemRole(qqNumber, policy.systemRoleIds());
+        return checkSystemRole(qqNumber, commandPolicy.systemRoleIds());
     }
 
+    /**
+     * 校验命令是否允许交给当前机器人实例。
+     *
+     * @param platform 平台
+     * @param botAccountId 机器人账号标识
+     * @param descriptor 描述符
+     * @return 命令访问判定结果
+     */
     @Override
     public CommandAccessDecision checkInstance(BotPlatform platform, String botAccountId,
         CommandDescriptor descriptor) {
@@ -120,6 +136,14 @@ public class DatabaseCommandAccessPolicy implements CommandAccessPolicy {
             .orElseGet(() -> CommandAccessDecision.denied("当前命令已停用或未配置"));
     }
 
+    /**
+     * 按当前机器人配置校验实例能力与角色限制。
+     *
+     * @param platform 平台
+     * @param botAccountId 机器人账号标识
+     * @param policy 策略
+     * @return 命令访问判定结果
+     */
     private CommandAccessDecision checkBotInstance(BotPlatform platform, String botAccountId, CommandPolicyDTO policy) {
         if (!policy.robotRolesConfigured())
             return CommandAccessDecision.denied("当前命令未配置机器人能力角色");
@@ -129,6 +153,13 @@ public class DatabaseCommandAccessPolicy implements CommandAccessPolicy {
         return CommandAccessDecision.denied(instanceId.isEmpty() ? "当前机器人实例不存在" : "当前机器人未绑定该命令能力");
     }
 
+    /**
+     * 校验系统角色。
+     *
+     * @param qqNumber QQ 号码
+     * @param requiredRoleIds 必需的角色标识集合
+     * @return 命令访问判定结果
+     */
     private CommandAccessDecision checkSystemRole(String qqNumber, Set<Long> requiredRoleIds) {
         Optional<SysUser> user =
             ObjUtil.isNull(qqNumber) ? Optional.empty() : userRepository.findWithRolesByQqNumber(qqNumber);
@@ -143,23 +174,30 @@ public class DatabaseCommandAccessPolicy implements CommandAccessPolicy {
     /**
      * 解析系统角色校验使用的 QQ 身份。OneBot 直接使用消息发送者，QQ 官方消息使用已绑定的 QQ 号。
      *
-     * @param context 当前消息上下文。
+     * @param botMessageContext 当前消息上下文。
      * @param group 当前逻辑群组。
      * @param member 已解析的可用成员记录。
      * @return 用于查询管理端用户的 QQ 号，无法解析时返回 {@code null}。
      */
-    private String resolveSystemIdentity(BotMessageContext context, Optional<BotGroupCommandContext> group,
+    private String resolveSystemIdentity(BotMessageContext botMessageContext, Optional<BotGroupCommandContext> group,
         BotGroupMember member) {
-        if (context.platform() == BotPlatform.ONEBOT) {
-            return context.senderId();
+        if (botMessageContext.platform() == BotPlatform.ONEBOT) {
+            return botMessageContext.senderId();
         }
         if (ObjUtil.isNotNull(member)) {
             return member.getQqId();
         }
         return group.flatMap(value -> groupMemberIdentityResolver.findByPlatformIdentity(value.group().getId(),
-            context.platform(), context.senderId())).map(BotGroupMember::getQqId).orElse(null);
+            botMessageContext.platform(), botMessageContext.senderId())).map(BotGroupMember::getQqId).orElse(null);
     }
 
+    /**
+     * 校验群内角色。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param requiredRole 必需的角色
+     * @return 命令访问判定结果
+     */
     private CommandAccessDecision checkGroupRole(BotMessageContext context, String requiredRole) {
         if (StrUtil.isBlank(requiredRole)) {
             return CommandAccessDecision.permit();
@@ -168,16 +206,29 @@ public class DatabaseCommandAccessPolicy implements CommandAccessPolicy {
             return CommandAccessDecision.denied("该命令只能在群组作用域中使用");
         }
         SenderGroupRole required = SenderGroupRole.valueOf(requiredRole);
-        SenderGroupRole sender = context.senderGroupRole();
-        boolean allowed = sender != null && (required == SenderGroupRole.MEMBER || sender == SenderGroupRole.OWNER
-            || required == SenderGroupRole.ADMIN && sender == SenderGroupRole.ADMIN);
+        SenderGroupRole senderGroupRole = context.senderGroupRole();
+        boolean allowed =
+            senderGroupRole != null && (required == SenderGroupRole.MEMBER || senderGroupRole == SenderGroupRole.OWNER
+                || required == SenderGroupRole.ADMIN && senderGroupRole == SenderGroupRole.ADMIN);
         return allowed ? CommandAccessDecision.permit() : CommandAccessDecision.denied("当前群组成员没有该命令所需角色");
     }
 
+    /**
+     * 判断输入是否对应尚未绑定时可用的绑定命令。
+     *
+     * @param descriptor 描述符
+     * @return 输入是否对应尚未绑定时可用的绑定命令
+     */
     private boolean isBindingCommand(CommandDescriptor descriptor) {
         return SystemCommandCodes.BIND.equals(descriptor.code());
     }
 
+    /**
+     * 判断该命令是否允许在常规能力检查之外处理。
+     *
+     * @param descriptor 描述符
+     * @return 该命令是否允许在常规能力检查之外处理
+     */
     private boolean isCapabilityExempt(CommandDescriptor descriptor) {
         return SystemCommandCodes.CAPABILITY_EXEMPT.contains(descriptor.code().strip().toLowerCase(Locale.ROOT));
     }

@@ -30,7 +30,7 @@ try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSecon
 ## Gateway、Webhook 与上传
 
 - `QqOfficialGatewaySession` 提供握手、Identify、心跳、Resume、重连、分片和事件回调。调用方提供有界建连执行器、入站事件执行器及定时器，可以用 `QqOfficialGatewayTimers.using` 适配 Java 调度器。协议回调只提交入站任务，事件监听器运行于 `QqOfficialGatewayExecutor`，满载直接拒绝。
-- `QqOfficialGatewayEventType` 和 `QqOfficialGatewayCodec.decode` 提供官方索引的 22 个事件及其 Intent 和 DTO。SDK 只负责协议事件，激活命令和业务成员写库由 NnmBot 适配层处理。事件载荷也可以由调用方按所需类型解码。
+- `QqOfficialGatewayEventType` 和 `QqOfficialGatewayCodec.decode` 提供官方索引的 22 个事件及其 Intent 和 DTO。监听器接收完整事件帧。按钮点击通过 `d.id` 确认，按钮触发的群聊回复通过帧外层 `id` 填入 `event_id`。事件载荷可由调用方按所需类型解码。 [互动事件响应](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/interactions_interaction_id.put.html) · [群聊消息发送](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages.post.html)
 - `QqOfficialWebhookSignature` 用于 op 13 地址验证，以及原始正文与时间戳的 Ed25519 校验。接入方提供自己的 HTTP 路由和事件幂等处理。
 - `QqOfficialMediaUploader` 处理本地文件摘要、预上传、签名 PUT、逐片确认和合并。确认请求回填预上传响应中的分片编号。将 `QqOfficialMediaPartExecutor` 注册为 Spring Bean，即可在多个账号间共享有界分片工作池，由容器初始化和关闭。`QqOfficialMarkdownImages` 管理 Markdown 图片的申请、确认和删除。发送结果未知时的素材保留由接入方决定。
 - NnmBot 通过 `QqOfficialSpringTransport` 复用应用的 `ClientHttpRequestFactory`，JSON 请求和签名分片上传都由 SDK 传输层处理。普通命令、群激活、成员写库、回复额度与资源清理由 NnmBot 的适配层处理。

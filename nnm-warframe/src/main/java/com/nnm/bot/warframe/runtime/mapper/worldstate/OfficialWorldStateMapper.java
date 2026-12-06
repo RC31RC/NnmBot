@@ -78,7 +78,7 @@ public class OfficialWorldStateMapper {
 
     /** 官方原始 JSON 的 Jackson 映射器。 */
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
 
     /**
      * 从官方 JSON 文本完成类型绑定和稳定 DTO 映射。
@@ -102,7 +102,7 @@ public class OfficialWorldStateMapper {
             throw new SystemException(WarframeManagementErrorCode.WORLD_STATE_REFRESH_FAILED, "世界状态上游响应为空");
         }
         try {
-            OfficialWorldStateRawData rawData = objectMapper.readValue(json, OfficialWorldStateRawData.class);
+            OfficialWorldStateRawData rawData = jsonObjectMapper.readValue(json, OfficialWorldStateRawData.class);
             return map(rawData, source, json);
         } catch (JsonProcessingException exception) {
             throw new SystemException(WarframeManagementErrorCode.WORLD_STATE_REFRESH_FAILED,
@@ -171,14 +171,14 @@ public class OfficialWorldStateMapper {
     /**
      * 将普通任务、裂缝和虚空风暴统一为可执行动态任务。
      *
-     * @param input 待解析或校验的输入。
+     * @param officialWorldStateRawData 待解析或校验的输入。
      * @return 按当前条件筛选或转换后的数据集合。
      */
-    private List<WorldStateDTO.ActiveMissionDTO> activeMissions(OfficialWorldStateRawData input) {
+    private List<WorldStateDTO.ActiveMissionDTO> activeMissions(OfficialWorldStateRawData officialWorldStateRawData) {
         Map<ActiveMissionKey, WorldStateDTO.ActiveMissionDTO> unique = new LinkedHashMap<>();
-        addMissions(unique, input.getActiveMissions(), false);
-        addMissions(unique, input.getFissures(), false);
-        addMissions(unique, input.getVoidStorms(), true);
+        addMissions(unique, officialWorldStateRawData.getActiveMissions(), false);
+        addMissions(unique, officialWorldStateRawData.getFissures(), false);
+        addMissions(unique, officialWorldStateRawData.getVoidStorms(), true);
         return List.copyOf(unique.values());
     }
 
@@ -196,9 +196,9 @@ public class OfficialWorldStateMapper {
             String node = firstNonNull(raw.getNode(), mission == null ? null : mission.getLocation());
             String type = firstNonNull(raw.getMissionType(), mission == null ? null : mission.getMissionType());
             boolean storm = stormSection || BooleanUtil.isTrue(raw.getVoidStorm());
-            WorldStateDTO.ActiveMissionDTO value = new WorldStateDTO.ActiveMissionDTO(raw.getId(), node, type,
+            WorldStateDTO.ActiveMissionDTO activeMission = new WorldStateDTO.ActiveMissionDTO(raw.getId(), node, type,
                 raw.getTier(), raw.getActivation(), raw.getExpiry(), BooleanUtil.isTrue(raw.getHard()), storm);
-            target.putIfAbsent(ActiveMissionKey.from(value), value);
+            target.putIfAbsent(ActiveMissionKey.from(activeMission), activeMission);
         }
     }
 
@@ -381,15 +381,15 @@ public class OfficialWorldStateMapper {
     /**
      * 从官方公告的多语言消息中选择中文标题，不以英文内容冒充已翻译新闻。
      *
-     * @param item 当前物品或集合成员。
+     * @param newsRawData 当前物品或集合成员。
      * @return 本地化标题对应的文本。
      */
-    private String chineseTitle(NewsRawData item) {
-        TranslationsRawData translations = item.getTranslations();
+    private String chineseTitle(NewsRawData newsRawData) {
+        TranslationsRawData translations = newsRawData.getTranslations();
         if (translations != null && translations.getChinese() != null
             && !CharSequenceUtil.isBlank(translations.getChinese()))
             return translations.getChinese();
-        for (LocalizedMessageRawData message : values(item.getMessages())) {
+        for (LocalizedMessageRawData message : values(newsRawData.getMessages())) {
             String language = Objects.toString(message.getLanguageCode(), "").toLowerCase(Locale.ROOT);
             if ((language.equals("zh") || language.startsWith("zh-")) && message.getMessage() != null
                 && !CharSequenceUtil.isBlank(message.getMessage()))
@@ -417,26 +417,30 @@ public class OfficialWorldStateMapper {
     /**
      * 映射官方或自维护的单个赏金任务。
      *
-     * @param job 任务。
+     * @param syndicateJobRawData 任务。
      * @param mission 任务。
      * @return 集团任务对象。
      */
-    private WorldStateDTO.SyndicateJobDTO syndicateJob(SyndicateJobRawData job, SyndicateMissionRawData mission) {
+    private WorldStateDTO.SyndicateJobDTO syndicateJob(SyndicateJobRawData syndicateJobRawData,
+        SyndicateMissionRawData mission) {
         List<WorldStateDTO.SyndicateRewardDTO> rewards =
-            values(job.getRewardPoolDrops()).stream().map(this::syndicateReward).toList();
-        List<String> references = values(job.getRewards()).stream().filter(CharSequenceUtil::isNotBlank).toList();
+            values(syndicateJobRawData.getRewardPoolDrops()).stream().map(this::syndicateReward).toList();
+        List<String> references =
+            values(syndicateJobRawData.getRewards()).stream().filter(CharSequenceUtil::isNotBlank).toList();
         if (references.isEmpty())
-            references = values(job.getRewardPool()).stream().filter(CharSequenceUtil::isNotBlank).toList();
-        Integer min = job.getMinEnemyLevel();
-        Integer max = job.getMaxEnemyLevel();
-        if (job.getEnemyLevels() != null && job.getEnemyLevels().size() >= 2) {
-            min = job.getEnemyLevels().getFirst();
-            max = job.getEnemyLevels().getLast();
+            references =
+                values(syndicateJobRawData.getRewardPool()).stream().filter(CharSequenceUtil::isNotBlank).toList();
+        Integer min = syndicateJobRawData.getMinEnemyLevel();
+        Integer max = syndicateJobRawData.getMaxEnemyLevel();
+        if (syndicateJobRawData.getEnemyLevels() != null && syndicateJobRawData.getEnemyLevels().size() >= 2) {
+            min = syndicateJobRawData.getEnemyLevels().getFirst();
+            max = syndicateJobRawData.getEnemyLevels().getLast();
         }
-        String type = firstNonNull(job.getType(), job.getJobType());
-        return new WorldStateDTO.SyndicateJobDTO(job.getJobType(), type, references, rewards, min, max,
-            values(job.getXpAmounts()), job.getMasteryReq(), BooleanUtil.isTrue(job.getIsVault()),
-            BooleanUtil.isTrue(job.getEndless()), job.getLocationTag(), mission.getExpiry(), null);
+        String type = firstNonNull(syndicateJobRawData.getType(), syndicateJobRawData.getJobType());
+        return new WorldStateDTO.SyndicateJobDTO(syndicateJobRawData.getJobType(), type, references, rewards, min, max,
+            values(syndicateJobRawData.getXpAmounts()), syndicateJobRawData.getMasteryReq(),
+            BooleanUtil.isTrue(syndicateJobRawData.getIsVault()), BooleanUtil.isTrue(syndicateJobRawData.getEndless()),
+            syndicateJobRawData.getLocationTag(), mission.getExpiry(), null);
     }
 
     /**
@@ -494,14 +498,14 @@ public class OfficialWorldStateMapper {
     /**
      * 绑定当前官方商城分类，不从本地词表推断名称、图片或售价。
      *
-     * @param market 当前官方商城结构。
+     * @param inGameMarketRawData 当前官方商城结构。
      * @return 按上游顺序保留的分类和商品身份。
      */
-    private List<WorldStateDTO.MarketCategoryDTO> marketCategories(InGameMarketRawData market) {
-        if (market == null || market.getLandingPage() == null) {
+    private List<WorldStateDTO.MarketCategoryDTO> marketCategories(InGameMarketRawData inGameMarketRawData) {
+        if (inGameMarketRawData == null || inGameMarketRawData.getLandingPage() == null) {
             return List.of();
         }
-        return values(market.getLandingPage().getCategories()).stream().filter(
+        return values(inGameMarketRawData.getLandingPage().getCategories()).stream().filter(
             category -> WarframeWorldStateDisplayConstants.MARKET_CATEGORY_CODES.contains(category.getCategoryName()))
             .map(category -> new WorldStateDTO.MarketCategoryDTO(category.getName(), category.getCategoryName(),
                 category.getIcon(), category.getAddToMenu(),
@@ -576,7 +580,7 @@ public class OfficialWorldStateMapper {
         if (CharSequenceUtil.isBlank(input.getTmp()))
             return null;
         try {
-            return objectMapper.readValue(input.getTmp(), TmpRawData.class);
+            return jsonObjectMapper.readValue(input.getTmp(), TmpRawData.class);
         } catch (JsonProcessingException exception) {
             log.warn("官方 Tmp 扩展无法绑定：{}", exception.getOriginalMessage());
             return null;

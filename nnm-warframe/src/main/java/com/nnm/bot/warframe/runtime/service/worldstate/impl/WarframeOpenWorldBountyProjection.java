@@ -47,11 +47,12 @@ final class WarframeOpenWorldBountyProjection {
     /**
      * 判断投影是否包含赏金行，供调用方决定是否查询静态资料。
      *
-     * @param output 当前命令的投影。
+     * @param warframeWorldStateCommand 当前命令的投影。
      * @return 含有实际赏金行时为真。
      */
-    static boolean hasJobs(WarframeWorldStateCommandVO output) {
-        return rows(output.data().get("items")).stream().anyMatch(region -> !rows(region.get("jobs")).isEmpty());
+    static boolean hasJobs(WarframeWorldStateCommandVO warframeWorldStateCommand) {
+        return rows(warframeWorldStateCommand.data().get("items")).stream()
+            .anyMatch(region -> !rows(region.get("jobs")).isEmpty());
     }
 
     /**
@@ -98,6 +99,16 @@ final class WarframeOpenWorldBountyProjection {
         }).toList();
     }
 
+    /**
+     * 投影作业。
+     *
+     * @param input 输入
+     * @param definitions 定义
+     * @param rules 规则集合
+     * @param pools {@code pools}
+     * @param vaults {@code vaults}
+     * @return 按键组织的对象映射
+     */
     private static Map<String, Object> projectJob(Map<?, ?> input,
         Map<String, WarframeBountyDefinitionDetailsDTO> definitions,
         Map<String, WarframeStateTranslationDetailsDTO> rules, Map<String, List<EntryVO>> pools,
@@ -162,6 +173,13 @@ final class WarframeOpenWorldBountyProjection {
         return job;
     }
 
+    /**
+     * 返回符合当前条件的奖励群组集合。
+     *
+     * @param poolKeys 池键集合
+     * @param pools {@code pools}
+     * @return 匹配到的映射表列表
+     */
     private static List<Map<String, Object>> rewardGroups(List<String> poolKeys, Map<String, List<EntryVO>> pools) {
         List<Map<String, Object>> result = new ArrayList<>();
         for (String key : poolKeys) {
@@ -174,6 +192,12 @@ final class WarframeOpenWorldBountyProjection {
         return result;
     }
 
+    /**
+     * 返回奖励。
+     *
+     * @param item 条目
+     * @return 按键组织的对象映射
+     */
     private static Map<String, Object> reward(EntryVO item) {
         Map<String, Object> reward = new LinkedHashMap<>();
         reward.put("itemKey", item.itemKey());
@@ -185,6 +209,14 @@ final class WarframeOpenWorldBountyProjection {
         return reward;
     }
 
+    /**
+     * 写入定义。
+     *
+     * @param job 作业
+     * @param key 用于检索或存储的键
+     * @param definition 定义
+     * @param rule 规则
+     */
     private static void putDefinition(Map<String, Object> job, String key,
         WarframeBountyDefinitionDetailsDTO definition, WarframeStateTranslationDetailsDTO rule) {
         String type = text(job.get("type"));
@@ -196,6 +228,14 @@ final class WarframeOpenWorldBountyProjection {
         WarframeWorldStateProjectionFields.putIfAbsent(job, "description", description);
     }
 
+    /**
+     * 返回符合当前条件的{@code staticStages}集合。
+     *
+     * @param definition 定义
+     * @param definitions 定义
+     * @param rules 规则集合
+     * @return 匹配到的映射表列表
+     */
     private static List<Map<String, Object>> staticStages(WarframeBountyDefinitionDetailsDTO definition,
         Map<String, WarframeBountyDefinitionDetailsDTO> definitions,
         Map<String, WarframeStateTranslationDetailsDTO> rules) {
@@ -222,6 +262,14 @@ final class WarframeOpenWorldBountyProjection {
         }).toList();
     }
 
+    /**
+     * 投影隔离库。
+     *
+     * @param job 作业
+     * @param poolKey 池键
+     * @param buckets {@code buckets}
+     * @param vaults {@code vaults}
+     */
     private static void projectVault(Map<String, Object> job, String poolKey,
         Map<Integer, List<Map<String, Object>>> buckets,
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> vaults) {
@@ -261,6 +309,12 @@ final class WarframeOpenWorldBountyProjection {
         job.put("stages", stages);
     }
 
+    /**
+     * 返回符合当前条件的池{@code References}集合。
+     *
+     * @param job 作业
+     * @return 匹配到的字符串列表
+     */
     private static List<String> poolReferences(Map<?, ?> job) {
         Map<String, String> unique = new LinkedHashMap<>();
         for (Object value : list(job.get("rewardPoolReferences"))) {
@@ -271,10 +325,22 @@ final class WarframeOpenWorldBountyProjection {
         return List.copyOf(unique.values());
     }
 
+    /**
+     * listWarframe开启世界赏金投影。
+     *
+     * @param value 本次操作接收的值
+     * @return 此次操作收集的结果
+     */
     private static List<?> list(Object value) {
         return value instanceof List<?> list ? list : List.of();
     }
 
+    /**
+     * 返回符合当前条件的数据行集合。
+     *
+     * @param value 本次操作接收的值
+     * @return 匹配到的映射表列表
+     */
     private static List<Map<String, Object>> rows(Object value) {
         return list(value).stream().filter(Map.class::isInstance).map(row -> toStringKeys((Map<?, ?>)row)).toList();
     }

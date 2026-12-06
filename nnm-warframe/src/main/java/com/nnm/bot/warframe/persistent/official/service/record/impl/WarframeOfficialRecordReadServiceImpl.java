@@ -35,7 +35,7 @@ public class WarframeOfficialRecordReadServiceImpl implements WarframeOfficialRe
     private WarframeOfficialImportHeadRepository heads;
 
     @Resource
-    private OfficialRepositoryRegistry repositories;
+    private OfficialRepositoryRegistry officialRepositoryRegistry;
     @Resource
     private OfficialTableRelations relations;
 
@@ -59,7 +59,7 @@ public class WarframeOfficialRecordReadServiceImpl implements WarframeOfficialRe
     // 摘要选择和多级子表查询必须共享同一快照，避免审批提交时拼接两版数据。
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<WarframeOfficialRecordReadDTO> records(WarframeOfficialDataDomain domain) {
-        List<WarframeOfficialRecordDTO> roots = repositories.require(domain).findSummaries().stream()
+        List<WarframeOfficialRecordDTO> roots = officialRepositoryRegistry.require(domain).findSummaries().stream()
             .filter(record -> !record.getBkey().equals(METADATA_BKEY)).toList();
         Map<Long, OfficialRecordDTO> details =
             relations.load(domain.domainCode(), roots.stream().map(WarframeOfficialRecordDTO::getId).toList());
@@ -74,7 +74,7 @@ public class WarframeOfficialRecordReadServiceImpl implements WarframeOfficialRe
      */
     @Override
     public List<WarframeOfficialNameDTO> names(WarframeOfficialDataDomain domain) {
-        return repositories.require(domain).findNames().stream()
+        return officialRepositoryRegistry.require(domain).findNames().stream()
             .map(row -> new WarframeOfficialNameDTO(row.getId(), row.getBkey(), domain.domainCode(),
                 row.getOfficialName(), row.getLocalizedName(), row.getParentName(), row.getProductCategory(),
                 row.getWikiSlug(), row.getMarketSlug()))
@@ -94,7 +94,8 @@ public class WarframeOfficialRecordReadServiceImpl implements WarframeOfficialRe
         Collection<String> keys) {
         if (keys.isEmpty())
             return List.of();
-        List<WarframeOfficialRecordDTO> roots = repositories.require(domain).findPreferredSummariesByKeys(keys);
+        List<WarframeOfficialRecordDTO> roots =
+            officialRepositoryRegistry.require(domain).findPreferredSummariesByKeys(keys);
         Map<Long, OfficialRecordDTO> details =
             relations.load(domain.domainCode(), roots.stream().map(WarframeOfficialRecordDTO::getId).toList());
         return roots.stream().map(root -> toRecord(root, details.get(root.getId()))).toList();
@@ -113,8 +114,8 @@ public class WarframeOfficialRecordReadServiceImpl implements WarframeOfficialRe
         Collection<Long> recordIds) {
         if (CollUtil.isEmpty(recordIds))
             return List.of();
-        List<WarframeOfficialRecordDTO> roots = repositories.require(domain).findSummariesByIds(recordIds).stream()
-            .filter(record -> record.isEnabled() && !METADATA_BKEY.equals(record.getBkey())).toList();
+        List<WarframeOfficialRecordDTO> roots = officialRepositoryRegistry.require(domain).findSummariesByIds(recordIds)
+            .stream().filter(record -> record.isEnabled() && !METADATA_BKEY.equals(record.getBkey())).toList();
         Map<Long, OfficialRecordDTO> details =
             relations.load(domain.domainCode(), roots.stream().map(WarframeOfficialRecordDTO::getId).toList());
         Map<Long, WarframeOfficialRecordDTO> byId = new LinkedHashMap<>();
@@ -133,7 +134,8 @@ public class WarframeOfficialRecordReadServiceImpl implements WarframeOfficialRe
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Optional<WarframeOfficialRecordReadDTO> record(WarframeOfficialDataDomain domain, String bkey) {
-        Optional<WarframeOfficialRecordDTO> selected = repositories.require(domain).findPreferredSummary(bkey);
+        Optional<WarframeOfficialRecordDTO> selected =
+            officialRepositoryRegistry.require(domain).findPreferredSummary(bkey);
         return selected
             .map(root -> toRecord(root, relations.load(domain.domainCode(), List.of(root.getId())).get(root.getId())));
     }
@@ -146,10 +148,11 @@ public class WarframeOfficialRecordReadServiceImpl implements WarframeOfficialRe
     @Override
     public List<WarframeOfficialRegionDTO> regions() {
         return records(WarframeOfficialDataDomain.REGION).stream().map(record -> {
-            OfficialRegionDTO data = (OfficialRegionDTO)record.data();
-            return new WarframeOfficialRegionDTO(record, data.getSystemName(), data.getZhSystemName(),
-                integer(data.getSystemIndex()), integer(data.getNodeType()), integer(data.getMasteryReq()),
-                integer(data.getMinEnemyLevel()), integer(data.getMaxEnemyLevel()));
+            OfficialRegionDTO officialRegion = (OfficialRegionDTO)record.data();
+            return new WarframeOfficialRegionDTO(record, officialRegion.getSystemName(),
+                officialRegion.getZhSystemName(), integer(officialRegion.getSystemIndex()),
+                integer(officialRegion.getNodeType()), integer(officialRegion.getMasteryReq()),
+                integer(officialRegion.getMinEnemyLevel()), integer(officialRegion.getMaxEnemyLevel()));
         }).toList();
     }
 
@@ -167,14 +170,15 @@ public class WarframeOfficialRecordReadServiceImpl implements WarframeOfficialRe
      * 转换为记录。
      *
      * @param record 当前业务记录。
-     * @param data 当前操作的数据。
+     * @param officialRecord 当前操作的数据。
      * @return 游戏资料官方记录读取对象。
      */
-    private static WarframeOfficialRecordReadDTO toRecord(WarframeOfficialRecordDTO record, OfficialRecordDTO data) {
+    private static WarframeOfficialRecordReadDTO toRecord(WarframeOfficialRecordDTO record,
+        OfficialRecordDTO officialRecord) {
         return new WarframeOfficialRecordReadDTO(record.getId(),
             WarframeOfficialDataDomain.fromCode(record.getDomainCode()), record.getBkey(), record.getProductPath(),
             record.getDomainCode(), record.getOfficialName(), record.getLocalizedName(), record.getParentName(),
             record.getProductCategory(), record.getDescription(), record.getLongDescription(), record.getWikiSlug(),
-            record.getMarketSlug(), (OfficialObjectDTO)data);
+            record.getMarketSlug(), (OfficialObjectDTO)officialRecord);
     }
 }

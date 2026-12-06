@@ -15,7 +15,7 @@ public class WarframeOfficialDatasetInvalidationMessageConsumer
     implements RdtMessageConsumer<WarframeOfficialDatasetInvalidationMessage> {
 
     @Resource
-    private WarframeDatasetCache cache;
+    private WarframeDatasetCache warframeDatasetCache;
 
     /**
      * 处理当前消费者收到的跨实例消息。
@@ -24,6 +24,6 @@ public class WarframeOfficialDatasetInvalidationMessageConsumer
      */
     @Override
     public void consume(WarframeOfficialDatasetInvalidationMessage message) {
-        cache.observe(message.payload().dataset(), message.payload().revision());
+        warframeDatasetCache.observe(message.payload().dataset(), message.payload().revision());
     }
 }

@@ -56,15 +56,15 @@ public class WarframeOfficialApplyWorkServiceImpl implements WarframeOfficialApp
     @Resource
     private WarframeOfficialImportBatchRepository batches;
     @Resource
-    private WarframeOfficialApplyFileRepository jobs;
+    private WarframeOfficialApplyFileRepository warframeOfficialApplyFileRepository;
     @Resource
-    private WarframeOfficialSnapshotParser parser;
+    private WarframeOfficialSnapshotParser warframeOfficialSnapshotParser;
     @Resource
     private WarframeOfficialSnapshotStore objects;
     @Resource
-    private WarframeOfficialImportProperties properties;
+    private WarframeOfficialImportProperties warframeOfficialImportProperties;
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
     private final AtomicBoolean running = new AtomicBoolean();
 
     /**
@@ -103,14 +103,14 @@ public class WarframeOfficialApplyWorkServiceImpl implements WarframeOfficialApp
                         .forEach(batch -> state.finish(batch.getId()));
                     return;
                 }
-                WarframeOfficialApplyFile job = claim.get();
+                WarframeOfficialApplyFile warframeOfficialApplyFile = claim.get();
                 try {
-                    processFile(job);
+                    processFile(warframeOfficialApplyFile);
                 } catch (Exception exception) {
-                    log.warn("官方文件 {} 入库未完成", job.getProductPath(), exception);
-                    state.fail(job.getId(), job.getOwnerToken(), exception);
+                    log.warn("官方文件 {} 入库未完成", warframeOfficialApplyFile.getProductPath(), exception);
+                    state.fail(warframeOfficialApplyFile.getId(), warframeOfficialApplyFile.getOwnerToken(), exception);
                 } finally {
-                    state.finish(job.getBatchId());
+                    state.finish(warframeOfficialApplyFile.getBatchId());
                 }
             }
         } finally {
@@ -118,34 +118,42 @@ public class WarframeOfficialApplyWorkServiceImpl implements WarframeOfficialApp
         }
     }
 
+    /**
+     * 处理{@code process}文件相关状态。
+     *
+     * @param job 作业
+     * @throws Exception 底层操作失败且无法在本层恢复
+     */
     private void processFile(WarframeOfficialApplyFile job) throws Exception {
         WarframeOfficialImportBatch batch = batches.findById(job.getBatchId()).orElseThrow();
         WarframeOfficialApplyDTO selection =
-            objectMapper.readValue(batch.getApplySelectionJson(), WarframeOfficialApplyDTO.class);
+            jsonObjectMapper.readValue(batch.getApplySelectionJson(), WarframeOfficialApplyDTO.class);
         OfficialFilteredChangesDTO plan =
-            objectMapper.readValue(batch.getApplyPlanJson(), OfficialFilteredChangesDTO.class);
+            jsonObjectMapper.readValue(batch.getApplyPlanJson(), OfficialFilteredChangesDTO.class);
         WarframeOfficialManifest manifest =
-            objectMapper.readValue(batch.getManifestJson(), WarframeOfficialManifest.class);
-        OfficialFileDigestDTO file = parser.parseFileDigests(manifest).stream()
+            jsonObjectMapper.readValue(batch.getManifestJson(), WarframeOfficialManifest.class);
+        OfficialFileDigestDTO file = warframeOfficialSnapshotParser.parseFileDigests(manifest).stream()
             .filter(item -> item.path().equals(job.getProductPath())).findFirst().orElseThrow();
-        Files.createDirectories(properties.getStagingDirectory());
-        try (WarframeOfficialSnapshotDTO snapshot =
-            new WarframeOfficialSnapshotDTO(new WarframeOfficialVersionDTO(batch.getSourceRef(), batch.getCommitSha()),
-                manifest, Files.createTempDirectory(properties.getStagingDirectory(), "approval-file-"))) {
-            WarframeOfficialRecordSource source = consumer -> {
+        Files.createDirectories(warframeOfficialImportProperties.getStagingDirectory());
+        try (WarframeOfficialSnapshotDTO warframeOfficialSnapshot = new WarframeOfficialSnapshotDTO(
+            new WarframeOfficialVersionDTO(batch.getSourceRef(), batch.getCommitSha()), manifest,
+            Files.createTempDirectory(warframeOfficialImportProperties.getStagingDirectory(), "approval-file-"))) {
+            WarframeOfficialRecordSource warframeOfficialRecordSource = consumer -> {
             };
             if (!job.isAddedDone() || !job.isChangedDone() || !job.isRemovedDone()) {
-                FileEntry entry =
+                FileEntry fileEntry =
                     manifest.files().stream().filter(item -> item.path().equals(file.path())).findFirst().orElseThrow();
-                objects.restore(entry, snapshot.directory().resolve(entry.path()));
-                source = parser.recordSource(snapshot.directory(), Set.of(file.path()));
+                objects.restore(fileEntry, warframeOfficialSnapshot.directory().resolve(fileEntry.path()));
+                warframeOfficialRecordSource = warframeOfficialSnapshotParser
+                    .recordSource(warframeOfficialSnapshot.directory(), Set.of(file.path()));
             }
             // 原始差异在事务外读取；恢复时重新读取同一份冻结预览。
             Map<ChangeType, Set<String>> approvedKeys =
                 objects.approvedKeys(batch.getChangeObjectKey(), file.path(), selection);
             boolean done = false;
             while (!done) {
-                done = approval.applyNextCategory(job.getId(), job.getOwnerToken(), source, file, plan, approvedKeys);
+                done = approval.applyNextCategory(job.getId(), job.getOwnerToken(), warframeOfficialRecordSource, file,
+                    plan, approvedKeys);
             }
         }
     }
@@ -166,14 +174,14 @@ public class WarframeOfficialApplyWorkServiceImpl implements WarframeOfficialApp
                     throw new BusinessException(OfficialApprovalErrorCode.PARTIAL_APPLY_FAILED);
                 return imports.preview(batchId);
             }
-            List<WarframeOfficialApplyFile> files = jobs.findAllByBatchId(batchId);
+            List<WarframeOfficialApplyFile> files = warframeOfficialApplyFileRepository.findAllByBatchId(batchId);
             reporter.report(ImportStage.APPLYING.name(),
                 "已入库 " + files.stream().filter(item -> ApplyFileStatus.DONE.name().equals(item.getStatus())).count()
                     + "/" + files.size() + " 个文件",
                 files.stream().filter(item -> ApplyFileStatus.DONE.name().equals(item.getStatus())).count(),
                 files.size());
             try {
-                Thread.sleep(properties.getApplyPollInterval().toMillis());
+                Thread.sleep(warframeOfficialImportProperties.getApplyPollInterval().toMillis());
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
                 throw new SystemException(OfficialApprovalErrorCode.APPLY_WAIT_INTERRUPTED, "等待审批完成时被中断；数据库工作项仍可继续处理",
@@ -191,7 +199,7 @@ public class WarframeOfficialApplyWorkServiceImpl implements WarframeOfficialApp
     @Override
     public List<WarframeOfficialApplyFileDTO> files(String batchId) {
         batches.findById(batchId).orElseThrow();
-        return jobs.findAllByBatchId(batchId).stream()
+        return warframeOfficialApplyFileRepository.findAllByBatchId(batchId).stream()
             .map(job -> new WarframeOfficialApplyFileDTO(job.getProductPath(), job.getStatus(), job.isAddedDone(),
                 job.isChangedDone(), job.isRemovedDone(), job.getAttempts(), job.getError()))
             .sorted(java.util.Comparator.comparing(WarframeOfficialApplyFileDTO::path)).toList();

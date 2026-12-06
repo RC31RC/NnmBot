@@ -23,7 +23,7 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.WarframeWorl
 public class WarframeSteelIncursionParser {
     private static final int DAILY_MISSION_COUNT = 6;
     @Resource
-    private WarframeSteelIncursionProperties properties;
+    private WarframeSteelIncursionProperties warframeSteelIncursionProperties;
     @Resource
     private WarframeWorldStateCodebookService codebook;
     @Resource
@@ -37,7 +37,7 @@ public class WarframeSteelIncursionParser {
         Set<Instant> activations = new HashSet<>();
         Instant windowStart =
             LocalDate.ofInstant(warframeClock.instant(), ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();
-        Instant windowEnd = windowStart.plus(properties.getDataWindow());
+        Instant windowEnd = windowStart.plus(warframeSteelIncursionProperties.getDataWindow());
         int lineNumber = 0;
         for (String rawLine : payload.split("\\R", -1)) {
             lineNumber++;
@@ -60,7 +60,7 @@ public class WarframeSteelIncursionParser {
                 continue;
             String[] nodes = sections[1].split(",", -1);
             if (!activations.add(activation) || nodes.length != DAILY_MISSION_COUNT
-                || entries.size() >= properties.getDataWindow().toDays() * DAILY_MISSION_COUNT)
+                || entries.size() >= warframeSteelIncursionProperties.getDataWindow().toDays() * DAILY_MISSION_COUNT)
                 throw invalidLine(lineNumber);
             Set<String> nodeIdentities = new HashSet<>();
             for (String rawNode : nodes) {

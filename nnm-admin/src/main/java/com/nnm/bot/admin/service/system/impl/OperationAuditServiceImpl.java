@@ -33,12 +33,29 @@ public class OperationAuditServiceImpl implements OperationAuditService {
     @Resource
     private SysUserRepository userRepository;
 
+    /**
+     * 处理记录相关状态。
+     *
+     * @param action 由当前流程调用的业务回调
+     * @param targetType 目标类型
+     * @param targetId 目标标识
+     * @param detail 明细
+     */
     @Override
     @Transactional
     public void record(String action, String targetType, Object targetId, String detail) {
         recordForOperator(StpUtil.getLoginIdAsLong(), action, targetType, targetId, detail);
     }
 
+    /**
+     * 处理记录针对操作人相关状态。
+     *
+     * @param operatorId 操作人标识
+     * @param action 由当前流程调用的业务回调
+     * @param targetType 目标类型
+     * @param targetId 目标标识
+     * @param detail 明细
+     */
     @Override
     @Transactional
     public void recordForOperator(long operatorId, String action, String targetType, Object targetId, String detail) {
@@ -55,6 +72,14 @@ public class OperationAuditServiceImpl implements OperationAuditService {
         logRepository.save(log);
     }
 
+    /**
+     * 返回{@code logs}。
+     *
+     * @param operatorName 操作人名称
+     * @param current 当前
+     * @param size 本次处理的数据规模
+     * @return 带总条目数的当前页结果
+     */
     @Override
     public PageResult<OperationLogDTO> logs(String operatorName, int current, int size) {
         PageRequest pageable = PageRequest.of(Math.max(current, 1) - 1, Math.min(Math.max(size, 1), 100),
@@ -68,11 +93,16 @@ public class OperationAuditServiceImpl implements OperationAuditService {
         return PageResult.of(records, page.getNumber() + 1, page.getSize(), page.getTotalElements());
     }
 
+    /**
+     * 返回客户端IP。
+     *
+     * @return 客户端IP文本
+     */
     private String clientIp() {
-        SaTokenContext context = SaHolder.getContext();
-        if (context == null || !context.isValid())
+        SaTokenContext saTokenContext = SaHolder.getContext();
+        if (saTokenContext == null || !saTokenContext.isValid())
             return null;
-        Object source = context.getRequest().getSource();
+        Object source = saTokenContext.getRequest().getSource();
         if (!(source instanceof HttpServletRequest request)) {
             return null;
         }

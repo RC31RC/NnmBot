@@ -148,6 +148,11 @@ public final class WarframeCommandCodes {
             this.order = order;
         }
 
+        /**
+         * 返回符合当前条件的模板{@code Scenes}集合。
+         *
+         * @return 匹配到的命令模板场景列表
+         */
         @Override
         public List<CommandTemplateScene> templateScenes() {
             return switch (this) {
@@ -155,7 +160,6 @@ public final class WarframeCommandCodes {
                 case FORUM_LOADOUT, RIVEN_PRICE_TREND, MARKET_RIVEN, MARKET_LICH ->
                     List.of(Common.USAGE, Common.PRIMARY);
                 case WIKI, SUBSCRIBE, UNSUBSCRIBE -> List.of(Common.USAGE);
-                case GOLD_TRASH, SILVER_TRASH, WATCH_LIST -> List.of();
                 default -> CommandSpecification.super.templateScenes();
             };
         }

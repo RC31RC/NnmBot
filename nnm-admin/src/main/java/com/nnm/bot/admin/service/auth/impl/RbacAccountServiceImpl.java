@@ -15,6 +15,11 @@ public class RbacAccountServiceImpl implements RbacAccountService {
     @Resource
     private SysUserRepository userRepository;
 
+    /**
+     * 校验启用。
+     *
+     * @param userId 后台用户标识
+     */
     public void checkEnabled(long userId) {
         if (!userRepository.existsByIdAndEnabledTrue(userId)) {
             throw new BusinessException(AdminAuthErrorCode.ACCOUNT_UNAVAILABLE);

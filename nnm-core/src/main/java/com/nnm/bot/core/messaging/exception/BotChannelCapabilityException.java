@@ -14,11 +14,26 @@ import com.nnm.bot.core.channel.constant.BotPlatform;
  */
 public class BotChannelCapabilityException extends BusinessException {
 
+    /**
+     * 构造机器人渠道能力异常，保留错误定位所需的信息。
+     *
+     * @param platform 平台
+     * @param capability 能力
+     * @param detail 明细
+     */
     public BotChannelCapabilityException(BotPlatform platform, BotChannelCapability capability, String detail) {
         super(BotChannelErrorCode.UNSUPPORTED_MESSAGE_CAPABILITY,
             "渠道 " + platform + " 不支持 " + capability + "：" + detail);
     }
 
+    /**
+     * 构造机器人渠道能力异常，保留错误定位所需的信息。
+     *
+     * @param platform 平台
+     * @param capability 能力
+     * @param detail 明细
+     * @param cause 提供底层诊断的原始异常
+     */
     public BotChannelCapabilityException(BotPlatform platform, BotChannelCapability capability, String detail,
         Throwable cause) {
         super(BotChannelErrorCode.UNSUPPORTED_MESSAGE_CAPABILITY,

@@ -57,63 +57,146 @@ public class RapidOcrService implements OcrService {
 
     /** 控制 OCR 输入尺寸、识别行为和资源预算。 */
     @Resource
-    private OcrProperties properties;
+    private OcrProperties ocrProperties;
     /** 对实际识别计算限流并限定队列等待时长。 */
     @Resource(name = "ocrTaskExecutor")
     private BoundedTaskExecutor taskExecutor;
 
+    /**
+     * 返回{@code recognize}。
+     *
+     * @param image 图像
+     * @param ocrProfile OCR个人资料
+     * @return OCR文本结果
+     */
     @Override
-    public OcrTextResult recognize(byte[] image) {
-        if (!this.properties.isEnabled()) {
+    public OcrTextResult recognize(byte[] image, OcrProfile ocrProfile) {
+        if (!this.ocrProperties.isEnabled()) {
             throw new BusinessException(OcrErrorCode.DISABLED);
         }
         if (ArrayUtil.isEmpty(image)) {
             throw new BusinessException(OcrErrorCode.IMAGE_REQUIRED);
         }
-        if (image.length > this.properties.getMaxInputBytes()) {
+        if (image.length > this.ocrProperties.getMaxInputBytes()) {
             throw new BusinessException(OcrErrorCode.IMAGE_BYTES_TOO_LARGE,
-                OcrErrorCode.IMAGE_BYTES_TOO_LARGE.formatLimit(image.length, this.properties.getMaxInputBytes()));
+                OcrErrorCode.IMAGE_BYTES_TOO_LARGE.formatLimit(image.length, this.ocrProperties.getMaxInputBytes()));
         }
 
-        return taskExecutor.execute(() -> recognizeImage(image));
+        return taskExecutor.execute(() -> recognizeImage(image, ocrProfile));
     }
 
-    private OcrTextResult recognizeImage(byte[] image) {
-        BufferedImage source = this.decodeAndValidate(image);
+    /**
+     * 返回{@code recognize}图像。
+     *
+     * @param image 图像
+     * @param profile 个人资料
+     * @return OCR文本结果
+     */
+    private OcrTextResult recognizeImage(byte[] image, OcrProfile profile) {
+        BufferedImage bufferedImage = this.decodeAndValidate(image);
         try (TemporaryImage temporary = new TemporaryImage(Files.createTempFile("nnmbot-ocr-", ".png"))) {
-            OcrCandidate best = this.recognizeVariant(source, temporary.path());
-            if (this.properties.isEnhancedRecognition()) {
-                BufferedImage enhanced = createContrastVariant(source);
-                try {
-                    best = OcrCandidate.best(best, this.recognizeVariant(enhanced, temporary.path()));
-                } finally {
-                    enhanced.flush();
-                }
+            OcrCandidate best = recognizeVariant(bufferedImage, temporary.path());
+            int bestScore = profile.score().applyAsInt(best.toTextResult());
+            if (!ocrProperties.isEnhancedRecognition() || bestScore >= profile.acceptScore())
+                return checkedResult(best);
 
-                BufferedImage sharpened = createSharpenedVariant(source);
-                try {
-                    best = OcrCandidate.best(best, this.recognizeVariant(sharpened, temporary.path()));
-                } finally {
-                    sharpened.flush();
-                }
+            BufferedImage region = portraitRegion(bufferedImage, profile.portraitCropStart());
+            try {
+                // 竖图压到同一边长后文字容易过小，优先让卡面局部获得完整的检测分辨率。
+                OcrCandidate second =
+                    region == bufferedImage ? recognizeEnhanced(createContrastVariant(bufferedImage), temporary.path())
+                        : recognizeVariant(region, temporary.path());
+                int secondScore = profile.score().applyAsInt(second.toTextResult());
+                if (secondScore >= profile.acceptScore())
+                    return checkedResult(second);
+
+                OcrCandidate third = recognizeEnhanced(createSharpenedVariant(region), temporary.path());
+                int thirdScore = profile.score().applyAsInt(third.toTextResult());
+                if (thirdScore >= profile.acceptScore())
+                    return checkedResult(third);
+
+                OcrCandidate partial = preferred(best, bestScore, second, secondScore);
+                return checkedResult(preferred(partial, Math.max(bestScore, secondScore), third, thirdScore));
+            } finally {
+                if (region != bufferedImage)
+                    region.flush();
             }
-            if (best.text().length() > properties.getMaxResultCharacters()) {
-                throw new BusinessException(ComputationErrorCode.RESULT_TOO_LARGE);
-            }
-            return best.toTextResult();
         } catch (IOException exception) {
             throw new SystemException(OcrErrorCode.TEMPORARY_FILE_FAILED, "OCR 临时图片处理失败", exception);
         } finally {
-            source.flush();
+            bufferedImage.flush();
         }
     }
 
+    /**
+     * 截取竖版图片中供 OCR 优先尝试的内容区域。
+     *
+     * @param source 业务输入中的带缓冲的图像
+     * @param cropStart {@code crop}起点
+     * @return 带缓冲的图像
+     */
+    private static BufferedImage portraitRegion(BufferedImage source, double cropStart) {
+        if (cropStart == 0 || source.getHeight() < source.getWidth() * 1.35)
+            return source;
+        int top = (int)(source.getHeight() * cropStart);
+        return source.getSubimage(0, top, source.getWidth(), source.getHeight() - top);
+    }
+
+    /**
+     * 返回优先采用的。
+     *
+     * @param left 左侧参与运算的值
+     * @param leftScore 左侧分数
+     * @param right 右侧参与运算的值
+     * @param rightScore 右侧分数
+     * @return OCR候选
+     */
+    private static OcrCandidate preferred(OcrCandidate left, int leftScore, OcrCandidate right, int rightScore) {
+        if (leftScore == rightScore)
+            return OcrCandidate.best(left, right);
+        return leftScore > rightScore ? left : right;
+    }
+
+    /**
+     * 对多个图像变体分别识别，再择优输出文本。
+     *
+     * @param image 图像
+     * @param temporaryFile 临时文件
+     * @return OCR候选
+     * @throws IOException 发生读取、写入或传输错误
+     */
+    private OcrCandidate recognizeEnhanced(BufferedImage image, Path temporaryFile) throws IOException {
+        try {
+            return recognizeVariant(image, temporaryFile);
+        } finally {
+            image.flush();
+        }
+    }
+
+    /**
+     * 检查识别结果长度，并保留评估文本可信度所需的信息。
+     *
+     * @param candidate 候选
+     * @return OCR文本结果
+     */
+    private OcrTextResult checkedResult(OcrCandidate candidate) {
+        if (candidate.text().length() > ocrProperties.getMaxResultCharacters())
+            throw new BusinessException(ComputationErrorCode.RESULT_TOO_LARGE);
+        return candidate.toTextResult();
+    }
+
+    /**
+     * 读取输入图像，并在完整解码前检查格式和像素预算。
+     *
+     * @param image 图像
+     * @return 带缓冲的图像
+     */
     BufferedImage decodeAndValidate(byte[] image) {
         ImageMetadata metadata = this.readMetadata(image);
         long pixels = (long)metadata.width() * metadata.height();
-        if (pixels > this.properties.getMaxImagePixels()) {
+        if (pixels > this.ocrProperties.getMaxImagePixels()) {
             throw new BusinessException(OcrErrorCode.IMAGE_PIXELS_TOO_LARGE,
-                OcrErrorCode.IMAGE_PIXELS_TOO_LARGE.formatLimit(pixels, this.properties.getMaxImagePixels()));
+                OcrErrorCode.IMAGE_PIXELS_TOO_LARGE.formatLimit(pixels, this.ocrProperties.getMaxImagePixels()));
         }
         try {
             BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(image));
@@ -126,60 +209,85 @@ public class RapidOcrService implements OcrService {
         }
     }
 
+    /**
+     * 从图像头读取尺寸，避免先分配完整像素缓冲区。
+     *
+     * @param image 图像
+     * @return 图像元数据
+     */
     private ImageMetadata readMetadata(byte[] image) {
-        try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(image))) {
-            if (ObjUtil.isNull(input)) {
+        try (ImageInputStream imageInputStream = ImageIO.createImageInputStream(new ByteArrayInputStream(image))) {
+            if (ObjUtil.isNull(imageInputStream)) {
                 throw new BusinessException(OcrErrorCode.INVALID_IMAGE);
             }
-            Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(imageInputStream);
             if (!readers.hasNext()) {
                 throw new BusinessException(OcrErrorCode.INVALID_IMAGE);
             }
-            ImageReader reader = readers.next();
+            ImageReader imageReader = readers.next();
             try {
-                reader.setInput(input, true, true);
-                int width = reader.getWidth(0);
-                int height = reader.getHeight(0);
+                imageReader.setInput(imageInputStream, true, true);
+                int width = imageReader.getWidth(0);
+                int height = imageReader.getHeight(0);
                 if (width <= 0 || height <= 0) {
                     throw new BusinessException(OcrErrorCode.INVALID_IMAGE);
                 }
                 return new ImageMetadata(width, height);
             } finally {
-                reader.dispose();
+                imageReader.dispose();
             }
         } catch (IOException exception) {
             throw new BusinessException(OcrErrorCode.INVALID_IMAGE, exception);
         }
     }
 
+    /**
+     * 返回{@code recognize}变体。
+     *
+     * @param image 图像
+     * @param temporaryFile 临时文件
+     * @return OCR候选
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private OcrCandidate recognizeVariant(BufferedImage image, Path temporaryFile) throws IOException {
         if (!ImageIO.write(image, "png", temporaryFile.toFile())) {
             throw new SystemException(OcrErrorCode.TEMPORARY_FILE_FAILED, "无法将 OCR 图片转换为 PNG");
         }
-        OcrResult result;
+        OcrResult ocrResult;
         this.inferenceLock.lock();
         try {
-            result = this.engine().runOcr(temporaryFile.toString(), this.createConfig());
+            ocrResult = this.engine().runOcr(temporaryFile.toString(), this.createConfig());
         } catch (RuntimeException exception) {
             // 只在第三方引擎调用边界转换，其他输入失败不经过此处。
             throw new SystemException(OcrErrorCode.RECOGNITION_FAILED, "OCR 引擎执行失败", exception);
         } finally {
             this.inferenceLock.unlock();
         }
-        return OcrCandidate.from(result);
+        return OcrCandidate.from(ocrResult);
     }
 
+    /**
+     * 创建配置。
+     *
+     * @return {@code Param}
+     */
     private ParamConfig createConfig() {
-        ParamConfig config = ParamConfig.getDefaultConfig();
-        config.setPadding(INPUT_PADDING_PIXELS);
-        config.setMaxSideLen(this.properties.getMaxSideLength());
-        config.setBoxScoreThresh(this.properties.getBoxScoreThreshold());
-        config.setBoxThresh(this.properties.getBoxThreshold());
-        config.setUnClipRatio(this.properties.getUnClipRatio());
-        config.setMostAngle(true);
-        return config;
+        ParamConfig paramConfig = ParamConfig.getDefaultConfig();
+        paramConfig.setPadding(INPUT_PADDING_PIXELS);
+        paramConfig.setMaxSideLen(this.ocrProperties.getMaxSideLength());
+        paramConfig.setBoxScoreThresh(this.ocrProperties.getBoxScoreThreshold());
+        paramConfig.setBoxThresh(this.ocrProperties.getBoxThreshold());
+        paramConfig.setUnClipRatio(this.ocrProperties.getUnClipRatio());
+        paramConfig.setMostAngle(true);
+        return paramConfig;
     }
 
+    /**
+     * 创建{@code Contrast}变体。
+     *
+     * @param source 业务输入中的带缓冲的图像
+     * @return 带缓冲的图像
+     */
     static BufferedImage createContrastVariant(BufferedImage source) {
         BufferedImage grayscale =
             new BufferedImage(source.getWidth(), source.getHeight(), BufferedImage.TYPE_BYTE_GRAY);
@@ -191,6 +299,12 @@ public class RapidOcrService implements OcrService {
         return contrasted;
     }
 
+    /**
+     * 创建{@code Sharpened}变体。
+     *
+     * @param source 业务输入中的带缓冲的图像
+     * @return 带缓冲的图像
+     */
     static BufferedImage createSharpenedVariant(BufferedImage source) {
         BufferedImage rgb = new BufferedImage(source.getWidth(), source.getHeight(), BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = rgb.createGraphics();
@@ -207,6 +321,11 @@ public class RapidOcrService implements OcrService {
         return sharpened;
     }
 
+    /**
+     * 返回引擎。
+     *
+     * @return {@code Inference}引擎
+     */
     private InferenceEngine engine() {
         if (ObjUtil.isNull(this.engine)) {
             this.engine = InferenceEngine.getInstance(Model.ONNX_PPOCR_V4);
@@ -215,6 +334,11 @@ public class RapidOcrService implements OcrService {
     }
 
     private record TemporaryImage(Path path) implements AutoCloseable {
+        /**
+         * 按临时图像的所有权释放底层图像资源。
+         *
+         * @throws IOException 发生读取、写入或传输错误
+         */
         @Override
         public void close() throws IOException {
             Files.deleteIfExists(path);
@@ -226,6 +350,12 @@ public class RapidOcrService implements OcrService {
 
     private record OcrCandidate(String text, List<String> lines, double confidence) {
 
+        /**
+         * 使用给定数据构造OCR候选。
+         *
+         * @param result 当前操作使用的OCR结果
+         * @return OCR候选
+         */
         private static OcrCandidate from(OcrResult result) {
             if (ObjUtil.isNull(result)) {
                 return new OcrCandidate("", List.of(), 0D);
@@ -237,6 +367,13 @@ public class RapidOcrService implements OcrService {
             return new OcrCandidate(text, lines, confidence(result.getTextBlocks()));
         }
 
+        /**
+         * 从识别候选中选择优先使用的文本结果。
+         *
+         * @param left 左侧参与运算的值
+         * @param right 右侧参与运算的值
+         * @return OCR候选
+         */
         private static OcrCandidate best(OcrCandidate left, OcrCandidate right) {
             if (right.confidence > left.confidence) {
                 return right;
@@ -247,6 +384,12 @@ public class RapidOcrService implements OcrService {
             return left;
         }
 
+        /**
+         * 计算或读取{@code confidence}。
+         *
+         * @param blocks 内容块
+         * @return {@code confidence}
+         */
         private static double confidence(List<TextBlock> blocks) {
             if (CollUtil.isEmpty(blocks)) {
                 return 0D;
@@ -263,6 +406,12 @@ public class RapidOcrService implements OcrService {
             return count == 0 ? 0D : score / count;
         }
 
+        /**
+         * 汇总已识别文本块的平均置信度。
+         *
+         * @param scores {@code scores}
+         * @return {@code average}
+         */
         private static double average(float[] scores) {
             if (ArrayUtil.isEmpty(scores)) {
                 return 0D;
@@ -274,6 +423,11 @@ public class RapidOcrService implements OcrService {
             return total / scores.length;
         }
 
+        /**
+         * 将当前数据转换为文本结果。
+         *
+         * @return OCR文本结果
+         */
         private OcrTextResult toTextResult() {
             return new OcrTextResult(this.text, this.lines);
         }

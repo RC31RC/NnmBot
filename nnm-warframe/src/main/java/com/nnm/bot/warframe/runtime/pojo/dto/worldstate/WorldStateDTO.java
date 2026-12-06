@@ -189,6 +189,12 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
 
     /** Tmp 中明确绑定的寻呼机文本与按物品区分的 QTCC 累计目标。 */
     public record TemporaryActivityDTO(PagerMessageDTO pager, List<CommunityCounterDTO> counters) {
+        /**
+         * 构造{@code Temporary}活动DTO并初始化随结果传递的数据。
+         *
+         * @param pager {@code pager}
+         * @param counters {@code counters}
+         */
         public TemporaryActivityDTO {
             counters = immutable(counters);
         }
@@ -700,6 +706,23 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
     public record BountyCycleJobDTO(String node, String nodeName, String systemName, String missionType,
         String challenge, String challengeName, String challengeDescription, String ally, String allyName,
         WarframeWorldStateResolutionStatus resolutionStatus, String missionTypeKey, int tier, int totalTiers) {
+        /**
+         * 构造赏金周期作业DTO并初始化随结果传递的数据。
+         *
+         * @param node 节点
+         * @param nodeName 节点名称
+         * @param systemName 系统名称
+         * @param missionType 任务类型
+         * @param challenge 挑战
+         * @param challengeName 挑战名称
+         * @param challengeDescription 挑战说明
+         * @param ally {@code ally}
+         * @param allyName {@code ally}名称
+         * @param resolutionStatus 解析结果状态
+         * @param missionTypeKey 任务类型键
+         * @param tier 分档
+         * @param totalTiers 合计{@code Tiers}
+         */
         public BountyCycleJobDTO {
             resolutionStatus = resolutionStatus == null ? WarframeWorldStateResolutionStatus.UNKNOWN : resolutionStatus;
         }

@@ -22,7 +22,7 @@ public class WarframeCommunityDataChangePublisher {
     @Resource
     private WarframeCommunityDatasetLockRepository locks;
     @Resource
-    private WarframeDatasetCache cache;
+    private WarframeDatasetCache warframeDatasetCache;
     @Resource
     private RdtMessageSendManager messages;
     @Resource
@@ -34,14 +34,15 @@ public class WarframeCommunityDataChangePublisher {
      * @param dataset 实际变更的社区数据集。
      */
     public void invalidateAfterCommit(WarframeCommunityDataset dataset) {
-        WarframeCommunityDatasetLock row = locks.findByDataset(dataset.code()).orElseThrow(
+        WarframeCommunityDatasetLock warframeCommunityDatasetLock = locks.findByDataset(dataset.code()).orElseThrow(
             () -> new SystemException(WarframeCacheErrorCode.DATASET_VERSION_MISSING, "数据集版本锁行未初始化，请执行本轮 SQL"));
-        row.setDataRevision(Math.incrementExact(row.getDataRevision()));
-        locks.save(row);
+        warframeCommunityDatasetLock
+            .setDataRevision(Math.incrementExact(warframeCommunityDatasetLock.getDataRevision()));
+        locks.save(warframeCommunityDatasetLock);
         afterCommitExecutor.executeOnce(WarframeDatasetCacheNames.community(dataset), () -> {
-            DatasetRevisionDTO change =
-                new DatasetRevisionDTO(WarframeDatasetCacheNames.community(dataset), row.getDataRevision());
-            cache.observe(change.dataset(), change.revision());
+            DatasetRevisionDTO change = new DatasetRevisionDTO(WarframeDatasetCacheNames.community(dataset),
+                warframeCommunityDatasetLock.getDataRevision());
+            warframeDatasetCache.observe(change.dataset(), change.revision());
             try {
                 messages.send(new WarframeCommunityDatasetInvalidationMessage(change));
             } catch (RuntimeException exception) {

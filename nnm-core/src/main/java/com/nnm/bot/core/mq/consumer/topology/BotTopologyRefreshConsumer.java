@@ -13,11 +13,16 @@ import jakarta.annotation.Resource;
 @RdtQueueListener(topic = BotTopologyRefreshMessageDescriptor.TOPIC, group = BotTopologyRefreshConsumerDescriptor.GROUP)
 public class BotTopologyRefreshConsumer implements RdtMessageConsumer<BotTopologyRefreshMessage> {
     @Resource
-    private BotTopologyStore topology;
+    private BotTopologyStore botTopologyStore;
 
+    /**
+     * 接收机器人拓扑刷新事件并交给对应的业务处理。
+     *
+     * @param message 消息
+     */
     @Override
     public void consume(BotTopologyRefreshMessage message) {
         String version = message.payload();
-        topology.refreshIfChanged(version);
+        botTopologyStore.refreshIfChanged(version);
     }
 }

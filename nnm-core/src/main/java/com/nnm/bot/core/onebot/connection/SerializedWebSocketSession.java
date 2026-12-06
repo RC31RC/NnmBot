@@ -20,15 +20,32 @@ final class SerializedWebSocketSession extends WebSocketSessionDecorator {
     private final ReentrantLock sendLock = new ReentrantLock(true);
     private final BooleanSupplier ownership;
 
+    /**
+     * 初始化串行WebSocket会话持有的状态与依赖。
+     *
+     * @param delegate {@code delegate}
+     */
     SerializedWebSocketSession(WebSocketSession delegate) {
         this(delegate, () -> true);
     }
 
+    /**
+     * 初始化串行WebSocket会话持有的状态与依赖。
+     *
+     * @param delegate {@code delegate}
+     * @param ownership 所有权
+     */
     SerializedWebSocketSession(WebSocketSession delegate, BooleanSupplier ownership) {
         super(delegate);
         this.ownership = ownership;
     }
 
+    /**
+     * 发送消息。
+     *
+     * @param message 消息
+     * @throws IOException 发生读取、写入或传输错误
+     */
     @Override
     public void sendMessage(WebSocketMessage<?> message) throws IOException {
         this.sendLock.lock();

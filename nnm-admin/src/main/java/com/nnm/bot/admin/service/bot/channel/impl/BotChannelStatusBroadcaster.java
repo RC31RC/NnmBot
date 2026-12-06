@@ -96,12 +96,25 @@ public class BotChannelStatusBroadcaster {
         private boolean running;
         private boolean closed;
 
+        /**
+         * 初始化机器人渠道状态广播器监听器持有的状态与依赖。
+         *
+         * @param updates {@code updates}
+         * @param keepAlive 保活
+         * @param errors 错误集合
+         */
         private Listener(Consumer<BotChannelSnapshot> updates, Runnable keepAlive, Consumer<Throwable> errors) {
             this.updates = updates;
             this.keepAlive = keepAlive;
             this.errors = errors;
         }
 
+        /**
+         * 处理{@code offer}相关状态。
+         *
+         * @param snapshots 快照集合
+         * @param heartbeat {@code heartbeat}
+         */
         private void offer(List<BotChannelSnapshot> snapshots, boolean heartbeat) {
             stateLock.lock();
             try {
@@ -126,6 +139,7 @@ public class BotChannelStatusBroadcaster {
             }
         }
 
+        /** 处理{@code drain}相关状态。 */
         private void drain() {
             try {
                 while (true) {
@@ -156,18 +170,28 @@ public class BotChannelStatusBroadcaster {
             }
         }
 
+        /**
+         * 发送变更。
+         *
+         * @param snapshots 快照集合
+         */
         private void sendChanges(List<BotChannelSnapshot> snapshots) {
             Map<String, BotChannelSnapshot> current = new HashMap<>();
-            for (BotChannelSnapshot snapshot : snapshots) {
-                current.put(snapshot.instanceId(), snapshot);
-                if (!snapshot.equals(sent.get(snapshot.instanceId()))) {
-                    updates.accept(snapshot);
+            for (BotChannelSnapshot botChannelSnapshot : snapshots) {
+                current.put(botChannelSnapshot.instanceId(), botChannelSnapshot);
+                if (!botChannelSnapshot.equals(sent.get(botChannelSnapshot.instanceId()))) {
+                    updates.accept(botChannelSnapshot);
                 }
             }
             sent.clear();
             sent.putAll(current);
         }
 
+        /**
+         * 关闭{@code fail}。
+         *
+         * @param failure 触发本次处理的异常或失败原因
+         */
         private void fail(RuntimeException failure) {
             close();
             try {
@@ -177,6 +201,7 @@ public class BotChannelStatusBroadcaster {
             }
         }
 
+        /** 关闭机器人渠道状态广播器监听器，释放监听或订阅资源。 */
         @Override
         public void close() {
             stateLock.lock();

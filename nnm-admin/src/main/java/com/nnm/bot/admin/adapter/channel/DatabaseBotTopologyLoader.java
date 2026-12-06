@@ -27,6 +27,11 @@ public class DatabaseBotTopologyLoader implements BotTopologyLoader {
     @Resource
     private BotCredentialCipher cipher;
 
+    /**
+     * 加载机器人拓扑快照。
+     *
+     * @return 机器人拓扑快照
+     */
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public BotTopologySnapshot load() {

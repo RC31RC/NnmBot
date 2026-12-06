@@ -18,6 +18,13 @@ public enum WarframeBountySupplementStatus {
     private final boolean complete;
     private final String notice;
 
+    /**
+     * 初始化Warframe赏金补充数据状态持有的状态与依赖。
+     *
+     * @param code 协议或业务定义中的编码
+     * @param complete 完成
+     * @param notice 通知
+     */
     WarframeBountySupplementStatus(String code, boolean complete, String notice) {
         this.code = code;
         this.complete = complete;

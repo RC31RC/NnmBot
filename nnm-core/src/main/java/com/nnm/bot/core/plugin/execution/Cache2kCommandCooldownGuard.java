@@ -25,7 +25,7 @@ import org.springframework.stereotype.Component;
 public class Cache2kCommandCooldownGuard implements CommandCooldownGuard, AutoCloseable {
 
     @Resource
-    private BotCacheProperties properties;
+    private BotCacheProperties botCacheProperties;
     private CacheManager cacheManager;
     private Cache<String, Long> executions;
     @Resource
@@ -33,13 +33,23 @@ public class Cache2kCommandCooldownGuard implements CommandCooldownGuard, AutoCl
     @Resource
     private BotGroupMemberIdentityResolver memberResolver;
 
+    /** 初始化cache2k命令冷却保护器使用的本地缓存与失效策略。 */
     @PostConstruct
     public void initialize() {
         cacheManager = CacheManager.getInstance("nnm-command-cooldown-" + UUID.randomUUID());
         executions = Cache2kBuilder.of(String.class, Long.class).manager(cacheManager).name("executions")
-            .entryCapacity(properties.cooldownCapacity()).expireAfterWrite(properties.cooldownRetention()).build();
+            .entryCapacity(botCacheProperties.cooldownCapacity())
+            .expireAfterWrite(botCacheProperties.cooldownRetention()).build();
     }
 
+    /**
+     * 检查{@code try}获取是否满足条件。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param descriptor 描述符
+     * @param cooldownSeconds 冷却秒数
+     * @return 检查通过时返回 true
+     */
     @Override
     public boolean tryAcquire(BotMessageContext context, CommandDescriptor descriptor, long cooldownSeconds) {
         if (cooldownSeconds <= 0) {
@@ -58,21 +68,35 @@ public class Cache2kCommandCooldownGuard implements CommandCooldownGuard, AutoCl
         });
     }
 
-    private String cooldownKey(BotMessageContext context, CommandDescriptor descriptor) {
+    /**
+     * 返回冷却键。
+     *
+     * @param botMessageContext 机器人消息上下文
+     * @param descriptor 描述符
+     * @return 对应的冷却键
+     */
+    private String cooldownKey(BotMessageContext botMessageContext, CommandDescriptor descriptor) {
         Optional<BotGroupCommandContext> group =
-            groupResolver == null ? Optional.<BotGroupCommandContext>empty() : groupResolver.resolve(context);
+            groupResolver == null ? Optional.<BotGroupCommandContext>empty() : groupResolver.resolve(botMessageContext);
         if (group.isPresent()) {
             Optional<BotGroupMember> member = memberResolver == null ? Optional.<BotGroupMember>empty()
-                : memberResolver.findByContext(group.get().group().getId(), context);
+                : memberResolver.findByContext(group.get().group().getId(), botMessageContext);
             String identity = member.filter(item -> item.getId() != null).map(item -> "member:" + item.getId())
-                .orElseGet(() -> "native:" + context.platform().name() + ":" + context.senderId());
+                .orElseGet(() -> "native:" + botMessageContext.platform().name() + ":" + botMessageContext.senderId());
             return encodeComponents("group", Long.toString(group.get().group().getId()), identity,
                 descriptor.code().strip().toLowerCase(Locale.ROOT));
         }
-        return encodeComponents("private", context.platform().name(), context.botAccountId(), context.scope().name(),
-            context.conversationId(), context.senderId(), descriptor.code().strip().toLowerCase(Locale.ROOT));
+        return encodeComponents("private", botMessageContext.platform().name(), botMessageContext.botAccountId(),
+            botMessageContext.scope().name(), botMessageContext.conversationId(), botMessageContext.senderId(),
+            descriptor.code().strip().toLowerCase(Locale.ROOT));
     }
 
+    /**
+     * 编码组件。
+     *
+     * @param components 组件
+     * @return 编码组件文本
+     */
     private static String encodeComponents(String... components) {
         StringBuilder encoded = new StringBuilder();
         for (String component : components) {
@@ -85,6 +109,7 @@ public class Cache2kCommandCooldownGuard implements CommandCooldownGuard, AutoCl
         return encoded.toString();
     }
 
+    /** 释放cache2k命令冷却保护器持有的资源。 */
     @PreDestroy
     @Override
     public void close() {

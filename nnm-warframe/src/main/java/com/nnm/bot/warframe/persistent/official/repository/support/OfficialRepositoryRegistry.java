@@ -28,12 +28,12 @@ public class OfficialRepositoryRegistry {
         Map<WarframeOfficialDataDomain, OfficialMainRepository<?>> indexed =
             new EnumMap<>(WarframeOfficialDataDomain.class);
         Map<Class<?>, OfficialMainRepository<?>> entityTypes = new HashMap<>();
-        for (OfficialMainRepository<?> repository : repositories) {
-            if (indexed.put(repository.domain(), repository) != null) {
-                throw new IllegalStateException("Duplicate official repository: " + repository.domain());
+        for (OfficialMainRepository<?> officialMainRepository : repositories) {
+            if (indexed.put(officialMainRepository.domain(), officialMainRepository) != null) {
+                throw new IllegalStateException("Duplicate official repository: " + officialMainRepository.domain());
             }
-            if (entityTypes.put(repository.newRecord().getClass(), repository) != null) {
-                throw new IllegalStateException("Duplicate official entity type: " + repository.domain());
+            if (entityTypes.put(officialMainRepository.newRecord().getClass(), officialMainRepository) != null) {
+                throw new IllegalStateException("Duplicate official entity type: " + officialMainRepository.domain());
             }
         }
         for (WarframeOfficialDataDomain domain : WarframeOfficialDataDomain.values()) {

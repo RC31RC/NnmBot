@@ -24,7 +24,7 @@ public class WarframeRivenDefinitionServiceImpl implements WarframeRivenDefiniti
     private WarframeOfficialSelectionService selection;
 
     @Resource
-    private WarframeOfficialRecordReadService catalog;
+    private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
 
     /**
      * 按给定业务条件查询紫卡静态定义。
@@ -37,28 +37,32 @@ public class WarframeRivenDefinitionServiceImpl implements WarframeRivenDefiniti
     public List<EntryVO> find(String keyword, String requestedMode) {
         String mode = CharSequenceUtil.equalsIgnoreCase("challenges", requestedMode) ? "challenges" : "attributes";
         List<EntryVO> result = new ArrayList<>();
-        for (WarframeOfficialRecordReadDTO root : catalog.records(WarframeOfficialDataDomain.RIVEN_DEFINITION)) {
-            OfficialRivenDefinitionDTO value = (OfficialRivenDefinitionDTO)root.data();
+        for (WarframeOfficialRecordReadDTO root : warframeOfficialRecordReadService
+            .records(WarframeOfficialDataDomain.RIVEN_DEFINITION)) {
+            OfficialRivenDefinitionDTO officialRivenDefinition = (OfficialRivenDefinitionDTO)root.data();
             if (mode.equals("attributes")) {
-                for (OfficialRivenDefinitionDTO.UpgradeEntriesDTO entry : values(value.getUpgradeEntries())) {
+                for (OfficialRivenDefinitionDTO.UpgradeEntriesDTO upgradeEntries : values(
+                    officialRivenDefinition.getUpgradeEntries())) {
                     if (!selection.matches(root, keyword)
-                        && !first(entry.getTag(), entry.getPrefixTag(), entry.getSuffixTag()).toLowerCase()
-                            .contains(keyword.toLowerCase()))
+                        && !first(upgradeEntries.getTag(), upgradeEntries.getPrefixTag(), upgradeEntries.getSuffixTag())
+                            .toLowerCase().contains(keyword.toLowerCase()))
                         continue;
                     List<VO> values = new ArrayList<>();
                     for (OfficialRivenDefinitionDTO.UpgradeEntriesUpgradeValuesDTO coefficient : values(
-                        entry.getUpgradeValues())) {
+                        upgradeEntries.getUpgradeValues())) {
                         values.add(new VO(decimal(coefficient.getValue()), first(coefficient.getLocTag()),
                             first(coefficient.getLocTag()), bool(coefficient.getReverseValueSymbol())));
                     }
-                    result.add(new EntryVO(root.bkey(), name(root), first(entry.getTag()), OFFICIAL_SOURCE_CODE,
-                        new AttributeVO(first(entry.getTag()), first(entry.getPrefixTag()), first(entry.getPrefixTag()),
-                            first(entry.getSuffixTag()), first(entry.getSuffixTag()), null, null, values),
-                        null));
+                    result
+                        .add(new EntryVO(root.bkey(), name(root), first(upgradeEntries.getTag()), OFFICIAL_SOURCE_CODE,
+                            new AttributeVO(first(upgradeEntries.getTag()), first(upgradeEntries.getPrefixTag()),
+                                first(upgradeEntries.getPrefixTag()), first(upgradeEntries.getSuffixTag()),
+                                first(upgradeEntries.getSuffixTag()), null, null, values),
+                            null));
                 }
             } else {
                 for (OfficialRivenDefinitionDTO.AvailableChallengesDTO challenge : values(
-                    value.getAvailableChallenges())) {
+                    officialRivenDefinition.getAvailableChallenges())) {
                     if (!selection.matches(root, keyword)
                         && !first(challenge.getFullName(), challenge.getDescriptionZh(), challenge.getDescription())
                             .toLowerCase().contains(keyword.toLowerCase()))

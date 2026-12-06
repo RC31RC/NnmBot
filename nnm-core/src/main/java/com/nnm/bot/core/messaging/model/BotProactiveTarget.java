@@ -9,6 +9,14 @@ import java.util.Objects;
 /** 主动群目标带账号作用域；QQ OpenID 不能跨应用当作同一群。 */
 public record BotProactiveTarget(BotPlatform platform, String botAccountId, String conversationId,
     List<String> mentionUserIds) {
+    /**
+     * 初始化机器人主动目标持有的状态与依赖。
+     *
+     * @param platform 平台
+     * @param botAccountId 机器人账号标识
+     * @param conversationId 会话标识
+     * @param mentionUserIds 提及用户标识集合
+     */
     public BotProactiveTarget {
         Objects.requireNonNull(platform, "platform");
         if (botAccountId == null || CharSequenceUtil.isBlank(botAccountId) || conversationId == null
@@ -18,6 +26,11 @@ public record BotProactiveTarget(BotPlatform platform, String botAccountId, Stri
         mentionUserIds = List.copyOf(mentionUserIds);
     }
 
+    /**
+     * 提供用于识别同一对象的业务身份。
+     *
+     * @return 用于识别同一对象的业务身份
+     */
     public String identity() {
         return platform + ":GROUP:" + (platform == BotPlatform.QQ_OFFICIAL ? botAccountId + ":" : "") + conversationId;
     }

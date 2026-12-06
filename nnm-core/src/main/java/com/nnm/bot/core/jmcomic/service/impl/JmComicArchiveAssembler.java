@@ -37,24 +37,34 @@ class JmComicArchiveAssembler {
 
     /** 整部作品共享的文件预算。 */
     @Resource
-    private JmComicProperties properties;
+    private JmComicProperties jmComicProperties;
     /** 将 ZIP 图片逐页写入 PDF。 */
     @Resource
     private JmComicPdfService pdfService;
 
+    /**
+     * 返回{@code assemble}。
+     *
+     * @param downloadTarget 下载目标
+     * @param title 标题
+     * @param chapterIds 章节标识集合
+     * @param files 文件
+     * @param workspace 工作区
+     * @return JM文档
+     */
     JmComicDocument assemble(JmComicDownloadTarget downloadTarget, String title, List<String> chapterIds,
         List<Path> files, Path workspace) {
         JmComicFormat format = downloadTarget.format();
         Path target = workspace.resolve(fileName(title, downloadTarget.artifactId(), format));
-        Limits limits = new Limits(properties.getMaxChapterPages(), properties.getMaxDownloadBytes());
+        Limits limits = new Limits(jmComicProperties.getMaxChapterPages(), jmComicProperties.getMaxDownloadBytes());
         try {
             if (format == JmComicFormat.PDF) {
                 assembleChapterPdf(files.getFirst(), workspace, target, limits);
             } else {
                 assembleZip(chapterIds, files, target, limits);
             }
-            long maxBytes =
-                format == JmComicFormat.PDF ? properties.getMaxPdfBytes() : properties.getMaxDownloadBytes();
+            long maxBytes = format == JmComicFormat.PDF ? jmComicProperties.getMaxPdfBytes()
+                : jmComicProperties.getMaxDownloadBytes();
             long size = Files.size(target);
             if (size > maxBytes) {
                 JmComicErrorCode error = format == JmComicFormat.PDF ? JmComicErrorCode.PDF_OUTPUT_TOO_LARGE
@@ -70,6 +80,15 @@ class JmComicArchiveAssembler {
         return new JmComicDocument(downloadTarget.albumId(), title, limits.pages, format, target, workspace);
     }
 
+    /**
+     * 处理{@code assemble}章节PDF相关状态。
+     *
+     * @param file 文件
+     * @param workspace 工作区
+     * @param target 目标
+     * @param limits 上限
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private void assembleChapterPdf(Path file, Path workspace, Path target, Limits limits) throws IOException {
         if (isPdf(file)) {
             assembleExistingPdf(file, workspace, target, limits);
@@ -81,13 +100,22 @@ class JmComicArchiveAssembler {
         }
     }
 
+    /**
+     * 处理{@code assemble}已有PDF相关状态。
+     *
+     * @param file 文件
+     * @param workspace 工作区
+     * @param target 目标
+     * @param limits 上限
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private void assembleExistingPdf(Path file, Path workspace, Path target, Limits limits) throws IOException {
         try (PDDocument chapter = openPdf(file, workspace)) {
             limits.addChapterPages(chapter.getNumberOfPages());
             if (chapter.getNumberOfPages() > 1) {
-                try (PDDocument output = new PDDocument(pdfScratch(workspace))) {
-                    pdfService.appendChapter(output, chapter);
-                    output.save(target.toFile());
+                try (PDDocument pdDocument = new PDDocument(pdfScratch(workspace))) {
+                    pdfService.appendChapter(pdDocument, chapter);
+                    pdDocument.save(target.toFile());
                     return;
                 }
             }
@@ -95,6 +123,15 @@ class JmComicArchiveAssembler {
         Files.move(file, target);
     }
 
+    /**
+     * 追加ZIP图片集合。
+     *
+     * @param document 文档
+     * @param file 文件
+     * @param workspace 工作区
+     * @param limits 上限
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private void appendZipImages(PDDocument document, Path file, Path workspace, Limits limits) throws IOException {
         try (ZipFile zip = new ZipFile(file.toFile())) {
             List<? extends ZipEntry> images = images(zip, limits);
@@ -115,6 +152,15 @@ class JmComicArchiveAssembler {
         }
     }
 
+    /**
+     * 处理{@code assemble}ZIP相关状态。
+     *
+     * @param chapterIds 章节标识集合
+     * @param files 文件
+     * @param target 目标
+     * @param limits 上限
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private void assembleZip(List<String> chapterIds, List<Path> files, Path target, Limits limits) throws IOException {
         try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(target))) {
             out.setLevel(Deflater.NO_COMPRESSION);
@@ -136,6 +182,15 @@ class JmComicArchiveAssembler {
         }
     }
 
+    /**
+     * 写入ZIP图片集合。
+     *
+     * @param file 文件
+     * @param out {@code out}
+     * @param folder {@code folder}
+     * @param limits 上限
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private void writeZipImages(Path file, ZipOutputStream out, String folder, Limits limits) throws IOException {
         try (ZipFile zip = new ZipFile(file.toFile())) {
             List<? extends ZipEntry> images = images(zip, limits);
@@ -155,6 +210,13 @@ class JmComicArchiveAssembler {
         }
     }
 
+    /**
+     * 返回符合当前条件的图片集合。
+     *
+     * @param zip ZIP
+     * @param limits 上限
+     * @return 匹配到的{@code extends}ZIP记录列表
+     */
     private List<? extends ZipEntry> images(ZipFile zip, Limits limits) {
         checkEntryCount(zip);
         List<? extends ZipEntry> images = zip.stream().filter(JmComicArchiveAssembler::isImage)
@@ -163,52 +225,107 @@ class JmComicArchiveAssembler {
         return images;
     }
 
+    /**
+     * 校验记录数量。
+     *
+     * @param zip ZIP
+     */
     private void checkEntryCount(ZipFile zip) {
-        if (zip.size() > 2L * properties.getMaxChapterPages() + 32) {
+        if (zip.size() > 2L * jmComicProperties.getMaxChapterPages() + 32) {
             throw new BusinessException(JmComicErrorCode.ARCHIVE_ENTRY_LIMIT);
         }
     }
 
+    /**
+     * 判断图像是否成立。
+     *
+     * @param entry 记录
+     * @return 图像是否成立
+     */
     private static boolean isImage(ZipEntry entry) {
         return !entry.isDirectory() && extension(entry.getName()) != null;
     }
 
+    /**
+     * 复制ZIP记录。
+     *
+     * @param zip ZIP
+     * @param entry 记录
+     * @param out 接收本次输出的目标流
+     * @param limits 上限
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private void copyZipEntry(ZipFile zip, ZipEntry entry, OutputStream out, Limits limits) throws IOException {
         limits.checkBytes(entry.getSize());
-        try (CheckedInputStream input = new CheckedInputStream(zip.getInputStream(entry), new CRC32())) {
+        try (CheckedInputStream checkedInputStream = new CheckedInputStream(zip.getInputStream(entry), new CRC32())) {
             byte[] buffer = new byte[BUFFER_BYTES];
             long size = 0;
             int count;
-            while ((count = input.read(buffer)) != -1) {
+            while ((count = checkedInputStream.read(buffer)) != -1) {
                 limits.consumeBytes(count);
                 out.write(buffer, 0, count);
                 size += count;
             }
-            if (size == 0 || size != entry.getSize() || input.getChecksum().getValue() != entry.getCrc()) {
+            if (size == 0 || size != entry.getSize() || checkedInputStream.getChecksum().getValue() != entry.getCrc()) {
                 throw new IOException("JM ZIP entry does not match its size or checksum");
             }
         }
     }
 
+    /**
+     * 判断PDF是否成立。
+     *
+     * @param path 路径
+     * @return PDF是否成立
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private static boolean isPdf(Path path) throws IOException {
-        try (InputStream input = Files.newInputStream(path)) {
-            return "%PDF-".equals(new String(input.readNBytes(5), StandardCharsets.US_ASCII));
+        try (InputStream inputStream = Files.newInputStream(path)) {
+            return "%PDF-".equals(new String(inputStream.readNBytes(5), StandardCharsets.US_ASCII));
         }
     }
 
+    /**
+     * 打开PDF。
+     *
+     * @param path 路径
+     * @param workspace 工作区
+     * @return {@code PD}文档
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private static PDDocument openPdf(Path path, Path workspace) throws IOException {
         return PDDocument.load(path.toFile(), pdfScratch(workspace));
     }
 
+    /**
+     * 返回PDF{@code Scratch}。
+     *
+     * @param workspace 工作区
+     * @return {@code MemoryUsageSetting}
+     */
     private static MemoryUsageSetting pdfScratch(Path workspace) {
         return MemoryUsageSetting.setupTempFileOnly().setTempDir(workspace.toFile());
     }
 
+    /**
+     * 返回{@code extension}。
+     *
+     * @param name 用于查找或展示的名称
+     * @return {@code extension}文本
+     */
     private static String extension(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
         return IMAGE_EXTENSIONS.stream().filter(lower::endsWith).findFirst().orElse(null);
     }
 
+    /**
+     * 返回文件名。
+     *
+     * @param title 标题
+     * @param artifactId 成品标识
+     * @param format 格式
+     * @return 文件名文本
+     */
     private static String fileName(String title, String artifactId, JmComicFormat format) {
         String safe = StrUtil.trim(title.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_"));
         int length = safe.offsetByCodePoints(0, Math.min(60, safe.codePointCount(0, safe.length())));
@@ -222,11 +339,22 @@ class JmComicArchiveAssembler {
         private int pages;
         private long bytes;
 
+        /**
+         * 初始化上限持有的状态与依赖。
+         *
+         * @param maxChapterPages 最大章节{@code Pages}
+         * @param maxBytes 允许的最大字节数
+         */
         private Limits(int maxChapterPages, long maxBytes) {
             this.maxChapterPages = maxChapterPages;
             this.maxBytes = maxBytes;
         }
 
+        /**
+         * 添加章节{@code Pages}。
+         *
+         * @param count 数量
+         */
         private void addChapterPages(int count) {
             if (count == 0) {
                 throw new BusinessException(JmComicErrorCode.ARCHIVE_INVALID);
@@ -237,6 +365,11 @@ class JmComicArchiveAssembler {
             pages = Math.addExact(pages, count);
         }
 
+        /**
+         * 校验字节。
+         *
+         * @param count 数量
+         */
         private void checkBytes(long count) {
             if (count > maxBytes - bytes) {
                 JmComicErrorCode error = JmComicErrorCode.ARCHIVE_UNPACK_SIZE_LIMIT;
@@ -244,6 +377,11 @@ class JmComicArchiveAssembler {
             }
         }
 
+        /**
+         * 消费字节。
+         *
+         * @param count 数量
+         */
         private void consumeBytes(long count) {
             checkBytes(count);
             bytes += count;

@@ -69,20 +69,31 @@ public class BotChannelInstance {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
-    public void setOneBotConfig(OneBotChannelConfig config) {
-        this.oneBotConfig = config;
-        if (ObjUtil.isNotNull(config)) {
-            config.setInstance(this);
+    /**
+     * 设置OneBot配置。
+     *
+     * @param oneBotChannelConfig OneBot渠道配置
+     */
+    public void setOneBotConfig(OneBotChannelConfig oneBotChannelConfig) {
+        this.oneBotConfig = oneBotChannelConfig;
+        if (ObjUtil.isNotNull(oneBotChannelConfig)) {
+            oneBotChannelConfig.setInstance(this);
         }
     }
 
-    public void setQqOfficialConfig(QqOfficialChannelConfig config) {
-        this.qqOfficialConfig = config;
-        if (ObjUtil.isNotNull(config)) {
-            config.setInstance(this);
+    /**
+     * 设置QQ 官方配置。
+     *
+     * @param qqOfficialChannelConfig QQ 官方渠道配置
+     */
+    public void setQqOfficialConfig(QqOfficialChannelConfig qqOfficialChannelConfig) {
+        this.qqOfficialConfig = qqOfficialChannelConfig;
+        if (ObjUtil.isNotNull(qqOfficialChannelConfig)) {
+            qqOfficialChannelConfig.setInstance(this);
         }
     }
 
+    /** 在新记录首次持久化前初始化创建与修改时间。 */
     @PrePersist
     void onCreate() {
         LocalDateTime now = LocalDateTime.now();
@@ -90,6 +101,7 @@ public class BotChannelInstance {
         updatedAt = now;
     }
 
+    /** 在记录更新前写入最近修改时间。 */
     @PreUpdate
     void onUpdate() {
         updatedAt = LocalDateTime.now();

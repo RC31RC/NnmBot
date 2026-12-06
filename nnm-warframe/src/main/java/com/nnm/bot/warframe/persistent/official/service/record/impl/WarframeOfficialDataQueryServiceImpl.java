@@ -55,7 +55,7 @@ public class WarframeOfficialDataQueryServiceImpl implements WarframeOfficialDat
     private static final int MAX_PAGE_SIZE = 200;
 
     @Resource
-    private OfficialRepositoryRegistry repositories;
+    private OfficialRepositoryRegistry officialRepositoryRegistry;
     @Resource
     private OfficialRecordPersistenceService persistence;
     @Resource
@@ -66,21 +66,23 @@ public class WarframeOfficialDataQueryServiceImpl implements WarframeOfficialDat
     /**
      * 按查询条件筛选官方数据记录并返回分页结果。
      *
-     * @param request 本次查询的筛选与分页参数。
+     * @param warframeOfficialRecordQuery 本次查询的筛选与分页参数。
      * @return 包含当前页记录及总数的分页结果。
      */
     @Override
-    public PageResult<WarframeOfficialRecordVO> query(WarframeOfficialRecordQuery request) {
-        WarframeOfficialDataDomain domain = parseDomain(request.domain());
-        String group = CharSequenceUtil.trimToEmpty(request.group());
+    public PageResult<WarframeOfficialRecordVO> query(WarframeOfficialRecordQuery warframeOfficialRecordQuery) {
+        WarframeOfficialDataDomain domain = parseDomain(warframeOfficialRecordQuery.domain());
+        String group = CharSequenceUtil.trimToEmpty(warframeOfficialRecordQuery.group());
         BusinessAssert.isTrue(
             CharSequenceUtil.isEmpty(group) || RECORD_GROUPS.getOrDefault(domain, Set.of()).contains(group),
             OfficialDataErrorCode.GROUP_INVALID);
-        int current = request.current() == null ? 1 : Math.max(request.current(), 1);
-        int size = request.size() == null ? 20 : Math.min(Math.max(request.size(), 1), MAX_PAGE_SIZE);
+        int current =
+            warframeOfficialRecordQuery.current() == null ? 1 : Math.max(warframeOfficialRecordQuery.current(), 1);
+        int size = warframeOfficialRecordQuery.size() == null ? 20
+            : Math.min(Math.max(warframeOfficialRecordQuery.size(), 1), MAX_PAGE_SIZE);
         PageRequest pageable = PageRequest.of(current - 1, size, Sort.by(Sort.Order.asc("localizedName").nullsLast(),
             Sort.Order.asc("officialName").nullsLast(), Sort.Order.asc("id")));
-        String maintenance = request.maintenanceType();
+        String maintenance = warframeOfficialRecordQuery.maintenanceType();
         if (CharSequenceUtil.isNotBlank(maintenance)) {
             try {
                 maintenance =
@@ -89,8 +91,9 @@ public class WarframeOfficialDataQueryServiceImpl implements WarframeOfficialDat
                 throw new BusinessException(OfficialDataErrorCode.MAINTENANCE_TYPE_INVALID, exception);
             }
         }
-        Page<WarframeOfficialRecordDTO> page = repositories.require(domain)
-            .findPage(new OfficialRecordQuery(domain.domainCode(), request.keyword(), maintenance, pageable, group));
+        Page<WarframeOfficialRecordDTO> page =
+            officialRepositoryRegistry.require(domain).findPage(new OfficialRecordQuery(domain.domainCode(),
+                warframeOfficialRecordQuery.keyword(), maintenance, pageable, group));
         // 一页内批量读取类型化详情，卡片字段与详情接口使用同一份业务属性。
         Map<Long, Map<String, Object>> attributes = detailService.loadAttributes(domain,
             page.getContent().stream().map(WarframeOfficialRecordDTO::getId).toList());
@@ -108,16 +111,17 @@ public class WarframeOfficialDataQueryServiceImpl implements WarframeOfficialDat
     @Override
     public WarframeOfficialDatasetOverviewVO overview(String code) {
         WarframeOfficialDataDomain domain = parseDomain(code);
-        OfficialMainRepository<?> repository = repositories.require(domain);
+        OfficialMainRepository<?> officialMainRepository = officialRepositoryRegistry.require(domain);
         WarframeOfficialFile file = files.findById(domain.productPath()).orElse(null);
-        WarframeOfficialRecordDTO metadataRecord = repository.findPreferredSummary(METADATA_BKEY).orElse(null);
+        WarframeOfficialRecordDTO metadataRecord =
+            officialMainRepository.findPreferredSummary(METADATA_BKEY).orElse(null);
         Map<String, Object> metadata = metadataRecord == null ? Map.of() : detailService
             .loadAttributes(domain, List.of(metadataRecord.getId())).getOrDefault(metadataRecord.getId(), Map.of());
         return new WarframeOfficialDatasetOverviewVO(domain.name(), domain.productPath(),
             file == null ? null : file.getSourceRef(), file == null ? null : file.getBuildId(),
             file == null ? null : file.getAdoptedSha256(), file == null ? null : file.getAdoptedAt(),
-            repository.countBusinessRecords(MaintenanceType.OFFICIAL),
-            repository.countBusinessRecords(MaintenanceType.SELF_MAINTAINED), metadata);
+            officialMainRepository.countBusinessRecords(MaintenanceType.OFFICIAL),
+            officialMainRepository.countBusinessRecords(MaintenanceType.SELF_MAINTAINED), metadata);
     }
 
     /**

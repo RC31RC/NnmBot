@@ -24,7 +24,7 @@ import java.util.Optional;
 @Service
 public class WarframeOfficialSelectionServiceImpl implements WarframeOfficialSelectionService {
     @Resource
-    private WarframeOfficialRecordReadService catalog;
+    private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
 
     /**
      * 读取当前条件下的业务记录。
@@ -60,7 +60,8 @@ public class WarframeOfficialSelectionServiceImpl implements WarframeOfficialSel
             default -> List.of(WarframeOfficialDataDomain.fromCode(dataset.name()));
         };
         return domains.stream().filter(domain -> domain != WarframeOfficialDataDomain.OTHER)
-            .flatMap(domain -> catalog.records(domain).stream()).filter(row -> switch (dataset) {
+            .flatMap(domain -> warframeOfficialRecordReadService.records(domain).stream())
+            .filter(row -> switch (dataset) {
                 case REFERENCE_CODEX_OBJECT -> row.bkey().startsWith("objects/");
                 case REFERENCE_CODEX_LORE_FRAGMENT -> row.bkey().startsWith("loreFragments/");
                 case REFERENCE_CODEX_SONG -> row.bkey().startsWith("songs/");
@@ -78,7 +79,7 @@ public class WarframeOfficialSelectionServiceImpl implements WarframeOfficialSel
      */
     private List<WarframeOfficialRecordReadDTO> systems() {
         Optional<WarframeOfficialRecordReadDTO> metadata =
-            catalog.record(WarframeOfficialDataDomain.REGION, METADATA_BKEY);
+            warframeOfficialRecordReadService.record(WarframeOfficialDataDomain.REGION, METADATA_BKEY);
         if (metadata.isEmpty())
             return List.of();
         WarframeOfficialRecordReadDTO root = metadata.get();
@@ -108,14 +109,15 @@ public class WarframeOfficialSelectionServiceImpl implements WarframeOfficialSel
     /**
      * 判断数据是否符合指定匹配条件。
      *
-     * @param row 当前数据行。
+     * @param warframeOfficialRecordRead 当前数据行。
      * @param keyword 筛选使用的关键词。
      * @return 满足数据是否符合指定匹配条件时为真，否则为假。
      */
-    public boolean matches(WarframeOfficialRecordReadDTO row, String keyword) {
+    public boolean matches(WarframeOfficialRecordReadDTO warframeOfficialRecordRead, String keyword) {
         String query = keyword == null ? "" : CharSequenceUtil.trim(keyword).toLowerCase(Locale.ROOT);
-        return CharSequenceUtil.isEmpty(query) || (row.bkey() + " " + row.officialName() + " " + row.localizedName())
-            .toLowerCase(Locale.ROOT).contains(query);
+        return CharSequenceUtil.isEmpty(query)
+            || (warframeOfficialRecordRead.bkey() + " " + warframeOfficialRecordRead.officialName() + " "
+                + warframeOfficialRecordRead.localizedName()).toLowerCase(Locale.ROOT).contains(query);
     }
 
 }

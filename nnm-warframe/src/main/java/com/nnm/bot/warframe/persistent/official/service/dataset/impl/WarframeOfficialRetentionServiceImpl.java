@@ -48,13 +48,13 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRetentionService {
     @Resource
-    private WarframeOfficialImportProperties properties;
+    private WarframeOfficialImportProperties warframeOfficialImportProperties;
     @Resource
     private WarframeOfficialImportBatchRepository batches;
     @Resource
     private WarframeOfficialRefreshStagingRepository staging;
     @Resource
-    private WarframeOfficialApplyFileRepository jobs;
+    private WarframeOfficialApplyFileRepository warframeOfficialApplyFileRepository;
     @Resource
     private WarframeOfficialApplyStateService state;
     @Resource
@@ -64,9 +64,9 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
     @Resource
     private WarframeOfficialSnapshotStore objects;
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
     @Resource
-    private DistributedLockManager lockManager;
+    private DistributedLockManager distributedLockManager;
 
     /**
      * 在集群元数据锁内清理过期预览和不再引用的快照。
@@ -74,7 +74,8 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
     @Override
     @RdtLock
     public void cleanupExpired() {
-        lockManager.lock(LockKey.named(OfficialDataConstants.class, OfficialDataConstants.LockPurpose.METADATA.key()));
+        distributedLockManager
+            .lock(LockKey.named(OfficialDataConstants.class, OfficialDataConstants.LockPurpose.METADATA.key()));
         cleanupExpiredLocked();
     }
 
@@ -85,10 +86,11 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
         cleanupExpiredLocked();
         long pending = batches.findAll().stream().filter(batch -> ImportStatus.PENDING.name().equals(batch.getStatus())
             && batch.getExpiresAt().isAfter(Instant.now())).count();
-        BusinessAssert.isTrue(pending < properties.getMaxPendingPreviews(),
+        BusinessAssert.isTrue(pending < warframeOfficialImportProperties.getMaxPendingPreviews(),
             WarframeManagementErrorCode.DATASET_PREVIEW_CAPACITY);
     }
 
+    /** 处理清理已过期{@code Locked}相关状态。 */
     private void cleanupExpiredLocked() {
         Instant now = Instant.now();
         // 先锁住失败批次完成过期状态迁移；重试会锁同一行，避免回收与重试同时发生。
@@ -140,7 +142,7 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
                 batchPurge.delete(batch.getId());
             }
         }
-        removeAbandonedStaging(now.minus(properties.getStaleStagingTtl()));
+        removeAbandonedStaging(now.minus(warframeOfficialImportProperties.getStaleStagingTtl()));
     }
 
     /**
@@ -164,7 +166,7 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
      */
     private Set<String> unfinishedPaths(WarframeOfficialImportBatch batch) {
         Set<String> paths = new HashSet<>();
-        jobs.findAllByBatchId(batch.getId()).stream()
+        warframeOfficialApplyFileRepository.findAllByBatchId(batch.getId()).stream()
             .filter(job -> !ApplyFileStatus.DONE.name().equals(job.getStatus()))
             .forEach(job -> paths.add(job.getProductPath()));
         return paths;
@@ -179,7 +181,7 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
     private String planKey(WarframeOfficialImportBatch batch) {
         try {
             return Objects.requireNonNull(
-                objectMapper.readValue(batch.getApplyPlanJson(), OfficialFilteredChangesDTO.class).objectKey());
+                jsonObjectMapper.readValue(batch.getApplyPlanJson(), OfficialFilteredChangesDTO.class).objectKey());
         } catch (JsonProcessingException | NullPointerException exception) {
             throw new SystemException(OfficialApprovalErrorCode.SAVED_SNAPSHOT_CORRUPTED,
                 "官方审批差异计划无法读取: " + batch.getId(), exception);
@@ -271,7 +273,7 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
      */
     private List<FileEntry> stagedFiles(WarframeOfficialRefreshStaging work) {
         try {
-            return objectMapper.readValue(work.getManifestJson(), WarframeOfficialManifest.class).files().stream()
+            return jsonObjectMapper.readValue(work.getManifestJson(), WarframeOfficialManifest.class).files().stream()
                 .filter(file -> work.getProductPath() == null || work.getProductPath().equals(file.path())).toList();
         } catch (JsonProcessingException exception) {
             throw new SystemException(OfficialApprovalErrorCode.SAVED_SNAPSHOT_CORRUPTED,
@@ -279,6 +281,12 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
         }
     }
 
+    /**
+     * 返回符合当前条件的批次文件集合。
+     *
+     * @param batch 批次
+     * @return 匹配到的文件记录列表
+     */
     private List<FileEntry> batchFiles(WarframeOfficialImportBatch batch) {
         return manifest(batch).files().stream()
             .filter(file -> batch.getProductPath() == null || batch.getProductPath().equals(file.path())).toList();
@@ -292,7 +300,7 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
      */
     private WarframeOfficialManifest manifest(WarframeOfficialImportBatch batch) {
         try {
-            return objectMapper.readValue(batch.getManifestJson(), WarframeOfficialManifest.class);
+            return jsonObjectMapper.readValue(batch.getManifestJson(), WarframeOfficialManifest.class);
         } catch (JsonProcessingException exception) {
             throw new SystemException(OfficialApprovalErrorCode.SAVED_SNAPSHOT_CORRUPTED,
                 "已保存的官方数据清单无法读取: " + batch.getId(), exception);
@@ -315,7 +323,7 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
      * @param cutoff 截止时间。
      */
     private void removeAbandonedStaging(Instant cutoff) {
-        Path directory = properties.getStagingDirectory();
+        Path directory = warframeOfficialImportProperties.getStagingDirectory();
         if (!Files.isDirectory(directory))
             return;
         try (Stream<Path> entries = Files.list(directory)) {

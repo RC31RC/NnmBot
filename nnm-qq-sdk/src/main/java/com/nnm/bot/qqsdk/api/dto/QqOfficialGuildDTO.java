@@ -8,6 +8,7 @@ import java.util.List;
 
 /** 频道及子频道协议模型。 */
 public final class QqOfficialGuildDTO {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private QqOfficialGuildDTO() {}
 
     /** 频道及当前用户在其中的身份。 */

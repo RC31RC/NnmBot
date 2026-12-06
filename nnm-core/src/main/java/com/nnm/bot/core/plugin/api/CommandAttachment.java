@@ -1,5 +1,6 @@
 package com.nnm.bot.core.plugin.api;
 
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandErrorCode;
 import cn.hutool.core.text.CharSequenceUtil;
 
 import com.nnm.bot.common.error.SystemException;
@@ -32,29 +33,48 @@ public final class CommandAttachment implements AutoCloseable {
     /** 发送结束后递归清理的临时目录。 */
     private final Path cleanupRoot;
 
+    /**
+     * 初始化命令附件持有的状态与依赖。
+     *
+     * @param fileName 文件名
+     * @param contentType 内容类型
+     * @param content 内容
+     */
     public CommandAttachment(String fileName, String contentType, byte[] content) {
         this(fileName, contentType, content, null, null);
     }
 
+    /**
+     * 初始化命令附件持有的状态与依赖。
+     *
+     * @param fileName 文件名
+     * @param contentType 内容类型
+     * @param content 内容
+     * @param path 路径
+     * @param cleanupRoot 清理根记录
+     */
     private CommandAttachment(String fileName, String contentType, byte[] content, Path path, Path cleanupRoot) {
         if (CharSequenceUtil.isBlank(fileName)) {
-            throw new IllegalArgumentException("fileName must not be blank");
+            throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "fileName must not be blank");
         }
         if (CharSequenceUtil.isBlank(contentType)) {
-            throw new IllegalArgumentException("contentType must not be blank");
+            throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "contentType must not be blank");
         }
         boolean hasContent = ArrayUtil.isNotEmpty(content);
         boolean hasPath = ObjUtil.isNotNull(path);
         if (hasContent == hasPath) {
-            throw new IllegalArgumentException("exactly one of content or path is required");
+            throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID,
+                "exactly one of content or path is required");
         }
         if (hasPath && (!Files.isRegularFile(path) || !Files.isReadable(path))) {
-            throw new IllegalArgumentException("attachment path must be a readable regular file: " + path);
+            throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID,
+                "attachment path must be a readable regular file: " + path);
         }
         Path normalizedPath = hasPath ? path.toAbsolutePath().normalize() : null;
         Path normalizedRoot = ObjUtil.isNull(cleanupRoot) ? null : cleanupRoot.toAbsolutePath().normalize();
         if (ObjUtil.isNotNull(normalizedRoot) && !normalizedPath.startsWith(normalizedRoot)) {
-            throw new IllegalArgumentException("cleanupRoot must contain attachment path");
+            throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID,
+                "cleanupRoot must contain attachment path");
         }
         this.fileName = CharSequenceUtil.trim(fileName);
         this.contentType = CharSequenceUtil.trim(contentType).toLowerCase();
@@ -63,18 +83,42 @@ public final class CommandAttachment implements AutoCloseable {
         this.cleanupRoot = normalizedRoot;
     }
 
+    /**
+     * 返回临时文件。
+     *
+     * @param fileName 文件名
+     * @param contentType 内容类型
+     * @param path 路径
+     * @param cleanupRoot 清理根记录
+     * @return 命令附件
+     */
     public static CommandAttachment temporaryFile(String fileName, String contentType, Path path, Path cleanupRoot) {
         return new CommandAttachment(fileName, contentType, null, path, cleanupRoot);
     }
 
+    /**
+     * 返回文件名。
+     *
+     * @return 文件名文本
+     */
     public String fileName() {
         return this.fileName;
     }
 
+    /**
+     * 返回内容类型。
+     *
+     * @return 内容类型文本
+     */
     public String contentType() {
         return this.contentType;
     }
 
+    /**
+     * 提供可消费的正文。
+     *
+     * @return 可消费的正文
+     */
     public byte[] content() {
         if (ObjUtil.isNull(this.content)) {
             throw new IllegalStateException("attachment content is path-backed");
@@ -82,19 +126,35 @@ public final class CommandAttachment implements AutoCloseable {
         return Arrays.copyOf(this.content, this.content.length);
     }
 
+    /**
+     * 返回路径。
+     *
+     * @return 路径
+     */
     public Path path() {
         return this.path;
     }
 
+    /**
+     * 检查由文件支持是否满足条件。
+     *
+     * @return 检查通过时返回 true
+     */
     public boolean pathBacked() {
         return ObjUtil.isNotNull(this.path);
     }
 
+    /**
+     * 将当前数据转换为机器人文件。
+     *
+     * @return 机器人文件
+     */
     public BotFile toBotFile() {
         return this.pathBacked() ? new BotFile(this.fileName, this.contentType, this.path)
             : new BotFile(this.fileName, this.contentType, this.content);
     }
 
+    /** 释放命令附件持有的资源。 */
     @Override
     public void close() {
         if (this.cleanupRoot == null)

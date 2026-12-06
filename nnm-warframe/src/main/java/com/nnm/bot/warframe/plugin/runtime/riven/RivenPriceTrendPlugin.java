@@ -3,9 +3,9 @@ package com.nnm.bot.warframe.plugin.runtime.riven;
 import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.BotPlugin;
-import com.nnm.bot.core.plugin.api.CommandInput;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.plugin.runtime.market.WarframePriceTrendChart;
@@ -14,36 +14,50 @@ import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenPriceTrendVO;
 import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenPriceTrendService;
 import jakarta.annotation.Resource;
 import java.time.Duration;
-import java.util.Optional;
-import java.util.function.Supplier;
 
 /** 按武器查询并展示七日紫卡挂牌价格资料。 */
 @BotPluginCommand(code = WarframeCommandCodes.RIVEN_PRICE_TREND, matchType = MatchType.PREFIX)
-public final class RivenPriceTrendPlugin extends BotPlugin<WarframeRivenPriceTrendVO, String> {
+public final class RivenPriceTrendPlugin extends BotPlugin<String> {
     /** 按拍卖武器身份取得价格资料。 */
     @Resource
     private WarframeRivenPriceTrendService trendService;
 
+    /**
+     * 提供命令的使用说明回复块。
+     *
+     * @param invocation 已经匹配的命令及其触发消息上下文
+     * @return 命令的使用说明回复块
+     */
     @Override
-    protected String usageText(CommandInvocation invocation) {
-        return "格式：%s 武器名称，例如：%s 翁".formatted(invocation.matchedAlias(), invocation.matchedAlias());
+    public ReplyBlock.HtmlData<?> usage(CommandInvocation invocation) {
+        return ReplyBlock.HtmlData
+            .usage("格式：%s 武器名称，例如：%s 翁".formatted(invocation.matchedAlias(), invocation.matchedAlias()));
     }
 
+    /**
+     * 返回解析。
+     *
+     * @param invocation 已经匹配的命令及其触发消息上下文
+     * @return 解析文本
+     */
     @Override
-    public Optional<Supplier<WarframeRivenPriceTrendVO>> preparation(CommandInvocation invocation,
-        CommandInput<String> input) {
-        String arguments =
-            CharSequenceUtil.trimToEmpty(input.parameters() == null ? invocation.arguments() : input.parameters());
-        if (arguments.isEmpty())
-            return Optional.empty();
-        return Optional.of(() -> trendService.find(arguments));
+    public String parse(CommandInvocation invocation) {
+        return invocation.arguments();
     }
 
+    /**
+     * 执行紫卡价格趋势插件命令，并组装可供回复层投递的数据。
+     *
+     * @param invocation 已经匹配的命令及其触发消息上下文
+     * @param arguments 参数
+     * @return 包含业务状态和待回复内容的命令结果
+     */
     @Override
-    public CommandResult handle(CommandInvocation invocation, WarframeRivenPriceTrendVO prepared, String parsed) {
-        if (prepared == null)
-            return CommandResult.rejected(usageText(invocation));
-        String chart = WarframePriceTrendChart.dataUri(prepared.history().points(), Duration.ofDays(1));
-        return CommandResult.html("紫卡价格走势", new ChartedVO<>(prepared, chart));
+    public CommandResult handle(CommandInvocation invocation, String arguments) {
+        if (CharSequenceUtil.isBlank(arguments))
+            return CommandResult.rejected(usage(invocation));
+        WarframeRivenPriceTrendVO warframeRivenPriceTrend = trendService.find(arguments.strip());
+        String chart = WarframePriceTrendChart.dataUri(warframeRivenPriceTrend.history().points(), Duration.ofDays(1));
+        return CommandResult.html(new ChartedVO<>(warframeRivenPriceTrend, chart));
     }
 }

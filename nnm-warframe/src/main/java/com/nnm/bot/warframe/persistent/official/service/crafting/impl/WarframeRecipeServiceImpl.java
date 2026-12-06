@@ -20,9 +20,9 @@ import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
 public class WarframeRecipeServiceImpl implements WarframeRecipeService {
     /** 固定字段到展示对象的具体映射。 */
     @Resource
-    private OfficialRecipeMapper mapper;
+    private OfficialRecipeMapper officialRecipeMapper;
     @Resource
-    private WarframeOfficialSelectionService data;
+    private WarframeOfficialSelectionService warframeOfficialSelectionService;
 
     /**
      * 读取本业务直接使用的已采纳制作配方。
@@ -31,7 +31,7 @@ public class WarframeRecipeServiceImpl implements WarframeRecipeService {
      */
     @Override
     public List<WarframeOfficialRecordReadDTO> selectedRecords() {
-        return data.records(Category.RECIPE);
+        return warframeOfficialSelectionService.records(Category.RECIPE);
     }
 
     /**
@@ -44,7 +44,8 @@ public class WarframeRecipeServiceImpl implements WarframeRecipeService {
     @Override
     public List<WarframeRecipeVO.EntryVO> find(String keyword, String kind) {
         String query = keyword == null ? "" : keyword.toLowerCase(Locale.ROOT);
-        return data.records(Category.RECIPE).stream().map(mapper::map).filter(Objects::nonNull)
+        return warframeOfficialSelectionService.records(Category.RECIPE).stream().map(officialRecipeMapper::map)
+            .filter(Objects::nonNull)
             .filter(row -> CharSequenceUtil.isBlank(query)
                 || (row.name() + " " + row.productName()).toLowerCase(Locale.ROOT).contains(query))
             .filter(row -> CharSequenceUtil.isBlank(kind) || kind.equalsIgnoreCase(row.recipeKind())).toList();

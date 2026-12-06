@@ -6,6 +6,7 @@ import java.util.concurrent.ExecutionException;
 
 /** 只去掉已知的异步/代理包装，保留业务或系统异常的语义根。 */
 public final class ExceptionCause {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private ExceptionCause() {}
 
     /**

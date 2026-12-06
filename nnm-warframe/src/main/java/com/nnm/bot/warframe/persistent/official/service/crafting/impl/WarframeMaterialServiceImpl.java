@@ -18,9 +18,9 @@ import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
 public class WarframeMaterialServiceImpl implements WarframeMaterialService {
     /** 固定字段到展示对象的具体映射。 */
     @Resource
-    private OfficialMaterialMapper mapper;
+    private OfficialMaterialMapper officialMaterialMapper;
     @Resource
-    private WarframeOfficialSelectionService data;
+    private WarframeOfficialSelectionService warframeOfficialSelectionService;
 
     /**
      * 读取本业务直接使用的已采纳材料及资源资料。
@@ -30,7 +30,7 @@ public class WarframeMaterialServiceImpl implements WarframeMaterialService {
      */
     @Override
     public List<WarframeOfficialRecordReadDTO> selectedRecords(Category dataset) {
-        return data.records(dataset);
+        return warframeOfficialSelectionService.records(dataset);
     }
 
     /**
@@ -42,7 +42,8 @@ public class WarframeMaterialServiceImpl implements WarframeMaterialService {
      */
     @Override
     public List<WarframeMaterialVO.EntryVO> find(Category dataset, String keyword) {
-        return data.find(dataset, keyword).stream().map(mapper::map).filter(Objects::nonNull).toList();
+        return warframeOfficialSelectionService.find(dataset, keyword).stream().map(officialMaterialMapper::map)
+            .filter(Objects::nonNull).toList();
     }
 
     /**

@@ -31,12 +31,19 @@ public class BotGroupMemberIdentityResolver {
     @Resource
     private CanonicalMemberResolver canonicalMembers;
 
-    public Optional<BotGroupMember> findByContext(Long groupId, BotMessageContext context) {
-        if (context.execution() != null && context.execution().groupView() != null
-            && context.execution().groupView().id() == groupId) {
-            return Optional.ofNullable(context.execution().member()).map(member -> member.entity());
+    /**
+     * 按上下文查找机器人业务群成员身份解析器。
+     *
+     * @param groupId 群组标识
+     * @param botMessageContext 机器人消息上下文
+     * @return 匹配到的结果，找不到时为空
+     */
+    public Optional<BotGroupMember> findByContext(Long groupId, BotMessageContext botMessageContext) {
+        if (botMessageContext.execution() != null && botMessageContext.execution().groupView() != null
+            && botMessageContext.execution().groupView().id() == groupId) {
+            return Optional.ofNullable(botMessageContext.execution().member()).map(member -> member.entity());
         }
-        return this.findByPlatformIdentity(groupId, context.platform(), context.senderId());
+        return this.findByPlatformIdentity(groupId, botMessageContext.platform(), botMessageContext.senderId());
     }
 
     /**
@@ -90,10 +97,24 @@ public class BotGroupMemberIdentityResolver {
             .orElseThrow(() -> new BusinessException(BotGroupErrorCode.MEMBER_RECORD_REQUIRED));
     }
 
+    /**
+     * 计算或读取规范群成员标识。
+     *
+     * @param groupId 群组标识
+     * @param memberId 群成员标识
+     * @return 规范群成员标识
+     */
     public long canonicalMemberId(long groupId, long memberId) {
         return canonicalMembers.resolve(groupId, memberId);
     }
 
+    /**
+     * 解析规范。
+     *
+     * @param groupId 群组标识
+     * @param member 成员
+     * @return 机器人业务群成员
+     */
     private BotGroupMember resolveCanonical(long groupId, BotGroupMember member) {
         if (member.getId() == null) {
             return member;

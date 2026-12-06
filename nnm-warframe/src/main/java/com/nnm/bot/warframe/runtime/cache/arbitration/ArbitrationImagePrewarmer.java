@@ -37,7 +37,7 @@ public class ArbitrationImagePrewarmer {
     @Resource
     private ObjectProvider<BotImageRenderer> imageRendererProvider;
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
     @Resource
     private ObjectProvider<CommandTemplateProvider> templateProvider;
 
@@ -54,9 +54,10 @@ public class ArbitrationImagePrewarmer {
         }
 
         // 每日任务只预热默认主题，其他主题首次使用时按实际模板缓存。
-        CommandTemplateProvider provider = templateProvider.getIfAvailable();
-        CommandTemplateDTO template = provider == null ? null
-            : provider.find(CommandTemplateConstants.DEFAULT_THEME_ID, WarframeCommandCodes.ARBITRATION, Common.PRIMARY)
+        CommandTemplateProvider commandTemplateProvider = templateProvider.getIfAvailable();
+        CommandTemplateDTO template = commandTemplateProvider == null ? null
+            : commandTemplateProvider
+                .find(CommandTemplateConstants.DEFAULT_THEME_ID, WarframeCommandCodes.ARBITRATION, Common.PRIMARY)
                 .orElse(null);
         if (template == null)
             return false;
@@ -67,14 +68,14 @@ public class ArbitrationImagePrewarmer {
             return false;
         }
 
-        CommandResult output = arbitrationPlugin.view();
-        HtmlData<?> dataBlock = output.blocks().stream().filter(HtmlData.class::isInstance)
+        CommandResult commandResult = arbitrationPlugin.view();
+        HtmlData<?> dataBlock = commandResult.blocks().stream().filter(HtmlData.class::isInstance)
             .map(block -> (HtmlData<?>)block).findFirst().orElse(null);
         if (dataBlock == null)
             return false;
-        Object value = objectMapper.convertValue(dataBlock.data(), Object.class);
+        Object value = jsonObjectMapper.convertValue(dataBlock.data(), Object.class);
         Map<String, Object> data = value instanceof Map<?, ?>
-            ? objectMapper.convertValue(value, new TypeReference<>() {}) : Map.of("items", value);
+            ? jsonObjectMapper.convertValue(value, new TypeReference<>() {}) : Map.of("items", value);
         return imageCache.renderIfSupported(command.get(), template, data, renderer).isPresent();
     }
 }

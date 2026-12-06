@@ -38,24 +38,32 @@ import java.util.concurrent.atomic.AtomicReference;
 public class OneBotAccountProbe {
 
     @Resource
-    private OneBotProperties properties;
+    private OneBotProperties oneBotProperties;
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
     @Resource(name = "webSocketConnectExecutor")
     private AsyncTaskExecutor taskExecutor;
 
+    /**
+     * 返回探测。
+     *
+     * @param connectionUrl 连接URL
+     * @param accessToken 访问令牌
+     * @return 探测文本
+     */
     public String probe(String connectionUrl, String accessToken) {
         URI uri = websocketUri(connectionUrl);
         String echo = OneBotProtocolConstants.ECHO_PREFIX + UUID.randomUUID();
-        CompletableFuture<String> result = new CompletableFuture<>();
+        CompletableFuture<String> completableFuture = new CompletableFuture<>();
         AtomicReference<WebSocketSession> sessionRef = new AtomicReference<>();
 
-        StandardWebSocketClient client = new StandardWebSocketClient();
-        client.setTaskExecutor(this.taskExecutor);
+        StandardWebSocketClient standardWebSocketClient = new StandardWebSocketClient();
+        standardWebSocketClient.setTaskExecutor(this.taskExecutor);
         WebSocketHttpHeaders headers = headers(accessToken);
         CompletableFuture<WebSocketSession> connection;
         try {
-            connection = client.execute(new ProbeHandler(echo, result, sessionRef), headers, uri);
+            connection =
+                standardWebSocketClient.execute(new ProbeHandler(echo, completableFuture, sessionRef), headers, uri);
         } catch (RejectedExecutionException busy) {
             throw new OneBotAccountProbeException("OneBot 建连执行器当前已满", busy);
         }
@@ -64,12 +72,12 @@ public class OneBotAccountProbe {
                 sessionRef.set(session);
             }
             if (ObjUtil.isNotNull(error)) {
-                result.completeExceptionally(error);
+                completableFuture.completeExceptionally(error);
             }
         });
 
         try {
-            return result.get(this.properties.getProbeTimeout().toMillis(), TimeUnit.MILLISECONDS);
+            return completableFuture.get(this.oneBotProperties.getProbeTimeout().toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException exception) {
             connection.cancel(true);
             throw new OneBotAccountProbeException("连接 OneBot 成功后未在限定时间内返回登录账号", exception);
@@ -84,17 +92,25 @@ public class OneBotAccountProbe {
         }
     }
 
+    /**
+     * 返回账号标识。
+     *
+     * @param payload 载荷
+     * @param expectedEcho 预期{@code Echo}
+     * @return 对应的账号标识
+     * @throws IOException 发生读取、写入或传输错误
+     */
     String accountId(String payload, String expectedEcho) throws IOException {
-        OneBotLoginProbeDTO response = this.objectMapper.readValue(payload, OneBotLoginProbeDTO.class);
-        if (!expectedEcho.equals(response.echo())) {
+        OneBotLoginProbeDTO oneBotLoginProbe = this.jsonObjectMapper.readValue(payload, OneBotLoginProbeDTO.class);
+        if (!expectedEcho.equals(oneBotLoginProbe.echo())) {
             return null;
         }
-        if (!ResponseStatus.fromCode(response.status()).isSuccess()) {
-            throw new OneBotAccountProbeException(
-                "OneBot " + OneBotProtocolConstants.ACTION_GET_LOGIN_INFO + " 调用失败，retcode=" + response.retcode());
+        if (!ResponseStatus.fromCode(oneBotLoginProbe.status()).isSuccess()) {
+            throw new OneBotAccountProbeException("OneBot " + OneBotProtocolConstants.ACTION_GET_LOGIN_INFO
+                + " 调用失败，retcode=" + oneBotLoginProbe.retcode());
         }
-        String accountId = response.data() == null || response.data().userId() == null ? ""
-            : CharSequenceUtil.trim(response.data().userId());
+        String accountId = oneBotLoginProbe.data() == null || oneBotLoginProbe.data().userId() == null ? ""
+            : CharSequenceUtil.trim(oneBotLoginProbe.data().userId());
         try {
             if (Long.parseLong(accountId) <= 0L) {
                 throw new NumberFormatException("account id must be positive");
@@ -111,6 +127,13 @@ public class OneBotAccountProbe {
         private final CompletableFuture<String> result;
         private final AtomicReference<WebSocketSession> sessionRef;
 
+        /**
+         * 初始化探测处理器持有的状态与依赖。
+         *
+         * @param echo {@code echo}
+         * @param result 当前操作使用的{@code CompletableFuture}
+         * @param sessionRef 会话{@code Ref}
+         */
         private ProbeHandler(String echo, CompletableFuture<String> result,
             AtomicReference<WebSocketSession> sessionRef) {
             this.echo = echo;
@@ -118,14 +141,27 @@ public class OneBotAccountProbe {
             this.sessionRef = sessionRef;
         }
 
+        /**
+         * 处理之后连接{@code Established}相关状态。
+         *
+         * @param webSocketSession WebSocket会话
+         * @throws Exception 底层操作失败且无法在本层恢复
+         */
         @Override
-        public void afterConnectionEstablished(WebSocketSession session) throws Exception {
-            sessionRef.set(session);
-            OneBotLoginProbeRequestDTO request = new OneBotLoginProbeRequestDTO(
+        public void afterConnectionEstablished(WebSocketSession webSocketSession) throws Exception {
+            sessionRef.set(webSocketSession);
+            OneBotLoginProbeRequestDTO oneBotLoginProbeRequest = new OneBotLoginProbeRequestDTO(
                 OneBotProtocolConstants.ACTION_GET_LOGIN_INFO, new OneBotLoginProbeRequestDTO.EmptyParamsDTO(), echo);
-            session.sendMessage(new TextMessage(OneBotAccountProbe.this.objectMapper.writeValueAsString(request)));
+            webSocketSession.sendMessage(
+                new TextMessage(OneBotAccountProbe.this.jsonObjectMapper.writeValueAsString(oneBotLoginProbeRequest)));
         }
 
+        /**
+         * 处理文本消息。
+         *
+         * @param session 会话
+         * @param message 消息
+         */
         @Override
         protected void handleTextMessage(WebSocketSession session, TextMessage message) {
             try {
@@ -138,11 +174,23 @@ public class OneBotAccountProbe {
             }
         }
 
+        /**
+         * 处理传输错误。
+         *
+         * @param session 会话
+         * @param exception 触发本次处理的异常或失败原因
+         */
         @Override
         public void handleTransportError(WebSocketSession session, Throwable exception) {
             result.completeExceptionally(exception);
         }
 
+        /**
+         * 处理之后连接{@code Closed}相关状态。
+         *
+         * @param session 会话
+         * @param status 状态
+         */
         @Override
         public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
             if (!result.isDone()) {
@@ -151,6 +199,12 @@ public class OneBotAccountProbe {
         }
     }
 
+    /**
+     * 返回{@code websocket}URI。
+     *
+     * @param connectionUrl 连接URL
+     * @return URI
+     */
     private static URI websocketUri(String connectionUrl) {
         if (CharSequenceUtil.isBlank(connectionUrl)) {
             throw new BusinessException(OneBotErrorCode.PROBE_URL_REQUIRED);
@@ -171,6 +225,12 @@ public class OneBotAccountProbe {
         return uri;
     }
 
+    /**
+     * 返回标头。
+     *
+     * @param accessToken 访问令牌
+     * @return WebSocket HTTP标头
+     */
     private static WebSocketHttpHeaders headers(String accessToken) {
         WebSocketHttpHeaders headers = new WebSocketHttpHeaders();
         if (CharSequenceUtil.isNotBlank(accessToken)) {
@@ -180,6 +240,11 @@ public class OneBotAccountProbe {
         return headers;
     }
 
+    /**
+     * 释放OneBot账号探测持有的资源。
+     *
+     * @param session 会话
+     */
     private static void close(WebSocketSession session) {
         if (ObjUtil.isNull(session) || !session.isOpen()) {
             return;
@@ -191,6 +256,12 @@ public class OneBotAccountProbe {
         }
     }
 
+    /**
+     * 返回安全消息。
+     *
+     * @param error 触发本次处理的异常或失败原因
+     * @return 安全消息文本
+     */
     private static String safeMessage(Throwable error) {
         return CharSequenceUtil.isBlank(error.getMessage()) ? error.getClass().getSimpleName() : error.getMessage();
     }

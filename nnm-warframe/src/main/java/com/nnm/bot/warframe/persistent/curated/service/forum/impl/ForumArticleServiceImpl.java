@@ -51,7 +51,7 @@ public class ForumArticleServiceImpl implements ForumArticleService {
     private static final int MAX_PAGE_SIZE = 100;
 
     @Resource
-    private ForumArticleRepository repository;
+    private ForumArticleRepository forumArticleRepository;
 
     @Resource
     private ForumFileService fileService;
@@ -68,18 +68,18 @@ public class ForumArticleServiceImpl implements ForumArticleService {
     /**
      * 按查询条件筛选论坛文章并返回分页结果。
      *
-     * @param request 本次查询的筛选与分页参数。
+     * @param forumArticleQuery 本次查询的筛选与分页参数。
      * @param operator 操作者。
      * @return 包含当前页记录及总数的分页结果。
      */
     @Override
     @Transactional(readOnly = true)
-    public PageResult<ForumArticleVO> query(ForumArticleQuery request, ForumOperatorDTO operator) {
-        int current = normalizeCurrent(request.current());
-        int size = normalizeSize(request.size());
+    public PageResult<ForumArticleVO> query(ForumArticleQuery forumArticleQuery, ForumOperatorDTO operator) {
+        int current = normalizeCurrent(forumArticleQuery.current());
+        int size = normalizeSize(forumArticleQuery.size());
         PageRequest pageable = PageRequest.of(current - 1, size,
             Sort.by(Sort.Order.asc("sortOrder"), Sort.Order.desc("updatedAt"), Sort.Order.asc("id")));
-        Page<ForumArticleDTO> page = repository.query(request, pageable);
+        Page<ForumArticleDTO> page = forumArticleRepository.query(forumArticleQuery, pageable);
         List<ForumArticleVO> records = toItems(page.getContent(), operator);
         return PageResult.of(records, page.getNumber() + 1, page.getSize(), page.getTotalElements());
     }
@@ -92,7 +92,7 @@ public class ForumArticleServiceImpl implements ForumArticleService {
     @Override
     @Transactional(readOnly = true)
     public ForumArticleOptionsVO options() {
-        List<ForumArticleDTO> articles = repository.findAllProjectedBy();
+        List<ForumArticleDTO> articles = forumArticleRepository.findAllProjectedBy();
         Set<String> categories = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         Set<String> tags = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         for (ForumArticleDTO article : articles) {
@@ -116,7 +116,7 @@ public class ForumArticleServiceImpl implements ForumArticleService {
         if (query == null || query.isBlank()) {
             return List.of();
         }
-        return repository.findAllProjectedByEnabledTrue().stream()
+        return forumArticleRepository.findAllProjectedByEnabledTrue().stream()
             .map(article -> new ScoredArticle(article, score(article, query))).filter(scored -> scored.score() > 0)
             .sorted(Comparator.comparingInt(ScoredArticle::score).reversed()
                 .thenComparing(scored -> scored.article().getSortOrder())
@@ -127,14 +127,14 @@ public class ForumArticleServiceImpl implements ForumArticleService {
     /**
      * 读取指定论坛文章的完整详情。
      *
-     * @param request 本次查询的筛选与分页参数。
+     * @param forumArticleIdQuery 本次查询的筛选与分页参数。
      * @param operator 操作者。
      * @return 文章详情及当前用户可用的操作。
      */
     @Override
     @Transactional(readOnly = true)
-    public ForumArticleVO detail(ForumArticleIdQuery request, ForumOperatorDTO operator) {
-        ForumArticleDTO article = findData(request.id());
+    public ForumArticleVO detail(ForumArticleIdQuery forumArticleIdQuery, ForumOperatorDTO operator) {
+        ForumArticleDTO article = findData(forumArticleIdQuery.id());
         return toItem(article, operator, assignedLevel(article.getCreatedByUserId()));
     }
 
@@ -156,28 +156,28 @@ public class ForumArticleServiceImpl implements ForumArticleService {
     /**
      * 校验输入并创建论坛文章。
      *
-     * @param request 本次新增、修改或执行操作使用的已接收参数。
+     * @param forumArticleSave 本次新增、修改或执行操作使用的已接收参数。
      * @param operator 操作者。
      * @return 当前操作计算或读取的数值。
      */
     @Override
     @Transactional
-    public long create(ForumArticleSaveDTO request, ForumOperatorDTO operator) {
-        String slug = requiredTrimmed(request.slug());
+    public long create(ForumArticleSaveDTO forumArticleSave, ForumOperatorDTO operator) {
+        String slug = requiredTrimmed(forumArticleSave.slug());
         ensureSlugAvailable(slug, null);
-        ForumMetadata metadata = normalizeMetadata(request.category(), request.tags());
+        ForumMetadata metadata = normalizeMetadata(forumArticleSave.category(), forumArticleSave.tags());
         ForumIdService ids = distributedIds.getIfAvailable();
         if (ids == null) {
             throw new IllegalStateException("论坛文章写入需要 RDT 分布式 ID 服务");
         }
         // 在提升附件前完成 ID 分配；RDT 不可用时不切换算法，也不产生对象存储副作用。
         long articleId = ids.next();
-        ForumPreparedContentDTO content =
-            fileService.promoteReferencedFiles(request.coverUrl(), request.contentHtml(), request.contentMarkdown());
+        ForumPreparedContentDTO content = fileService.promoteReferencedFiles(forumArticleSave.coverUrl(),
+            forumArticleSave.contentHtml(), forumArticleSave.contentMarkdown());
         ForumArticle article = new ForumArticle();
         article.setId(articleId);
         article.setPageUrl(forumProperties.publicArticleUri(articleId));
-        apply(article, request, metadata);
+        apply(article, forumArticleSave, metadata);
         applyPreparedContent(article, storageContent(content));
         article.setSlug(slug);
         article.setCreatedByUserId(operator.userId());
@@ -211,19 +211,20 @@ public class ForumArticleServiceImpl implements ForumArticleService {
     /**
      * 校验权限后删除论坛文章，并维护关联资源。
      *
-     * @param request 本次新增、修改或执行操作使用的已接收参数。
+     * @param forumArticleDelete 本次新增、修改或执行操作使用的已接收参数。
      * @param operator 操作者。
      */
     @Override
     @Transactional
-    public void delete(ForumArticleDeleteDTO request, ForumOperatorDTO operator) {
-        BusinessAssert.isTrue(request.id() != null && request.id() > 0, ForumErrorCode.ARTICLE_ID_REQUIRED);
-        ForumArticle article = findArticle(request.id());
+    public void delete(ForumArticleDeleteDTO forumArticleDelete, ForumOperatorDTO operator) {
+        BusinessAssert.isTrue(forumArticleDelete.id() != null && forumArticleDelete.id() > 0,
+            ForumErrorCode.ARTICLE_ID_REQUIRED);
+        ForumArticle article = findArticle(forumArticleDelete.id());
         checkCanDelete(article, operator);
         Set<String> filesToDelete = new LinkedHashSet<>(fileService.referencedPermanentFiles(article.getCoverObjectId(),
             article.getContentHtml(), article.getContentMarkdown()));
         if (CollUtil.isNotEmpty(filesToDelete)) {
-            for (ForumArticleDTO otherArticle : repository.findAllProjectedByIdNot(article.getId())) {
+            for (ForumArticleDTO otherArticle : forumArticleRepository.findAllProjectedByIdNot(article.getId())) {
                 filesToDelete.removeAll(fileService.referencedPermanentFiles(otherArticle.getCoverObjectId(),
                     otherArticle.getContentHtml(), otherArticle.getContentMarkdown()));
                 if (CollUtil.isEmpty(filesToDelete)) {
@@ -231,8 +232,8 @@ public class ForumArticleServiceImpl implements ForumArticleService {
                 }
             }
         }
-        repository.delete(article);
-        repository.flush();
+        forumArticleRepository.delete(article);
+        forumArticleRepository.flush();
         fileService.deletePermanentFilesAfterCommit(filesToDelete);
     }
 
@@ -390,7 +391,7 @@ public class ForumArticleServiceImpl implements ForumArticleService {
      * @return 论坛元数据对象。
      */
     private ForumMetadata normalizeMetadata(String category, String tags) {
-        List<ForumArticleDTO> existingArticles = repository.findAllProjectedBy();
+        List<ForumArticleDTO> existingArticles = forumArticleRepository.findAllProjectedBy();
         boolean allowInitialization = CollUtil.isEmpty(existingArticles);
         Map<String,
             String> categoryOptions = existingArticles.stream().map(ForumArticleContentDTO::getCategory)
@@ -472,7 +473,7 @@ public class ForumArticleServiceImpl implements ForumArticleService {
      * @return 论坛文章对象。
      */
     private ForumArticleDTO findData(long id) {
-        return repository.findProjectedById(id)
+        return forumArticleRepository.findProjectedById(id)
             .orElseThrow(() -> new BusinessException(ForumErrorCode.ARTICLE_NOT_FOUND));
     }
 
@@ -483,7 +484,8 @@ public class ForumArticleServiceImpl implements ForumArticleService {
      * @return 论坛文章对象。
      */
     private ForumArticle findArticle(long id) {
-        return repository.findById(id).orElseThrow(() -> new BusinessException(ForumErrorCode.ARTICLE_NOT_FOUND));
+        return forumArticleRepository.findById(id)
+            .orElseThrow(() -> new BusinessException(ForumErrorCode.ARTICLE_NOT_FOUND));
     }
 
     /**
@@ -493,8 +495,8 @@ public class ForumArticleServiceImpl implements ForumArticleService {
      * @param id 目标记录的本地主键。
      */
     private void ensureSlugAvailable(String slug, Long id) {
-        boolean duplicated =
-            id == null ? repository.existsBySlugIgnoreCase(slug) : repository.existsBySlugIgnoreCaseAndIdNot(slug, id);
+        boolean duplicated = id == null ? forumArticleRepository.existsBySlugIgnoreCase(slug)
+            : forumArticleRepository.existsBySlugIgnoreCaseAndIdNot(slug, id);
         BusinessAssert.isFalse(duplicated, ForumErrorCode.ARTICLE_SLUG_CONFLICT);
     }
 
@@ -540,7 +542,7 @@ public class ForumArticleServiceImpl implements ForumArticleService {
      */
     private ForumArticle save(ForumArticle article) {
         try {
-            return repository.saveAndFlush(article);
+            return forumArticleRepository.saveAndFlush(article);
         } catch (DataIntegrityViolationException exception) {
             throw new BusinessException(ForumErrorCode.ARTICLE_DATA_CONFLICT, exception);
         }

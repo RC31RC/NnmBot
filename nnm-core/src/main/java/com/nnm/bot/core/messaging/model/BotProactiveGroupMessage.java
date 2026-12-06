@@ -16,6 +16,14 @@ import java.util.List;
 public record BotProactiveGroupMessage(String botAccountId, String conversationId, String text,
     List<String> mentionUserIds) {
 
+    /**
+     * 初始化机器人主动群消息持有的状态与依赖。
+     *
+     * @param botAccountId 机器人账号标识
+     * @param conversationId 会话标识
+     * @param text 文本
+     * @param mentionUserIds 提及用户标识集合
+     */
     public BotProactiveGroupMessage {
         botAccountId = CharSequenceUtil.trim(botAccountId);
         conversationId = CharSequenceUtil.trim(conversationId);

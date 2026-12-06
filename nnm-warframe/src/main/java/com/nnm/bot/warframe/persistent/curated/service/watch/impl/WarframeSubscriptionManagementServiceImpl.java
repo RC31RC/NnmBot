@@ -28,7 +28,7 @@ public class WarframeSubscriptionManagementServiceImpl implements WarframeSubscr
     @Resource
     private BotGroupRepository groups;
     @Resource
-    private BotGroupMemberRepository members;
+    private BotGroupMemberRepository botGroupMemberRepository;
     @Resource
     private CanonicalMemberResolver canonicalMembers;
     @Resource
@@ -37,6 +37,11 @@ public class WarframeSubscriptionManagementServiceImpl implements WarframeSubscr
     @Resource
     private WarframeGroupWatchRuleService ruleService;
 
+    /**
+     * 返回符合当前条件的{@code topics}集合。
+     *
+     * @return 匹配到的Warframe订阅{@code Topic}VO列表
+     */
     @Override
     public List<WarframeSubscriptionTopicVO> topics() {
         return WarframeSubscriptionTopic.configurableTopics().stream()
@@ -45,12 +50,19 @@ public class WarframeSubscriptionManagementServiceImpl implements WarframeSubscr
             .toList();
     }
 
+    /**
+     * 创建Warframe订阅管理。
+     *
+     * @param groupId 群组标识
+     * @param memberId 群成员标识
+     * @param warframeSubscriptionCreate Warframe订阅创建
+     */
     @Override
     @Transactional
-    public void create(long groupId, long memberId, WarframeSubscriptionCreateDTO request) {
+    public void create(long groupId, long memberId, WarframeSubscriptionCreateDTO warframeSubscriptionCreate) {
         WarframeSubscriptionSpecDTO spec =
-            BusinessAssert.notNull(WarframeSubscriptionSpecDTO.fromSelection(request.type(), request.condition()),
-                WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
+            BusinessAssert.notNull(WarframeSubscriptionSpecDTO.fromSelection(warframeSubscriptionCreate.type(),
+                warframeSubscriptionCreate.condition()), WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
         long canonicalId = requireMember(groupId, memberId, true);
         ruleService.create(groupId, canonicalId, spec.type(), spec.key(), spec.value());
     }
@@ -79,15 +91,16 @@ public class WarframeSubscriptionManagementServiceImpl implements WarframeSubscr
      * @param groupId 订阅所属群组的本地主键。
      * @param memberId 订阅所属群成员的本地主键。
      * @param ruleId 规则标识。
-     * @param request 本次新增、修改或执行操作使用的已接收参数。
+     * @param warframeSubscriptionUpdate 本次新增、修改或执行操作使用的已接收参数。
      */
     @Override
     @Transactional
-    public void update(long groupId, long memberId, long ruleId, WarframeSubscriptionUpdateDTO request) {
+    public void update(long groupId, long memberId, long ruleId,
+        WarframeSubscriptionUpdateDTO warframeSubscriptionUpdate) {
         long canonicalId = requireMember(groupId, memberId, true);
         WarframeGroupWatchRule rule = requireRule(groupId, canonicalId, ruleId);
-        rule.setEnabled(request.enabled());
-        rule.setNotifyEnabled(request.notifyEnabled());
+        rule.setEnabled(warframeSubscriptionUpdate.enabled());
+        rule.setNotifyEnabled(warframeSubscriptionUpdate.notifyEnabled());
         rules.save(rule);
     }
 
@@ -116,8 +129,9 @@ public class WarframeSubscriptionManagementServiceImpl implements WarframeSubscr
     private long requireMember(long groupId, long memberId, boolean forWrite) {
         BusinessAssert.isTrue(groups.existsById(groupId), WarframeWatchErrorCode.GROUP_NOT_FOUND);
         long canonicalId = canonicalMembers.resolve(groupId, memberId);
-        BotGroupMember member = (forWrite ? members.findByIdAndGroupId(canonicalId, groupId)
-            : members.findById(canonicalId).filter(value -> value.getGroupId().equals(groupId))).orElse(null);
+        BotGroupMember member = (forWrite ? botGroupMemberRepository.findByIdAndGroupId(canonicalId, groupId)
+            : botGroupMemberRepository.findById(canonicalId).filter(value -> value.getGroupId().equals(groupId)))
+            .orElse(null);
         BusinessAssert.notNull(member, WarframeWatchErrorCode.MEMBER_NOT_FOUND);
         return canonicalId;
     }

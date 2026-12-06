@@ -9,11 +9,13 @@ import com.nnm.bot.qqsdk.gateway.dto.QqOfficialGroupMemberEventDTO;
 
 /** QQ Gateway 帧和各类分发事件的解码边界。 */
 public final class QqOfficialGatewayCodec {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private QqOfficialGatewayCodec() {}
 
     /** 解析 Gateway 帧，保留待分发的原始 d 值。 */
-    public static QqOfficialGatewayFrameDTO frame(ObjectMapper mapper, String payload) throws JsonProcessingException {
-        return mapper.readValue(payload, QqOfficialGatewayFrameDTO.class);
+    public static QqOfficialGatewayFrameDTO frame(ObjectMapper jsonObjectMapper, String payload)
+        throws JsonProcessingException {
+        return jsonObjectMapper.readValue(payload, QqOfficialGatewayFrameDTO.class);
     }
 
     /** 解码消息、HELLO 或 READY 载荷。 */

@@ -9,19 +9,16 @@ import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.jmcomic.constant.JmComicTemplateScene;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandAttachment;
-import com.nnm.bot.core.plugin.api.CommandInput;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandInputMode;
+import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.core.plugin.constant.SystemCommandCodes;
 import jakarta.annotation.Resource;
-import java.util.Optional;
-import java.util.function.Supplier;
 
-/** 查询作品，或在事务外准备单章 PDF 和整部 ZIP 下载链接。 */
+/** 查询作品，或在事务外生成单章 PDF 和整部 ZIP 下载链接。 */
 @BotPluginCommand(code = SystemCommandCodes.JM, matchType = MatchType.PREFIX)
-public class JmPlugin extends BotPlugin<CommandResult, String> {
+public class JmPlugin extends BotPlugin<String> {
     private static final String USAGE = "用法：jm <作品号> 查询章节，追加 zip 下载整部，追加章节序号下载单章";
 
     /** 执行查询和章节下载，不占用命令扣费事务。 */
@@ -29,63 +26,60 @@ public class JmPlugin extends BotPlugin<CommandResult, String> {
     private JmComicDownloadService downloadService;
 
     /**
-     * 无参数或参数形态不完整时走数据库维护的 JM 使用说明图片，避免启动下载或扣除命令成本。
+     * 提供命令的使用说明回复块。
      *
-     * @param invocation 当前命令调用
-     * @return 参数为空或不符合 JM 命令形态时为真
+     * @param invocation 已经匹配的命令及其触发消息上下文
+     * @return 命令的使用说明回复块
      */
     @Override
-    public boolean shouldShowFunctionDescription(CommandInvocation invocation) {
-        return super.shouldShowFunctionDescription(invocation) || !supportedArgumentShape(invocation.arguments());
+    public ReplyBlock.HtmlData<?> usage(CommandInvocation invocation) {
+        return ReplyBlock.HtmlData.usage(USAGE);
     }
 
+    /**
+     * 返回解析。
+     *
+     * @param invocation 已经匹配的命令及其触发消息上下文
+     * @return 解析文本
+     */
     @Override
-    public Optional<Supplier<CommandResult>> preparation(CommandInvocation invocation, CommandInput<String> input) {
-        String arguments = input.mode() == CommandInputMode.TEXT ? invocation.arguments() : input.parameters();
-        if (StrUtil.isBlank(arguments)) {
-            return Optional.empty();
-        }
-        String[] parts = arguments.trim().split("\\s+");
-        if (!supportedArgumentShape(arguments)) {
-            return Optional.empty();
-        }
+    public String parse(CommandInvocation invocation) {
+        return invocation.arguments();
+    }
+
+    /**
+     * 执行JM插件命令，并组装可供回复层投递的数据。
+     *
+     * @param invocation 已经匹配的命令及其触发消息上下文
+     * @param arguments 参数
+     * @return 包含业务状态和待回复内容的命令结果
+     */
+    @Override
+    public CommandResult handle(CommandInvocation invocation, String arguments) {
+        if (StrUtil.isBlank(arguments))
+            return CommandResult.rejected(usage(invocation));
+        String[] parts = arguments.strip().split("\\s+");
         String id = parts[0];
-        if (parts.length == 1) {
-            return Optional.of(() -> CommandResult.html(JmComicTemplateScene.CATALOG, null,
-                JmComicCatalogVO.from(downloadService.findAlbum(id))));
-        }
+        if (parts.length == 1)
+            return CommandResult.html(JmComicTemplateScene.CATALOG, null,
+                JmComicCatalogVO.from(downloadService.findAlbum(id)));
+        if (parts.length != 2)
+            return CommandResult.rejected(usage(invocation));
         String mode = parts[1];
         String traceId = invocation.context().traceId();
-        if ("zip".equalsIgnoreCase(mode)) {
-            return Optional.of(() -> albumLink(downloadService.downloadAlbum(id, traceId)));
-        }
-        return mode.matches("[0-9]{1,9}")
-            ? Optional.of(() -> attachment(downloadService.downloadChapter(id, Integer.parseInt(mode), traceId)))
-            : Optional.empty();
+        if ("zip".equalsIgnoreCase(mode))
+            return albumLink(downloadService.downloadAlbum(id, traceId));
+        if (!mode.matches("[0-9]{1,9}"))
+            return CommandResult.rejected(usage(invocation));
+        return attachment(downloadService.downloadChapter(id, Integer.parseInt(mode), traceId));
     }
 
-    @Override
-    protected String usageText(CommandInvocation invocation) {
-        return USAGE;
-    }
-
-    private static boolean supportedArgumentShape(String arguments) {
-        if (StrUtil.isBlank(arguments))
-            return false;
-        String[] parts = arguments.trim().split("\\s+");
-        if (parts.length == 1)
-            return true;
-        if (parts.length != 2)
-            return false;
-        String mode = parts[1];
-        return "zip".equalsIgnoreCase(mode) || mode.matches("[0-9]{1,9}");
-    }
-
-    @Override
-    public CommandResult handle(CommandInvocation invocation, CommandResult prepared, String parsed) {
-        return prepared == null ? CommandResult.rejected(USAGE) : prepared;
-    }
-
+    /**
+     * 返回作品链接。
+     *
+     * @param link 链接
+     * @return 包含业务状态和待回复内容的命令结果
+     */
     private CommandResult albumLink(JmComicDownloadLinkVO link) {
         long seconds = link.validity().toSeconds();
         String validity = seconds % 60 == 0 ? seconds / 60 + " 分钟" : seconds + " 秒";
@@ -93,6 +87,12 @@ public class JmPlugin extends BotPlugin<CommandResult, String> {
             validity, link.url().toASCIIString()));
     }
 
+    /**
+     * 返回附件。
+     *
+     * @param file 文件
+     * @return 包含业务状态和待回复内容的命令结果
+     */
     private CommandResult attachment(JmComicDocument file) {
         String suffix = "." + file.format().extension();
         String name =

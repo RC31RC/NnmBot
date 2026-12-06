@@ -45,6 +45,11 @@ public class BotGroupBot {
     @Column(name = "reply_priority", nullable = false)
     private int replyPriority = 100;
 
+    /**
+     * 获取群组标识。
+     *
+     * @return 群组标识
+     */
     public Long getGroupId() {
         return group.getId();
     }

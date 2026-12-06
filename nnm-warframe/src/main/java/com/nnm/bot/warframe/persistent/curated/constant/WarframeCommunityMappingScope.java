@@ -22,6 +22,12 @@ public enum WarframeCommunityMappingScope {
     private final String code;
     private final boolean displayText;
 
+    /**
+     * 初始化Warframe社区映射作用域持有的状态与依赖。
+     *
+     * @param code 协议或业务定义中的编码
+     * @param displayText 展示文本
+     */
     WarframeCommunityMappingScope(String code, boolean displayText) {
         this.code = code;
         this.displayText = displayText;
@@ -76,6 +82,12 @@ public enum WarframeCommunityMappingScope {
         };
     }
 
+    /**
+     * 判断{@code Asset}路径是否成立。
+     *
+     * @param target 目标
+     * @return {@code Asset}路径是否成立
+     */
     private static boolean isAssetPath(String target) {
         return target.startsWith("/Lotus/") || target.startsWith("/EE/");
     }

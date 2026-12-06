@@ -15,6 +15,7 @@ public final class UserProfileMediaValidator {
     private static final Pattern DATA_URL =
         Pattern.compile("^data:(image/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$", Pattern.CASE_INSENSITIVE);
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private UserProfileMediaValidator() {}
 
     /**
@@ -37,6 +38,13 @@ public final class UserProfileMediaValidator {
         return normalize(value, MAX_CARD_BACKGROUND_BYTES);
     }
 
+    /**
+     * 返回规范化。
+     *
+     * @param value 接受本次校验或规范化的值
+     * @param maxBytes 允许的最大字节数
+     * @return 规范化文本
+     */
     private static String normalize(String value, int maxBytes) {
         if (value == null || value.isBlank())
             return null;
@@ -54,6 +62,13 @@ public final class UserProfileMediaValidator {
         return "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(bytes);
     }
 
+    /**
+     * 判断是否匹配图像{@code Signature}。
+     *
+     * @param mime MIME 类型
+     * @param bytes 字节
+     * @return 是否匹配图像{@code Signature}
+     */
     private static boolean matchesImageSignature(String mime, byte[] bytes) {
         return switch (mime) {
             case "image/png" -> bytes.length >= 8 && bytes[0] == (byte)0x89 && bytes[1] == 0x50 && bytes[2] == 0x4e

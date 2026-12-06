@@ -14,8 +14,15 @@ import java.util.Map;
 /** 将 QQ 官方消息附件字段映射为平台无关附件。 */
 public final class QqOfficialMessageAttachmentMapper {
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private QqOfficialMessageAttachmentMapper() {}
 
+    /**
+     * 使用给定数据构造QQ 官方消息附件映射器。
+     *
+     * @param event 事件
+     * @return 匹配到的机器人入站附件列表
+     */
     public static List<BotIncomingAttachment> from(QqOfficialGatewayEventDTO event) {
         if (ObjUtil.isNull(event)) {
             return List.of();
@@ -23,6 +30,12 @@ public final class QqOfficialMessageAttachmentMapper {
         return from(event.attachments());
     }
 
+    /**
+     * 使用给定数据构造QQ 官方消息附件映射器。
+     *
+     * @param nodes {@code nodes}
+     * @return 匹配到的机器人入站附件列表
+     */
     public static List<BotIncomingAttachment> from(List<AttachmentDTO> nodes) {
         if (nodes == null)
             return List.of();
@@ -44,12 +57,26 @@ public final class QqOfficialMessageAttachmentMapper {
         return List.copyOf(attachments);
     }
 
+    /**
+     * 根据附件类型和可识别的文件信息判断是否可作为图片处理。
+     *
+     * @param type 类型
+     * @param contentType 内容类型
+     * @param fileName 文件名
+     * @return 检查通过时返回 true
+     */
     private static boolean isImage(String type, String contentType, String fileName) {
         return (type != null && type.toLowerCase().contains("image"))
             || (contentType != null && contentType.toLowerCase().startsWith("image/"))
             || (fileName != null && contentTypeFromName(fileName) != null);
     }
 
+    /**
+     * 计算或读取正面长整数。
+     *
+     * @param fields {@code fields}
+     * @return 正面长整数
+     */
     private static Long positiveLong(String... fields) {
         for (String field : fields) {
             if (field == null)
@@ -65,11 +92,23 @@ public final class QqOfficialMessageAttachmentMapper {
         return null;
     }
 
+    /**
+     * 计算或读取正面{@code Int}。
+     *
+     * @param field 字段
+     * @return 正面{@code Int}
+     */
     private static Integer positiveInt(String field) {
         Long value = positiveLong(field);
         return value != null && value <= Integer.MAX_VALUE ? value.intValue() : null;
     }
 
+    /**
+     * 返回内容类型来源名称。
+     *
+     * @param fileName 文件名
+     * @return 内容类型来源名称文本
+     */
     private static String contentTypeFromName(String fileName) {
         String lower = fileName.toLowerCase();
         if (lower.endsWith(".png"))
@@ -83,6 +122,12 @@ public final class QqOfficialMessageAttachmentMapper {
         return null;
     }
 
+    /**
+     * 返回第一项文本。
+     *
+     * @param values 值集合
+     * @return 第一项文本文本
+     */
     private static String firstText(String... values) {
         for (String value : values) {
             if (value != null && !CharSequenceUtil.isBlank(value))

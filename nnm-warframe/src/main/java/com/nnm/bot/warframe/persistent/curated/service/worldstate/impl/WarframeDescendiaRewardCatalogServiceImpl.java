@@ -28,14 +28,15 @@ import org.springframework.stereotype.Service;
 @Service
 public class WarframeDescendiaRewardCatalogServiceImpl implements WarframeDescendiaRewardCatalogService {
     @Resource
-    private WarframeCommunityDescendiaRewardRepository repository;
+    private WarframeCommunityDescendiaRewardRepository warframeCommunityDescendiaRewardRepository;
     @Resource
     private WarframeOfficialLookupService officialLookup;
 
     /** @return 资料可核对的楼层和候选池，概率仅取资料中明确的值。 */
     @Override
     public List<DescendiaRewardGroupDTO> findAll() {
-        List<DescendiaRewardRowDTO> rows = repository.findAllProjectedByOrderByFloorNumberAsc();
+        List<DescendiaRewardRowDTO> rows =
+            warframeCommunityDescendiaRewardRepository.findAllProjectedByOrderByFloorNumberAsc();
         if (rows.isEmpty())
             return List.of();
         Set<String> poolKeys = rows.stream().map(DescendiaRewardRowDTO::getOfficialPoolKey)
@@ -43,15 +44,18 @@ public class WarframeDescendiaRewardCatalogServiceImpl implements WarframeDescen
         Map<String, WarframeOfficialRecordReadDTO> official =
             officialLookup.records(WarframeOfficialDataDomain.DROP_TABLE, poolKeys);
         List<DescendiaRewardGroupDTO> result = new ArrayList<>();
-        for (DescendiaRewardRowDTO row : rows) {
-            WarframeOfficialRecordReadDTO record = official.get(row.getOfficialPoolKey().toLowerCase(Locale.ROOT));
+        for (DescendiaRewardRowDTO descendiaRewardRow : rows) {
+            WarframeOfficialRecordReadDTO record =
+                official.get(descendiaRewardRow.getOfficialPoolKey().toLowerCase(Locale.ROOT));
             if (record == null || !(record.data() instanceof OfficialDropTableDTO pool)
-                || !row.getExpectedPoolName().equals(pool.getSourceName()) || CollUtil.isEmpty(pool.getRewards()))
+                || !descendiaRewardRow.getExpectedPoolName().equals(pool.getSourceName())
+                || CollUtil.isEmpty(pool.getRewards()))
                 continue;
-            List<RewardOptionDTO> options =
-                pool.getRewards().stream().map(reward -> officialOption(reward, row.getItemCountOverride())).toList();
-            result.add(new DescendiaRewardGroupDTO(row.getFloorNumber(), row.getDifficulty(), row.getLabel(), options,
-                row.getNote(), row.isGuaranteed(), row.getSourceUrl()));
+            List<RewardOptionDTO> options = pool.getRewards().stream()
+                .map(reward -> officialOption(reward, descendiaRewardRow.getItemCountOverride())).toList();
+            result.add(new DescendiaRewardGroupDTO(descendiaRewardRow.getFloorNumber(),
+                descendiaRewardRow.getDifficulty(), descendiaRewardRow.getLabel(), options,
+                descendiaRewardRow.getNote(), descendiaRewardRow.isGuaranteed(), descendiaRewardRow.getSourceUrl()));
         }
         return List.copyOf(result);
     }
@@ -72,6 +76,12 @@ public class WarframeDescendiaRewardCatalogServiceImpl implements WarframeDescen
         return new RewardOptionDTO(key, first(name, key), icon, count, reward.getDropChancePercent());
     }
 
+    /**
+     * 返回第一项。
+     *
+     * @param values 值集合
+     * @return 第一项文本
+     */
     private static String first(String... values) {
         for (String value : values)
             if (value != null && !CharSequenceUtil.isBlank(value))
@@ -79,6 +89,12 @@ public class WarframeDescendiaRewardCatalogServiceImpl implements WarframeDescen
         return null;
     }
 
+    /**
+     * 返回{@code https}。
+     *
+     * @param url URL
+     * @return {@code https}文本
+     */
     private static String https(String url) {
         return url != null && url.startsWith("https://") ? url : null;
     }

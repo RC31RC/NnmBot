@@ -29,11 +29,11 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficial
 @Service
 public class WarframeWorldStateRuleServiceImpl implements WarframeWorldStateRuleService {
     @Resource
-    private WarframeOfficialRecordReadService catalog;
+    private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
     @Resource
-    private WarframeDatasetCache cache;
+    private WarframeDatasetCache warframeDatasetCache;
     @Resource
-    private WarframeOfficialLookupService lookup;
+    private WarframeOfficialLookupService warframeOfficialLookupService;
 
     /**
      * 读取已采纳的官方世界状态译名规则。
@@ -42,9 +42,9 @@ public class WarframeWorldStateRuleServiceImpl implements WarframeWorldStateRule
      */
     @Override
     public List<WarframeStateTranslationDetailsDTO> stateTranslations() {
-        return cache.snapshot(WarframeDatasetCacheNames.official(WarframeOfficialDataDomain.CHALLENGE), "translations",
-            () -> catalog.records(WarframeOfficialDataDomain.CHALLENGE).stream()
-                .map(root -> translation(root.bkey(), root)).toList());
+        return warframeDatasetCache.snapshot(WarframeDatasetCacheNames.official(WarframeOfficialDataDomain.CHALLENGE),
+            "translations", () -> warframeOfficialRecordReadService.records(WarframeOfficialDataDomain.CHALLENGE)
+                .stream().map(root -> translation(root.bkey(), root)).toList());
     }
 
     /**
@@ -62,7 +62,7 @@ public class WarframeWorldStateRuleServiceImpl implements WarframeWorldStateRule
         for (WarframeOfficialDataDomain domain : List.of(WarframeOfficialDataDomain.CHALLENGE,
             WarframeOfficialDataDomain.ACTIVITY, WarframeOfficialDataDomain.BOUNTY,
             WarframeOfficialDataDomain.ITEM_LOCALIZATION)) {
-            WarframeOfficialNameIndexDTO index = lookup.nameIndex(domain);
+            WarframeOfficialNameIndexDTO index = warframeOfficialLookupService.nameIndex(domain);
             for (String reference : distinctReferences) {
                 for (String key : index.matches(domain, reference)) {
                     candidatesByReference.computeIfAbsent(reference, ignored -> new ArrayList<>())
@@ -94,11 +94,12 @@ public class WarframeWorldStateRuleServiceImpl implements WarframeWorldStateRule
         });
         Map<String, WarframeStateTranslationDetailsDTO> result = new LinkedHashMap<>();
         selected.forEach((domain, requested) -> {
-            Map<String, WarframeOfficialRecordReadDTO> records = lookup.records(domain, requested.values());
+            Map<String, WarframeOfficialRecordReadDTO> records =
+                warframeOfficialLookupService.records(domain, requested.values());
             requested.forEach((reference, bkey) -> {
-                WarframeOfficialRecordReadDTO row = records.get(bkey.toLowerCase(Locale.ROOT));
-                if (row != null)
-                    result.put(reference, translation(reference, row));
+                WarframeOfficialRecordReadDTO warframeOfficialRecordRead = records.get(bkey.toLowerCase(Locale.ROOT));
+                if (warframeOfficialRecordRead != null)
+                    result.put(reference, translation(reference, warframeOfficialRecordRead));
             });
         });
         return List.copyOf(result.values());

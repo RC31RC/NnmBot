@@ -31,7 +31,7 @@ public class WarframeRelicServiceImpl implements WarframeRelicService {
     private WarframeOfficialSelectionService selection;
 
     @Resource
-    private WarframeOfficialLookupService catalog;
+    private WarframeOfficialLookupService warframeOfficialLookupService;
 
     @Resource
     private OfficialRelicRepository relics;
@@ -49,15 +49,15 @@ public class WarframeRelicServiceImpl implements WarframeRelicService {
         List<WarframeRelicDetailsDTO> result = new ArrayList<>();
         List<Long> candidateIds = relics.findPreferredRelicIds(query);
         Map<Long, WarframeOfficialRecordReadDTO> loaded =
-            catalog.recordsByIds(WarframeOfficialDataDomain.RELIC, candidateIds);
+            warframeOfficialLookupService.recordsByIds(WarframeOfficialDataDomain.RELIC, candidateIds);
         for (Long id : candidateIds) {
             WarframeOfficialRecordReadDTO root = loaded.get(id);
             if (root == null)
                 continue;
-            OfficialRelicDTO source = (OfficialRelicDTO)root.data();
-            if (source.getStates() == null)
+            OfficialRelicDTO officialRelic = (OfficialRelicDTO)root.data();
+            if (officialRelic.getStates() == null)
                 continue;
-            source.getStates().forEach((quality, value) -> {
+            officialRelic.getStates().forEach((quality, value) -> {
                 List<RewardDTO> rewards = new ArrayList<>();
                 List<DropDTO> drops = new ArrayList<>();
                 for (StatesKeyRewardsDTO reward : values(value.getRewards())) {
@@ -67,7 +67,7 @@ public class WarframeRelicServiceImpl implements WarframeRelicService {
                         first(reward.getRarity()),
                         probability(reward.getDropChancePercent(), reward.getProbability())));
                 }
-                for (LocationsDTO drop : values(source.getLocations())) {
+                for (LocationsDTO drop : values(officialRelic.getLocations())) {
                     drops.add(new DropDTO(first(drop.getSourceZh(), drop.getSource()), first(drop.getRarity()),
                         probability(drop.getDropChancePercent(), drop.getProbability())));
                 }

@@ -9,13 +9,13 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 public record BotCacheProperties(@DefaultValue("10m") Duration replayRetention,
     @DefaultValue("16384") int replayCapacity, @DefaultValue("24h") Duration cooldownRetention,
     @DefaultValue("8192") int cooldownCapacity, @DefaultValue("60s") Duration topologyRefresh,
-    @DefaultValue("2s") Duration statusRefresh, @DefaultValue("25s") Duration statusHeartbeat,
     @DefaultValue("30d") Duration observationRetention, @DefaultValue("30s") Duration observationTouchInterval,
     @DefaultValue("8192") int observationTouchCapacity) {
+    /** 校验缓存上限、有效期及观察记录的合并窗口。 */
     public BotCacheProperties {
-        for (Duration value : new Duration[] {replayRetention, cooldownRetention, topologyRefresh, statusRefresh,
-            statusHeartbeat, observationRetention, observationTouchInterval}) {
-            if (value == null || value.toMillis() < 1)
+        for (Duration cacheDuration : new Duration[] {replayRetention, cooldownRetention, topologyRefresh,
+            observationRetention, observationTouchInterval}) {
+            if (cacheDuration == null || cacheDuration.toMillis() < 1)
                 throw new IllegalArgumentException("机器人缓存有效期必须为正数");
         }
         if (replayCapacity < 1 || cooldownCapacity < 1 || observationTouchCapacity < 1)

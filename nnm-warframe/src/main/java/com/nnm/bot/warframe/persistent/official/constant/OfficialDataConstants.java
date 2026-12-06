@@ -1,7 +1,6 @@
 package com.nnm.bot.warframe.persistent.official.constant;
 
 import com.nnm.bot.common.error.SystemException;
-import java.time.ZoneId;
 import java.util.Map;
 import java.util.Set;
 
@@ -17,8 +16,6 @@ public final class OfficialDataConstants {
     public static final String ACTIVE_REFRESH_PREFIX = "warframe-official-refresh-active:";
     public static final String ALL_SCOPE = "ALL";
     public static final String REFRESH_PERMISSION = "warframe:game:refresh";
-    public static final String PREVIEW_CLEANUP_CRON = "0 */5 * * * *";
-    public static final ZoneId PREVIEW_CLEANUP_ZONE = ZoneId.of("Asia/Shanghai");
     public static final String METADATA_BKEY = "$metadata";
     public static final String OFFICIAL_SOURCE_CODE = "NNM_DATASET";
     /** Warframe 官网用于公开静态配图的主机。 */
@@ -45,6 +42,11 @@ public final class OfficialDataConstants {
 
         private final String key;
 
+        /**
+         * 初始化锁用途持有的状态与依赖。
+         *
+         * @param key 用于检索或存储的键
+         */
         LockPurpose(String key) {
             this.key = key;
         }
@@ -95,6 +97,12 @@ public final class OfficialDataConstants {
         private final short code;
         private final String jsonType;
 
+        /**
+         * 初始化字段状态持有的状态与依赖。
+         *
+         * @param code 协议或业务定义中的编码
+         * @param jsonType JSON类型
+         */
         FieldState(int code, String jsonType) {
             this.code = (short)code;
             this.jsonType = jsonType;

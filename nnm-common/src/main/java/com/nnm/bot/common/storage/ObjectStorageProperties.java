@@ -70,6 +70,12 @@ public class ObjectStorageProperties {
         validateTimeout(cleanupRetryDelay, "cleanup-retry-delay");
     }
 
+    /**
+     * 校验源站。
+     *
+     * @param value 接受本次校验或规范化的值
+     * @param name 用于查找或展示的名称
+     */
     private void validateOrigin(String value, String name) {
         Assert.notBlank(value, "storage.{} is required", name);
         URI uri = URI.create(value);
@@ -80,6 +86,12 @@ public class ObjectStorageProperties {
             "storage.{} must be an HTTP(S) origin", name);
     }
 
+    /**
+     * 校验超时。
+     *
+     * @param timeout 允许等待的最长时间
+     * @param name 用于查找或展示的名称
+     */
     private void validateTimeout(Duration timeout, String name) {
         Assert.isTrue(timeout != null && timeout.toMillis() > 0 && timeout.toMillis() <= Integer.MAX_VALUE,
             "storage.{} must be positive and fit SDK milliseconds", name);

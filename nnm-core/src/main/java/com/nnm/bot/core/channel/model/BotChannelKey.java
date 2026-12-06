@@ -13,6 +13,12 @@ import org.springframework.util.Assert;
  */
 public record BotChannelKey(BotPlatform platform, String botAccountId) {
 
+    /**
+     * 初始化机器人渠道键持有的状态与依赖。
+     *
+     * @param platform 平台
+     * @param botAccountId 机器人账号标识
+     */
     public BotChannelKey {
         Assert.notNull(platform, "platform must not be null");
         Assert.hasText(botAccountId, "botAccountId must not be blank");

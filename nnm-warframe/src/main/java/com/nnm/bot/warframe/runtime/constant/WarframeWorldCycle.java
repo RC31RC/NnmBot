@@ -8,6 +8,12 @@ public enum WarframeWorldCycle {
     private final String code;
     private final String label;
 
+    /**
+     * 初始化Warframe世界周期持有的状态与依赖。
+     *
+     * @param code 协议或业务定义中的编码
+     * @param label 标签
+     */
     WarframeWorldCycle(String code, String label) {
         this.code = code;
         this.label = label;

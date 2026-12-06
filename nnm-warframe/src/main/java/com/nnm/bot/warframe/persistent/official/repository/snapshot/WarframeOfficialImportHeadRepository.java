@@ -16,6 +16,12 @@ public interface WarframeOfficialImportHeadRepository extends JpaRepository<Warf
      */
     Optional<OfficialImportHeadDTO> findProjectedById(Integer id);
 
+    /**
+     * 查找批次标识。
+     *
+     * @param id 目标Warframe官方资料导入{@code Head}的标识
+     * @return 匹配到的结果，找不到时为空
+     */
     default Optional<String> findBatchId(Integer id) {
         return findProjectedById(id).map(OfficialImportHeadDTO::getBatchId);
     }

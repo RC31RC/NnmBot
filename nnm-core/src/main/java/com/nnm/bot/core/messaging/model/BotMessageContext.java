@@ -56,6 +56,20 @@ public final class BotMessageContext {
     private final CommandExecutionContext execution;
     private final SenderGroupRole senderGroupRole;
 
+    /**
+     * 初始化机器人消息上下文持有的状态与依赖。
+     *
+     * @param platform 平台
+     * @param scope 作用域
+     * @param botAccountId 机器人账号标识
+     * @param senderId 发送者标识
+     * @param conversationId 会话标识
+     * @param messageId 消息标识
+     * @param rawMessage 原始消息
+     * @param message 消息
+     * @param nativeSource {@code native}来源
+     * @param attachments 附件
+     */
     private BotMessageContext(BotPlatform platform, BotMessageScope scope, String botAccountId, String senderId,
         String conversationId, String messageId, String rawMessage, String message, Object nativeSource,
         List<BotIncomingAttachment> attachments) {
@@ -63,6 +77,27 @@ public final class BotMessageContext {
             attachments, UUID.randomUUID().toString(), null, System.currentTimeMillis(), null, null, null, null);
     }
 
+    /**
+     * 初始化机器人消息上下文持有的状态与依赖。
+     *
+     * @param platform 平台
+     * @param scope 作用域
+     * @param botAccountId 机器人账号标识
+     * @param senderId 发送者标识
+     * @param conversationId 会话标识
+     * @param messageId 消息标识
+     * @param rawMessage 原始消息
+     * @param message 消息
+     * @param nativeSource {@code native}来源
+     * @param attachments 附件
+     * @param invocationId {@code invocation}标识
+     * @param dispatchId 分发标识
+     * @param receivedAt 接收时间时间
+     * @param execution 执行
+     * @param reference 引用
+     * @param referenceIndex 引用索引
+     * @param senderGroupRole 发送器群内角色
+     */
     private BotMessageContext(BotPlatform platform, BotMessageScope scope, String botAccountId, String senderId,
         String conversationId, String messageId, String rawMessage, String message, Object nativeSource,
         List<BotIncomingAttachment> attachments, String invocationId, String dispatchId, long receivedAt,
@@ -136,6 +171,12 @@ public final class BotMessageContext {
             Objects.requireNonNullElse(rawMessage, ""), normalizeMessage(message), nativeSource, attachments);
     }
 
+    /**
+     * 规范化消息。
+     *
+     * @param message 消息
+     * @return 规范化消息文本
+     */
     private static String normalizeMessage(String message) {
         return CharSequenceUtil.trim(Objects.requireNonNullElse(message, ""));
     }
@@ -168,20 +209,20 @@ public final class BotMessageContext {
     /**
      * 复制上下文并附加命令执行元数据。
      *
-     * @param value 已解析的执行上下文
+     * @param commandExecutionContext 已解析的执行上下文
      * @return 新上下文
      */
-    public BotMessageContext withExecution(CommandExecutionContext value) {
+    public BotMessageContext withExecution(CommandExecutionContext commandExecutionContext) {
         return new BotMessageContext(platform, scope, botAccountId, senderId, conversationId, messageId, rawMessage,
-            message, nativeSource, attachments, invocationId, dispatchId, receivedAt, value, reference, referenceIndex,
-            senderGroupRole);
+            message, nativeSource, attachments, invocationId, dispatchId, receivedAt, commandExecutionContext,
+            reference, referenceIndex, senderGroupRole);
     }
 
     /** 复制平台引用元数据，不发起网络读取。 */
-    public BotMessageContext withReference(BotMessageReference value, String index) {
+    public BotMessageContext withReference(BotMessageReference botMessageReference, String index) {
         return new BotMessageContext(platform, scope, botAccountId, senderId, conversationId, messageId, rawMessage,
-            message, nativeSource, attachments, invocationId, dispatchId, receivedAt, execution, value, index,
-            senderGroupRole);
+            message, nativeSource, attachments, invocationId, dispatchId, receivedAt, execution, botMessageReference,
+            index, senderGroupRole);
     }
 
     /** 返回显式引用；普通消息为空。 */
@@ -211,6 +252,11 @@ public final class BotMessageContext {
         return senderGroupRole;
     }
 
+    /**
+     * 返回执行。
+     *
+     * @return 命令执行上下文
+     */
     public CommandExecutionContext execution() {
         return execution;
     }
@@ -225,46 +271,101 @@ public final class BotMessageContext {
         return invocationId.substring(0, 18).replace("-", "");
     }
 
+    /**
+     * 派发标识。
+     *
+     * @return 对应的分发标识
+     */
     public String dispatchId() {
         return dispatchId;
     }
 
+    /**
+     * 计算或读取接收时间时间。
+     *
+     * @return 接收时间时间
+     */
     public long receivedAt() {
         return receivedAt;
     }
 
+    /**
+     * 提供该实现适用的机器人渠道平台。
+     *
+     * @return 该实现适用的机器人渠道平台
+     */
     public BotPlatform platform() {
         return platform;
     }
 
+    /**
+     * 提供消息或资源的作用域。
+     *
+     * @return 消息或资源的作用域
+     */
     public BotMessageScope scope() {
         return scope;
     }
 
+    /**
+     * 返回机器人账号标识。
+     *
+     * @return 对应的机器人账号标识
+     */
     public String botAccountId() {
         return botAccountId;
     }
 
+    /**
+     * 返回发送者标识。
+     *
+     * @return 对应的发送者标识
+     */
     public String senderId() {
         return senderId;
     }
 
+    /**
+     * 返回会话标识。
+     *
+     * @return 对应的会话标识
+     */
     public String conversationId() {
         return conversationId;
     }
 
+    /**
+     * 返回消息标识。
+     *
+     * @return 对应的消息标识
+     */
     public String messageId() {
         return messageId;
     }
 
+    /**
+     * 返回原始消息。
+     *
+     * @return 原始消息文本
+     */
     public String rawMessage() {
         return rawMessage;
     }
 
+    /**
+     * 返回消息。
+     *
+     * @return 消息文本
+     */
     public String message() {
         return message;
     }
 
+    /**
+     * 返回符合当前条件的附件集合。
+     *
+     * @return 匹配到的机器人入站附件列表
+     */
     public List<BotIncomingAttachment> attachments() {
         return attachments;
     }
@@ -274,14 +375,29 @@ public final class BotMessageContext {
         return nativeSource instanceof BotInboundSource source && source.channelOnly();
     }
 
+    /**
+     * 判断群消息是否成立。
+     *
+     * @return 群消息是否成立
+     */
     public boolean isGroupMessage() {
         return scope == BotMessageScope.GROUP;
     }
 
+    /**
+     * 判断私聊消息是否成立。
+     *
+     * @return 私聊消息是否成立
+     */
     public boolean isPrivateMessage() {
         return scope == BotMessageScope.PRIVATE;
     }
 
+    /**
+     * 判断频道消息是否成立。
+     *
+     * @return 频道消息是否成立
+     */
     public boolean isChannelMessage() {
         return scope == BotMessageScope.CHANNEL;
     }

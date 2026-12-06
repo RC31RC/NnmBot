@@ -89,7 +89,7 @@ public final class WarframeWorldStateDisplayMapper {
         List<WarframeWorldStateUnresolvedReferenceDTO> unresolved) {
         Map<String, Object> cleanData = sanitize(data);
         List<Map<?, ?>> rows = rows(cleanData.get("items"));
-        if ("invasions".equals(command))
+        if (WarframeCommandCodes.INVASIONS.equals(command))
             rows = rows.stream().filter(row -> !Boolean.TRUE.equals(row.get("completed"))).toList();
         List<?> items = switch (command) {
             case "alerts" -> map(rows,
@@ -210,14 +210,22 @@ public final class WarframeWorldStateDisplayMapper {
                 first(text(row, "formattedValue"), text(row, "value")), text(row, "expiry"), text(row, "remaining")));
             default -> throw new IllegalArgumentException("Missing world state display: " + command);
         };
-        // 模板条目保持与可视化分区一致，文字摘要可单独缩减和格式化。
+        // 图片需要保留管理页面使用的时点、图层和嵌套奖励字段。
         List<Map<?, ?>> visualItems =
             data == null ? List.of() : rows(WarframeWorldStateMarkupCleaner.cleanValue(data.get("items")));
+        if (WarframeCommandCodes.INVASIONS.equals(command))
+            visualItems = visualItems.stream().filter(row -> !Boolean.TRUE.equals(row.get("completed"))).toList();
         return new WarframeWorldStateVO(items,
             first(text(cleanData, "notice"), Boolean.TRUE.equals(cleanData.get("stale")) ? "上游刷新暂未成功，当前为缓存数据" : null),
             WarframeWorldStateResolutionMapper.pending(cleanData, unresolved), visualItems);
     }
 
+    /**
+     * 返回符合当前条件的价格集合。
+     *
+     * @param row 数据行
+     * @return 匹配到的Warframe世界价格VO列表
+     */
     private static List<WarframeWorldPriceVO> prices(Map<?, ?> row) {
         return row.get("prices") instanceof List<?> prices ? prices.stream()
             .filter(WarframeWorldPriceVO.class::isInstance).map(WarframeWorldPriceVO.class::cast).toList() : List.of();
@@ -254,6 +262,12 @@ public final class WarframeWorldStateDisplayMapper {
         return WarframeBountySupplementStatus.fromCode(status).notice();
     }
 
+    /**
+     * 返回沉沦之地奖励。
+     *
+     * @param value 本次操作接收的值
+     * @return 沉沦之地奖励文本
+     */
     private static String descendiaReward(Object value) {
         if (!(value instanceof Map<?, ?> group))
             return null;
@@ -286,6 +300,13 @@ public final class WarframeWorldStateDisplayMapper {
             text(row, "remaining"), rewards, text(row, "rewardRotation"), readable(text(row, "rewardNotice"), null));
     }
 
+    /**
+     * 返回赏金奖励。
+     *
+     * @param reward 奖励
+     * @param phase {@code phase}
+     * @return 奖励
+     */
     private static RewardVO bountyReward(Map<?, ?> reward, String phase) {
         return new RewardVO(first(text(reward, "displayName"), readable(text(reward, "item"), "未知奖励")),
             text(reward, "count"), rewardChance(reward), phase, readable(text(reward, "rarity"), null));

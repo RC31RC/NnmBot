@@ -1,16 +1,18 @@
 package com.nnm.bot.warframe.runtime.service.market;
 
+import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.RivenMasteryWindow;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketOrderPageDTO;
 import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketAuctionQuery;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionPageDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionSnapshotDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemSetDTO;
 import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketOrderQuery;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketOrderSnapshotDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketStatisticsDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenPriceSampleDTO;
-import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketSampleDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketListingDTO;
 import java.util.List;
 import java.util.Optional;
 
@@ -78,7 +80,7 @@ public interface WarframeMarketService {
      * @param type 目标业务类型。
      * @return 市场物品的非受管详情组成的列表。
      */
-    List<WarframeMarketItemDTO> fetchAuctionWeapons(String type);
+    List<WarframeMarketAuctionWeaponDTO> fetchAuctionWeapons(String type);
 
     /**
      * 查询指定物品及词条条件的市场拍卖。
@@ -93,6 +95,13 @@ public interface WarframeMarketService {
         List<String> positiveStats, List<String> negativeStats);
 
     /**
+     * @param weaponSlug 已确认的市场紫卡家族编码
+     * @param window 按账号段位划出的互补采样范围
+     * @return 符合时效与条目身份的高价直售样本；上游不可用时为空
+     */
+    Optional<List<WarframeRivenMarketListingDTO>> rivenListingWindow(String weaponSlug, RivenMasteryWindow window);
+
+    /**
      * 取得市场物品的成交统计。
      *
      * @param slug 市场物品的地址标识。
@@ -100,21 +109,11 @@ public interface WarframeMarketService {
      */
     Optional<WarframeMarketStatisticsDTO> fetchStatistics(String slug);
 
-    /**
-     * 读取用于紫卡分析的公开一口价样本。
-     *
-     * @param weaponSlug 紫卡武器族标识
-     * @param positives 已确认的正词条；为空时查询高价窗口
-     * @param hasNegative 是否查询带负词条的卡
-     * @return 同一条件下的样本；来源不可用时为空
-     */
-    Optional<WarframeRivenMarketSampleDTO> rivenSample(String weaponSlug, String platform, boolean high);
-
     /** @return 当前配置的市场平台。 */
     String platform();
 
     /**
-     * 读取已按洗练次数过滤的公开挂牌价格。
+     * 读取低价窗口的公开一口价挂牌价格。
      *
      * @param weaponSlug 已确认的市场武器
      * @return 观测时间和价格，接口不可用时为空

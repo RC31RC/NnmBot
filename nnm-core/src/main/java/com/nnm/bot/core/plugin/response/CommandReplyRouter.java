@@ -46,7 +46,7 @@ public class CommandReplyRouter {
     private BotGroupCommandContextResolver groups;
     /** 用已登记的成员标识解析跨渠道发起人。 */
     @Resource
-    private BotGroupMemberIdentityResolver members;
+    private BotGroupMemberIdentityResolver botGroupMemberIdentityResolver;
     /** 按群组配置、渠道能力与实例优先级枚举回复目标。 */
     @Resource
     private BotChannelTargetSelector targetSelector;
@@ -72,27 +72,41 @@ public class CommandReplyRouter {
     @Resource
     private BotMessageSenderRouter senders;
 
+    /**
+     * 校验命令回复路由器。
+     *
+     * @param selection 选项
+     * @param descriptor 描述符
+     */
     public void validate(Selection selection, CommandDescriptor descriptor) {
-        BotMessageContext context = selection.context();
+        BotMessageContext botMessageContext = selection.context();
         if (!groups.isSourceAllowed(selection.origin()))
             throw new BusinessException(CommandErrorCode.SOURCE_GROUP_UNAVAILABLE);
-        BotChannelKey key = new BotChannelKey(context.platform(), context.botAccountId());
-        Optional<BotGroupCommandContext> group = groups.resolve(context);
-        boolean available = context.isGroupMessage() ? group
-            .filter(
-                value -> targetSelector.isGroupTargetAvailable(value.group().getId(), key, context.conversationId()))
-            .isPresent() : clusterProvider.getObject().isLocalOwner(key);
+        BotChannelKey key = new BotChannelKey(botMessageContext.platform(), botMessageContext.botAccountId());
+        Optional<BotGroupCommandContext> group = groups.resolve(botMessageContext);
+        boolean available = botMessageContext.isGroupMessage() ? group.filter(value -> targetSelector
+            .isGroupTargetAvailable(value.group().getId(), key, botMessageContext.conversationId())).isPresent()
+            : clusterProvider.getObject().isLocalOwner(key);
         if (!available) {
             throw new BusinessException(BotChannelErrorCode.REPLY_INSTANCE_UNAVAILABLE);
         }
         verifyPairedMention(selection, group);
-        CommandAccessPolicy policy = accessPolicyProvider.getIfAvailable();
-        if (descriptor != null && policy != null
-            && !policy.checkInstance(context.platform(), context.botAccountId(), descriptor).allowed()) {
+        CommandAccessPolicy commandAccessPolicy = accessPolicyProvider.getIfAvailable();
+        if (descriptor != null && commandAccessPolicy != null && !commandAccessPolicy
+            .checkInstance(botMessageContext.platform(), botMessageContext.botAccountId(), descriptor).allowed()) {
             throw new BusinessException(BotChannelErrorCode.REPLY_INSTANCE_UNAVAILABLE);
         }
     }
 
+    /**
+     * 返回选取。
+     *
+     * @param origin 源站
+     * @param descriptor 描述符
+     * @param configuration 配置
+     * @param result 当前操作使用的命令结果
+     * @return 选项
+     */
     public Selection select(BotMessageContext origin, CommandDescriptor descriptor,
         CommandExecutionConfigurationDTO configuration, CommandResult result) {
         if (!groups.isSourceAllowed(origin))
@@ -153,10 +167,19 @@ public class CommandReplyRouter {
         throw new BusinessException(BotChannelErrorCode.REPLY_INSTANCE_UNAVAILABLE);
     }
 
+    /**
+     * 返回{@code evaluate}。
+     *
+     * @param origin 源站
+     * @param context 当前操作使用的机器人消息上下文
+     * @param configuration 配置
+     * @param commandResult 命令结果
+     * @return 匹配到的结果，找不到时为空
+     */
     private Optional<Selection> evaluate(BotMessageContext origin, BotMessageContext context,
-        CommandExecutionConfigurationDTO configuration, CommandResult result) {
+        CommandExecutionConfigurationDTO configuration, CommandResult commandResult) {
         String trace = origin.traceId();
-        Optional<List<ResponsePlan>> planned = planner.plan(context, configuration, result);
+        Optional<List<ResponsePlan>> planned = planner.plan(context, configuration, commandResult);
         if (planned.isEmpty()) {
             log.info("回复渠道候选不可用 trace={} 渠道={} 机器人={} 原因=无法按此渠道能力编排回复", trace, context.platform(),
                 context.botAccountId());
@@ -164,7 +187,7 @@ public class CommandReplyRouter {
         }
         List<BotMessageSendPermit> permits;
         try {
-            permits = senders.reserve(context, 1);
+            permits = senders.reserve(context, planned.get().size());
         } catch (BotMessageNotSentException unavailable) {
             log.info("回复渠道候选不可用 trace={} 渠道={} 机器人={} 原因={}", trace, context.platform(), context.botAccountId(),
                 CommandLog.reason(unavailable));
@@ -176,6 +199,14 @@ public class CommandReplyRouter {
     /** 保留原群会话，用于在跨实例准备素材后再次检查来源授权。 */
     public record Selection(BotMessageContext origin, BotMessageContext context, List<ResponsePlan> plans,
         List<BotMessageSendPermit> permits) {
+        /**
+         * 初始化选项持有的状态与依赖。
+         *
+         * @param origin 源站
+         * @param context 当前操作使用的机器人消息上下文
+         * @param plans 计划集合
+         * @param permits {@code permits}
+         */
         public Selection {
             plans = List.copyOf(plans);
             permits = List.copyOf(permits);
@@ -200,11 +231,25 @@ public class CommandReplyRouter {
         }
     }
 
+    /**
+     * 返回当前{@code Paired}成员。
+     *
+     * @param groupId 群组标识
+     * @param origin 源站
+     * @return 机器人业务群成员
+     */
     private BotGroupMember currentPairedMember(long groupId, BotMessageContext origin) {
-        return members.findByPlatformIdentity(groupId, origin.platform(), origin.senderId())
+        return botGroupMemberIdentityResolver.findByPlatformIdentity(groupId, origin.platform(), origin.senderId())
             .filter(BotGroupMember::isEnabled).filter(BotGroupMember::hasQqBinding).orElse(null);
     }
 
+    /**
+     * 返回发送者标识。
+     *
+     * @param member 成员
+     * @param platform 平台
+     * @return 对应的发送者标识
+     */
     private String senderId(BotGroupMember member, BotPlatform platform) {
         if (member == null)
             return null;

@@ -24,6 +24,11 @@ import java.util.Objects;
 public class BotExceptionResolver {
     private final Map<Class<? extends Exception>, Handler> handlers;
 
+    /**
+     * 初始化机器人异常解析器持有的状态与依赖。
+     *
+     * @param beans {@code beans}
+     */
     public BotExceptionResolver(ListableBeanFactory beans) {
         Map<Class<? extends Exception>, Handler> registered = new HashMap<>();
         Map<String, Object> adviceBeans = new HashMap<>(beans.getBeansWithAnnotation(BotExceptionAdvice.class));
@@ -61,6 +66,15 @@ public class BotExceptionResolver {
         throw invalid("No BotExceptionAdvice for " + failure.getClass().getName());
     }
 
+    /**
+     * 处理{@code register}相关状态。
+     *
+     * @param registered {@code registered}
+     * @param advice 异常处理
+     * @param method 方法
+     * @param annotation {@code annotation}
+     * @param order 订单
+     */
     private static void register(Map<Class<? extends Exception>, Handler> registered, Object advice, Method method,
         BotExceptionHandler annotation, int order) {
         if (annotation.value().length == 0 || Modifier.isStatic(method.getModifiers())
@@ -82,6 +96,13 @@ public class BotExceptionResolver {
         }
     }
 
+    /**
+     * 返回{@code invocable}方法。
+     *
+     * @param method 方法
+     * @param proxyType {@code proxy}类型
+     * @return 方法
+     */
     private static Method invocableMethod(Method method, Class<?> proxyType) {
         if (method.getDeclaringClass().isAssignableFrom(proxyType))
             return AopUtils.selectInvocableMethod(method, proxyType);
@@ -97,11 +118,23 @@ public class BotExceptionResolver {
         throw invalid("BotExceptionAdvice method is not exposed by its proxy: " + method);
     }
 
+    /**
+     * 返回无效。
+     *
+     * @param detail 明细
+     * @return 系统异常
+     */
     private static SystemException invalid(String detail) {
         return new SystemException(CommandErrorCode.ADVICE_CONFIGURATION_INVALID, detail);
     }
 
     private record Handler(Object advice, Method method, int order) {
+        /**
+         * 返回{@code invoke}。
+         *
+         * @param failure 触发本次处理的异常或失败原因
+         * @return 机器人失败判定结果
+         */
         BotFailureDecision invoke(Exception failure) {
             try {
                 BotFailureDecision reply = (BotFailureDecision)method.invoke(advice, failure);

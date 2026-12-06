@@ -41,10 +41,10 @@ public class JmComicClient {
 
     /** 超时、镜像及可选整包访问账号。 */
     @Resource
-    private JmComicProperties properties;
+    private JmComicProperties jmComicProperties;
     /** 应用共享 JSON 解析器。 */
     @Resource
-    private ObjectMapper json;
+    private ObjectMapper jsonObjectMapper;
     /** 可用镜像由后台探测和域名发布源共同维护。 */
     @Resource
     private JmComicApiMirrors mirrors;
@@ -54,13 +54,15 @@ public class JmComicClient {
     private volatile HttpUrl preferredHost;
     private OkHttpClient http;
 
+    /** 初始化JM客户端使用的 HTTP 客户端与请求配置。 */
     @PostConstruct
     void initialize() {
         cookies =
             new JmComicCookieJar(origin -> candidates().stream().anyMatch(url -> url.host().equals(origin.host())));
-        http = JmComicHttp.client(properties, properties.getRequestTimeout()).cookieJar(cookies).build();
+        http = JmComicHttp.client(jmComicProperties, jmComicProperties.getRequestTimeout()).cookieJar(cookies).build();
     }
 
+    /** 取消JM客户端的在途请求并清空连接池。 */
     @PreDestroy
     void close() {
         http.dispatcher().cancelAll();
@@ -74,12 +76,12 @@ public class JmComicClient {
      * @return 章节按上游序号排序的专辑
      */
     public JmComicAlbumDTO album(String id) {
-        JsonNode result = readObject(url -> url.addPathSegment("album").addQueryParameter("id", id), false,
+        JsonNode jsonNode = readObject(url -> url.addPathSegment("album").addQueryParameter("id", id), false,
             JmComicErrorCode.ALBUM_RESPONSE_MISSING);
-        if (!id.equals(result.path("id").asText()) || StrUtil.isBlank(result.path("name").asText())) {
+        if (!id.equals(jsonNode.path("id").asText()) || StrUtil.isBlank(jsonNode.path("name").asText())) {
             throw new BusinessException(JmComicErrorCode.ALBUM_RESPONSE_MISSING);
         }
-        JsonNode seriesList = result.path("series");
+        JsonNode seriesList = jsonNode.path("series");
         if (!seriesList.isMissingNode() && !seriesList.isNull() && !seriesList.isArray()) {
             throw new BusinessException(JmComicErrorCode.ALBUM_RESPONSE_MISSING);
         }
@@ -94,7 +96,7 @@ public class JmComicClient {
         }
         List<ChapterDTO> ordered =
             chapters.values().stream().sorted(Comparator.comparingInt(ChapterDTO::order)).toList();
-        return new JmComicAlbumDTO(id, result.path("name").asText(), ordered);
+        return new JmComicAlbumDTO(id, jsonNode.path("name").asText(), ordered);
     }
 
     /**
@@ -144,13 +146,28 @@ public class JmComicClient {
      */
     public OkHttpClient archiveHttp() {
         return http.newBuilder().followRedirects(true).followSslRedirects(false)
-            .callTimeout(properties.getWholeFileTimeout()).readTimeout(properties.getWholeFileTimeout()).build();
+            .callTimeout(jmComicProperties.getWholeFileTimeout()).readTimeout(jmComicProperties.getWholeFileTimeout())
+            .build();
     }
 
+    /**
+     * queryJSON节点。
+     *
+     * @param endpoint 端点
+     * @return JSON节点
+     */
     JsonNode query(UnaryOperator<HttpUrl.Builder> endpoint) {
         return read(endpoint, false, JmComicErrorCode.CATALOG_RESPONSE_INVALID);
     }
 
+    /**
+     * 读取对象。
+     *
+     * @param endpoint 端点
+     * @param loginFirst 登录第一项
+     * @param absent 缺失
+     * @return JSON节点
+     */
     private JsonNode readObject(UnaryOperator<HttpUrl.Builder> endpoint, boolean loginFirst, JmComicErrorCode absent) {
         JsonNode result = read(endpoint, loginFirst, absent);
         if (!result.isObject()) {
@@ -159,6 +176,14 @@ public class JmComicClient {
         return result;
     }
 
+    /**
+     * 读取JSON节点。
+     *
+     * @param endpoint 端点
+     * @param loginFirst 登录第一项
+     * @param absent 缺失
+     * @return JSON节点
+     */
     private JsonNode read(UnaryOperator<HttpUrl.Builder> endpoint, boolean loginFirst, JmComicErrorCode absent) {
         List<HttpUrl> candidates = new ArrayList<>(candidates());
         sessions.keySet().retainAll(candidates);
@@ -181,9 +206,19 @@ public class JmComicClient {
         throw new BusinessException(JmComicErrorCode.UPSTREAM_UNAVAILABLE, unavailable);
     }
 
+    /**
+     * 读取{@code OnHost}。
+     *
+     * @param host {@code host}
+     * @param url URL
+     * @param loginFirst 登录第一项
+     * @param absent 缺失
+     * @return JSON节点
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private JsonNode readOnHost(HttpUrl host, HttpUrl url, boolean loginFirst, JmComicErrorCode absent)
         throws IOException {
-        if (StrUtil.isBlank(properties.getUsername())) {
+        if (StrUtil.isBlank(jmComicProperties.getUsername())) {
             return exchange(url, null, absent);
         }
         Session session = sessions.computeIfAbsent(host, ignored -> new Session());
@@ -204,14 +239,22 @@ public class JmComicClient {
         }
     }
 
+    /**
+     * 刷新会话。
+     *
+     * @param host {@code host}
+     * @param session 会话
+     * @param generation {@code generation}
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private void refreshSession(HttpUrl host, Session session, long generation) throws IOException {
         session.lock.lock();
         try {
             if (session.generation != generation) {
                 return;
             }
-            FormBody form = new FormBody.Builder().add("username", properties.getUsername())
-                .add("password", properties.getPassword()).build();
+            FormBody form = new FormBody.Builder().add("username", jmComicProperties.getUsername())
+                .add("password", jmComicProperties.getPassword()).build();
             HttpUrl url = host.newBuilder().addPathSegment("login").build();
             JsonNode result = exchange(url, form, JmComicErrorCode.AUTHENTICATION_REQUIRED);
             String token = result.path("s").asText();
@@ -231,16 +274,25 @@ public class JmComicClient {
         }
     }
 
+    /**
+     * 返回交易。
+     *
+     * @param url URL
+     * @param form {@code form}
+     * @param absent 缺失
+     * @return JSON节点
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private JsonNode exchange(HttpUrl url, FormBody form, JmComicErrorCode absent) throws IOException {
         String timestamp = JmComicMobileProtocol.timestamp();
-        String version = form == null ? "" : properties.getAppVersion();
-        Request.Builder request = JmComicMobileProtocol.request(url, timestamp, version);
+        String version = form == null ? "" : jmComicProperties.getAppVersion();
+        Request.Builder builder = JmComicMobileProtocol.request(url, timestamp, version);
         if (form != null) {
-            request.post(form);
+            builder.post(form);
         }
-        try (Response response = http.newCall(request.build()).execute()) {
-            ResponseBody body = response.body();
-            MediaType contentType = body == null ? null : body.contentType();
+        try (Response response = http.newCall(builder.build()).execute()) {
+            ResponseBody responseBody = response.body();
+            MediaType contentType = responseBody == null ? null : responseBody.contentType();
             if (!response.isSuccessful() && contentType != null && "html".equals(contentType.subtype())) {
                 // 镜像网关错误页与 JM 的账号及资源状态无关，交给镜像切换。
                 throw new IOException("JM mirror returned an HTML error page, HTTP " + response.code());
@@ -251,10 +303,11 @@ public class JmComicClient {
             if (response.code() == 404) {
                 throw new BusinessException(absent);
             }
-            if (!response.isSuccessful() || body == null) {
+            if (!response.isSuccessful() || responseBody == null) {
                 throw new IOException("JM metadata HTTP " + response.code());
             }
-            JsonNode envelope = json.readTree(JmComicHttp.readBytes(body, JmComicMobileProtocol.MAX_METADATA_BYTES));
+            JsonNode envelope = jsonObjectMapper
+                .readTree(JmComicHttp.readBytes(responseBody, JmComicMobileProtocol.MAX_METADATA_BYTES));
             if (envelope == null || !envelope.isObject()) {
                 throw new IOException("JM metadata envelope is missing");
             }
@@ -269,7 +322,8 @@ public class JmComicClient {
                 }
                 throw new BusinessException(absent);
             }
-            JsonNode payload = JmComicMobileProtocol.decodeMetadata(json, envelope.path("data").asText(), timestamp);
+            JsonNode payload =
+                JmComicMobileProtocol.decodeMetadata(jsonObjectMapper, envelope.path("data").asText(), timestamp);
             if (requiresLogin(payload.path("msg").asText())) {
                 throw new BusinessException(JmComicErrorCode.AUTHENTICATION_REQUIRED);
             }
@@ -277,15 +331,32 @@ public class JmComicClient {
         }
     }
 
+    /**
+     * 判断当前策略是否需要登录。
+     *
+     * @param message 消息
+     * @return 当前策略是否需要登录
+     */
     private static boolean requiresLogin(String message) {
         return StrUtil.containsAny(message, "請先登入", "请先登入", "請先登錄", "请先登录", "請登入", "请登录", "未登入", "未登录", "登入會員後",
             "登录会员后");
     }
 
+    /**
+     * 返回符合当前条件的候选项集合。
+     *
+     * @return 匹配到的HTTP URL列表
+     */
     private List<HttpUrl> candidates() {
         return mirrors.candidates();
     }
 
+    /**
+     * 判断标识是否成立。
+     *
+     * @param value 本次操作接收的值
+     * @return 标识是否成立
+     */
     private static boolean isId(String value) {
         return value.matches("[0-9]{1,12}");
     }

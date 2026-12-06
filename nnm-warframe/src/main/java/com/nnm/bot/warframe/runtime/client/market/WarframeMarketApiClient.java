@@ -4,6 +4,8 @@ import cn.hutool.core.text.CharSequenceUtil;
 
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.MarketErrorCode;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.AuctionType;
+import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.AuctionPriceSort;
+import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.RivenMasteryWindow;
 import cn.hutool.core.collection.CollUtil;
 import com.nnm.bot.common.http.HttpClient.HttpResult;
 import com.nnm.bot.common.error.BusinessException;
@@ -39,15 +41,16 @@ public class WarframeMarketApiClient {
     private WarframeMarketV1HttpExchange v1HttpExchange;
     @Resource
     private WarframeMarketV2HttpExchange v2HttpExchange;
+    /** 声明 Warframe Market 接口版本、地址和请求头。 */
     @Resource
-    private WarframeMarketApiProperties properties;
+    private WarframeMarketApiProperties warframeMarketApiProperties;
 
     /**
      * 校验当前配置的必要字段与资源边界。
      */
     @PostConstruct
     void validateProperties() {
-        properties.validate();
+        warframeMarketApiProperties.validate();
     }
 
     /**
@@ -57,7 +60,7 @@ public class WarframeMarketApiClient {
      * @return HTTP结果对象。
      */
     public HttpClient.HttpResult fetchMarketOrdersResult(String itemUrlName) {
-        return fetchMarketOrdersResult(itemUrlName, properties.getPlatform());
+        return fetchMarketOrdersResult(itemUrlName, warframeMarketApiProperties.getPlatform());
     }
 
     /**
@@ -68,18 +71,19 @@ public class WarframeMarketApiClient {
      * @return HTTP结果对象。
      */
     public HttpClient.HttpResult fetchMarketOrdersResult(String itemUrlName, String platform) {
-        String requestPlatform = CharSequenceUtil.isBlank(platform) ? properties.getPlatform()
+        String requestPlatform = CharSequenceUtil.isBlank(platform) ? warframeMarketApiProperties.getPlatform()
             : CharSequenceUtil.trim(platform).toLowerCase(Locale.ROOT);
-        boolean v2 = "v2".equalsIgnoreCase(properties.getVersion());
+        boolean v2 = "v2".equalsIgnoreCase(warframeMarketApiProperties.getVersion());
         String path = v2 ? "/orders/item/" + itemUrlName : "/items/" + itemUrlName + "/orders";
         if (v2) {
-            return execute(buildUrl(properties.getV2BaseUrl(), path), "v2", itemUrlName,
-                () -> v2HttpExchange.fetchOrders(itemUrlName, requestPlatform, properties.getLanguage(),
-                    properties.getUserAgent(), authorization()));
+            return execute(buildUrl(warframeMarketApiProperties.getV2BaseUrl(), path), "v2", itemUrlName,
+                () -> v2HttpExchange.fetchOrders(itemUrlName, requestPlatform,
+                    warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(),
+                    authorization()));
         }
-        return execute(buildUrl(properties.getV1BaseUrl(), path), "v1", itemUrlName,
-            () -> v1HttpExchange.fetchOrders(itemUrlName, requestPlatform, properties.getLanguage(),
-                properties.getUserAgent(), authorization()));
+        return execute(buildUrl(warframeMarketApiProperties.getV1BaseUrl(), path), "v1", itemUrlName,
+            () -> v1HttpExchange.fetchOrders(itemUrlName, requestPlatform, warframeMarketApiProperties.getLanguage(),
+                warframeMarketApiProperties.getUserAgent(), authorization()));
     }
 
     /**
@@ -89,8 +93,10 @@ public class WarframeMarketApiClient {
      * @return HTTP结果对象。
      */
     public HttpClient.HttpResult fetchMarketItemResult(String slug) {
-        return executeV2("/items/" + slug, "item " + slug, () -> v2HttpExchange.fetchItem(slug,
-            properties.getPlatform(), properties.getLanguage(), properties.getUserAgent(), authorization()));
+        return executeV2("/items/" + slug, "item " + slug,
+            () -> v2HttpExchange.fetchItem(slug, warframeMarketApiProperties.getPlatform(),
+                warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(),
+                authorization()));
     }
 
     /**
@@ -100,8 +106,10 @@ public class WarframeMarketApiClient {
      * @return HTTP结果对象。
      */
     public HttpClient.HttpResult fetchMarketItemSetResult(String slug) {
-        return executeV2("/items/" + slug + "/set", "item set " + slug, () -> v2HttpExchange.fetchItemSet(slug,
-            properties.getPlatform(), properties.getLanguage(), properties.getUserAgent(), authorization()));
+        return executeV2("/items/" + slug + "/set", "item set " + slug,
+            () -> v2HttpExchange.fetchItemSet(slug, warframeMarketApiProperties.getPlatform(),
+                warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(),
+                authorization()));
     }
 
     /**
@@ -110,8 +118,8 @@ public class WarframeMarketApiClient {
      * @return HTTP结果对象。
      */
     public HttpClient.HttpResult fetchMarketItemsResult() {
-        return executeV2("/items", "items", () -> v2HttpExchange.fetchItems(properties.getPlatform(),
-            properties.getLanguage(), properties.getUserAgent(), authorization()));
+        return executeV2("/items", "items", () -> v2HttpExchange.fetchItems(warframeMarketApiProperties.getPlatform(),
+            warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(), authorization()));
     }
 
     /**
@@ -124,8 +132,10 @@ public class WarframeMarketApiClient {
         if (!AuctionType.supports(type)) {
             throw new BusinessException(MarketErrorCode.UNSUPPORTED_AUCTION_TYPE);
         }
-        return executeV2("/" + type + "/weapons", type + " weapons", () -> v2HttpExchange.fetchAuctionWeapons(type,
-            properties.getPlatform(), properties.getLanguage(), properties.getUserAgent(), authorization()));
+        return executeV2("/" + type + "/weapons", type + " weapons",
+            () -> v2HttpExchange.fetchAuctionWeapons(type, warframeMarketApiProperties.getPlatform(),
+                warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(),
+                authorization()));
     }
 
     /**
@@ -134,8 +144,10 @@ public class WarframeMarketApiClient {
      * @return HTTP结果对象。
      */
     public HttpClient.HttpResult fetchDucatsResult() {
-        return executeV1("/tools/ducats", "ducats", () -> v1HttpExchange.fetchDucats(properties.getPlatform(),
-            properties.getLanguage(), properties.getUserAgent(), authorization()));
+        return executeV1("/tools/ducats", "ducats",
+            () -> v1HttpExchange.fetchDucats(warframeMarketApiProperties.getPlatform(),
+                warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(),
+                authorization()));
     }
 
     /**
@@ -146,8 +158,9 @@ public class WarframeMarketApiClient {
      */
     public HttpClient.HttpResult fetchMarketStatisticsResult(String slug) {
         return executeV1("/items/" + slug + "/statistics", "statistics " + slug,
-            () -> v1HttpExchange.fetchStatistics(slug, properties.getPlatform(), properties.getLanguage(),
-                properties.getUserAgent(), authorization()));
+            () -> v1HttpExchange.fetchStatistics(slug, warframeMarketApiProperties.getPlatform(),
+                warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(),
+                authorization()));
     }
 
     /**
@@ -161,42 +174,68 @@ public class WarframeMarketApiClient {
      */
     public HttpClient.HttpResult fetchAuctionSearchResult(String type, String weaponUrlName, List<String> positiveStats,
         List<String> negativeStats) {
-        return searchAuctions(type, weaponUrlName, positiveStats, negativeStats, "price_asc");
+        return searchAuctions(type, weaponUrlName, positiveStats, negativeStats, AuctionPriceSort.LOWEST_FIRST, null,
+            false);
     }
 
     /**
-     * 读取指定平台及价格方向的在线紫卡分析窗口。
-     *
-     * @param slug 已确认的市场武器
-     * @param platform 独立的平台样本
-     * @param high 是否优先读取高价
-     * @return 市场拍卖响应
+     * @param weaponSlug 已确认的紫卡市场武器编码
+     * @param window 按账号段位划出的互补采样范围
+     * @return 价格降序的跨平台直售挂牌响应
      */
-    public HttpResult fetchRivenAnalysisResult(String slug, String platform, boolean high) {
-        return executeV1("/auctions/search", "riven market analysis " + slug,
-            () -> v1HttpExchange.searchAuctions(AuctionType.RIVEN.getCode(), slug, "any", "direct",
-                high ? "price_desc" : "price_asc", null, "has", platform, properties.getLanguage(),
-                properties.getUserAgent(), authorization()));
+    public HttpResult fetchRivenListingWindow(String weaponSlug, RivenMasteryWindow window) {
+        return searchAuctions(AuctionType.RIVEN.getCode(), weaponSlug, List.of(), List.of(),
+            AuctionPriceSort.HIGHEST_FIRST, window, true);
     }
 
+    /**
+     * @param weaponSlug 已确认的紫卡市场武器编码
+     * @return 价格升序的公开直售挂牌响应，一次尝试计入后台配额
+     */
+    public HttpResult fetchRivenLowPriceListings(String weaponSlug) {
+        return searchAuctions(AuctionType.RIVEN.getCode(), weaponSlug, List.of(), List.of(),
+            AuctionPriceSort.LOWEST_FIRST, null, true);
+    }
+
+    /**
+     * 搜索{@code Auctions}。
+     *
+     * @param type 类型
+     * @param weaponUrlName 武器URL名称
+     * @param positiveStats 正面属性集合
+     * @param negativeStats 负面属性集合
+     * @param sort 排序
+     * @param window 窗口
+     * @param singleAttempt {@code single}尝试
+     * @return HTTP结果
+     */
     private HttpResult searchAuctions(String type, String weaponUrlName, List<String> positiveStats,
-        List<String> negativeStats, String sort) {
+        List<String> negativeStats, AuctionPriceSort sort, RivenMasteryWindow window, boolean singleAttempt) {
         String positiveStatsValue = joinStats(positiveStats);
         String negativeStatsValue = joinStats(negativeStats);
-        UriComponentsBuilder builder = UriComponentsBuilder.fromUri(properties.getV1BaseUrl()).path("/auctions/search")
-            .queryParam("type", type).queryParam("weapon_url_name", weaponUrlName).queryParam("polarity", "any")
-            .queryParam("buyout_policy", "direct").queryParam("sort_by", sort);
+        UriComponentsBuilder builder = UriComponentsBuilder.fromUri(warframeMarketApiProperties.getV1BaseUrl())
+            .path("/auctions/search").queryParam("type", type).queryParam("weapon_url_name", weaponUrlName)
+            .queryParam("polarity", "any").queryParam("buyout_policy", "direct").queryParam("sort_by", sort.getCode());
         if (positiveStatsValue != null) {
             builder.queryParam("positive_stats", positiveStatsValue);
         }
         if (negativeStatsValue != null) {
             builder.queryParam("negative_stats", negativeStatsValue);
         }
+        Integer masteryMin = window == null ? null : window.getMinimum();
+        Integer masteryMax = window == null ? null : window.getMaximum();
+        if (window != null) {
+            builder.queryParam("mastery_rank_min", masteryMin).queryParam("mastery_rank_max", masteryMax);
+        }
         String url = builder.build().encode().toUriString();
-        return execute(url, "v1", "auction search " + weaponUrlName,
-            () -> v1HttpExchange.searchAuctions(type, weaponUrlName, "any", "direct", sort, positiveStatsValue,
-                negativeStatsValue, properties.getPlatform(), properties.getLanguage(), properties.getUserAgent(),
-                authorization()));
+        String crossplay = window == null ? null : "true";
+        Supplier<ResponseEntity<String>> request = () -> v1HttpExchange.searchAuctions(type, weaponUrlName, "any",
+            "direct", sort.getCode(), positiveStatsValue, negativeStatsValue, warframeMarketApiProperties.getPlatform(),
+            crossplay, warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(),
+            authorization(), masteryMin, masteryMax);
+        String description = "auction search " + weaponUrlName;
+        return singleAttempt ? logFailures(httpClient.executeGetOnce(url, request), "v1", description)
+            : execute(url, "v1", description, request);
     }
 
     /**
@@ -205,7 +244,7 @@ public class WarframeMarketApiClient {
      * @return 配置的市场平台对应的文本。
      */
     public String configuredMarketPlatform() {
-        return properties.getPlatform();
+        return warframeMarketApiProperties.getPlatform();
     }
 
     /**
@@ -217,7 +256,7 @@ public class WarframeMarketApiClient {
      * @return HTTP结果对象。
      */
     private HttpClient.HttpResult executeV2(String path, String description, Supplier<ResponseEntity<String>> request) {
-        return execute(buildUrl(properties.getV2BaseUrl(), path), "v2", description, request);
+        return execute(buildUrl(warframeMarketApiProperties.getV2BaseUrl(), path), "v2", description, request);
     }
 
     /**
@@ -229,7 +268,7 @@ public class WarframeMarketApiClient {
      * @return HTTP结果对象。
      */
     private HttpClient.HttpResult executeV1(String path, String description, Supplier<ResponseEntity<String>> request) {
-        return execute(buildUrl(properties.getV1BaseUrl(), path), "v1", description, request);
+        return execute(buildUrl(warframeMarketApiProperties.getV1BaseUrl(), path), "v1", description, request);
     }
 
     /**
@@ -243,13 +282,24 @@ public class WarframeMarketApiClient {
      */
     private HttpClient.HttpResult execute(String url, String version, String description,
         Supplier<ResponseEntity<String>> request) {
-        HttpResult result = httpClient.executeGet(url, request);
-        if (result != null && result.isTooManyRequests()) {
+        return logFailures(httpClient.executeGet(url, request), version, description);
+    }
+
+    /**
+     * 记录失败记录。
+     *
+     * @param httpResult HTTP结果
+     * @param version 版本
+     * @param description 说明
+     * @return HTTP结果
+     */
+    private HttpResult logFailures(HttpResult httpResult, String version, String description) {
+        if (httpResult != null && httpResult.isTooManyRequests()) {
             log.warn("Warframe.market rate limited ({}): {}", version, description);
-        } else if (result != null && !result.isSuccess() && result.statusCode() != 404) {
-            log.warn("Failed to fetch Warframe Market {} via {}: {}", description, version, result.statusCode());
+        } else if (httpResult != null && !httpResult.isSuccess() && httpResult.statusCode() != 404) {
+            log.warn("Failed to fetch Warframe Market {} via {}: {}", description, version, httpResult.statusCode());
         }
-        return result;
+        return httpResult;
     }
 
     /**
@@ -258,8 +308,8 @@ public class WarframeMarketApiClient {
      * @return 当前接口需要的授权请求头对应的文本。
      */
     private String authorization() {
-        return CharSequenceUtil.isBlank(properties.getApiKey()) ? null
-            : "Bearer " + CharSequenceUtil.trim(properties.getApiKey());
+        return CharSequenceUtil.isBlank(warframeMarketApiProperties.getApiKey()) ? null
+            : "Bearer " + CharSequenceUtil.trim(warframeMarketApiProperties.getApiKey());
     }
 
     /**

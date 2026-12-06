@@ -59,7 +59,7 @@ public class CommandRegistry {
     private LongSupplier nanoTime = System::nanoTime;
 
     @Resource
-    private List<BotPlugin<?, ?>> botPlugins;
+    private List<BotPlugin<?>> botPlugins;
     @Resource
     private List<CommandCatalog> catalogs;
     @Resource
@@ -70,6 +70,7 @@ public class CommandRegistry {
      */
     private volatile Snapshot snapshot = Snapshot.EMPTY;
 
+    /** 初始化命令注册表的运行状态与依赖资源。 */
     @PostConstruct
     void initialize() {
         this.refresh();
@@ -127,25 +128,41 @@ public class CommandRegistry {
         return Optional.empty();
     }
 
+    /**
+     * 提供可供展示或选择的命令。
+     *
+     * @return 可供展示或选择的命令
+     */
     public List<RuntimeCommand> commands() {
         return activeSnapshot().commands();
     }
 
-    public List<BotPlugin<?, ?>> plugins() {
+    /**
+     * 按命令分发顺序返回已经注册的插件。
+     *
+     * @return 匹配到的机器人插件列表
+     */
+    public List<BotPlugin<?>> plugins() {
         return snapshot.commands().stream().map(RuntimeCommand::plugin).toList();
     }
 
     /**
      * 返回所有静态插件实现，管理端可用它检查数据库命令配置是否完整。
      */
-    public List<BotPlugin<?, ?>> allPlugins() {
+    public List<BotPlugin<?>> allPlugins() {
         return botPlugins.stream().filter(Objects::nonNull)
-            .sorted(Comparator.comparingInt((BotPlugin<?, ?> plugin) -> metadata(plugin).order())
+            .sorted(Comparator.comparingInt((BotPlugin<?> plugin) -> metadata(plugin).order())
                 .thenComparing(plugin -> normalize(metadata(plugin).code())))
             .toList();
     }
 
-    public Optional<BotPlugin<?, ?>> plugin(String code) {
+    /**
+     * 返回插件。
+     *
+     * @param code 协议或业务定义中的编码
+     * @return 匹配到的结果，找不到时为空
+     */
+    public Optional<BotPlugin<?>> plugin(String code) {
         if (ObjUtil.isNull(code)) {
             return Optional.empty();
         }
@@ -157,7 +174,7 @@ public class CommandRegistry {
     /**
      * 返回插件声明的稳定元数据，供管理端展示和运行时注册使用。
      */
-    public CommandMetadataDTO metadata(BotPlugin<?, ?> plugin) {
+    public CommandMetadataDTO metadata(BotPlugin<?> plugin) {
         Objects.requireNonNull(plugin, "plugin must not be null");
         BotPluginCommand annotation = AnnotationUtils.findAnnotation(plugin.getClass(), BotPluginCommand.class);
         if (annotation == null)
@@ -171,7 +188,8 @@ public class CommandRegistry {
             throw new SystemException(CommandErrorCode.COMMAND_CONFIGURATION_INVALID, "目录索引与命令定义编码不一致：" + code);
         validateScenes(code, annotation.matchType(), definition.templateScenes());
         return new CommandMetadataDTO(code, requireText(definition.displayName(), "plugin name"),
-            requireText(owner.gameCode(), "plugin gameCode"), annotation.matchType(), definition.order());
+            requireText(owner.gameCode(), "plugin gameCode"), annotation.matchType(), definition.order(),
+            annotation.readOnly());
     }
 
     /**
@@ -185,18 +203,31 @@ public class CommandRegistry {
         return catalog(key).map(owner -> owner.entries().get(key).templateScenes()).orElseGet(List::of);
     }
 
+    /**
+     * 返回目录。
+     *
+     * @param code 协议或业务定义中的编码
+     * @return 匹配到的结果，找不到时为空
+     */
     private Optional<CommandCatalog> catalog(String code) {
         CommandCatalog owner = null;
-        for (CommandCatalog catalog : catalogs) {
-            if (!catalog.entries().containsKey(code))
+        for (CommandCatalog commandCatalog : catalogs) {
+            if (!commandCatalog.entries().containsKey(code))
                 continue;
             if (owner != null)
                 throw new SystemException(CommandErrorCode.COMMAND_CONFIGURATION_INVALID, "命令目录编码重复：" + code);
-            owner = catalog;
+            owner = commandCatalog;
         }
         return Optional.ofNullable(owner);
     }
 
+    /**
+     * 校验{@code Scenes}。
+     *
+     * @param code 协议或业务定义中的编码
+     * @param matchType 匹配结果类型
+     * @param scenes {@code scenes}
+     */
     private static void validateScenes(String code, MatchType matchType, List<CommandTemplateScene> scenes) {
         if (scenes.stream()
             .anyMatch(scene -> scene.code() == null || !scene.code().matches("[a-z][a-z0-9-]{0,47}")
@@ -212,6 +243,12 @@ public class CommandRegistry {
         return snapshot.commands().stream().map(RuntimeCommand::descriptor).toList();
     }
 
+    /**
+     * 返回命令。
+     *
+     * @param code 协议或业务定义中的编码
+     * @return 匹配到的结果，找不到时为空
+     */
     public Optional<RuntimeCommand> command(String code) {
         if (ObjUtil.isNull(code)) {
             return Optional.empty();
@@ -219,27 +256,43 @@ public class CommandRegistry {
         return Optional.ofNullable(activeSnapshot().commandsByCode().get(normalize(code)));
     }
 
+    /**
+     * 计算或读取大小。
+     *
+     * @return 大小
+     */
     public int size() {
         return activeSnapshot().commands().size();
     }
 
+    /**
+     * 返回有效快照。
+     *
+     * @return 快照
+     */
     private Snapshot activeSnapshot() {
         Snapshot current = snapshot;
         return nanoTime.getAsLong() - current.loadedAtNanos() < CONFIGURATION_MAX_AGE_NANOS ? current : Snapshot.EMPTY;
     }
 
+    /**
+     * 构建快照。
+     *
+     * @param loadedAtNanos 已加载的时间纳秒
+     * @return 快照
+     */
     private Snapshot buildSnapshot(long loadedAtNanos) {
         Objects.requireNonNull(this.botPlugins, "botPlugins must not be null");
-        Map<String, BotPlugin<?, ?>> pluginsByCode = new LinkedHashMap<>();
+        Map<String, BotPlugin<?>> pluginsByCode = new LinkedHashMap<>();
         this.botPlugins.stream().filter(Objects::nonNull)
-            .sorted(Comparator.comparingInt((BotPlugin<?, ?> plugin) -> metadata(plugin).order())
+            .sorted(Comparator.comparingInt((BotPlugin<?> plugin) -> metadata(plugin).order())
                 .thenComparing(plugin -> normalize(metadata(plugin).code())))
             .forEach(plugin -> registerPlugin(pluginsByCode, plugin));
         log.debug("Discovered {} BotPlugin implementations: {}", pluginsByCode.size(), pluginsByCode.keySet());
 
-        CommandConfigurationProvider provider = this.configurationProvider.getIfAvailable();
-        Map<String, CommandDefinitionDTO> definitions =
-            ObjUtil.isNull(provider) ? Map.of() : Objects.requireNonNullElse(provider.loadAll(), Map.of());
+        CommandConfigurationProvider commandConfigurationProvider = this.configurationProvider.getIfAvailable();
+        Map<String, CommandDefinitionDTO> definitions = ObjUtil.isNull(commandConfigurationProvider) ? Map.of()
+            : Objects.requireNonNullElse(commandConfigurationProvider.loadAll(), Map.of());
         Map<String, CommandDefinitionDTO> definitionsByCode = new HashMap<>();
         definitions.forEach((key, definition) -> {
             if (ObjUtil.isNotNull(definition)) {
@@ -257,8 +310,9 @@ public class CommandRegistry {
         Map<String, Lookup> exactCommands = new HashMap<>();
         List<Lookup> prefixCommands = new ArrayList<>();
 
-        for (Entry<String, BotPlugin<?, ?>> entry : pluginsByCode.entrySet()) {
-            BotPlugin<?, ?> plugin = entry.getValue();
+        for (Entry<String, BotPlugin<?>> entry : pluginsByCode.entrySet()) {
+            BotPlugin<?> plugin = entry.getValue();
+            CommandMetadataDTO metadata = metadata(plugin);
             CommandDefinitionDTO definition = definitionsByCode.remove(entry.getKey());
             if (ObjUtil.isNull(definition)) {
                 // 插件是稳定实现，数据库只负责覆盖可变配置；未配置时使用安全默认值。
@@ -269,8 +323,8 @@ public class CommandRegistry {
             CommandExecutionConfigurationDTO configuration = definition.configuration();
             CommandDescriptor descriptor = new CommandDescriptor(definition.code(), definition.name(),
                 configuration.triggers(), definition.description(), configuration.permissionOverride(),
-                metadata(plugin).matchType(), metadata(plugin).order());
-            RuntimeCommand runtimeCommand = new RuntimeCommand(plugin, descriptor, configuration);
+                metadata.matchType(), metadata.order());
+            RuntimeCommand runtimeCommand = new RuntimeCommand(plugin, descriptor, configuration, metadata.readOnly());
             commands.add(runtimeCommand);
             commandsByCode.put(entry.getKey(), runtimeCommand);
             for (CommandTrigger trigger : descriptor.lookupTriggers()) {
@@ -295,7 +349,13 @@ public class CommandRegistry {
             List.copyOf(prefixCommands), unbound);
     }
 
-    private CommandDefinitionDTO defaultDefinition(BotPlugin<?, ?> plugin) {
+    /**
+     * 返回默认定义。
+     *
+     * @param plugin 插件
+     * @return 命令定义
+     */
+    private CommandDefinitionDTO defaultDefinition(BotPlugin<?> plugin) {
         CommandMetadataDTO metadata = metadata(plugin);
         String code = requireText(metadata.code(), "plugin code");
         String name = requireText(metadata.name(), "plugin name");
@@ -303,16 +363,28 @@ public class CommandRegistry {
         return new CommandDefinitionDTO(code, name, gameCode, "", CommandExecutionConfigurationDTO.disabledDefaults());
     }
 
-    private void registerPlugin(Map<String, BotPlugin<?, ?>> plugins, BotPlugin<?, ?> plugin) {
+    /**
+     * 注册插件。
+     *
+     * @param plugins 插件
+     * @param plugin 插件
+     */
+    private void registerPlugin(Map<String, BotPlugin<?>> plugins, BotPlugin<?> plugin) {
         CommandMetadataDTO metadata = metadata(plugin);
         String code = requireText(metadata.code(), "plugin code");
-        BotPlugin<?, ?> previous = plugins.put(normalize(code), plugin);
+        BotPlugin<?> previous = plugins.put(normalize(code), plugin);
         if (ObjUtil.isNotNull(previous)) {
             throw new IllegalStateException("Duplicate bot command code [%s]: %s / %s".formatted(code,
                 previous.getClass().getName(), plugin.getClass().getName()));
         }
     }
 
+    /**
+     * 注册查询。
+     *
+     * @param lookups {@code lookups}
+     * @param lookup 查询
+     */
     private static void registerLookup(Map<String, Lookup> lookups, Lookup lookup) {
         Lookup previous = lookups.put(lookup.normalizedAlias(), lookup);
         if (ObjUtil.isNotNull(previous) && previous.command() != lookup.command()) {
@@ -321,12 +393,28 @@ public class CommandRegistry {
         }
     }
 
-    private static CommandMatch toMatch(BotMessageContext context, Lookup lookup, String arguments) {
+    /**
+     * 将当前数据转换为匹配结果。
+     *
+     * @param botMessageContext 机器人消息上下文
+     * @param lookup 查询
+     * @param arguments 参数
+     * @return 命令匹配结果
+     */
+    private static CommandMatch toMatch(BotMessageContext botMessageContext, Lookup lookup, String arguments) {
         RuntimeCommand command = lookup.command();
         return new CommandMatch(command,
-            new CommandInvocation(context, command.descriptor().code(), lookup.alias(), arguments));
+            new CommandInvocation(botMessageContext, command.descriptor().code(), lookup.alias(), arguments));
     }
 
+    /**
+     * 返回前缀参数。
+     *
+     * @param message 消息
+     * @param alias 别名
+     * @param boundaryPolicy 边界策略
+     * @return 前缀参数文本
+     */
     private static String prefixArguments(String message, String alias, CommandBoundaryPolicy boundaryPolicy) {
         if (!message.startsWith(alias)) {
             return null;
@@ -341,20 +429,40 @@ public class CommandRegistry {
         return CharSequenceUtil.trim(message.substring(alias.length()));
     }
 
-    private static boolean allowsBoundary(CommandBoundaryPolicy policy, int next) {
-        return switch (policy) {
+    /**
+     * 判断当前策略是否{@code allows}边界。
+     *
+     * @param commandBoundaryPolicy 命令边界策略
+     * @param next 下一个
+     * @return 当前策略是否{@code allows}边界
+     */
+    private static boolean allowsBoundary(CommandBoundaryPolicy commandBoundaryPolicy, int next) {
+        return switch (commandBoundaryPolicy) {
             case NONE -> true;
             case WHITESPACE_REQUIRED -> Character.isWhitespace(next);
             case CJK_OR_WHITESPACE -> Character.isWhitespace(next) || isCjk(next);
         };
     }
 
+    /**
+     * 判断{@code Cjk}是否成立。
+     *
+     * @param codePoint 编码积分
+     * @return {@code Cjk}是否成立
+     */
     private static boolean isCjk(int codePoint) {
         UnicodeScript script = Character.UnicodeScript.of(codePoint);
         return script == Character.UnicodeScript.HAN || script == Character.UnicodeScript.HIRAGANA
             || script == Character.UnicodeScript.KATAKANA || script == Character.UnicodeScript.HANGUL;
     }
 
+    /**
+     * 校验必需的文本。
+     *
+     * @param value 接受本次校验或规范化的值
+     * @param field 字段
+     * @return 必需文本文本
+     */
     private static String requireText(String value, String field) {
         String normalized = CharSequenceUtil.trim(Objects.requireNonNull(value, field + " must not be null"));
         if (CharSequenceUtil.isEmpty(normalized)) {
@@ -363,6 +471,12 @@ public class CommandRegistry {
         return normalized;
     }
 
+    /**
+     * 返回规范化。
+     *
+     * @param value 接受本次校验或规范化的值
+     * @return 规范化文本
+     */
     private static String normalize(String value) {
         return ObjUtil.isNull(value) ? "" : CharSequenceUtil.trim(value).toLowerCase(Locale.ROOT);
     }

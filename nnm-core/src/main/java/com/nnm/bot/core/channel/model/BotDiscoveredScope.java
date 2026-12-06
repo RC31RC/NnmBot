@@ -25,6 +25,16 @@ public record BotDiscoveredScope(String scopeType, String scopeKey, String displ
         this(scopeType, scopeKey, displayName, memberCount, members, true);
     }
 
+    /**
+     * 初始化机器人{@code Discovered}作用域持有的状态与依赖。
+     *
+     * @param scopeType 作用域类型
+     * @param scopeKey 作用域键
+     * @param displayName 展示名
+     * @param memberCount 成员数量
+     * @param members 成员集合
+     * @param membersComplete 成员集合完成
+     */
     public BotDiscoveredScope {
         members = CollUtil.isEmpty(members) ? List.of() : List.copyOf(members);
     }

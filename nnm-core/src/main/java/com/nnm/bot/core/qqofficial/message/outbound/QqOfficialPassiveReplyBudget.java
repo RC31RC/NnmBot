@@ -37,26 +37,40 @@ public class QqOfficialPassiveReplyBudget {
     @Resource
     private DistributedLockManager locks;
     @Resource
-    private QqReplyProperties properties;
+    private QqReplyProperties qqReplyProperties;
     @Resource(name = "qqReplyClock")
     private Clock clock;
 
+    /**
+     * 判断当前条件是否允许预留。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param count 数量
+     * @return 当前条件是否允许预留
+     */
     @RdtLock
     public boolean canReserve(BotMessageContext context, int count) {
-        QqOfficialMessageSource source = context.nativeSource(QqOfficialMessageSource.class);
-        if (source.messageId() == null)
+        QqOfficialMessageSource qqOfficialMessageSource = context.nativeSource(QqOfficialMessageSource.class);
+        if (qqOfficialMessageSource.messageId() == null)
             return true;
-        if (!valid(context, source, count))
+        if (!valid(context, qqOfficialMessageSource, count))
             return false;
-        if (!limited(source.chatType()))
+        if (!limited(qqOfficialMessageSource.chatType()))
             return true;
-        String key = key(context, source);
+        String key = key(context, qqOfficialMessageSource);
         locks.lock(LockKey.forResource(QqOfficialPassiveReplyBudget.class, key));
-        Ledger ledger = ledger(key, deadline(context, source));
-        return live(ledger.deadline()) && ledger.slots().size() + count <= limit(source.chatType())
+        Ledger ledger = ledger(key, deadline(context, qqOfficialMessageSource));
+        return live(ledger.deadline()) && ledger.slots().size() + count <= limit(qqOfficialMessageSource.chatType())
             && ledger.nextSequence() + count <= 65536;
     }
 
+    /**
+     * 返回符合当前条件的预留集合。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param count 数量
+     * @return 匹配到的机器人消息发送许可列表
+     */
     @RdtLock
     public List<BotMessageSendPermit> reserve(BotMessageContext context, int count) {
         if (count < 1)
@@ -90,6 +104,12 @@ public class QqOfficialPassiveReplyBudget {
     }
 
     // 发送许可回调进入私有方法，不能经过 Spring 代理；短锁只保护账本写入，不覆盖平台调用。
+    /**
+     * 交付前再次确认并占用本轮被动回复额度。
+     *
+     * @param key 用于检索或存储的键
+     * @param id 当前业务对象的唯一标识
+     */
     private void beginSend(String key, String id) {
         try (LockScope ignored = locks.beginScope()) {
             locks.lock(LockKey.forResource(QqOfficialPassiveReplyBudget.class, key));
@@ -104,6 +124,13 @@ public class QqOfficialPassiveReplyBudget {
     }
 
     // 同一许可可能跨调用回收；在回调线程上重新建立短作用域。
+    /**
+     * 释放尚未进入实际平台发送的回复预留。
+     *
+     * @param key 用于检索或存储的键
+     * @param id 当前业务对象的唯一标识
+     * @param afterAttempt 之后尝试
+     */
     private void release(String key, String id, boolean afterAttempt) {
         try (LockScope ignored = locks.beginScope()) {
             locks.lock(LockKey.forResource(QqOfficialPassiveReplyBudget.class, key));
@@ -120,22 +147,50 @@ public class QqOfficialPassiveReplyBudget {
         }
     }
 
-    private boolean valid(BotMessageContext context, QqOfficialMessageSource source, int count) {
-        return count > 0 && context.receivedAt() > 0 && live(deadline(context, source))
+    /**
+     * 判断QQ 官方被动回复预算是否满足约束。
+     *
+     * @param botMessageContext 机器人消息上下文
+     * @param source 业务输入中的QQ 官方消息来源
+     * @param count 数量
+     * @return QQ 官方被动回复预算是否满足约束
+     */
+    private boolean valid(BotMessageContext botMessageContext, QqOfficialMessageSource source, int count) {
+        return count > 0 && botMessageContext.receivedAt() > 0 && live(deadline(botMessageContext, source))
             && (!limited(source.chatType()) || count <= limit(source.chatType()));
     }
 
+    /**
+     * 计算当前消息仍可用于被动回复的截止时间。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param source 业务输入中的QQ 官方消息来源
+     * @return 截止时间
+     */
     private long deadline(BotMessageContext context, QqOfficialMessageSource source) {
         Duration window = source.chatType() == QqOfficialChatType.C2C ? Duration.ofHours(1) : Duration.ofMinutes(5);
         long createdAt = source.messageCreatedAt() == null ? context.receivedAt()
             : Math.min(context.receivedAt(), source.messageCreatedAt().toEpochMilli());
-        return createdAt + window.minus(properties.getSafetyMargin()).toMillis();
+        return createdAt + window.minus(qqReplyProperties.getSafetyMargin()).toMillis();
     }
 
+    /**
+     * 检查{@code live}是否满足条件。
+     *
+     * @param deadline 截止时间
+     * @return 检查通过时返回 true
+     */
     private boolean live(long deadline) {
         return clock.millis() < deadline;
     }
 
+    /**
+     * 返回{@code ledger}。
+     *
+     * @param key 用于检索或存储的键
+     * @param deadline 截止时间
+     * @return {@code Ledger}
+     */
     private Ledger ledger(String key, long deadline) {
         // 重复事件或另一实例的接收时间不同，不能据此重建账本、延长时限或重置次数。
         return states.<Ledger>get(key, Ledger.class).map(
@@ -143,12 +198,25 @@ public class QqOfficialPassiveReplyBudget {
             .orElseGet(() -> new Ledger(deadline, 1, Map.of()));
     }
 
+    /**
+     * 保存QQ 官方被动回复预算。
+     *
+     * @param key 用于检索或存储的键
+     * @param ledger {@code ledger}
+     */
     private void save(String key, Ledger ledger) {
-        Duration ttl =
-            Duration.ofMillis(Math.max(1, ledger.deadline() - clock.millis())).plus(properties.getLedgerRetention());
+        Duration ttl = Duration.ofMillis(Math.max(1, ledger.deadline() - clock.millis()))
+            .plus(qqReplyProperties.getLedgerRetention());
         states.put(key, ledger, ttl);
     }
 
+    /**
+     * 提供对象在相应命名空间下的键。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param source 业务输入中的QQ 官方消息来源
+     * @return 对象在相应命名空间下的键
+     */
     private String key(BotMessageContext context, QqOfficialMessageSource source) {
         String identity =
             context.botAccountId() + '\n' + source.chatType() + '\n' + source.targetId() + '\n' + source.messageId();
@@ -160,19 +228,44 @@ public class QqOfficialPassiveReplyBudget {
         }
     }
 
+    /**
+     * 检查受限的是否满足条件。
+     *
+     * @param type 类型
+     * @return 检查通过时返回 true
+     */
     private boolean limited(QqOfficialChatType type) {
         return type == QqOfficialChatType.C2C || type == QqOfficialChatType.GROUP;
     }
 
+    /**
+     * 计算或读取上限。
+     *
+     * @param type 类型
+     * @return 上限
+     */
     private int limit(QqOfficialChatType type) {
-        return type == QqOfficialChatType.C2C ? properties.getC2cReplyLimit() : properties.getGroupReplyLimit();
+        return type == QqOfficialChatType.C2C ? qqReplyProperties.getC2cReplyLimit()
+            : qqReplyProperties.getGroupReplyLimit();
     }
 
+    /**
+     * 返回{@code unavailable}。
+     *
+     * @return 机器人消息不{@code Sent}异常
+     */
     private BotMessageNotSentException unavailable() {
         return new BotMessageNotSentException("QQ reply window or remaining reply quota is insufficient");
     }
 
     public record Ledger(long deadline, int nextSequence, Map<String, SlotStatus> slots) {
+        /**
+         * 初始化QQ 官方被动回复预算{@code Ledger}持有的状态与依赖。
+         *
+         * @param deadline 截止时间
+         * @param nextSequence 下一个序号
+         * @param slots {@code slots}
+         */
         public Ledger {
             slots = Map.copyOf(slots);
         }
@@ -181,24 +274,37 @@ public class QqOfficialPassiveReplyBudget {
     private final class WindowPermit implements BotMessageSendPermit {
         private final long deadline;
 
+        /**
+         * 初始化QQ 官方被动回复预算窗口许可持有的状态与依赖。
+         *
+         * @param deadline 截止时间
+         */
         private WindowPermit(long deadline) {
             this.deadline = deadline;
         }
 
+        /**
+         * 返回当前回复在平台提交顺序中的消息序号。
+         *
+         * @return 消息序号
+         */
         @Override
         public Integer messageSequence() {
             return null;
         }
 
+        /** 在发送前检查本次操作仍满足平台的发送条件。 */
         @Override
         public void beforeSend() {
             if (!live(deadline))
                 throw unavailable();
         }
 
+        /** QQ 官方被动回复预算窗口许可在此实现中无需执行额外操作。 */
         @Override
         public void rejected() {}
 
+        /** QQ 官方被动回复预算窗口许可在此实现中无需执行额外操作。 */
         @Override
         public void close() {}
     }
@@ -212,17 +318,30 @@ public class QqOfficialPassiveReplyBudget {
         private boolean attempted;
         private boolean closed;
 
+        /**
+         * 初始化许可持有的状态与依赖。
+         *
+         * @param key 用于检索或存储的键
+         * @param id 当前业务对象的唯一标识
+         * @param sequence 序号
+         */
         private Permit(String key, String id, int sequence) {
             this.key = key;
             this.id = id;
             this.sequence = sequence;
         }
 
+        /**
+         * 返回当前回复在平台提交顺序中的消息序号。
+         *
+         * @return 消息序号
+         */
         @Override
         public Integer messageSequence() {
             return sequence;
         }
 
+        /** 在发送前检查本次操作仍满足平台的发送条件。 */
         @Override
         public void beforeSend() {
             permitLock.lock();
@@ -237,6 +356,7 @@ public class QqOfficialPassiveReplyBudget {
             }
         }
 
+        /** 处理已拒绝相关状态。 */
         @Override
         public void rejected() {
             permitLock.lock();
@@ -250,6 +370,7 @@ public class QqOfficialPassiveReplyBudget {
             }
         }
 
+        /** 释放许可持有的资源。 */
         @Override
         public void close() {
             permitLock.lock();

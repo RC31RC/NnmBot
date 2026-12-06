@@ -18,6 +18,7 @@ public final class OneBotProtocolConstants {
     public static final String WS_SCHEME = "ws";
     public static final String WSS_SCHEME = "wss";
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private OneBotProtocolConstants() {}
 
     /** OneBot 动作响应的协议状态，未知值保持失败语义。 */
@@ -26,6 +27,11 @@ public final class OneBotProtocolConstants {
 
         private final String code;
 
+        /**
+         * 初始化响应状态持有的状态与依赖。
+         *
+         * @param code 协议或业务定义中的编码
+         */
         ResponseStatus(String code) {
             this.code = code;
         }

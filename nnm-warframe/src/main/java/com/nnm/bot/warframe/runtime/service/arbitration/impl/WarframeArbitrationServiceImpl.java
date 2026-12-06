@@ -44,10 +44,10 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
     @Resource
     private WarframeArbitrationSnapshotStore snapshots;
     @Resource
-    private WarframeArbitrationScheduleParser parser;
+    private WarframeArbitrationScheduleParser warframeArbitrationScheduleParser;
     /** 日期、显示上限及高效任务筛选规则。 */
     @Resource
-    private WarframeArbitrationProperties properties;
+    private WarframeArbitrationProperties warframeArbitrationProperties;
     /** 可测试的当前时刻，避免缓存冻结“当前任务”。 */
     @Resource
     private Clock warframeClock;
@@ -65,12 +65,13 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
     @Override
     public ArbitrationScheduleDTO query(QueryType query) {
         Instant now = warframeClock.instant();
-        LocalDate today = now.atZone(properties.getZone()).toLocalDate();
-        Instant from = query == QueryType.TODAY ? today.atStartOfDay(properties.getZone()).toInstant() : now;
+        LocalDate today = now.atZone(warframeArbitrationProperties.getZone()).toLocalDate();
+        Instant from =
+            query == QueryType.TODAY ? today.atStartOfDay(warframeArbitrationProperties.getZone()).toInstant() : now;
         Instant until = switch (query) {
             case CURRENT -> now.plusNanos(1);
-            case TODAY -> today.plusDays(1).atStartOfDay(properties.getZone()).toInstant();
-            default -> now.plus(properties.getPreviewDays(), ChronoUnit.DAYS);
+            case TODAY -> today.plusDays(1).atStartOfDay(warframeArbitrationProperties.getZone()).toInstant();
+            default -> now.plus(warframeArbitrationProperties.getPreviewDays(), ChronoUnit.DAYS);
         };
         Snapshot snapshot = snapshots.current();
         Instant fetchedAt = snapshot.fetchedAt();
@@ -78,7 +79,7 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
             .filter(entry -> entry.expiry().isAfter(from) && entry.activation().isBefore(until)).toList();
         if (all.stream().anyMatch(entry -> entry.nodeReference() != null)) {
             try {
-                all = parser.reproject(all);
+                all = warframeArbitrationScheduleParser.reproject(all);
             } catch (RuntimeException exception) {
                 // 静态资料不可用时保留已解释的有效排期，不触发上游重新下载。
                 log.warn("仲裁静态引用重投影失败，使用有效快照", exception);
@@ -89,26 +90,27 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
             .filter(record -> query != QueryType.EFFICIENT || (record.activation().isAfter(now) && efficient(record)))
             // 自然日查询展示全部已缓存时段，不受上游解析容量或未来预览上限截断。
             .limit(query == QueryType.TODAY ? Long.MAX_VALUE
-                : query == QueryType.CURRENT ? 1 : properties.getPreviewLimit())
+                : query == QueryType.CURRENT ? 1 : warframeArbitrationProperties.getPreviewLimit())
             .toList();
         String notice = "第三方预测排期；以游戏内实际任务为准。";
-        if (fetchedAt != null && !fetchedAt.plus(properties.getStaleAfter()).isAfter(now)) {
+        if (fetchedAt != null && !fetchedAt.plus(warframeArbitrationProperties.getStaleAfter()).isAfter(now)) {
             notice += " 数据已过刷新周期，当前展示最近一次成功获取的本地快照。";
         }
         if (query == QueryType.TODAY) {
-            notice += " 日期按 " + properties.getZone() + "；缺失时段不补造。";
+            notice += " 日期按 " + warframeArbitrationProperties.getZone() + "；缺失时段不补造。";
         }
         if (query == QueryType.EFFICIENT) {
-            notice += " 筛选：" + String.join("/", properties.getEfficientPlanets()) + "；"
-                + String.join("/", properties.getEfficientMissionTypes()) + "；"
-                + String.join("/", properties.getEfficientEnemies()) + "。";
+            notice += " 筛选：" + String.join("/", warframeArbitrationProperties.getEfficientPlanets()) + "；"
+                + String.join("/", warframeArbitrationProperties.getEfficientMissionTypes()) + "；"
+                + String.join("/", warframeArbitrationProperties.getEfficientEnemies()) + "。";
         }
         if (CollUtil.isEmpty(entries))
             notice += " 所查范围没有已收录的匹配任务，不能据此判断游戏内没有任务。";
         if (query != QueryType.CURRENT && !covers(all, from, until)) {
             notice += " 所查时间范围排期不完整。";
         }
-        return new ArbitrationScheduleDTO(withCommunityReferences(entries), notice, fetchedAt, properties.getZone());
+        return new ArbitrationScheduleDTO(withCommunityReferences(entries), notice, fetchedAt,
+            warframeArbitrationProperties.getZone());
     }
 
     /**
@@ -138,7 +140,7 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
         List<ArbitrationScheduleEntryDTO> page = matches.subList(start, Math.min(start + size, matches.size()));
         if (page.stream().anyMatch(entry -> entry.nodeReference() != null)) {
             try {
-                page = parser.reproject(page);
+                page = warframeArbitrationScheduleParser.reproject(page);
             } catch (RuntimeException exception) {
                 log.warn("仲裁管理页静态引用重投影失败，保留有效快照", exception);
             }
@@ -185,9 +187,9 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
      * @return 满足本方法说明的业务条件时返回真，否则返回假。
      */
     private boolean efficient(ArbitrationScheduleEntryDTO record) {
-        return matches(properties.getEfficientMissionTypes(), record.missionType())
-            && matches(properties.getEfficientPlanets(), record.planet())
-            && matches(properties.getEfficientEnemies(), record.enemy());
+        return matches(warframeArbitrationProperties.getEfficientMissionTypes(), record.missionType())
+            && matches(warframeArbitrationProperties.getEfficientPlanets(), record.planet())
+            && matches(warframeArbitrationProperties.getEfficientEnemies(), record.enemy());
     }
 
     /** 仅把已入库的节点估值与评级附加到本次结果，不改变上游排期快照。 */

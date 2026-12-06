@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 
 /** 同一业务域的稳定枚举；持久化值与 API 枚举字符串保持不变。 */
 public final class NotificationConstants {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private NotificationConstants() {}
 
     /** 通知图片支持的文件格式及对应媒体类型。 */
@@ -20,10 +21,16 @@ public final class NotificationConstants {
         private final String code;
         private final String contentType;
 
+        /**
+         * 使用给定数据构造图像格式。
+         *
+         * @param code 协议或业务定义中的编码
+         * @return 匹配或构造出的结果，无法取得时返回 null
+         */
         public static ImageFormat fromCode(String code) {
-            for (ImageFormat value : values()) {
-                if (CharSequenceUtil.equalsIgnoreCase(value.code, code)) {
-                    return value;
+            for (ImageFormat imageFormat : values()) {
+                if (CharSequenceUtil.equalsIgnoreCase(imageFormat.code, code)) {
+                    return imageFormat;
                 }
             }
             return null;
@@ -66,6 +73,11 @@ public final class NotificationConstants {
 
         private final String key;
 
+        /**
+         * 初始化锁用途持有的状态与依赖。
+         *
+         * @param key 用于检索或存储的键
+         */
         LockPurpose(String key) {
             this.key = key;
         }

@@ -21,31 +21,31 @@ import org.springframework.stereotype.Component;
 public class MessageReferenceCache {
 
     @Resource
-    private MessageReadProperties properties;
+    private MessageReadProperties messageReadProperties;
     /** 以完整来源隔离，REFIDX 与普通 ID 不共用命名空间。 */
     private Cache<Key, List<BotIncomingAttachment>> entries;
 
     /** 按配置创建缓存；过期和容量淘汰只影响引用可用性，不触发历史查询。 */
     @PostConstruct
     public void initialize() {
-        entries = new Cache2kBuilder<Key, List<BotIncomingAttachment>>() {}.entryCapacity(properties.capacity())
-            .strictEviction(true)
+        entries = new Cache2kBuilder<Key, List<BotIncomingAttachment>>() {}
+            .entryCapacity(messageReadProperties.capacity()).strictEviction(true)
             // sharpExpiry 只对显式 ExpiryPolicy 生效，单独 expireAfterWrite 仍有定时器延迟。
-            .expiryPolicy(
-                (key, value, startTime, previous) -> Math.addExact(startTime, properties.retention().toMillis()))
+            .expiryPolicy((key, value, startTime, previous) -> Math.addExact(startTime,
+                messageReadProperties.retention().toMillis()))
             .sharpExpiry(true).build();
     }
 
     /** 登记本条附件引用；无附件、摘要超限或缺少索引时不保留。 */
-    public void observe(BotMessageContext context) {
-        List<BotIncomingAttachment> attachments = context.attachments();
-        if (attachments.isEmpty() || attachments.size() > properties.maxAttachments())
+    public void observe(BotMessageContext botMessageContext) {
+        List<BotIncomingAttachment> attachments = botMessageContext.attachments();
+        if (attachments.isEmpty() || attachments.size() > messageReadProperties.maxAttachments())
             return;
         long characters = attachments.stream().mapToLong(value -> value.toString().length()).sum();
-        if (characters > properties.maxMetadataCharacters())
+        if (characters > messageReadProperties.maxMetadataCharacters())
             return;
-        remember(context, ReferenceKind.MESSAGE_ID, context.messageId(), attachments);
-        remember(context, ReferenceKind.REFERENCE_INDEX, context.referenceIndex(), attachments);
+        remember(botMessageContext, ReferenceKind.MESSAGE_ID, botMessageContext.messageId(), attachments);
+        remember(botMessageContext, ReferenceKind.REFERENCE_INDEX, botMessageContext.referenceIndex(), attachments);
     }
 
     /** 返回当前来源可访问的引用附件；缓存未命中与未知来源不跨账号回退。 */
@@ -56,7 +56,8 @@ public class MessageReferenceCache {
     /** 只登记有实际索引的别名，最多每条消息两个索引。 */
     private void remember(BotMessageContext context, ReferenceKind kind, String id,
         List<BotIncomingAttachment> attachments) {
-        if (id != null && !CharSequenceUtil.isBlank(id) && id.length() <= properties.maxMetadataCharacters()) {
+        if (id != null && !CharSequenceUtil.isBlank(id)
+            && id.length() <= messageReadProperties.maxMetadataCharacters()) {
             entries.put(key(context, kind, id), List.copyOf(attachments));
         }
     }

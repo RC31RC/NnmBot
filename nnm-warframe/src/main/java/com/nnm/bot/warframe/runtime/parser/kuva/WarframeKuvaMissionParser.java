@@ -32,7 +32,7 @@ public class WarframeKuvaMissionParser {
     private static final Duration END_BUFFER = Duration.ofMinutes(1);
     private static final Duration MAX_MISSION_DURATION = Duration.ofHours(2);
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
     @Resource
     private WarframeWorldStateCodebookService codebook;
     @Resource
@@ -43,7 +43,7 @@ public class WarframeKuvaMissionParser {
     @PostConstruct
     void initialize() {
         inputReader =
-            WarframeInputBinding.strictMapper(objectMapper).readerFor(new TypeReference<List<KuvaLogRawData>>() {});
+            WarframeInputBinding.strictMapper(jsonObjectMapper).readerFor(new TypeReference<List<KuvaLogRawData>>() {});
     }
 
     /** @param body 上游 JSON 字节。 @return 当前有效的去重任务。 @throws IOException 输入不符合 JSON 合同时抛出。 */
@@ -53,23 +53,23 @@ public class WarframeKuvaMissionParser {
             throw new IllegalArgumentException("Kuva mission response is empty or exceeds the record limit");
         Instant now = warframeClock.instant();
         Map<String, KuvaMissionDTO> missions = new LinkedHashMap<>();
-        for (KuvaLogRawData row : rows) {
-            if (ObjUtil.isNull(row) || ObjUtil.isNull(row.missiontype())
-                || !row.missiontype().startsWith(WarframeWorldStateDisplayConstants.KUVA_MISSION_PREFIX)
-                || CharSequenceUtil.isBlank(row.solnode()) || ObjUtil.isNull(row.solnodedata())
-                || ObjUtil.isNull(row.solnodedata().type()))
+        for (KuvaLogRawData kuvaLogRawData : rows) {
+            if (ObjUtil.isNull(kuvaLogRawData) || ObjUtil.isNull(kuvaLogRawData.missiontype())
+                || !kuvaLogRawData.missiontype().startsWith(WarframeWorldStateDisplayConstants.KUVA_MISSION_PREFIX)
+                || CharSequenceUtil.isBlank(kuvaLogRawData.solnode()) || ObjUtil.isNull(kuvaLogRawData.solnodedata())
+                || ObjUtil.isNull(kuvaLogRawData.solnodedata().type()))
                 continue;
             try {
-                Instant activation = Instant.parse(row.start()).plus(START_BUFFER);
-                Instant expiry = Instant.parse(row.end()).minus(END_BUFFER);
+                Instant activation = Instant.parse(kuvaLogRawData.start()).plus(START_BUFFER);
+                Instant expiry = Instant.parse(kuvaLogRawData.end()).minus(END_BUFFER);
                 if (now.isBefore(activation) || !now.isBefore(expiry)
                     || expiry.isAfter(activation.plus(MAX_MISSION_DURATION)))
                     continue;
-                String missionCode = row.solnodedata().type();
-                String nodeName = row.solnode();
+                String missionCode = kuvaLogRawData.solnodedata().type();
+                String nodeName = kuvaLogRawData.solnode();
                 String missionName = missionCode;
                 try {
-                    WarframeWorldStateCodebookEntryDTO node = codebook.findNode(row.solnode()).orElse(null);
+                    WarframeWorldStateCodebookEntryDTO node = codebook.findNode(kuvaLogRawData.solnode()).orElse(null);
                     if (ObjUtil.isNotNull(node)) {
                         nodeName = node.displayName();
                     }
@@ -77,10 +77,10 @@ public class WarframeKuvaMissionParser {
                         .filter(entry -> entry.resolved()).map(entry -> entry.displayName()).orElse(missionCode);
                 } catch (RuntimeException exception) {
                     // 静态代码簿不可用时保留结构化任务和来源引用，不因此清空成功动态数据。
-                    log.debug("Kuva mission codebook lookup unavailable for {}", row.solnode(), exception);
+                    log.debug("Kuva mission codebook lookup unavailable for {}", kuvaLogRawData.solnode(), exception);
                 }
-                missions.putIfAbsent(row.solnode(),
-                    new KuvaMissionDTO(nodeName, row.solnode(), missionName, activation, expiry));
+                missions.putIfAbsent(kuvaLogRawData.solnode(),
+                    new KuvaMissionDTO(nodeName, kuvaLogRawData.solnode(), missionName, activation, expiry));
             } catch (RuntimeException invalidRow) {
                 // 单条日志时间无效时跳过该行，不丢弃同批有效任务。
                 log.debug("Ignoring invalid kuva mission row: {}", invalidRow.getMessage());

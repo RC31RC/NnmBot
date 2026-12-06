@@ -42,9 +42,18 @@ public class NotificationResourceStorage {
     @Resource
     private ReplyProperties limits;
     @Resource
-    private BotNotificationProperties properties;
+    private BotNotificationProperties botNotificationProperties;
 
-    public NotificationResource upload(long owner, InputStream input, long size) throws IOException {
+    /**
+     * 返回上传。
+     *
+     * @param owner 持有者
+     * @param inputStream 供本次操作读取的输入源
+     * @param size 本次处理的数据规模
+     * @return 通知资源
+     * @throws IOException 发生读取、写入或传输错误
+     */
+    public NotificationResource upload(long owner, InputStream inputStream, long size) throws IOException {
         BusinessAssert.isTrue(size > 0 && size <= limits.getMaxImageBytes(), ResourceErrorCode.IMAGE_SIZE_INVALID);
         UUID id = UUID.randomUUID();
         Path root = Files.createTempDirectory("nnm-notification-upload-");
@@ -53,34 +62,34 @@ public class NotificationResourceStorage {
         boolean objectMayExist = false;
         Throwable primary = null;
         try {
-            copyBounded(input, path, size);
+            copyBounded(inputStream, path, size);
             String contentType;
             int width;
             int height;
             try (ImageInputStream image = ImageIO.createImageInputStream(path.toFile())) {
                 Iterator<ImageReader> readers = ImageIO.getImageReaders(image);
                 BusinessAssert.isTrue(readers.hasNext(), ResourceErrorCode.IMAGE_UNREADABLE);
-                ImageReader reader = readers.next();
+                ImageReader imageReader = readers.next();
                 try {
-                    reader.setInput(image, true, true);
-                    ImageFormat format = ImageFormat.fromCode(reader.getFormatName());
+                    imageReader.setInput(image, true, true);
+                    ImageFormat format = ImageFormat.fromCode(imageReader.getFormatName());
                     BusinessAssert.isTrue(format != null, ResourceErrorCode.IMAGE_FORMAT_UNSUPPORTED);
-                    width = reader.getWidth(0);
-                    height = reader.getHeight(0);
+                    width = imageReader.getWidth(0);
+                    height = imageReader.getHeight(0);
                     BusinessAssert.isTrue(width > 0 && height > 0 && (long)width * height <= limits.getMaxImagePixels(),
                         ResourceErrorCode.IMAGE_PIXELS_INVALID);
                     contentType = format.getContentType();
                 } finally {
-                    reader.dispose();
+                    imageReader.dispose();
                 }
             }
             try (InputStream file = Files.newInputStream(path)) {
                 objectMayExist = true;
                 storage.put(objectId, file, size, contentType);
-                NotificationResource resource = new NotificationResource(id, owner, objectId, contentType, size, width,
-                    height, Instant.now().plus(properties.resourceRetention()));
-                states.put(key(id), resource, properties.resourceRetention());
-                return resource;
+                NotificationResource notificationResource = new NotificationResource(id, owner, objectId, contentType,
+                    size, width, height, Instant.now().plus(botNotificationProperties.resourceRetention()));
+                states.put(key(id), notificationResource, botNotificationProperties.resourceRetention());
+                return notificationResource;
             }
         } catch (RuntimeException | IOException failure) {
             primary = failure;
@@ -105,6 +114,13 @@ public class NotificationResourceStorage {
         }
     }
 
+    /**
+     * 返回归当前方持有。
+     *
+     * @param owner 持有者
+     * @param id 当前业务对象的唯一标识
+     * @return 通知资源
+     */
     public NotificationResource owned(long owner, UUID id) {
         NotificationResource resource =
             states.<NotificationResource>get(key(id), NotificationResource.class).orElse(null);
@@ -114,19 +130,44 @@ public class NotificationResourceStorage {
         return resource;
     }
 
+    /**
+     * 打开归当前方持有。
+     *
+     * @param owner 持有者
+     * @param id 当前业务对象的唯一标识
+     * @return 供调用方继续使用并关闭的流
+     * @throws IOException 发生读取、写入或传输错误
+     */
     public InputStream openOwned(long owner, UUID id) throws IOException {
         return storage.open(owned(owner, id).objectId());
     }
 
+    /**
+     * 删除归当前方持有。
+     *
+     * @param owner 持有者
+     * @param id 当前业务对象的唯一标识
+     */
     public void deleteOwned(long owner, UUID id) {
         NotificationResource resource = owned(owner, id);
         storage.delete(resource.objectId());
         states.evict(key(id));
     }
 
+    /**
+     * 返回保留。
+     *
+     * @param owner 持有者
+     * @param submission 提交
+     * @param ids 标识集合
+     * @param expiry 本次操作使用的过期时间
+     * @return 通知资源清单
+     */
     public NotificationResourceManifest retain(long owner, UUID submission, Collection<UUID> ids, Instant expiry) {
-        BusinessAssert.isTrue(expiry.isAfter(Instant.now())
-            && !expiry.isAfter(Instant.now().plus(properties.maxScheduleDelay()).plus(properties.resourceRetention())),
+        BusinessAssert.isTrue(
+            expiry.isAfter(Instant.now())
+                && !expiry.isAfter(Instant.now().plus(botNotificationProperties.maxScheduleDelay())
+                    .plus(botNotificationProperties.resourceRetention())),
             ResourceErrorCode.RESOURCE_RETENTION_INVALID);
         LinkedHashMap<UUID, NotificationResource> resources = new LinkedHashMap<UUID, NotificationResource>();
         ids.forEach(id -> resources.put(id, owned(owner, id)));
@@ -151,14 +192,28 @@ public class NotificationResourceStorage {
         return new NotificationResourceManifest(submission, retained, expiry);
     }
 
+    /**
+     * 返回草稿资源。
+     *
+     * @param owner 持有者
+     * @param ids 标识集合
+     * @return 通知资源清单
+     */
     public NotificationResourceManifest drafts(long owner, Collection<UUID> ids) {
         Map<UUID, NotificationResource> resources = new LinkedHashMap<>();
         ids.forEach(id -> resources.put(id, owned(owner, id)));
         Instant expiresAt = resources.values().stream().map(NotificationResource::expiresAt).min(Instant::compareTo)
-            .orElseGet(() -> Instant.now().plus(properties.resourceRetention()));
+            .orElseGet(() -> Instant.now().plus(botNotificationProperties.resourceRetention()));
         return new NotificationResourceManifest(UUID.randomUUID(), resources, expiresAt);
     }
 
+    /**
+     * materialize命令附件。
+     *
+     * @param manifest 清单
+     * @param id 当前业务对象的唯一标识
+     * @return 命令附件
+     */
     public CommandAttachment materialize(NotificationResourceManifest manifest, UUID id) {
         NotificationResource resource = manifest.resources().get(id);
         BusinessAssert.isTrue(resource != null && Instant.now().isBefore(manifest.expiresAt()),
@@ -183,24 +238,33 @@ public class NotificationResourceStorage {
         }
     }
 
+    /** 删除已过期。 */
     public void deleteExpired() {
-        Instant cutoff = Instant.now().minus(properties.resourceRetention());
+        Instant cutoff = Instant.now().minus(botNotificationProperties.resourceRetention());
         try {
             storage.deleteExpired(DRAFTS, cutoff);
         } catch (RuntimeException failure) {
             log.warn("Notification draft cleanup failed", failure);
         }
         try {
-            storage.deleteExpired(JOBS, cutoff.minus(properties.maxScheduleDelay()));
+            storage.deleteExpired(JOBS, cutoff.minus(botNotificationProperties.maxScheduleDelay()));
         } catch (RuntimeException failure) {
             log.warn("Notification job resource cleanup failed", failure);
         }
     }
 
+    /**
+     * 复制有界。
+     *
+     * @param input 供本次操作读取的输入源
+     * @param target 目标
+     * @param expected 预期
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private void copyBounded(InputStream input, Path target, long expected) throws IOException {
         if (expected < 1 || expected > limits.getMaxImageBytes())
             throw new IOException("Invalid notification image size");
-        try (OutputStream output = Files.newOutputStream(target)) {
+        try (OutputStream outputStream = Files.newOutputStream(target)) {
             byte[] buffer = new byte[8192];
             long copied = 0;
             int count;
@@ -208,13 +272,19 @@ public class NotificationResourceStorage {
                 copied += count;
                 if (copied > expected)
                     throw new IOException("Notification image exceeds its declared size");
-                output.write(buffer, 0, count);
+                outputStream.write(buffer, 0, count);
             }
             if (copied != expected)
                 throw new IOException("Incomplete notification image");
         }
     }
 
+    /**
+     * 提供对象在相应命名空间下的键。
+     *
+     * @param id 当前业务对象的唯一标识
+     * @return 对象在相应命名空间下的键
+     */
     private String key(UUID id) {
         return "notification-resource:" + id;
     }

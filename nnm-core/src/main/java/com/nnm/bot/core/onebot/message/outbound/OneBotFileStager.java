@@ -37,8 +37,16 @@ public class OneBotFileStager {
     private static final ActionPath UPLOAD_FILE_STREAM = () -> "upload_file_stream";
 
     @Resource
-    private OneBotProperties properties;
+    private OneBotProperties oneBotProperties;
 
+    /**
+     * 返回阶段。
+     *
+     * @param bot 机器人
+     * @param file 文件
+     * @return 暂存文件
+     * @throws IOException 发生读取、写入或传输错误
+     */
     public StagedFile stage(Bot bot, BotFile file) throws IOException {
         long fileSize = file.size();
         if (this.useStreamTransfer(bot)) {
@@ -47,11 +55,19 @@ public class OneBotFileStager {
         return this.stageLocalFile(file, fileSize);
     }
 
+    /**
+     * 返回阶段本地文件。
+     *
+     * @param file 文件
+     * @param fileSize 文件大小
+     * @return 暂存文件
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private StagedFile stageLocalFile(BotFile file, long fileSize) throws IOException {
         if (file.pathBacked()) {
             return new StagedFile(file.path().toString(), "local-path", fileSize, null);
         }
-        Path directory = this.properties.getFileStagingDirectory().toAbsolutePath().normalize();
+        Path directory = this.oneBotProperties.getFileStagingDirectory().toAbsolutePath().normalize();
         Files.createDirectories(directory);
         Path temporaryFile = Files.createTempFile(directory, UUID.randomUUID() + "-", safeName(file.fileName()));
         boolean completed = false;
@@ -66,16 +82,25 @@ public class OneBotFileStager {
         }
     }
 
+    /**
+     * 上传流。
+     *
+     * @param bot 机器人
+     * @param file 文件
+     * @param fileSize 文件大小
+     * @return 暂存文件
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private StagedFile uploadStream(Bot bot, BotFile file, long fileSize) throws IOException {
         if (fileSize <= 0L) {
             throw new SystemException(BotChannelErrorCode.FILE_STAGING_FAILED, "OneBot 不支持发送空文件: " + file.fileName());
         }
-        if (fileSize > this.properties.getFileStreamMaxBytes()) {
+        if (fileSize > this.oneBotProperties.getFileStreamMaxBytes()) {
             throw new SystemException(BotChannelErrorCode.FILE_STAGING_FAILED, "OneBot 分片上传文件超过限制: file="
-                + file.fileName() + ", size=" + fileSize + ", max=" + this.properties.getFileStreamMaxBytes());
+                + file.fileName() + ", size=" + fileSize + ", max=" + this.oneBotProperties.getFileStreamMaxBytes());
         }
 
-        int chunkSize = this.properties.getFileStreamChunkSizeBytes();
+        int chunkSize = this.oneBotProperties.getFileStreamChunkSizeBytes();
         long totalChunksLong = (fileSize + chunkSize - 1L) / chunkSize;
         if (totalChunksLong > Integer.MAX_VALUE) {
             throw new SystemException(BotChannelErrorCode.FILE_STAGING_FAILED, "OneBot 分片数量超过限制: " + totalChunksLong);
@@ -85,10 +110,10 @@ public class OneBotFileStager {
         String remoteName = streamId + fileExtension(file.fileName());
         int totalChunks = (int)totalChunksLong;
         int chunkIndex = 0;
-        try (InputStream input = file.openStream()) {
+        try (InputStream inputStream = file.openStream()) {
             byte[] buffer = new byte[chunkSize];
             int read;
-            while ((read = input.readNBytes(buffer, 0, buffer.length)) > 0) {
+            while ((read = inputStream.readNBytes(buffer, 0, buffer.length)) > 0) {
                 Map<String, Object> params = new LinkedHashMap<>();
                 params.put("stream_id", streamId);
                 params.put("chunk_data",
@@ -97,7 +122,7 @@ public class OneBotFileStager {
                 params.put("total_chunks", totalChunks);
                 params.put("file_size", fileSize);
                 params.put("filename", remoteName);
-                params.put("file_retention", this.properties.fileStreamRetentionMillis());
+                params.put("file_retention", this.oneBotProperties.fileStreamRetentionMillis());
                 this.ensureStreamSuccess(bot.customRequest(UPLOAD_FILE_STREAM, params), file, fileSize,
                     "chunk " + chunkIndex + "/" + totalChunks);
                 chunkIndex++;
@@ -116,30 +141,59 @@ public class OneBotFileStager {
         return new StagedFile(remotePath, "websocket-stream", fileSize, null);
     }
 
-    private void ensureStreamSuccess(ActionData<?> result, BotFile file, long fileSize, String phase) {
-        if (ObjUtil.isNull(result) || !ResponseStatus.fromCode(result.getStatus()).isSuccess()
-            || (ObjUtil.isNotNull(result.getRetCode()) && result.getRetCode() != 0)) {
-            throw this.streamFailure(file, fileSize, result,
+    /**
+     * 确认流成功。
+     *
+     * @param actionData 交互数据
+     * @param file 文件
+     * @param fileSize 文件大小
+     * @param phase {@code phase}
+     */
+    private void ensureStreamSuccess(ActionData<?> actionData, BotFile file, long fileSize, String phase) {
+        if (ObjUtil.isNull(actionData) || !ResponseStatus.fromCode(actionData.getStatus()).isSuccess()
+            || (ObjUtil.isNotNull(actionData.getRetCode()) && actionData.getRetCode() != 0)) {
+            throw this.streamFailure(file, fileSize, actionData,
                 "phase=" + phase + "; 远端 OneBot 需要支持 NapCat upload_file_stream");
         }
     }
 
+    /**
+     * 返回流失败。
+     *
+     * @param file 文件
+     * @param fileSize 文件大小
+     * @param result 当前操作使用的交互数据
+     * @param detail 明细
+     * @return 系统异常
+     */
     private SystemException streamFailure(BotFile file, long fileSize, ActionData<?> result, String detail) {
         return new SystemException(BotChannelErrorCode.FILE_STAGING_FAILED, "OneBot 远程文件分片上传失败: file=" + file.fileName()
             + ", size=" + fileSize + ", result=" + result + ", detail=" + detail);
     }
 
+    /**
+     * 检查{@code use}流传输是否满足条件。
+     *
+     * @param bot 机器人
+     * @return 检查通过时返回 true
+     */
     private boolean useStreamTransfer(Bot bot) {
-        return switch (this.properties.getFileTransferMode()) {
+        return switch (this.oneBotProperties.getFileTransferMode()) {
             case STREAM -> true;
             case LOCAL_PATH -> false;
             case AUTO -> !isLoopback(bot);
         };
     }
 
+    /**
+     * 判断{@code Loopback}是否成立。
+     *
+     * @param bot 机器人
+     * @return {@code Loopback}是否成立
+     */
     private static boolean isLoopback(Bot bot) {
-        WebSocketSession session = bot.getSession();
-        URI uri = ObjUtil.isNull(session) ? null : session.getUri();
+        WebSocketSession webSocketSession = bot.getSession();
+        URI uri = ObjUtil.isNull(webSocketSession) ? null : webSocketSession.getUri();
         String host = ObjUtil.isNull(uri) ? null : uri.getHost();
         if (CharSequenceUtil.isBlank(host)) {
             return false;
@@ -148,6 +202,13 @@ public class OneBotFileStager {
         return "localhost".equals(normalized) || "::1".equals(normalized) || normalized.startsWith("127.");
     }
 
+    /**
+     * 返回数据文本。
+     *
+     * @param result 当前操作使用的交互数据
+     * @param name 用于查找或展示的名称
+     * @return 数据文本文本
+     */
     private static String dataText(ActionData<?> result, String name) {
         if (ObjUtil.isNull(result) || !(result.getData() instanceof Map<?, ?> data)) {
             return null;
@@ -156,10 +217,22 @@ public class OneBotFileStager {
         return ObjUtil.isNull(value) ? null : value.toString();
     }
 
+    /**
+     * 返回安全名称。
+     *
+     * @param fileName 文件名
+     * @return 安全名称文本
+     */
     private static String safeName(String fileName) {
         return fileName.replaceAll("[^a-zA-Z0-9._-]", "_");
     }
 
+    /**
+     * 返回文件{@code Extension}。
+     *
+     * @param fileName 文件名
+     * @return 文件{@code Extension}文本
+     */
     private static String fileExtension(String fileName) {
         String safeName = safeName(fileName);
         int separator = safeName.lastIndexOf('.');
@@ -172,6 +245,11 @@ public class OneBotFileStager {
     public record StagedFile(String uploadReference, String transferMode, long fileSize,
         Path cleanupPath) implements AutoCloseable {
 
+        /**
+         * 释放暂存文件持有的资源。
+         *
+         * @throws IOException 发生读取、写入或传输错误
+         */
         @Override
         public void close() throws IOException {
             if (ObjUtil.isNotNull(cleanupPath)) {

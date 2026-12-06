@@ -8,6 +8,7 @@ import java.util.List;
 
 /** 各官方关系表的强类型 QueryDSL 标量投影与批量 DML。由模型生成器维护。 */
 public final class OfficialRelationQueryDsl {
+    /** 按关系表名分派静态查询和批量写操作，无需持有实例。 */
     private OfficialRelationQueryDsl() {}
 
     /**

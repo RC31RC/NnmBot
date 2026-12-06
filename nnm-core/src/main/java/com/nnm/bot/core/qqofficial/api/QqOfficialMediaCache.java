@@ -32,8 +32,16 @@ public final class QqOfficialMediaCache implements AutoCloseable {
         return uploads.computeIfAbsent(key, ignored -> upload.get()).fileInfo();
     }
 
-    private static long expiry(FileUploadDTO value, long started, long maxAgeMs) {
-        Long ttl = value.ttl();
+    /**
+     * 计算或读取过期时间。
+     *
+     * @param fileUpload 文件上传
+     * @param started 开始时刻
+     * @param maxAgeMs 最长有效期毫秒
+     * @return 过期时间
+     */
+    private static long expiry(FileUploadDTO fileUpload, long started, long maxAgeMs) {
+        Long ttl = fileUpload.ttl();
         if (ttl == null || ttl < 0)
             return ExpiryTimeValues.NOW;
         // 以上传开始时间计时，给平台侧生效时点和最终消息发送留出余量。
@@ -41,6 +49,7 @@ public final class QqOfficialMediaCache implements AutoCloseable {
         return started + Math.min(maxAgeMs, platformAge);
     }
 
+    /** 释放QQ 官方媒体缓存持有的资源。 */
     @Override
     public void close() {
         uploads.close();

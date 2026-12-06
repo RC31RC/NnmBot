@@ -8,6 +8,7 @@ import java.util.Objects;
  */
 public final class RetryBackoff {
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private RetryBackoff() {}
 
     /**

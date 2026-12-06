@@ -116,22 +116,22 @@ public interface OfficialSummaryDTO {
      * @return 游戏资料官方记录对象。
      */
     default WarframeOfficialRecordDTO toData() {
-        WarframeOfficialRecordDTO data = new WarframeOfficialRecordDTO();
-        data.setId(getId());
-        data.setMaintenanceType(getMaintenanceType());
-        data.setBkey(getBkey());
-        data.setOfficialName(getOfficialName());
-        data.setLocalizedName(getLocalizedName());
-        data.setParentName(getParentName());
-        data.setProductCategory(getProductCategory());
-        data.setExcludeFromCodex(getExcludeFromCodex());
-        data.setDescription(getDescription());
-        data.setLongDescription(getLongDescription());
-        data.setWikiSlug(getWikiSlug());
-        data.setMarketSlug(getMarketSlug());
-        data.setEnabled(isEnabled());
-        data.setCreatedAt(getCreatedAt());
-        data.setUpdatedAt(getUpdatedAt());
-        return data;
+        WarframeOfficialRecordDTO warframeOfficialRecord = new WarframeOfficialRecordDTO();
+        warframeOfficialRecord.setId(getId());
+        warframeOfficialRecord.setMaintenanceType(getMaintenanceType());
+        warframeOfficialRecord.setBkey(getBkey());
+        warframeOfficialRecord.setOfficialName(getOfficialName());
+        warframeOfficialRecord.setLocalizedName(getLocalizedName());
+        warframeOfficialRecord.setParentName(getParentName());
+        warframeOfficialRecord.setProductCategory(getProductCategory());
+        warframeOfficialRecord.setExcludeFromCodex(getExcludeFromCodex());
+        warframeOfficialRecord.setDescription(getDescription());
+        warframeOfficialRecord.setLongDescription(getLongDescription());
+        warframeOfficialRecord.setWikiSlug(getWikiSlug());
+        warframeOfficialRecord.setMarketSlug(getMarketSlug());
+        warframeOfficialRecord.setEnabled(isEnabled());
+        warframeOfficialRecord.setCreatedAt(getCreatedAt());
+        warframeOfficialRecord.setUpdatedAt(getUpdatedAt());
+        return warframeOfficialRecord;
     }
 }

@@ -34,19 +34,28 @@ public class BotGroupMemberMergeService {
     @Resource
     private List<BotGroupMemberMergeHandler> mergeHandlers = List.of();
 
+    /**
+     * 返回合并。
+     *
+     * @param groupId 群组标识
+     * @param botGroupMember 机器人业务群成员
+     * @param source 业务输入中的机器人业务群成员
+     * @return 机器人业务群成员
+     */
     @Transactional
-    public BotGroupMember merge(long groupId, BotGroupMember target, BotGroupMember source) {
-        if (target.getId() == null || source.getId() == null || target.getId().equals(source.getId())) {
+    public BotGroupMember merge(long groupId, BotGroupMember botGroupMember, BotGroupMember source) {
+        if (botGroupMember.getId() == null || source.getId() == null || botGroupMember.getId().equals(source.getId())) {
             throw new BusinessException(BotGroupErrorCode.MEMBER_MERGE_IDS_INVALID);
         }
-        if (!Long.valueOf(groupId).equals(target.getGroupId()) || !Long.valueOf(groupId).equals(source.getGroupId())) {
+        if (!Long.valueOf(groupId).equals(botGroupMember.getGroupId())
+            || !Long.valueOf(groupId).equals(source.getGroupId())) {
             throw new BusinessException(BotGroupErrorCode.MEMBER_MERGE_GROUP_INVALID);
         }
 
         // 所有合并按主键升序获取两行锁，避免两次反向合并形成死锁。
-        BotGroupMember first = load(groupId, Math.min(target.getId(), source.getId()));
-        BotGroupMember second = load(groupId, Math.max(target.getId(), source.getId()));
-        BotGroupMember lockedTarget = first.getId().equals(target.getId()) ? first : second;
+        BotGroupMember first = load(groupId, Math.min(botGroupMember.getId(), source.getId()));
+        BotGroupMember second = load(groupId, Math.max(botGroupMember.getId(), source.getId()));
+        BotGroupMember lockedTarget = first.getId().equals(botGroupMember.getId()) ? first : second;
         BotGroupMember lockedSource = first.getId().equals(source.getId()) ? first : second;
         ensureCompatible(lockedTarget, lockedSource);
 
@@ -74,6 +83,13 @@ public class BotGroupMemberMergeService {
         return lockedTarget;
     }
 
+    /**
+     * 加载机器人业务群成员合并。
+     *
+     * @param groupId 群组标识
+     * @param memberId 群成员标识
+     * @return 机器人业务群成员
+     */
     private BotGroupMember load(long groupId, long memberId) {
         long lockedId = memberRepository.lockIdByIdAndGroupId(memberId, groupId)
             .orElseThrow(() -> new BusinessException(BotGroupErrorCode.MEMBER_NOT_FOUND));
@@ -83,6 +99,12 @@ public class BotGroupMemberMergeService {
         return member;
     }
 
+    /**
+     * 确认{@code Compatible}。
+     *
+     * @param target 当前操作使用的机器人业务群成员
+     * @param source 业务输入中的机器人业务群成员
+     */
     private void ensureCompatible(BotGroupMember target, BotGroupMember source) {
         if (conflicts(target.getQqId(), source.getQqId())
             || conflicts(target.getMemberOpenid(), source.getMemberOpenid())) {
@@ -90,11 +112,24 @@ public class BotGroupMemberMergeService {
         }
     }
 
+    /**
+     * 检查{@code conflicts}是否满足条件。
+     *
+     * @param target 目标
+     * @param source 来源
+     * @return 检查通过时返回 true
+     */
     private boolean conflicts(String target, String source) {
         return target != null && !CharSequenceUtil.isBlank(target) && source != null
             && !CharSequenceUtil.isBlank(source) && !target.equals(source);
     }
 
+    /**
+     * 合并{@code Fields}。
+     *
+     * @param target 当前操作使用的机器人业务群成员
+     * @param source 业务输入中的机器人业务群成员
+     */
     private void mergeFields(BotGroupMember target, BotGroupMember source) {
         target.setPoints(Math.addExact(target.getPoints(), source.getPoints()));
         target.setTotalEarned(Math.addExact(target.getTotalEarned(), source.getTotalEarned()));
@@ -110,6 +145,12 @@ public class BotGroupMemberMergeService {
         }
     }
 
+    /**
+     * 判断空白是否成立。
+     *
+     * @param value 本次操作接收的值
+     * @return 空白是否成立
+     */
     private boolean isBlank(String value) {
         return value == null || CharSequenceUtil.isBlank(value);
     }

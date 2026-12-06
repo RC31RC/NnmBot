@@ -1,33 +1,33 @@
 package com.nnm.bot.warframe.runtime.service.riven.impl;
 
+import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.core.util.BooleanUtil;
-
-import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.StrUtil;
+import com.nnm.bot.common.ocr.OcrTextResult;
+import com.nnm.bot.common.ocr.OcrProfile;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemResolutionDTO;
+import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
+import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeItemResolverService;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenAttributeDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenFamilyDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenWeaponDTO;
+import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenAttributeService;
+import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenWeaponService;
+import com.nnm.bot.warframe.runtime.pojo.query.riven.WarframeRivenInsightsQuery;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenAnalysisVO.AttributeVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenAnalysisVO.LineAnalysisVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenAnalysisVO.ReferenceRangeVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenAnalysisVO.TrendVO;
-import com.nnm.bot.common.ocr.OcrTextResult;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemDTO;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemResolutionDTO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenAnalysisVO;
-import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeItemResolverService;
+import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenReferencesVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO.WeaponVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO;
 import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenAnalysisService;
 import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenInsightsService;
-import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO;
-import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO.MarketVO;
-import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO.DpsVO;
-import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO.WeaponVO;
-import com.nnm.bot.warframe.runtime.pojo.query.riven.WarframeRivenInsightsQuery;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenFamilyDTO;
-import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenWeaponService;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenAttributeDTO;
-import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
-import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenAttributeService;
 import jakarta.annotation.Resource;
-import org.springframework.stereotype.Service;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -39,14 +39,22 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
 
 /** 紫卡 OCR 业务解析；正式属性来自官方定义，人工别名与组合来自白名单。 */
 @Service
+@Slf4j
 public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisService {
 
+    private static final int COMPLETE_CARD = 100;
+    /** 手机竖图复读时保留靠下的 64% 画面，包括卡名及段位。 */
+    private static final double PHOTO_CROP_START = .36;
     /** 卡片升级等级，与使用紫卡所需的段位无关。 */
     private static final Pattern CARD_RANK_PATTERN =
         Pattern.compile("(?i)(?<![a-z])(?:card\\s*rank|rank|卡片等级|等级)" + "\\s*[:#-]?\\s*(\\d{1,2})(?!\\d)");
@@ -57,8 +65,12 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
     private static final Pattern NUMBER_PATTERN =
         Pattern.compile("(?i)([x\u00d7]\\s*)?((?:[+-]\\h*)?\\d+(?:[.,]\\d+)?)\\s*"
             + "(%|seconds?\\b|secs?\\b|s\\b|秒|meters?\\b|m\\b|米|[x\u00d7])?");
-    /** OCR 可能将中文武器名和连字符组成的紫卡词缀粘在一起，完整武器名仍优先匹配。 */
-    private static final Pattern CARD_SUFFIX = Pattern.compile("(?i)(?<=[\\p{IsHan}\\s])[a-z]{2,}[-‐‑–][a-z]{2,}$");
+    private static final String CARD_SUFFIX_START = "(?i)(?<=[\\p{IsHan}\\s])[a-z]{2,}[-‐‑–−]";
+    /** OCR 可能把连字符词缀粘在武器名后面，也可能在连字符处换行。 */
+    private static final Pattern CARD_SUFFIX = Pattern.compile(CARD_SUFFIX_START + "\\h*[a-z]{2,}$");
+    /** 词缀断在连字符后且下一行漏识别时仍能读取中文武器前缀。 */
+    private static final Pattern INCOMPLETE_CARD_SUFFIX = Pattern.compile("(?i)(?<=[\\p{IsHan}])\\h*[a-z]{2,}[-‐‑–−]$");
+    private static final Pattern WRAPPED_CARD_SUFFIX = Pattern.compile(CARD_SUFFIX_START + "\\n[a-z]{2,}$");
     private static final Pattern UNBOUND_ATTRIBUTE = Pattern.compile("(?i)[+-]\\s*\\d+(?:[.,]\\d+)?\\s*(?:%|秒|米)");
     /** 筛选用的任意负面条件，不代表已识别出某个具体负词条。 */
     private static final Pattern NEGATIVE_ANY_PATTERN = Pattern.compile("(?i)负面?任意|\\bnegative\\s*any\\b");
@@ -71,49 +83,62 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
     /** 从已生效物品投影识别武器，歧义结果只作为候选。 */
     @Resource
     private WarframeItemResolverService itemResolver;
+    /** 管理端已采纳的词条别名与融合配方。 */
     @Resource
     private WarframeCommunityCatalogService communityCatalog;
 
+    /** 读取官方词条定义及不同武器类别的数值系数。 */
     @Resource
     private WarframeRivenAttributeService attributeService;
     /** 已采纳的武器族、具体变体与官方倾向。 */
     @Resource
     private WarframeRivenWeaponService weaponCatalog;
-    /** 在命令准备阶段读取外部市场和配装数据。 */
+    /** 在命令准备阶段读取已确认武器的独立热门和配装资料。 */
     @Resource
     private WarframeRivenInsightsService insightsService;
 
     /**
-     * 同时返回结构化结果和原始证据；缺失等级不推断补齐。
+     * 保留原始证据，以多条实际数值共同推断缺失等级，并换算满级参考数值。
      *
      * @param ocr 文字识别。
      * @return 紫卡识别、属性分析与参考数值的展示结果。
      */
     @Override
     public WarframeRivenAnalysisVO analyze(OcrTextResult ocr) {
+        long started = System.nanoTime();
         String rawText = ocr == null ? "" : CharSequenceUtil.nullToEmpty(ocr.text());
         List<String> lines = cleanLines(ocr == null ? List.of() : ocr.lines(), rawText);
         AttributeIndex attributes = attributeIndex();
-        WeaponMatch weapon = findWeapon(lines, attributes);
+        WeaponMatch weapon = findWeapon(lines, attributes, true);
         Integer rank = findNumber(lines, CARD_RANK_PATTERN, true);
+        if (rank != null && rank > WarframeRivenCardRules.MAX_RANK)
+            rank = null;
         Integer masteryRank = findNumber(lines, MASTERY_RANK_PATTERN, false);
         ParsedAttributes parsed = parseAttributes(lines, attributes);
         boolean negativeAny = containsAnyNegative(lines);
-        List<TrendVO> trends = findTrends(parsed.attributes(), weapon, attributes);
         WarframeRivenFamilyDTO family = weapon.confirmed() && CharSequenceUtil.isNotBlank(weapon.key())
             ? weaponCatalog.family(weapon.key()).orElse(null) : null;
         String type = family == null ? "" : family.rivenType();
+        parsed = new ParsedAttributes(parsed.attributes().stream().map(row -> displayAttribute(row, type)).toList(),
+            parsed.lines(), parsed.ambiguous());
         Double disposition = family == null || family.disposition() == null ? null : family.disposition().doubleValue();
-        Integer referenceRank = rank;
-        if (rank == null && family != null && !parsed.attributes().isEmpty() && !parsed.ambiguous()
-            && parsed.attributes().stream().allMatch(row -> row.value() != null)) {
-            referenceRank = WarframeRivenCardRules.MAX_RANK;
+        // 只有词条数和身份充分的卡面才进入等级反推、参考范围及同组合查询。
+        WarframeRivenInsightsQuery card = cardQuery(parsed, negativeAny, family, rank);
+        List<Integer> rankCandidates = rank == null
+            ? WarframeRivenCardRules.possibleRanks(parsed.attributes(), attributes.byCode(), card, type, disposition)
+            : List.of();
+        boolean rankInferred = rankCandidates.size() == 1;
+        if (rankInferred) {
+            rank = rankCandidates.getFirst();
+            card = card.withRank(rank);
+            rankCandidates = List.of();
         }
-        // 只有词条数和身份充分的卡面才进入参考范围及同组合查询。
-        WarframeRivenInsightsQuery card = cardQuery(parsed, negativeAny, family, referenceRank);
+        List<TrendVO> trends = findTrends(parsed.attributes(), weapon, attributes);
         List<ReferenceRangeVO> ranges = WarframeRivenCardRules.ranges(parsed.attributes(), attributes.byCode(), card,
             type, disposition, weapon.key());
-        WarframeRivenInsightsVO insights = insights(weapon, family, type, disposition, rank, parsed, attributes, card);
+        log.info("紫卡本地解析结束 武器已确认={} 词条数={} 卡型齐备={} 解析耗时ms={}", weapon.confirmed(), parsed.attributes().size(),
+            card.hasLayout(), elapsedMillis(started));
+        WarframeRivenInsightsVO insights = insights(weapon, family, type, disposition, parsed, attributes, card);
         List<String> missing = new ArrayList<>();
         if (CharSequenceUtil.isBlank(weapon.name())) {
             missing.add("weapon");
@@ -136,7 +161,39 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
         }
         return new WarframeRivenAnalysisVO(CharSequenceUtil.trim(rawText), lines, weapon.name(),
             CharSequenceUtil.blankToDefault(type, weapon.type()), weapon.candidates(), weapon.confirmed(), rank,
-            masteryRank, parsed.attributes(), negativeAny, trends, parsed.lines(), missing, ranges, insights);
+            rankInferred, rankCandidates, masteryRank, parsed.attributes(), negativeAny, trends, parsed.lines(), missing,
+            ranges, insights);
+    }
+
+    /**
+     * 返回OCR个人资料。
+     *
+     * @return OCR个人资料
+     */
+    @Override
+    public OcrProfile ocrProfile() {
+        AttributeIndex attributes = attributeIndex();
+        return new OcrProfile(candidate -> scoreCard(candidate, attributes), COMPLETE_CARD, PHOTO_CROP_START);
+    }
+
+    /**
+     * 评分卡片。
+     *
+     * @param ocr OCR
+     * @param attributes {@code attributes}
+     * @return 分数卡片
+     */
+    private int scoreCard(OcrTextResult ocr, AttributeIndex attributes) {
+        if (CharSequenceUtil.isBlank(ocr.text()))
+            return 0;
+        List<String> lines = cleanLines(ocr.lines(), ocr.text());
+        ParsedAttributes parsed = parseAttributes(lines, attributes);
+        WarframeRivenInsightsQuery card = cardQuery(parsed, containsAnyNegative(lines), null, null);
+        boolean confirmed = findWeapon(lines, attributes, false).confirmed();
+        if (confirmed && card.hasLayout())
+            return COMPLETE_CARD;
+        int attributesWithValue = (int)parsed.attributes().stream().filter(row -> row.value() != null).count();
+        return (confirmed ? 10 : 0) + Math.min(attributesWithValue, 4);
     }
 
     /**
@@ -144,21 +201,51 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
      *
      * @param lines 行集合。
      * @param attributes 属性。
+     * @param includeFuzzyCandidates 精确查找失败时是否收集模糊候选。
      * @return 武器匹配对象。
      */
-    private WeaponMatch findWeapon(List<String> lines, AttributeIndex attributes) {
+    private WeaponMatch findWeapon(List<String> lines, AttributeIndex attributes, boolean includeFuzzyCandidates) {
+        List<String> headers = weaponHeaders(lines);
+        // 照片标题具有紫卡词缀证据。先在紫卡目录中精确确认，避免普通同名物品干扰卡名。
+        for (String header : headers) {
+            List<WarframeRivenWeaponDTO> matches = weaponCatalog.exactNames(header);
+            if (matches.size() == 1) {
+                WarframeRivenWeaponDTO weapon = matches.getFirst();
+                String name = CharSequenceUtil.blankToDefault(weapon.nameZh(), weapon.nameEn());
+                return new WeaponMatch(name, "", weapon.uniqueName(), List.of(name), true);
+            }
+            if (matches.size() > 1)
+                return new WeaponMatch("", "", "", matches.stream()
+                    .map(row -> CharSequenceUtil.blankToDefault(row.nameZh(), row.nameEn())).distinct().toList(),
+                    false);
+        }
+        LinkedHashSet<String> unresolved = new LinkedHashSet<>();
         LinkedHashSet<String> candidates = new LinkedHashSet<>();
         Map<String, WarframeItemDTO> confirmed = new LinkedHashMap<>();
         boolean ambiguous = false;
-        for (String source : lines == null ? List.<String>of() : lines) {
-            List<String> prefixes = weaponPrefixes(source, attributes);
+        for (int index = 0; index < lines.size(); index++) {
+            String source = lines.get(index);
+            if (index + 1 < lines.size()) {
+                String next = lines.get(index + 1);
+                String adjacent = Normalizer.normalize(source + "\n" + next, Normalizer.Form.NFKC);
+                // 只在识别武器名时接续词缀。词条数值、原文及其行证据沿用原始切分。
+                if (WRAPPED_CARD_SUFFIX.matcher(adjacent).find()) {
+                    source += next;
+                    index++;
+                }
+            }
+            List<String> prefixes = weaponPrefixes(source, attributes).stream()
+                .filter(candidate -> candidate.codePoints().anyMatch(Character::isLetter)).toList();
+            if (prefixes.isEmpty())
+                continue;
             boolean matched = false;
             for (String candidate : prefixes) {
                 WarframeItemResolutionDTO resolution = itemResolver.resolveExact(candidate);
                 if (resolution.found() && isWeapon(resolution.item())) {
-                    WarframeItemDTO item = resolution.item();
-                    confirmed.putIfAbsent(CharSequenceUtil.blankToDefault(item.getSourceKey(), item.getOfficialName()),
-                        item);
+                    WarframeItemDTO warframeItem = resolution.item();
+                    confirmed.putIfAbsent(
+                        CharSequenceUtil.blankToDefault(warframeItem.getSourceKey(), warframeItem.getOfficialName()),
+                        warframeItem);
                     matched = true;
                     break;
                 } else if (resolution.ambiguous()
@@ -170,13 +257,8 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
                     break;
                 }
             }
-            if (!matched) {
-                for (String candidate : prefixes) {
-                    WarframeItemResolutionDTO resolution = itemResolver.resolve(candidate);
-                    addWeaponCandidates(candidates,
-                        resolution.found() ? List.of(resolution.item()) : resolution.candidates());
-                }
-            }
+            if (!matched && includeFuzzyCandidates)
+                unresolved.addAll(prefixes);
         }
         if (confirmed.size() == 1 && !ambiguous) {
             WarframeItemDTO best = confirmed.values().iterator().next();
@@ -184,8 +266,41 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
             String type = best.getProductCategory();
             return new WeaponMatch(name, CharSequenceUtil.nullToEmpty(type), best.getSourceKey(), List.of(name), true);
         }
+        // 未确认时只在紫卡武器名称内寻找少量近似候选，避免对数值和词条逐个扫描全物品目录。
+        if (confirmed.isEmpty() && !unresolved.isEmpty())
+            candidates.addAll(weaponCatalog
+                .ocrCandidates(Stream.concat(headers.stream(), unresolved.stream()).distinct().limit(6).toList()));
         addWeaponCandidates(candidates, List.copyOf(confirmed.values()));
         return new WeaponMatch("", "", "", List.copyOf(candidates), false);
+    }
+
+    /**
+     * 返回符合当前条件的武器标头集合。
+     *
+     * @param lines {@code lines}
+     * @return 匹配到的字符串列表
+     */
+    private static List<String> weaponHeaders(List<String> lines) {
+        Set<String> headers = new LinkedHashSet<>();
+        for (int index = 0; index < lines.size(); index++) {
+            String line = Normalizer.normalize(lines.get(index), Normalizer.Form.NFKC).strip();
+            String title = line;
+            if (index + 1 < lines.size()) {
+                String continuation = lines.get(index + 1).strip();
+                if (WRAPPED_CARD_SUFFIX.matcher(line + "\n" + continuation).find())
+                    title += continuation;
+            }
+            Matcher suffix = CARD_SUFFIX.matcher(title);
+            if (!suffix.find()) {
+                suffix = INCOMPLETE_CARD_SUFFIX.matcher(title);
+                if (!suffix.find())
+                    continue;
+            }
+            String header = title.substring(0, suffix.start()).strip();
+            if (CharSequenceUtil.isNotBlank(header))
+                headers.add(header);
+        }
+        return List.copyOf(headers);
     }
 
     /**
@@ -200,7 +315,6 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
             Normalizer.normalize(CharSequenceUtil.nullToEmpty(line), Normalizer.Form.NFKC).replace('\u2212', '-'))
             .replaceAll("\\s+", " "));
         LinkedHashSet<String> prefixes = new LinkedHashSet<>();
-        addWeaponPrefixes(prefixes, text);
         List<Occurrence> matches = occurrences(text.toLowerCase(Locale.ROOT), attributes);
         if (CollUtil.isNotEmpty(matches)) {
             int end = matches.getFirst().start();
@@ -213,8 +327,13 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
             if (negative.find()) {
                 prefix = prefix.substring(0, negative.start());
             }
-            addWeaponPrefixes(prefixes, CharSequenceUtil.trim(prefix.replaceFirst("[+-]\\s*$", "")));
+            String namePart = CharSequenceUtil.trim(prefix.replaceFirst("[+-]\\s*$", ""));
+            // 有数值且只剩词条的行无需查武器；无数值的名称行仍保留原文供精确匹配。
+            if (firstValue != null && CharSequenceUtil.isBlank(namePart))
+                return List.of();
+            addWeaponPrefixes(prefixes, namePart);
         }
+        addWeaponPrefixes(prefixes, text);
         return prefixes.stream().sorted(Comparator.comparingInt(String::length).reversed()).toList();
     }
 
@@ -231,6 +350,10 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
         Matcher suffix = CARD_SUFFIX.matcher(text);
         if (suffix.find()) {
             prefixes.add(CharSequenceUtil.trim(text.substring(0, suffix.start())));
+        } else {
+            Matcher incomplete = INCOMPLETE_CARD_SUFFIX.matcher(text);
+            if (incomplete.find())
+                prefixes.add(CharSequenceUtil.trim(text.substring(0, incomplete.start())));
         }
         String[] words = text.split("\\s+");
         for (int end = 1; end <= Math.min(words.length, 6); end++) {
@@ -501,7 +624,30 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
             .map(definition -> new TrendVO(definition.effect(), weapon.type(), definition.parameters())).toList();
     }
 
-    private static WarframeRivenInsightsQuery cardQuery(ParsedAttributes parsed, boolean negativeAny,
+    /**
+     * 整理展示用的词条。
+     *
+     * @param attribute 词条
+     * @param type 类型
+     * @return 词条
+     */
+    private static AttributeVO displayAttribute(AttributeVO attribute, String type) {
+        String name = WarframeRivenCardRules.displayName(attribute.code(), type, attribute.displayName());
+        return Objects.equals(name, attribute.displayName()) ? attribute
+            : new AttributeVO(attribute.code(), name, attribute.value(), attribute.negative(), attribute.compound(),
+                attribute.sourceLine(), attribute.valueStatus(), attribute.observedUnit());
+    }
+
+    /**
+     * 返回卡片查询。
+     *
+     * @param parsed 解析完成的
+     * @param negativeAny 负面{@code Any}
+     * @param family 武器族
+     * @param rank 排名
+     * @return Warframe紫卡洞察信息查询
+     */
+    private WarframeRivenInsightsQuery cardQuery(ParsedAttributes parsed, boolean negativeAny,
         WarframeRivenFamilyDTO family, Integer rank) {
         Set<String> positive = new LinkedHashSet<>();
         Set<String> negative = new LinkedHashSet<>();
@@ -515,13 +661,27 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
                 negative.clear();
             }
         }
-        return new WarframeRivenInsightsQuery(family == null ? null : family.marketSlug(),
-            family == null ? null : family.selected().nameEn(), family == null ? null : family.rivenType(),
+        String variant = family == null ? null
+            : weaponCatalog.recommendationVariant(family).map(WarframeRivenWeaponDTO::nameEn).orElse(null);
+        return new WarframeRivenInsightsQuery(family == null ? null : family.selected().nameEn(),
+            family == null ? null : family.rivenType(), family == null ? null : family.marketSlug(), variant,
             Set.copyOf(positive), Set.copyOf(negative), rank);
     }
 
+    /**
+     * 返回洞察信息。
+     *
+     * @param weapon 武器
+     * @param family 武器族
+     * @param type 类型
+     * @param disposition 倾向
+     * @param parsed 解析完成的
+     * @param attributes {@code attributes}
+     * @param card 卡片
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     private WarframeRivenInsightsVO insights(WeaponMatch weapon, WarframeRivenFamilyDTO family, String type,
-        Double disposition, Integer rank, ParsedAttributes parsed, AttributeIndex attributes,
+        Double disposition, ParsedAttributes parsed, AttributeIndex attributes,
         WarframeRivenInsightsQuery card) {
         if (!weapon.confirmed())
             return null;
@@ -531,16 +691,26 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
                 .map(row -> new WeaponVO(CharSequenceUtil.blankToDefault(row.nameZh(), row.nameEn()), row.nameEn(),
                     row.iconUrl()))
                 .toList();
-        Map<String, String> names = attributes.byCode().values().stream().collect(Collectors
-            .toMap(WarframeRivenAttributeDTO::code, row -> CharSequenceUtil.blankToDefault(row.effect(), row.code())));
-        MarketVO market = insightsService.market(card, names);
-        DpsVO dps = insightsService.dps(card, names);
-        // 满级仅用于参考计算和同级挂单筛选；原始强化等级保持未知。
-        return new WarframeRivenInsightsVO(card.weaponEnglishName(), layout, disposition, card.rank(),
-            rank == null && card.rank() != null && card.hasLayout(), compatible,
-            WarframeRivenCardRules.previews(parsed.attributes(), attributes.byCode(), communityCatalog.rivenSplices(),
-                card, type, disposition),
-            market, dps);
+        List<WarframeRivenInsightsVO.SpliceVO> previews = WarframeRivenCardRules.previews(parsed.attributes(),
+            attributes.byCode(), communityCatalog.rivenSplices(), card, type, disposition);
+        Map<String,
+            String> names = attributes.byCode().values().stream()
+                .collect(Collectors.toUnmodifiableMap(WarframeRivenAttributeDTO::code,
+                    row -> WarframeRivenCardRules.displayName(row.code(), type,
+                        StrUtil.removePrefix(CharSequenceUtil.blankToDefault(row.effect(), row.code()), "+"))));
+        WarframeRivenReferencesVO references = insightsService.references(card, names);
+        return new WarframeRivenInsightsVO(card.weaponEnglishName(), layout, disposition, compatible, previews,
+            references.guidance(), references.dps());
+    }
+
+    /**
+     * 计算或读取耗时（毫秒）。
+     *
+     * @param started 开始时刻
+     * @return 截至当前的耗时（毫秒）
+     */
+    private static long elapsedMillis(long started) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
     }
 
     /**
@@ -552,8 +722,7 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
         Map<String, List<AttributeMapping>> result = new LinkedHashMap<>();
         Map<String, WarframeRivenAttributeDTO> byCode = new LinkedHashMap<>();
         for (WarframeRivenAttributeDTO details : attributeService.definitions()) {
-            if (CharSequenceUtil.isBlank(details.code()) || BooleanUtil.isTrue(details.searchOnly())
-                || Set.of("has", "none").contains(details.code())) {
+            if (!WarframeRivenCardRules.cardAttribute(details)) {
                 continue;
             }
             byCode.putIfAbsent(details.code(), details);

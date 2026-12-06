@@ -31,7 +31,7 @@ import static com.nnm.bot.warframe.runtime.service.worldstate.impl.WarframeWorld
 public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
     /** 楼层到官方掉落池的静态资料。 */
     @Resource
-    private WarframeDescendiaRewardCatalogService catalog;
+    private WarframeDescendiaRewardCatalogService warframeDescendiaRewardCatalogService;
 
     /** 保存前重新校验当前有效的周次。 */
     @Resource
@@ -48,6 +48,12 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
     private final ReentrantLock selectionLock = new ReentrantLock();
     private String selectedWeek;
 
+    /**
+     * 返回投影。
+     *
+     * @param state 状态
+     * @return Warframe世界状态命令
+     */
     @Override
     public WarframeWorldStateCommandVO project(WorldStateDTO state) {
         WarframeWorldStateCommandVO projected = WarframeWorldStateProjector.descents(state);
@@ -58,7 +64,7 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
         String weekKey = key(week);
         Map<Floor, String> confirmed = confirmed(weekKey);
         Map<Floor, DescendiaRewardGroupDTO> groups = new LinkedHashMap<>();
-        for (DescendiaRewardGroupDTO group : catalog.findAll())
+        for (DescendiaRewardGroupDTO group : warframeDescendiaRewardCatalogService.findAll())
             groups.put(new Floor(group.floor(), group.difficulty()), group);
         week.put("weekKey", weekKey);
         week.put("rewardStatus", groups.isEmpty() ? "楼层奖池尚未入库" : "普通与钢铁分别确认，未勾选的候选不代表本周结果");
@@ -82,6 +88,14 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
         return new WarframeWorldStateCommandVO(text, output);
     }
 
+    /**
+     * 添加{@code Confirmed}。
+     *
+     * @param lines {@code lines}
+     * @param floor 楼层
+     * @param difficulty {@code difficulty}
+     * @param reward 奖励
+     */
     private static void addConfirmed(List<String> lines, Number floor, String difficulty, Object reward) {
         if (!(reward instanceof Map<?, ?> group))
             return;
@@ -89,6 +103,11 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
             .ifPresent(option -> lines.add("第 %s 层 · %s · %s（已确认）".formatted(floor, difficulty, option.get("name"))));
     }
 
+    /**
+     * 处理{@code confirm}相关状态。
+     *
+     * @param selection 选项
+     */
     @Override
     public void confirm(DescendiaRewardSelectionDTO selection) {
         BusinessAssert.isTrue(
@@ -99,7 +118,7 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
         String week = current == null ? null : key(current);
         BusinessAssert.isTrue(week != null && week.equals(selection.week()),
             WarframeWorldStateErrorCode.DESCENDIA_WEEK_CHANGED);
-        DescendiaRewardGroupDTO group = catalog.findAll().stream()
+        DescendiaRewardGroupDTO group = warframeDescendiaRewardCatalogService.findAll().stream()
             .filter(item -> item.floor() == selection.floor() && item.difficulty().equals(selection.difficulty()))
             .findFirst().orElse(null);
         BusinessAssert.isTrue(
@@ -113,6 +132,11 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
         confirmationPublisher.publishDescendiaSelection(selection);
     }
 
+    /**
+     * 应用远端选项。
+     *
+     * @param selection 选项
+     */
     @Override
     public void applyRemoteSelection(DescendiaRewardSelectionDTO selection) {
         if (selection == null || selection.floor() == null
@@ -122,7 +146,7 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
         String week = current == null ? null : key(current);
         if (week == null || !week.equals(selection.week()))
             return;
-        DescendiaRewardGroupDTO group = catalog.findAll().stream()
+        DescendiaRewardGroupDTO group = warframeDescendiaRewardCatalogService.findAll().stream()
             .filter(item -> item.floor() == selection.floor() && item.difficulty().equals(selection.difficulty()))
             .findFirst().orElse(null);
         boolean valid = rows(current.get("challenges")).stream()
@@ -133,6 +157,13 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
             save(week, new Floor(selection.floor(), selection.difficulty()), selection.optionKey());
     }
 
+    /**
+     * 保存Warframe沉沦之地。
+     *
+     * @param week {@code week}
+     * @param floor 楼层
+     * @param option 选项
+     */
     private void save(String week, Floor floor, String option) {
         selectionLock.lock();
         try {
@@ -152,6 +183,12 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
         }
     }
 
+    /**
+     * 返回{@code confirmed}。
+     *
+     * @param week {@code week}
+     * @return 按键组织的字符串映射
+     */
     private Map<Floor, String> confirmed(String week) {
         selectionLock.lock();
         try {
@@ -161,6 +198,12 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
         }
     }
 
+    /**
+     * 返回有效{@code Week}。
+     *
+     * @param state 状态
+     * @return 按键组织的映射
+     */
     private static Map<?, ?> activeWeek(WorldStateDTO state) {
         if (state == null)
             return null;
@@ -168,16 +211,37 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
         return weeks.isEmpty() ? null : weeks.getFirst();
     }
 
+    /**
+     * 提供对象在相应命名空间下的键。
+     *
+     * @param week {@code week}
+     * @return 对象在相应命名空间下的键
+     */
     private static String key(Map<?, ?> week) {
         return week.get("expiryInstant") instanceof String expiry && StrUtil.isNotBlank(expiry)
             && week.get("seed") instanceof Number seed ? expiry + ":" + seed : null;
     }
 
+    /**
+     * 返回选项键。
+     *
+     * @param option 选项
+     * @return 对应的选项键
+     */
     private static String optionKey(RewardOptionDTO option) {
         String identity = Objects.toString(option.itemKey(), option.name()) + ":" + option.count();
         return UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8)).toString();
     }
 
+    /**
+     * 处理{@code attach}相关状态。
+     *
+     * @param challenge 挑战
+     * @param field 字段
+     * @param floor 楼层
+     * @param groups 群组集合
+     * @param confirmed {@code confirmed}
+     */
     private static void attach(Map<String, Object> challenge, String field, Floor floor,
         Map<Floor, DescendiaRewardGroupDTO> groups, Map<Floor, String> confirmed) {
         DescendiaRewardGroupDTO group = groups.get(floor);
@@ -189,20 +253,26 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
         reward.put("note", group.note());
         reward.put("options", group.options().stream().map(option -> {
             String identity = optionKey(option);
-            LinkedHashMap<String, Object> data = new LinkedHashMap<String, Object>();
-            data.put("optionKey", identity);
-            data.put("itemKey", option.itemKey());
-            data.put("name", option.name());
-            data.put("displayName", option.name());
-            data.put("imageUrl", option.imageUrl());
-            data.put("count", option.count());
-            data.put("chancePercent", option.chancePercent());
-            data.put("confirmed", !group.guaranteed() && identity.equals(confirmed.get(floor)));
-            return data;
+            LinkedHashMap<String, Object> linkedHashMap = new LinkedHashMap<String, Object>();
+            linkedHashMap.put("optionKey", identity);
+            linkedHashMap.put("itemKey", option.itemKey());
+            linkedHashMap.put("name", option.name());
+            linkedHashMap.put("displayName", option.name());
+            linkedHashMap.put("imageUrl", option.imageUrl());
+            linkedHashMap.put("count", option.count());
+            linkedHashMap.put("chancePercent", option.chancePercent());
+            linkedHashMap.put("confirmed", !group.guaranteed() && identity.equals(confirmed.get(floor)));
+            return linkedHashMap;
         }).toList());
         challenge.put(field, reward);
     }
 
+    /**
+     * 返回符合当前条件的数据行集合。
+     *
+     * @param data 数据
+     * @return 匹配到的映射表列表
+     */
     private static List<Map<?, ?>> rows(Object data) {
         if (!(data instanceof List<?> values))
             return List.of();

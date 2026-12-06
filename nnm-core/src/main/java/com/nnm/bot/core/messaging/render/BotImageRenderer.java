@@ -11,6 +11,12 @@ import java.util.Map;
  */
 public interface BotImageRenderer {
 
-    /** 渲染数据库中的 HTML 模板并转换为图片。 */
-    byte[] renderHtml(String html, Map<String, Object> data);
+    /**
+     * 渲染数据库 HTML。超长模板可按内容顺序返回多张图片。
+     *
+     * @param html 数据库中的模板
+     * @param data 模板展示变量
+     * @return 一张或多张按顺序发送的图片
+     */
+    RenderedCommandImage renderHtml(String html, Map<String, Object> data);
 }

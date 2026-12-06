@@ -55,6 +55,7 @@ public class SysOperationLog {
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
+    /** 在新记录首次持久化前初始化创建与修改时间。 */
     @PrePersist
     void onCreate() {
         createdAt = LocalDateTime.now();

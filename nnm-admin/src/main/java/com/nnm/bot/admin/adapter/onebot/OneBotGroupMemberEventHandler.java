@@ -22,6 +22,12 @@ public class OneBotGroupMemberEventHandler {
     @Resource
     private BotGroupMemberEventHandler memberEvents;
 
+    /**
+     * 处理 OneBot 入群事件，同步对应业务群的成员身份。
+     *
+     * @param bot 机器人
+     * @param event 事件
+     */
     @GroupIncreaseHandler
     public void onIncrease(Bot bot, GroupIncreaseNoticeEvent event) {
         if (event == null || event.getGroupId() == null || event.getUserId() == null) {
@@ -39,6 +45,12 @@ public class OneBotGroupMemberEventHandler {
         }
     }
 
+    /**
+     * 处理 OneBot 退群事件，从对应业务群停用成员身份。
+     *
+     * @param bot 机器人
+     * @param event 事件
+     */
     @GroupDecreaseHandler
     public void onDecrease(Bot bot, GroupDecreaseNoticeEvent event) {
         if (event == null || event.getGroupId() == null || event.getUserId() == null) {

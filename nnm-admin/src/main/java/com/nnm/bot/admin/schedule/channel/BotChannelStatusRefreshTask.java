@@ -1,25 +1,26 @@
 package com.nnm.bot.admin.schedule.channel;
 
 import com.nnm.bot.admin.service.bot.channel.impl.BotChannelStatusBroadcaster;
-import com.nnm.bot.core.config.BotCacheProperties;
 import jakarta.annotation.Resource;
-import org.springframework.scheduling.annotation.SchedulingConfigurer;
-import org.springframework.scheduling.config.ScheduledTaskRegistrar;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /** 触发本实例的状态采集与 SSE 心跳。 */
 @Component
-public class BotChannelStatusRefreshTask implements SchedulingConfigurer {
+public class BotChannelStatusRefreshTask {
     /** 采集共享状态并分派本地 SSE 更新。 */
     @Resource
-    private BotChannelStatusBroadcaster broadcaster;
-    /** 状态采集周期和心跳间隔。 */
-    @Resource
-    private BotCacheProperties properties;
+    private BotChannelStatusBroadcaster botChannelStatusBroadcaster;
 
-    @Override
-    public void configureTasks(ScheduledTaskRegistrar tasks) {
-        tasks.addFixedDelayTask(broadcaster::refresh, properties.statusRefresh());
-        tasks.addFixedDelayTask(broadcaster::heartbeat, properties.statusHeartbeat());
+    /** 定期采集机器人状态，首屏状态由订阅建立时读取。 */
+    @Scheduled(initialDelayString = "2s", fixedDelayString = "2s")
+    public void refreshBotChannelStatus() {
+        botChannelStatusBroadcaster.refresh();
+    }
+
+    /** 向本实例的 SSE 订阅发送保活事件。 */
+    @Scheduled(initialDelayString = "25s", fixedDelayString = "25s")
+    public void sendBotChannelStatusHeartbeat() {
+        botChannelStatusBroadcaster.heartbeat();
     }
 }

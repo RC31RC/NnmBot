@@ -37,22 +37,44 @@ public enum JmComicErrorCode implements ErrorCode {
     private final String message;
     private final HttpStatus status;
 
+    /**
+     * 构造JM错误码，保留错误定位所需的信息。
+     *
+     * @param code 协议或业务定义中的编码
+     * @param message 消息
+     * @param status 状态
+     */
     JmComicErrorCode(int code, String message, HttpStatus status) {
         this.code = code;
         this.message = message;
         this.status = status;
     }
 
+    /**
+     * 读取编码。
+     *
+     * @return 编码
+     */
     @Override
     public int getCode() {
         return this.code;
     }
 
+    /**
+     * 读取消息。
+     *
+     * @return 消息文本
+     */
     @Override
     public String getMessage() {
         return this.message;
     }
 
+    /**
+     * 读取状态。
+     *
+     * @return HTTP状态
+     */
     @Override
     public HttpStatus getStatus() {
         return this.status;

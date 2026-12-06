@@ -29,7 +29,7 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyS
 @Service
 public class WarframeBountyDefinitionServiceImpl implements WarframeBountyDefinitionService {
     @Resource
-    private WarframeOfficialLookupService catalog;
+    private WarframeOfficialLookupService warframeOfficialLookupService;
 
     /**
      * 按给定业务条件查询赏金静态定义。
@@ -52,7 +52,8 @@ public class WarframeBountyDefinitionServiceImpl implements WarframeBountyDefini
     public Map<String, WarframeBountyDefinitionDetailsDTO> findAll(Collection<String> jobTypes) {
         List<String> keys = jobTypes.stream().filter(value -> value != null && !CharSequenceUtil.isBlank(value))
             .flatMap(value -> Stream.of("definitions/" + value, value)).distinct().toList();
-        Map<String, WarframeOfficialRecordReadDTO> rows = catalog.records(WarframeOfficialDataDomain.BOUNTY, keys);
+        Map<String, WarframeOfficialRecordReadDTO> rows =
+            warframeOfficialLookupService.records(WarframeOfficialDataDomain.BOUNTY, keys);
         Map<String, WarframeBountyDefinitionDetailsDTO> result = new LinkedHashMap<>();
         for (String jobType : jobTypes) {
             if (jobType == null || CharSequenceUtil.isBlank(jobType))
@@ -77,25 +78,27 @@ public class WarframeBountyDefinitionServiceImpl implements WarframeBountyDefini
     public WarframeBountyVO page(String keyword, int page) {
         List<WarframeBountyVO.EntryVO> result = new ArrayList<>();
         String query = keyword == null ? "" : CharSequenceUtil.trim(keyword).toLowerCase(Locale.ROOT);
-        List<String> keys = catalog.nameIndex(WarframeOfficialDataDomain.BOUNTY).items().values().stream()
-            .filter(row -> row.bkey().startsWith("definitions/")
-                && (row.bkey() + " " + row.officialName() + " " + row.localizedName()).toLowerCase(Locale.ROOT)
-                    .contains(query))
-            .map(row -> row.bkey()).sorted().toList();
+        List<String> keys =
+            warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.BOUNTY).items().values().stream()
+                .filter(row -> row.bkey().startsWith("definitions/")
+                    && (row.bkey() + " " + row.officialName() + " " + row.localizedName()).toLowerCase(Locale.ROOT)
+                        .contains(query))
+                .map(row -> row.bkey()).sorted().toList();
         int totalPages = Math.max(1, (int)((keys.size() + (long)BOUNTY_PAGE_SIZE - 1) / BOUNTY_PAGE_SIZE));
         int currentPage = Math.max(1, Math.min(page, totalPages));
         int from = (currentPage - 1) * BOUNTY_PAGE_SIZE;
         List<String> pageKeys = keys.subList(from, Math.min(from + BOUNTY_PAGE_SIZE, keys.size()));
-        Map<String, WarframeOfficialRecordReadDTO> rows = catalog.records(WarframeOfficialDataDomain.BOUNTY, pageKeys);
+        Map<String, WarframeOfficialRecordReadDTO> rows =
+            warframeOfficialLookupService.records(WarframeOfficialDataDomain.BOUNTY, pageKeys);
         for (String key : pageKeys) {
             WarframeOfficialRecordReadDTO root = rows.get(key.toLowerCase(Locale.ROOT));
             if (root == null)
                 continue;
-            WarframeBountyDefinitionDetailsDTO value =
+            WarframeBountyDefinitionDetailsDTO warframeBountyDefinitionDetails =
                 details((OfficialBountyDTO)root.data(), root.bkey().substring("definitions/".length()));
-            result.add(new WarframeBountyVO.EntryVO(value.jobType(), name(root), description(root.data()),
-                first(((OfficialBountyDTO)root.data()).getIcon()), "", OFFICIAL_SOURCE_CODE, "ROOT_SELECTED",
-                value.stages()));
+            result.add(new WarframeBountyVO.EntryVO(warframeBountyDefinitionDetails.jobType(), name(root),
+                description(root.data()), first(((OfficialBountyDTO)root.data()).getIcon()), "", OFFICIAL_SOURCE_CODE,
+                "ROOT_SELECTED", warframeBountyDefinitionDetails.stages()));
         }
         return new WarframeBountyVO(keyword, currentPage, totalPages, keys.size(), result);
     }

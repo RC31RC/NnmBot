@@ -29,6 +29,12 @@ public class SystemMonitorController {
     @Resource
     private OnlineSessionService onlineSessionService;
 
+    /**
+     * 返回操作{@code Logs}。
+     *
+     * @param request 业务输入中的操作日志查询
+     * @return 包含页面结果的响应
+     */
     @PostMapping("/operation-logs/query")
     @SaCheckPermission("system:audit:view")
     public ApiResponse<PageResult<OperationLogVO>> operationLogs(@RequestBody OperationLogQuery request) {
@@ -36,12 +42,24 @@ public class SystemMonitorController {
             ObjUtil.defaultIfNull(request.current(), 1), ObjUtil.defaultIfNull(request.size(), 20))));
     }
 
+    /**
+     * 返回{@code sessions}。
+     *
+     * @param ignored 框架回调要求传入的参数
+     * @return 包含业务结果的响应
+     */
     @PostMapping("/sessions/query")
     @SaCheckPermission("system:session:view")
     public ApiResponse<List<SessionVO>> sessions(@RequestBody(required = false) EmptyDTO ignored) {
         return ApiResponse.ok(AdminSystemViewAssembler.toSessionVO(onlineSessionService.sessions()));
     }
 
+    /**
+     * 返回{@code kickout}。
+     *
+     * @param token 令牌
+     * @return 本次操作的响应状态
+     */
     @PostMapping("/sessions/{token}/delete")
     @SaCheckPermission("system:session:kickout")
     public ApiResponse<Void> kickout(@PathVariable String token) {

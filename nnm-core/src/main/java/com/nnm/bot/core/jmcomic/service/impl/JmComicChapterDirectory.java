@@ -29,28 +29,37 @@ import org.springframework.stereotype.Component;
 class JmComicChapterDirectory {
     /** 章节详情只读查询。 */
     @Resource
-    private JmComicCatalogClient catalog;
+    private JmComicCatalogClient jmComicCatalogClient;
     /** 与章节下载共享上游并发预算及有界队列。 */
     @Resource(name = "jmDownloadExecutor")
-    private ThreadPoolTaskExecutor executor;
+    private ThreadPoolTaskExecutor threadPoolTaskExecutor;
     /** 补查和缓存的资源限制。 */
     @Resource
-    private JmComicProperties properties;
+    private JmComicProperties jmComicProperties;
 
     private Cache<String, JmComicChapterDTO> metadata;
 
+    /** 初始化JM章节目录使用的本地缓存与失效策略。 */
     @PostConstruct
     void initialize() {
         metadata = Cache2kBuilder.of(String.class, JmComicChapterDTO.class)
-            .name("nnm-jm-chapter-metadata-" + UUID.randomUUID()).entryCapacity(properties.getChapterMetadataCapacity())
-            .expireAfterWrite(properties.getChapterMetadataRetention()).build();
+            .name("nnm-jm-chapter-metadata-" + UUID.randomUUID())
+            .entryCapacity(jmComicProperties.getChapterMetadataCapacity())
+            .expireAfterWrite(jmComicProperties.getChapterMetadataRetention()).build();
     }
 
+    /** 释放JM章节目录持有的资源。 */
     @PreDestroy
     void close() {
         metadata.close();
     }
 
+    /**
+     * 返回完成。
+     *
+     * @param album 作品
+     * @return JM作品
+     */
     JmComicAlbumDTO complete(JmComicAlbumDTO album) {
         List<String> missing = album.chapters().stream().filter(chapter -> StrUtil.isBlank(chapter.title()))
             .map(ChapterDTO::id).filter(id -> !metadata.containsKey(id)).toList();
@@ -61,19 +70,24 @@ class JmComicChapterDirectory {
         return new JmComicAlbumDTO(album.id(), album.title(), chapters);
     }
 
+    /**
+     * 加载{@code Missing}。
+     *
+     * @param missing {@code missing}
+     */
     private void loadMissing(List<String> missing) {
-        long timeout = properties.getRequestTimeout().toNanos();
+        long timeout = jmComicProperties.getRequestTimeout().toNanos();
         long started = System.nanoTime();
         AtomicInteger next = new AtomicInteger();
         List<CompletableFuture<Void>> workers = new ArrayList<>();
         try {
-            for (int slot = 0; slot < Math.min(missing.size(), properties.getDownloadThreads()); slot++) {
+            for (int slot = 0; slot < Math.min(missing.size(), jmComicProperties.getDownloadThreads()); slot++) {
                 workers.add(CompletableFuture.runAsync(() -> {
                     int index;
                     while (System.nanoTime() - started < timeout && (index = next.getAndIncrement()) < missing.size()) {
                         loadTitle(missing.get(index));
                     }
-                }, executor));
+                }, threadPoolTaskExecutor));
             }
         } catch (RejectedExecutionException failure) {
             log.debug("JM 章节名称补查队列繁忙，使用已知的名称");
@@ -83,14 +97,26 @@ class JmComicChapterDirectory {
             .completeOnTimeout(null, Math.max(0, timeout - (System.nanoTime() - started)), TimeUnit.NANOSECONDS).join();
     }
 
+    /**
+     * 加载标题。
+     *
+     * @param chapterId 章节标识
+     */
     private void loadTitle(String chapterId) {
         try {
-            metadata.computeIfAbsent(chapterId, catalog::chapter);
+            metadata.computeIfAbsent(chapterId, jmComicCatalogClient::chapter);
         } catch (BusinessException failure) {
             log.debug("JM 章节名称补查失败 chapterId={} code={}", chapterId, failure.getCode());
         }
     }
 
+    /**
+     * 返回包含指定标题的JM章节目录。
+     *
+     * @param albumId 作品标识
+     * @param chapter 章节
+     * @return 章节
+     */
     private ChapterDTO withTitle(String albumId, ChapterDTO chapter) {
         if (StrUtil.isNotBlank(chapter.title())) {
             return chapter;

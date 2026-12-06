@@ -9,6 +9,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 /** 菜单、面板、互动回调及 URL Link 协议模型。 */
 public final class QqOfficialInteractionDTO {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private QqOfficialInteractionDTO() {}
 
     /** 应用菜单及其保存版本。 */

@@ -60,6 +60,11 @@ import java.util.concurrent.locks.ReentrantLock;
 public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnector {
     private final ReentrantLock lifecycleLock = new ReentrantLock();
 
+    /**
+     * 提供该实现适用的机器人渠道平台。
+     *
+     * @return 该实现适用的机器人渠道平台
+     */
     @Override
     public BotPlatform platform() {
         return BotPlatform.ONEBOT;
@@ -68,19 +73,20 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
     @Resource
     private MultiOneBotWebSocketClientHandler handler;
     @Resource(name = "scheduledExecutor")
-    private ThreadPoolTaskScheduler scheduler;
+    private ThreadPoolTaskScheduler threadPoolTaskScheduler;
     @Resource(name = "webSocketConnectExecutor")
     private AsyncTaskExecutor taskExecutor;
     @Resource
     private BotChannelRegistry channelRegistry;
     @Resource
-    private OneBotProperties properties;
+    private OneBotProperties oneBotProperties;
     @Resource
     private ObjectProvider<ClusterBotRuntime> clusterProvider;
 
     private final ConcurrentHashMap<String, ManagedConnection> connections = new ConcurrentHashMap<>();
     private volatile boolean running;
 
+    /** 启动OneBot WebSocket客户端。 */
     @Override
     public void start() {
         if (this.running) {
@@ -90,12 +96,18 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
         this.connections.values().forEach(ManagedConnection::start);
     }
 
+    /** 停止OneBot WebSocket客户端。 */
     @Override
     public void stop() {
         stop(() -> {
         });
     }
 
+    /**
+     * 停止OneBot WebSocket客户端。
+     *
+     * @param callback 由当前流程调用的业务回调
+     */
     @Override
     public void stop(Runnable callback) {
         this.running = false;
@@ -125,6 +137,11 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
         }
     }
 
+    /**
+     * 停止实例。
+     *
+     * @param instanceId 实例标识
+     */
     public void stopInstance(String instanceId) {
         lifecycleLock.lock();
         try {
@@ -138,21 +155,37 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
         }
     }
 
+    /**
+     * 判断运行中是否成立。
+     *
+     * @return 运行中是否成立
+     */
     @Override
     public boolean isRunning() {
         return this.running;
     }
 
+    /**
+     * 判断 Spring 是否应在上下文启动时自动启动该组件。
+     *
+     * @return 应随上下文自动启动时返回 true
+     */
     @Override
     public boolean isAutoStartup() {
         return false;
     }
 
+    /**
+     * 返回 Spring 管理启动与停止顺序时使用的阶段值。
+     *
+     * @return {@code Phase}
+     */
     @Override
     public int getPhase() {
         return Integer.MAX_VALUE - 100;
     }
 
+    /** 销毁当前组件占用的底层资源。 */
     @PreDestroy
     void destroy() {
         stop();
@@ -175,6 +208,11 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
         private volatile WebSocketSession session;
         private ScheduledFuture<?> reconnectTask;
 
+        /**
+         * 初始化受管的连接持有的状态与依赖。
+         *
+         * @param instances 实例集合
+         */
         private ManagedConnection(List<BotChannelInstanceRecord> instances) {
             this.instances = List.copyOf(instances);
             this.primaryInstance = this.instances.getFirst();
@@ -195,16 +233,18 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
             this.knownAccounts.addAll(configuredAccounts);
         }
 
+        /** 启动受管的连接。 */
         private void start() {
             if (!active.compareAndSet(false, true)) {
                 return;
             }
             configuredAccounts.forEach(account -> OneBotWebSocketClient.this.channelRegistry.connecting(key(account)));
             connect();
-            reconnectTask = OneBotWebSocketClient.this.scheduler.scheduleWithFixedDelay(this::connect,
+            reconnectTask = OneBotWebSocketClient.this.threadPoolTaskScheduler.scheduleWithFixedDelay(this::connect,
                 primaryInstance.reconnectInterval());
         }
 
+        /** 处理{@code connect}相关状态。 */
         private void connect() {
             if (!running || !ownership.getAsBoolean() || connected.get() || !connecting.compareAndSet(false, true)) {
                 return;
@@ -240,6 +280,7 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
             });
         }
 
+        /** 停止受管的连接。 */
         private void stop() {
             active.set(false);
             if (ObjUtil.isNotNull(reconnectTask)) {
@@ -264,6 +305,11 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
             markKnown(StatusAction.DISCONNECTED);
         }
 
+        /**
+         * 关闭{@code Quietly}。
+         *
+         * @param connectedSession {@code connected}会话
+         */
         private void closeQuietly(WebSocketSession connectedSession) {
             if (ObjUtil.isNull(connectedSession) || !connectedSession.isOpen()) {
                 return;
@@ -275,11 +321,22 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
             }
         }
 
+        /**
+         * 检查{@code accepts}是否满足条件。
+         *
+         * @param accountId 账号标识
+         * @return 检查通过时返回 true
+         */
         private boolean accepts(String accountId) {
             String normalizedAccountId = normalizeAccountId(accountId);
             return instances.stream().anyMatch(instance -> instance.botAccountId().equals(normalizedAccountId));
         }
 
+        /**
+         * 注册账号。
+         *
+         * @param accountId 账号标识
+         */
         private void registerAccount(String accountId) {
             String normalizedAccountId = normalizeAccountId(accountId);
             long numericAccountId = parseAccountId(normalizedAccountId);
@@ -292,10 +349,21 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
             channelRegistry.connected(key);
         }
 
+        /**
+         * 处理{@code markKnown}相关状态。
+         *
+         * @param action 由当前流程调用的业务回调
+         */
         private void markKnown(StatusAction action) {
             markKnown(action, null);
         }
 
+        /**
+         * 处理{@code markKnown}相关状态。
+         *
+         * @param action 由当前流程调用的业务回调
+         * @param error 触发本次处理的异常或失败原因
+         */
         private void markKnown(StatusAction action, Throwable error) {
             for (long account : knownAccounts) {
                 BotChannelKey key = key(account);
@@ -308,14 +376,31 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
             }
         }
 
+        /**
+         * 返回实例标识集合。
+         *
+         * @return 实例标识集合文本
+         */
         private String instanceIds() {
             return instances.stream().map(BotChannelInstanceRecord::instanceId).collect(Collectors.joining(","));
         }
 
+        /**
+         * 提供对象在相应命名空间下的键。
+         *
+         * @param account 账号
+         * @return 对象在相应命名空间下的键
+         */
         private BotChannelKey key(long account) {
             return new BotChannelKey(BotPlatform.ONEBOT, String.valueOf(account));
         }
 
+        /**
+         * 解析账号标识。
+         *
+         * @param accountId 账号标识
+         * @return 解析账号标识
+         */
         private long parseAccountId(String accountId) {
             try {
                 long value = Long.parseLong(accountId);
@@ -328,6 +413,12 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
             }
         }
 
+        /**
+         * 规范化账号标识。
+         *
+         * @param accountId 账号标识
+         * @return 对应的规范化账号标识
+         */
         private String normalizeAccountId(String accountId) {
             if (CharSequenceUtil.isBlank(accountId)) {
                 throw new BusinessException(OneBotErrorCode.SELF_ACCOUNT_MISSING);
@@ -339,18 +430,25 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
 
             private volatile WebSocketSession shiroSession;
 
+            /** 初始化连接处理器持有的状态与依赖。 */
             private ConnectionHandler() {
                 super(handler);
             }
 
+            /**
+             * 处理之后连接{@code Established}相关状态。
+             *
+             * @param webSocketSession WebSocket会话
+             * @throws Exception 底层操作失败且无法在本层恢复
+             */
             @Override
-            public void afterConnectionEstablished(WebSocketSession session) throws Exception {
+            public void afterConnectionEstablished(WebSocketSession webSocketSession) throws Exception {
                 if (!ownership.getAsBoolean()) {
-                    session.close(CloseStatus.NORMAL);
+                    webSocketSession.close(CloseStatus.NORMAL);
                     return;
                 }
-                WebSocketSession concurrentSession = new ConcurrentWebSocketSessionDecorator(session,
-                    properties.sendTimeLimitMillis(), properties.getSendBufferSizeBytes());
+                WebSocketSession concurrentSession = new ConcurrentWebSocketSessionDecorator(webSocketSession,
+                    oneBotProperties.sendTimeLimitMillis(), oneBotProperties.getSendBufferSizeBytes());
                 WebSocketSession serializedSession = new SerializedWebSocketSession(concurrentSession, ownership);
                 this.shiroSession = serializedSession;
                 super.afterConnectionEstablished(serializedSession);
@@ -359,6 +457,13 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
                 markKnown(StatusAction.CONNECTED);
             }
 
+            /**
+             * 处理消息。
+             *
+             * @param session 会话
+             * @param message 消息
+             * @throws Exception 底层操作失败且无法在本层恢复
+             */
             @Override
             public void handleMessage(WebSocketSession session, WebSocketMessage<?> message) throws Exception {
                 if (!ownership.getAsBoolean()) {
@@ -380,6 +485,13 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
                 super.handleMessage(concurrentSession, message);
             }
 
+            /**
+             * 处理之后连接{@code Closed}相关状态。
+             *
+             * @param session 会话
+             * @param closeStatus {@code close}状态
+             * @throws Exception 底层操作失败且无法在本层恢复
+             */
             @Override
             public void afterConnectionClosed(WebSocketSession session, CloseStatus closeStatus) throws Exception {
                 WebSocketSession concurrentSession = sessionForShiro(session);
@@ -397,6 +509,13 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
                 }
             }
 
+            /**
+             * 处理传输错误。
+             *
+             * @param session 会话
+             * @param exception 触发本次处理的异常或失败原因
+             * @throws Exception 底层操作失败且无法在本层恢复
+             */
             @Override
             public void handleTransportError(WebSocketSession session, Throwable exception) throws Exception {
                 connected.set(false);
@@ -406,11 +525,23 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
                 super.handleTransportError(sessionForShiro(session), exception);
             }
 
+            /**
+             * 返回会话针对Shiro。
+             *
+             * @param fallback 降级结果
+             * @return WebSocket会话
+             */
             private WebSocketSession sessionForShiro(WebSocketSession fallback) {
                 WebSocketSession current = this.shiroSession;
                 return ObjUtil.isNotNull(current) ? current : fallback;
             }
 
+            /**
+             * 返回消息账号标识。
+             *
+             * @param message 消息
+             * @return 对应的消息账号标识
+             */
             private String messageAccountId(WebSocketMessage<?> message) {
                 if (!(message.getPayload() instanceof String payload)) {
                     return null;
@@ -430,6 +561,12 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
                 }
             }
 
+            /**
+             * 拒绝未知账号。
+             *
+             * @param session 会话
+             * @throws IOException 发生读取、写入或传输错误
+             */
             private void rejectUnknownAccount(WebSocketSession session) throws IOException {
                 BusinessException error = new BusinessException(OneBotErrorCode.ACCOUNT_NOT_AUTHORIZED);
                 log.warn("OneBot account rejected, instanceIds={}", instanceIds(), error);
@@ -438,6 +575,11 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
         }
     }
 
+    /**
+     * 校验OneBot WebSocket客户端。
+     *
+     * @param record 记录
+     */
     private void validate(BotChannelInstanceRecord record) {
         if (ObjUtil.isNull(record)) {
             throw new BusinessException(OneBotErrorCode.INSTANCE_REQUIRED);
@@ -458,6 +600,11 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
         }
     }
 
+    /**
+     * 校验账号标识。
+     *
+     * @param accountId 账号标识
+     */
     private void validateAccountId(String accountId) {
         try {
             long value = Long.parseLong(ObjUtil.isNull(accountId) ? "" : CharSequenceUtil.trim(accountId));

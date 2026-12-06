@@ -46,15 +46,31 @@ public enum QqOfficialGatewayEventType {
     private final long intent;
     private final Class<?> payloadType;
 
+    /**
+     * 初始化QQ 官方网关事件类型持有的状态与依赖。
+     *
+     * @param intent {@code intent}
+     * @param payloadType 载荷类型
+     */
     QqOfficialGatewayEventType(long intent, Class<?> payloadType) {
         this.intent = intent;
         this.payloadType = payloadType;
     }
 
+    /**
+     * 提供订阅该网关事件需要声明的 intent 位。
+     *
+     * @return 订阅该网关事件需要声明的 intent 位
+     */
     public long intent() {
         return intent;
     }
 
+    /**
+     * 返回载荷类型。
+     *
+     * @return {@code Class}
+     */
     public Class<?> payloadType() {
         return payloadType;
     }

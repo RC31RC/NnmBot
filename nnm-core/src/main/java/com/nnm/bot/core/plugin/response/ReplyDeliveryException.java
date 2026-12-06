@@ -7,11 +7,22 @@ import com.nnm.bot.core.channel.constant.BotChannelErrorCode;
 public class ReplyDeliveryException extends SystemException {
     private final DeliveryReport report;
 
+    /**
+     * 构造回复投递异常，保留错误定位所需的信息。
+     *
+     * @param report 报告
+     * @param cause 提供底层诊断的原始异常
+     */
     public ReplyDeliveryException(DeliveryReport report, RuntimeException cause) {
         super(BotChannelErrorCode.MESSAGE_SEND_FAILED, "回复投递失败，不自动重发", cause);
         this.report = report;
     }
 
+    /**
+     * 返回报告。
+     *
+     * @return 投递结果
+     */
     public DeliveryReport report() {
         return report;
     }

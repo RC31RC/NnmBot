@@ -2,6 +2,7 @@ package com.nnm.bot.warframe.plugin;
 
 /** Warframe 命令中由分页语法确认的数字参数。 */
 public final class WarframeCommandArguments {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeCommandArguments() {}
 
     /**

@@ -11,13 +11,14 @@ import org.springframework.stereotype.Component;
 @Component
 public class WarframeOfficialApplyPollTask {
     @Resource
-    private WarframeOfficialApplyWorkService work;
+    private WarframeOfficialApplyWorkService warframeOfficialApplyWorkService;
 
     /** 轮询并处理当前实例可认领的官方数据审批工作项。 */
-    @Scheduled(fixedDelayString = "#{@warframeOfficialImportProperties.applyPollInterval.toString()}")
-    public void poll() {
+    @Scheduled(initialDelayString = "#{@warframeOfficialImportProperties.applyPollInterval.toString()}",
+        fixedDelayString = "#{@warframeOfficialImportProperties.applyPollInterval.toString()}")
+    public void processOfficialApprovalWork() {
         try {
-            work.processAvailable();
+            warframeOfficialApplyWorkService.processAvailable();
         } catch (RuntimeException exception) {
             log.warn("官方审批工作项轮询将在下次调度重试", exception);
         }

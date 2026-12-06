@@ -3,13 +3,13 @@ package com.nnm.bot.warframe.persistent.curated.service.reference;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeWikiPageDTO;
 import java.util.List;
 
-/** 从已采纳的 Warframe 资料中查找 Wiki 页面。 */
+/** 在社区维护的本地页名映射中查找 Wiki 页面。 */
 public interface WarframeWikiSearchService {
     /**
-     * 检索页面候选，只有完整词没有结果时才尝试纠错和片段匹配。
+     * 通过已核实的页名、查询名和社区别名匹配 Wiki 条目。
      *
-     * @param keyword 玩家输入的查询词
-     * @return 按匹配度和稳定页名排序的候选，未匹配时为空
+     * @param searchKeyword 玩家输入的查询词
+     * @return 稳定排序的正式页名，缺少受管映射时返回空列表
      */
-    List<WarframeWikiPageDTO> search(String keyword);
+    List<WarframeWikiPageDTO> search(String searchKeyword);
 }

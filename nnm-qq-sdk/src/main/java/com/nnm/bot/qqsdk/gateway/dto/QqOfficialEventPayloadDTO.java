@@ -8,6 +8,7 @@ import java.util.List;
 
 /** 官方 Gateway 的群、频道、好友和交互事件载荷。 */
 public final class QqOfficialEventPayloadDTO {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private QqOfficialEventPayloadDTO() {}
 
     /** 机器人入群、退群和被动消息权限变化。 */

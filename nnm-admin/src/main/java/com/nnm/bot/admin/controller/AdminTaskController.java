@@ -48,6 +48,13 @@ public class AdminTaskController {
     @Resource(name = "taskScheduler")
     private ThreadPoolTaskScheduler taskScheduler;
 
+    /**
+     * 返回读取。
+     *
+     * @param taskId 任务标识
+     * @param ignored 框架回调要求传入的参数
+     * @return 包含后台任务VO的响应
+     */
     @PostMapping("/{taskId}")
     public ApiResponse<AdminTaskVO> get(@PathVariable UUID taskId, @RequestBody(required = false) EmptyDTO ignored) {
         AdminTaskDTO event = findAuthorized(taskId);
@@ -62,6 +69,12 @@ public class AdminTaskController {
         return ApiResponse.ok();
     }
 
+    /**
+     * 返回{@code events}。
+     *
+     * @param taskId 任务标识
+     * @return SSE{@code Emitter}
+     */
     @GetMapping(value = "/{taskId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter events(@PathVariable UUID taskId) {
         findAuthorized(taskId);
@@ -106,6 +119,14 @@ public class AdminTaskController {
         return emitter;
     }
 
+    /**
+     * 向管理任务事件流发送保活数据。
+     *
+     * @param emitter {@code emitter}
+     * @param taskId 任务标识
+     * @param sendLock 发送锁
+     * @param cleanup 清理
+     */
     private void sendKeepAlive(SseEmitter emitter, UUID taskId, ReentrantLock sendLock, Runnable cleanup) {
         send(emitter, taskId, sendLock, SseEmitter.event().name("keepalive").data("ping"), cleanup, "保活发送失败");
     }
@@ -131,6 +152,12 @@ public class AdminTaskController {
         }
     }
 
+    /**
+     * 查找{@code Authorized}。
+     *
+     * @param taskId 任务标识
+     * @return 后台任务
+     */
     private AdminTaskDTO findAuthorized(UUID taskId) {
         AdminTaskDTO event =
             taskService.find(taskId).orElseThrow(() -> new BusinessException(AdminTaskErrorCode.NOT_FOUND));
@@ -139,17 +166,38 @@ public class AdminTaskController {
         return event;
     }
 
+    /**
+     * 判断终态是否成立。
+     *
+     * @param event 事件
+     * @return 终态是否成立
+     */
     private static boolean isTerminal(AdminTaskDTO event) {
         return event.status() == AdminTaskStatus.COMPLETED || event.status() == AdminTaskStatus.FAILED
             || event.status() == AdminTaskStatus.CANCELLED;
     }
 
+    /**
+     * 将当前数据转换为VO。
+     *
+     * @param event 事件
+     * @return 后台任务
+     */
     private static AdminTaskVO toVO(AdminTaskDTO event) {
         return new AdminTaskVO(event.taskId(), event.taskType(), event.status(), event.stage(), event.message(),
             event.current(), event.total(), event.percent(), event.result(), event.error(), event.errorCode(),
             event.errorType(), event.sequence(), event.updatedAt());
     }
 
+    /**
+     * 处理断开连接相关状态。
+     *
+     * @param emitter {@code emitter}
+     * @param taskId 任务标识
+     * @param cleanup 清理
+     * @param operation 操作
+     * @param exception 触发本次处理的异常或失败原因
+     */
     private static void disconnect(SseEmitter emitter, UUID taskId, Runnable cleanup, String operation,
         Exception exception) {
         log.debug("管理端 SSE {}, taskId={}", operation, taskId, exception);
@@ -166,9 +214,9 @@ public class AdminTaskController {
         if (keepAliveTask != null) {
             keepAliveTask.cancel(false);
         }
-        TaskSubscription value = subscription.getAndSet(null);
-        if (value != null) {
-            value.close();
+        TaskSubscription taskSubscription = subscription.getAndSet(null);
+        if (taskSubscription != null) {
+            taskSubscription.close();
         }
     }
 }

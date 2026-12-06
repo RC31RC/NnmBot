@@ -24,6 +24,7 @@ import com.nnm.bot.core.qqofficial.api.QqOfficialMediaCache;
 import com.nnm.bot.core.qqofficial.config.QqMediaUploadProperties;
 import com.nnm.bot.qqsdk.config.QqOfficialGatewayProperties;
 import com.nnm.bot.qqsdk.gateway.dto.QqOfficialGatewayEventDTO;
+import com.nnm.bot.qqsdk.gateway.dto.QqOfficialGatewayFrameDTO;
 import com.nnm.bot.qqsdk.api.QqOfficialTokenClient;
 import com.nnm.bot.qqsdk.api.QqOfficialHttpExchange;
 import com.nnm.bot.qqsdk.api.QqOfficialSpringTransport;
@@ -77,6 +78,11 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
 
     private final ReentrantLock lifecycleLock = new ReentrantLock();
 
+    /**
+     * 提供该实现适用的机器人渠道平台。
+     *
+     * @return 该实现适用的机器人渠道平台
+     */
     @Override
     public BotPlatform platform() {
         return BotPlatform.QQ_OFFICIAL;
@@ -105,7 +111,7 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
     private Executor mediaPartExecutor;
     /** 解码 Gateway 事件和官方接口响应。 */
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
     /** 延迟取得通用命令入口，避免与回复渠道建立启动循环。 */
     @Resource
     private ObjectProvider<CommandIngressService> commandIngressProvider;
@@ -117,7 +123,7 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
     private AsyncTaskExecutor connectionExecutor;
     /** 触发 QQ 会话的心跳、握手超时与重连。 */
     @Resource(name = "scheduledExecutor")
-    private ThreadPoolTaskScheduler scheduler;
+    private ThreadPoolTaskScheduler threadPoolTaskScheduler;
     /** 将 SDK 会话结果同步为应用渠道状态。 */
     @Resource
     private BotChannelRegistry channelRegistry;
@@ -133,6 +139,12 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
     private final ConcurrentHashMap<String, OfficialConnection> connections = new ConcurrentHashMap<>();
     private volatile boolean running;
 
+    /**
+     * 返回API客户端。
+     *
+     * @param botAccountId 机器人账号标识
+     * @return QQ 官方API客户端
+     */
     public QqOfficialApiClient apiClient(String botAccountId) {
         return this.connections.values().stream()
             .filter(connection -> connection.record.botAccountId().equals(botAccountId)).findFirst()
@@ -140,6 +152,7 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
             .orElseThrow(() -> new QqOfficialBusinessException(QqOfficialErrorCode.GATEWAY_CHANNEL_NOT_REGISTERED));
     }
 
+    /** 启动QQ 官方网关客户端。 */
     @Override
     public void start() {
         if (this.running) {
@@ -149,12 +162,18 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
         this.connections.values().forEach(connection -> connection.session.start());
     }
 
+    /** 停止QQ 官方网关客户端。 */
     @Override
     public void stop() {
         stop(() -> {
         });
     }
 
+    /**
+     * 停止QQ 官方网关客户端。
+     *
+     * @param callback 由当前流程调用的业务回调
+     */
     @Override
     public void stop(Runnable callback) {
         this.running = false;
@@ -162,6 +181,7 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
         callback.run();
     }
 
+    /** 销毁当前组件占用的底层资源。 */
     @PreDestroy
     void destroy() {
         stop();
@@ -169,6 +189,11 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
         connections.clear();
     }
 
+    /**
+     * 启动实例。
+     *
+     * @param record 记录
+     */
     public void startInstance(BotChannelInstanceRecord record) {
         lifecycleLock.lock();
         try {
@@ -188,6 +213,11 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
         }
     }
 
+    /**
+     * 停止实例。
+     *
+     * @param instanceId 实例标识
+     */
     public void stopInstance(String instanceId) {
         lifecycleLock.lock();
         try {
@@ -201,16 +231,31 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
         }
     }
 
+    /**
+     * 判断运行中是否成立。
+     *
+     * @return 运行中是否成立
+     */
     @Override
     public boolean isRunning() {
         return this.running;
     }
 
+    /**
+     * 判断 Spring 是否应在上下文启动时自动启动该组件。
+     *
+     * @return 应随上下文自动启动时返回 true
+     */
     @Override
     public boolean isAutoStartup() {
         return false;
     }
 
+    /**
+     * 返回 Spring 管理启动与停止顺序时使用的阶段值。
+     *
+     * @return {@code Phase}
+     */
     @Override
     public int getPhase() {
         return Integer.MAX_VALUE;
@@ -221,6 +266,11 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
         private final QqOfficialApiClient apiClient;
         private final QqOfficialGatewaySession session;
 
+        /**
+         * 初始化官方连接持有的状态与依赖。
+         *
+         * @param record 记录
+         */
         private OfficialConnection(BotChannelInstanceRecord record) {
             this.record = record;
             BotChannelKey key = new BotChannelKey(platform(), record.botAccountId());
@@ -233,63 +283,87 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
                 Math.toIntExact(Math.min(Integer.MAX_VALUE - 1L, httpClientProperties.getMaxResponseBodyBytes())),
                 httpClientProperties.getMaxAttempts(), httpClientProperties.getRetryBackoff(),
                 httpClientProperties.getRetryMaxBackoff());
-            QqOfficialTransport transport =
-                new QqOfficialSpringTransport(exchange, requestFactory, objectMapper, requestPolicy);
-            QqOfficialTokenClient tokens = new QqOfficialTokenClient(transport, connection);
+            QqOfficialTransport qqOfficialTransport =
+                new QqOfficialSpringTransport(exchange, requestFactory, jsonObjectMapper, requestPolicy);
+            QqOfficialTokenClient tokens = new QqOfficialTokenClient(qqOfficialTransport, connection);
             // API 请求与 Gateway 共享实例租约，SDK 负责单条连接的协议状态。
-            this.apiClient =
-                new QqOfficialApiClient(transport, tokens, connection, () -> sessionActive() && lease.getAsBoolean(),
-                    mediaCache, mediaPartExecutor, mediaUploadProperties.partWorkers());
-            QqOfficialGatewayOptions options = new QqOfficialGatewayOptions(record.gatewayConnectTimeout(),
-                record.reconnectDelay(), record.intents() | QqOfficialGatewayEventType.INTERACTION_CREATE.intent(), 0,
-                1, gatewayProperties.maxPayloadChars());
-            this.session = new QqOfficialGatewaySession(tokens, apiClient::gatewayUrl, objectMapper,
-                new QqOfficialGatewayTimers(scheduler::schedule, scheduler::scheduleAtFixedRate), connectionExecutor,
-                inboundExecutor, options, lease, this);
+            this.apiClient = new QqOfficialApiClient(qqOfficialTransport, tokens, connection,
+                () -> sessionActive() && lease.getAsBoolean(), mediaCache, mediaPartExecutor,
+                mediaUploadProperties.partWorkers());
+            QqOfficialGatewayOptions qqOfficialGatewayOptions =
+                new QqOfficialGatewayOptions(record.gatewayConnectTimeout(), record.reconnectDelay(),
+                    record.intents() | QqOfficialGatewayEventType.INTERACTION_CREATE.intent(), 0, 1,
+                    gatewayProperties.maxPayloadChars());
+            this.session = new QqOfficialGatewaySession(tokens, apiClient::gatewayUrl, jsonObjectMapper,
+                new QqOfficialGatewayTimers(threadPoolTaskScheduler::schedule,
+                    threadPoolTaskScheduler::scheduleAtFixedRate),
+                connectionExecutor, inboundExecutor, qqOfficialGatewayOptions, lease, this);
         }
 
+        /**
+         * 检查会话有效是否满足条件。
+         *
+         * @return 检查通过时返回 true
+         */
         private boolean sessionActive() {
             return session.isActive();
         }
 
+        /** 处理{@code Connecting}事件并更新官方连接的状态。 */
         @Override
         public void onConnecting() {
             channelRegistry.connecting(key());
         }
 
+        /** 处理{@code Ready}事件并更新官方连接的状态。 */
         @Override
         public void onReady() {
             channelRegistry.connected(key());
         }
 
+        /** 处理{@code Disconnected}事件并更新官方连接的状态。 */
         @Override
         public void onDisconnected() {
             channelRegistry.disconnected(key());
         }
 
+        /**
+         * 处理失败事件并更新官方连接的状态。
+         *
+         * @param failure 触发本次处理的异常或失败原因
+         */
         @Override
         public void onFailure(Throwable failure) {
             channelRegistry.failed(key(), failure);
         }
 
+        /**
+         * 提供对象在相应命名空间下的键。
+         *
+         * @return 对象在相应命名空间下的键
+         */
         private BotChannelKey key() {
             return new BotChannelKey(platform(), record.botAccountId());
         }
 
         /** 入站执行器已经隔离协议回调，普通消息和辅助事件在此统一处理。 */
         @Override
-        public void onDispatch(String eventType, Object data, long receivedAt, BooleanSupplier connectionValid)
+        public void onDispatch(QqOfficialGatewayFrameDTO frame, long receivedAt, BooleanSupplier connectionValid)
             throws Exception {
+            String eventType = frame.t();
+            if (eventType == null)
+                return;
             if (QqOfficialGatewayEventType.INTERACTION_CREATE.name().equals(eventType)) {
-                dispatchInteraction(data, receivedAt, connectionValid);
+                dispatchInteraction(frame, receivedAt, connectionValid);
                 return;
             }
             if (QqOfficialMessageContextFactory.chatType(eventType) == null) {
                 return;
             }
-            QqOfficialGatewayEventDTO event = QqOfficialGatewayCodec.event(objectMapper, data);
+            Object data = frame.data();
+            QqOfficialGatewayEventDTO event = QqOfficialGatewayCodec.event(jsonObjectMapper, data);
             Optional<BotMessageContext> context = QqOfficialMessageContextFactory.from(record.botAccountId(), eventType,
-                event, objectMapper.writeValueAsString(data));
+                event, jsonObjectMapper.writeValueAsString(data));
             context.ifPresent(value -> {
                 if (value.isGroupMessage() && value.message().stripLeading().startsWith("激活")) {
                     Matcher activation = GROUP_ACTIVATION.matcher(value.message().strip());
@@ -305,35 +379,56 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
             });
         }
 
-        private void dispatchInteraction(Object data, long receivedAt, BooleanSupplier connectionValid)
-            throws Exception {
+        /**
+         * 派发交互。
+         *
+         * @param frame 帧
+         * @param receivedAt 接收时间时间
+         * @param connectionValid 连接有效
+         * @throws Exception 底层操作失败且无法在本层恢复
+         */
+        private void dispatchInteraction(QqOfficialGatewayFrameDTO frame, long receivedAt,
+            BooleanSupplier connectionValid) throws Exception {
             if (!connectionValid.getAsBoolean())
                 return;
-            InteractionDTO event = objectMapper.convertValue(data, InteractionDTO.class);
+            InteractionDTO event = jsonObjectMapper.convertValue(frame.data(), InteractionDTO.class);
             Optional<BotMessageContext> accepted = QqOfficialCommandInteraction.from(record.appId(),
-                record.botAccountId(), event, objectMapper.writeValueAsString(data));
+                record.botAccountId(), frame.id(), event, jsonObjectMapper.writeValueAsString(frame.data()));
             if (accepted.isEmpty())
                 return;
-            BotMessageContext context = accepted.get();
+            BotMessageContext botMessageContext = accepted.get();
             // ACK 有三秒窗口；HTTP 和后续投递都运行在 SDK 入站执行器。
-            apiClient.acknowledgeInteraction(context.messageId());
+            apiClient.acknowledgeInteraction(botMessageContext.messageId());
             if (connectionValid.getAsBoolean())
-                commandIngressProvider.getObject().accept(context.withReceivedAt(receivedAt), connectionValid);
+                commandIngressProvider.getObject().accept(botMessageContext.withReceivedAt(receivedAt),
+                    connectionValid);
         }
 
+        /**
+         * 处理分派已拒绝事件并更新官方连接的状态。
+         *
+         * @param eventType 事件类型
+         * @param failure 触发本次处理的异常或失败原因
+         */
         @Override
         public void onDispatchRejected(String eventType, Throwable failure) {
             log.warn("QQ 官方机器人入站事件队列已满，实例={}，事件={}", record.instanceId(), eventType);
         }
 
+        /**
+         * 处理{@code activate}组相关状态。
+         *
+         * @param context 当前操作使用的机器人消息上下文
+         * @param groupNumber 群号
+         */
         private void activateGroup(BotMessageContext context, String groupNumber) {
             QqOfficialGroupActivation activation = groupActivationProvider.getObject();
             String result = activation.activate(record.botAccountId(), groupNumber, context.conversationId());
-            QqOfficialMessageSender sender = messageSenderProvider.getObject();
-            List<BotMessageSendPermit> permits = sender.reserve(context, 1);
+            QqOfficialMessageSender qqOfficialMessageSender = messageSenderProvider.getObject();
+            List<BotMessageSendPermit> permits = qqOfficialMessageSender.reserve(context, 1);
             if (!permits.isEmpty()) {
-                try (BotMessageSendPermit permit = permits.getFirst();
-                    PreparedBotMessage reply = sender.prepare(context, List.of(new Text(result)), null, permit)) {
+                try (BotMessageSendPermit permit = permits.getFirst(); PreparedBotMessage reply =
+                    qqOfficialMessageSender.prepare(context, List.of(new Text(result)), null, permit)) {
                     reply.send();
                 }
             }
@@ -341,6 +436,11 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
 
     }
 
+    /**
+     * 校验QQ 官方网关客户端。
+     *
+     * @param record 记录
+     */
     private void validate(BotChannelInstanceRecord record) {
         if (ObjUtil.isNull(record)) {
             throw new QqOfficialBusinessException(QqOfficialErrorCode.GATEWAY_INSTANCE_REQUIRED);
@@ -363,6 +463,11 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
         }
     }
 
+    /**
+     * 校验必需的文本。
+     *
+     * @param value 接受本次校验或规范化的值
+     */
     private void requireText(String value) {
         if (CharSequenceUtil.isBlank(value)) {
             throw new QqOfficialBusinessException(QqOfficialErrorCode.GATEWAY_FIELD_REQUIRED);

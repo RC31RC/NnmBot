@@ -109,13 +109,20 @@ public class WarframeDataManagementController {
         return ApiResponse.ok(taskVO(admission.discardAndSubmit(request.ref(), request.productPath())));
     }
 
-    private static WarframeOfficialRefreshConflictVO conflictVO(WarframeOfficialRefreshConflictDTO value) {
+    /**
+     * 返回{@code conflict}VO。
+     *
+     * @param warframeOfficialRefreshConflict Warframe官方刷新{@code Conflict}
+     * @return Warframe官方刷新{@code Conflict}
+     */
+    private static WarframeOfficialRefreshConflictVO
+        conflictVO(WarframeOfficialRefreshConflictDTO warframeOfficialRefreshConflict) {
         return new WarframeOfficialRefreshConflictVO(
-            value.tasks().stream()
+            warframeOfficialRefreshConflict.tasks().stream()
                 .map(task -> new WarframeOfficialRefreshConflictVO.TaskVO(task.taskId(), task.productPath(), task.ref(),
                     task.operation(), task.status(), task.updatedAt()))
                 .toList(),
-            value
+            warframeOfficialRefreshConflict
                 .previews().stream().map(preview -> new WarframeOfficialRefreshConflictVO.PreviewVO(preview.id(),
                     preview.productPath(), preview.ref(), preview.status(), preview.createdAt(), preview.expiresAt()))
                 .toList());
@@ -325,6 +332,12 @@ public class WarframeDataManagementController {
             .ok(officialMaintenanceService.convertToSelfMaintained(id, confirmed, replaceExisting).getId());
     }
 
+    /**
+     * 返回任务VO。
+     *
+     * @param task 任务
+     * @return Warframe官方任务提交
+     */
     private static WarframeOfficialTaskSubmissionVO taskVO(AdminTaskSubmissionDTO task) {
         return new WarframeOfficialTaskSubmissionVO(task.taskId(), task.taskType());
     }

@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 public final class CommandPresentationConstants {
     public static final int MAX_RELATED_ACTION_TEXT_LENGTH = 512;
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private CommandPresentationConstants() {}
 
     /** 通知的多个内容块在目标渠道上的组合策略；命令 CommandResult 固定为单条消息。 */

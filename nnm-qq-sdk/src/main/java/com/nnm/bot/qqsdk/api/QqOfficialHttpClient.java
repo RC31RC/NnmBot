@@ -15,6 +15,13 @@ public final class QqOfficialHttpClient {
     private final QqOfficialConnection connection;
     private final String apiBase;
 
+    /**
+     * 初始化QQ 官方HTTP客户端持有的状态与依赖。
+     *
+     * @param transport 传输
+     * @param tokens {@code tokens}
+     * @param connection 连接
+     */
     public QqOfficialHttpClient(QqOfficialTransport transport, QqOfficialTokenClient tokens,
         QqOfficialConnection connection) {
         this.transport = transport;
@@ -28,9 +35,9 @@ public final class QqOfficialHttpClient {
         if (connection.gatewayUrl() != null && !connection.gatewayUrl().isBlank()) {
             return connection.gatewayUrl();
         }
-        GatewayDTO result = new QqOfficialEndpointClient(this).call(QqOfficialApiEndpoint.GATEWAY_GET, Map.of(),
+        GatewayDTO gateway = new QqOfficialEndpointClient(this).call(QqOfficialApiEndpoint.GATEWAY_GET, Map.of(),
             Map.of(), null, GatewayDTO.class);
-        return result == null ? null : result.url();
+        return gateway == null ? null : gateway.url();
     }
 
     /**

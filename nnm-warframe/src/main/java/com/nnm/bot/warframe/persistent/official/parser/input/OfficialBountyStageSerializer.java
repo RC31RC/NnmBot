@@ -11,14 +11,15 @@ public class OfficialBountyStageSerializer extends JsonSerializer<OfficialBounty
     /**
      * 保留对象和引用数组两种已建模形式。
      *
-     * @param value 待处理的字段值。
+     * @param officialBountyStage 待处理的字段值。
      * @param generator 生成器。
-     * @param provider 上游提供方。
+     * @param serializerProvider 上游提供方。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
     @Override
-    public void serialize(OfficialBountyStageDTO value, JsonGenerator generator, SerializerProvider provider)
-        throws IOException {
-        provider.defaultSerializeValue(value.rewardPool() == null ? value.references() : value.rewardPool(), generator);
+    public void serialize(OfficialBountyStageDTO officialBountyStage, JsonGenerator generator,
+        SerializerProvider serializerProvider) throws IOException {
+        serializerProvider.defaultSerializeValue(officialBountyStage.rewardPool() == null
+            ? officialBountyStage.references() : officialBountyStage.rewardPool(), generator);
     }
 }

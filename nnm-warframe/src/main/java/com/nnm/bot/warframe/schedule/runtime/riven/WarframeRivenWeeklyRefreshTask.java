@@ -11,17 +11,18 @@ import org.springframework.stereotype.Component;
 public class WarframeRivenWeeklyRefreshTask {
 
     @Resource
-    private WarframeRivenWeeklyService weeklyService;
+    private WarframeRivenWeeklyService warframeRivenWeeklyService;
     @Resource
-    private WarframeRivenWeeklyProperties properties;
+    private WarframeRivenWeeklyProperties warframeRivenWeeklyProperties;
 
     /**
      * 按配置拉取最新的紫卡周统计数据。
      */
-    @Scheduled(fixedDelayString = "#{@warframeRivenWeeklyProperties.retryInterval.toString()}")
-    public void refresh() {
-        if (properties.isEnabled()) {
-            weeklyService.refresh();
+    @Scheduled(initialDelayString = "#{@warframeRivenWeeklyProperties.retryInterval.toString()}",
+        fixedDelayString = "#{@warframeRivenWeeklyProperties.retryInterval.toString()}")
+    public void refreshRivenWeeklySnapshot() {
+        if (warframeRivenWeeklyProperties.isEnabled()) {
+            warframeRivenWeeklyService.refresh();
         }
     }
 }

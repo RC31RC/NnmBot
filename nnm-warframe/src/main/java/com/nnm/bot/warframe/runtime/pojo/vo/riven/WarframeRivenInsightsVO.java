@@ -1,14 +1,11 @@
 package com.nnm.bot.warframe.runtime.pojo.vo.riven;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.nnm.bot.core.plugin.annotation.CommandTextHidden;
-import com.nnm.bot.warframe.runtime.mapper.WarframeTimeDisplay;
-import java.time.Instant;
 import java.util.List;
 
-/** 紫卡分析的卡型、配装与市场补充数据。 */
-public record WarframeRivenInsightsVO(String englishName, String layout, Double disposition, Integer referenceRank,
-    boolean assumedRank, List<WeaponVO> compatibleWeapons, List<SpliceVO> splices, MarketVO market, DpsVO dps) {
+/** 紫卡分析的卡型、配装及热门词条数据。 */
+public record WarframeRivenInsightsVO(String englishName, String layout, Double disposition,
+    List<WeaponVO> compatibleWeapons, List<SpliceVO> splices, GuidanceVO guidance, DpsVO dps) {
 
     /** 与同一张紫卡兼容的武器名称与官方配图。 */
     public record WeaponVO(String name, String englishName, @CommandTextHidden String iconUrl) {
@@ -19,19 +16,17 @@ public record WarframeRivenInsightsVO(String englishName, String layout, Double 
         String unit, String grade) {
     }
 
-    /** 跨平台归一后的出现率及同组换一词条的挂牌价差信号。 */
-    public record HotStatVO(String code, String name, int count, double sharePercent, double weightedSharePercent,
-        Double premiumPlatinum, int matchedGroups, double score) {
+    /** 热门推荐的来源、顺序与适用的武器范围。 */
+    public record GuidanceVO(String weapon, boolean variantSpecific, String reviewedAt, List<RankedStatVO> positive,
+        List<RankedStatVO> negative, List<SynergyVO> synergies, String notice, String source) {
     }
 
-    /** 同卡型的高价挂牌热门榜及实际平台覆盖。 */
-    public record MarketVO(List<String> platforms, Instant observedAt, int sampleSize, int upstreamCount,
-        List<HotStatVO> positive, List<HotStatVO> negative, String notice) {
-        /** @return 样本采集的北京时间。 */
-        @JsonProperty(value = "observedAtLabel", access = JsonProperty.Access.READ_ONLY)
-        public String observedAtLabel() {
-            return observedAt == null ? null : WarframeTimeDisplay.format(observedAt);
-        }
+    /** 同一推荐列表内从 1 开始的上游顺序。 */
+    public record RankedStatVO(int rank, String code, String name) {
+    }
+
+    /** 上游给出的协同搭配及其组成词条。 */
+    public record SynergyVO(String label, List<String> stats) {
     }
 
     /** WFSim 已发布的同组合配装参考，评分单位取决于其基准。 */

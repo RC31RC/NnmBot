@@ -68,27 +68,41 @@ public class RbacManagementServiceImpl implements RbacManagementService {
     @Resource
     private AfterCommitExecutor afterCommit;
 
+    /**
+     * 创建用户。
+     *
+     * @param operatorId 操作人标识
+     * @param userSave 用户保存
+     * @return 创建用户
+     */
     @Override
     @Transactional
-    public long createUser(long operatorId, UserSaveDTO request) {
-        String username = CharSequenceUtil.trim(request.userName());
+    public long createUser(long operatorId, UserSaveDTO userSave) {
+        String username = CharSequenceUtil.trim(userSave.userName());
         BusinessAssert.isFalse(userRepository.existsByUsernameIgnoreCase(username), RbacErrorCode.USERNAME_CONFLICT);
-        BusinessAssert.notBlank(request.password(), RbacErrorCode.PASSWORD_REQUIRED);
+        BusinessAssert.notBlank(userSave.password(), RbacErrorCode.PASSWORD_REQUIRED);
 
         SysUser operator = hierarchyService.operator(operatorId);
-        Set<SysRole> roles = resolveRoles(request.roleCodes());
+        Set<SysRole> roles = resolveRoles(userSave.roleCodes());
         hierarchyService.checkCanAssignRoles(operator, roles);
 
         SysUser user = new SysUser();
         user.setUsername(username);
-        user.setPassword(passwordEncoder.encode(request.password()));
-        applyUser(user, request);
+        user.setPassword(passwordEncoder.encode(userSave.password()));
+        applyUser(user, userSave);
         user.getRoles().addAll(roles);
         userRepository.save(user);
         auditService.record("USER_CREATE", "USER", user.getId(), "创建用户 " + username);
         return user.getId();
     }
 
+    /**
+     * 更新用户。
+     *
+     * @param operatorId 操作人标识
+     * @param userId 后台用户标识
+     * @param request 业务输入中的用户保存
+     */
     @Override
     @Transactional
     public void updateUser(long operatorId, long userId, UserSaveDTO request) {
@@ -122,57 +136,90 @@ public class RbacManagementServiceImpl implements RbacManagementService {
         auditService.record("USER_UPDATE", "USER", userId, "修改用户 " + username);
     }
 
+    /**
+     * 更新用户状态。
+     *
+     * @param operatorId 操作人标识
+     * @param userId 后台用户标识
+     * @param userStatus 用户状态
+     */
     @Override
     @Transactional
-    public void updateUserStatus(long operatorId, long userId, UserStatusDTO request) {
-        BusinessAssert.isFalse(operatorId == userId && !request.enabled(), RbacErrorCode.CANNOT_DISABLE_SELF);
+    public void updateUserStatus(long operatorId, long userId, UserStatusDTO userStatus) {
+        BusinessAssert.isFalse(operatorId == userId && !userStatus.enabled(), RbacErrorCode.CANNOT_DISABLE_SELF);
         SysUser operator = hierarchyService.operator(operatorId);
         SysUser user = user(userId);
         hierarchyService.checkCanManageUser(operator, user);
-        user.setEnabled(request.enabled());
+        user.setEnabled(userStatus.enabled());
         userRepository.save(user);
-        if (!request.enabled()) {
+        if (!userStatus.enabled()) {
             revokeSessionsAfterCommit(userId);
         }
-        auditService.record(request.enabled() ? "USER_ENABLE" : "USER_DISABLE", "USER", userId,
-            request.enabled() ? "启用用户" : "禁用用户");
+        auditService.record(userStatus.enabled() ? "USER_ENABLE" : "USER_DISABLE", "USER", userId,
+            userStatus.enabled() ? "启用用户" : "禁用用户");
     }
 
+    /**
+     * 事务提交后撤销受权限或账号变更影响的会话。
+     *
+     * @param userId 后台用户标识
+     */
     private void revokeSessionsAfterCommit(long userId) {
         afterCommit.execute(() -> StpUtil.getStpLogic().logout(userId));
     }
 
+    /**
+     * 分配用户角色集合。
+     *
+     * @param operatorId 操作人标识
+     * @param userId 后台用户标识
+     * @param userRole 用户角色
+     */
     @Override
     @Transactional
-    public void assignUserRoles(long operatorId, long userId, UserRoleDTO request) {
+    public void assignUserRoles(long operatorId, long userId, UserRoleDTO userRole) {
         SysUser operator = hierarchyService.operator(operatorId);
         SysUser user = user(userId);
         hierarchyService.checkCanManageUser(operator, user);
-        Set<SysRole> roles = resolveRoles(request.roleCodes());
+        Set<SysRole> roles = resolveRoles(userRole.roleCodes());
         hierarchyService.checkCanAssignRoles(operator, roles);
         user.getRoles().clear();
         user.getRoles().addAll(roles);
         userRepository.save(user);
-        auditService.record("USER_ROLE_ASSIGN", "USER", userId, "分配角色 " + request.roleCodes());
+        auditService.record("USER_ROLE_ASSIGN", "USER", userId, "分配角色 " + userRole.roleCodes());
     }
 
+    /**
+     * 创建角色。
+     *
+     * @param operatorId 操作人标识
+     * @param roleSave 角色保存
+     * @return 创建角色
+     */
     @Override
     @Transactional
-    public long createRole(long operatorId, RoleSaveDTO request) {
+    public long createRole(long operatorId, RoleSaveDTO roleSave) {
         SysUser operator = hierarchyService.operator(operatorId);
-        int authorityLevel = requestedAuthorityLevel(request, 0);
+        int authorityLevel = requestedAuthorityLevel(roleSave, 0);
         hierarchyService.checkRequestedLevel(operator, authorityLevel);
-        String code = CharSequenceUtil.trim(request.roleCode());
+        String code = CharSequenceUtil.trim(roleSave.roleCode());
         if (roleRepository.existsByCodeIgnoreCase(code)) {
             throw new BusinessException(RbacErrorCode.ROLE_CODE_CONFLICT);
         }
         SysRole role = new SysRole();
-        applyRole(role, request, authorityLevel);
+        applyRole(role, roleSave, authorityLevel);
         roleRepository.save(role);
         auditService.record("ROLE_CREATE", "ROLE", role.getId(), "创建角色 " + code);
         return role.getId();
     }
 
+    /**
+     * 更新角色。
+     *
+     * @param operatorId 操作人标识
+     * @param roleId 角色标识
+     * @param request 业务输入中的角色保存
+     */
     @Override
     @Transactional
     public void updateRole(long operatorId, long roleId, RoleSaveDTO request) {
@@ -190,6 +237,12 @@ public class RbacManagementServiceImpl implements RbacManagementService {
         auditService.record("ROLE_UPDATE", "ROLE", roleId, "修改角色 " + code);
     }
 
+    /**
+     * 删除角色。
+     *
+     * @param operatorId 操作人标识
+     * @param roleId 角色标识
+     */
     @Override
     @Transactional
     public void deleteRole(long operatorId, long roleId) {
@@ -206,6 +259,13 @@ public class RbacManagementServiceImpl implements RbacManagementService {
         auditService.record("ROLE_DELETE", "ROLE", roleId, "删除角色 " + role.getCode());
     }
 
+    /**
+     * 返回角色授权。
+     *
+     * @param operatorId 操作人标识
+     * @param roleId 角色标识
+     * @return 角色授权
+     */
     @Override
     public RoleGrantDTO roleGrants(long operatorId, long roleId) {
         SysUser operator = hierarchyService.operator(operatorId);
@@ -217,15 +277,23 @@ public class RbacManagementServiceImpl implements RbacManagementService {
             role.getPermissions().stream().map(SysPermission::getId).collect(Collectors.toSet()));
     }
 
+    /**
+     * 分配角色授权。
+     *
+     * @param operatorId 操作人标识
+     * @param roleId 角色标识
+     * @param roleGrantSave 角色授权保存
+     */
     @Override
     @Transactional
-    public void assignRoleGrants(long operatorId, long roleId, RoleGrantSaveDTO request) {
+    public void assignRoleGrants(long operatorId, long roleId, RoleGrantSaveDTO roleGrantSave) {
         SysUser operator = hierarchyService.operator(operatorId);
         SysRole role = role(roleId);
         hierarchyService.checkCanManageRole(operator, role);
-        Set<SysMenu> menus = loadAll(menuRepository.findAllById(request.menuIds()), request.menuIds(), "菜单");
-        Set<SysPermission> permissions =
-            loadAll(permissionRepository.findAllById(request.permissionIds()), request.permissionIds(), "权限");
+        Set<SysMenu> menus =
+            loadAll(menuRepository.findAllById(roleGrantSave.menuIds()), roleGrantSave.menuIds(), "菜单");
+        Set<SysPermission> permissions = loadAll(permissionRepository.findAllById(roleGrantSave.permissionIds()),
+            roleGrantSave.permissionIds(), "权限");
         hierarchyService.checkCanAssignMenus(operator, menus);
         hierarchyService.checkCanAssignPermissions(operator, permissions);
         role.getMenus().clear();
@@ -234,23 +302,35 @@ public class RbacManagementServiceImpl implements RbacManagementService {
         role.getPermissions().addAll(permissions);
         roleRepository.save(role);
         auditService.record("ROLE_GRANT_ASSIGN", "ROLE", roleId,
-            "分配菜单 " + request.menuIds() + "，权限 " + request.permissionIds());
+            "分配菜单 " + roleGrantSave.menuIds() + "，权限 " + roleGrantSave.permissionIds());
     }
 
+    /**
+     * 创建菜单。
+     *
+     * @param menuSave 菜单保存
+     * @return 创建菜单
+     */
     @Override
     @Transactional
-    public long createMenu(MenuSaveDTO request) {
-        if (menuRepository.existsByNameIgnoreCase(CharSequenceUtil.trim(request.name()))) {
+    public long createMenu(MenuSaveDTO menuSave) {
+        if (menuRepository.existsByNameIgnoreCase(CharSequenceUtil.trim(menuSave.name()))) {
             throw new BusinessException(RbacErrorCode.MENU_CODE_CONFLICT);
         }
-        validateParent(request.parentId(), null);
+        validateParent(menuSave.parentId(), null);
         SysMenu menu = new SysMenu();
-        applyMenu(menu, request);
+        applyMenu(menu, menuSave);
         menuRepository.save(menu);
         auditService.record("MENU_CREATE", "MENU", menu.getId(), "创建菜单 " + menu.getName());
         return menu.getId();
     }
 
+    /**
+     * 更新菜单。
+     *
+     * @param menuId 菜单标识
+     * @param request 业务输入中的菜单保存
+     */
     @Override
     @Transactional
     public void updateMenu(long menuId, MenuSaveDTO request) {
@@ -265,6 +345,11 @@ public class RbacManagementServiceImpl implements RbacManagementService {
         auditService.record("MENU_UPDATE", "MENU", menuId, "修改菜单 " + menu.getName());
     }
 
+    /**
+     * 删除菜单。
+     *
+     * @param menuId 菜单标识
+     */
     @Override
     @Transactional
     public void deleteMenu(long menuId) {
@@ -282,20 +367,32 @@ public class RbacManagementServiceImpl implements RbacManagementService {
         auditService.record("MENU_DELETE", "MENU", menuId, "删除菜单 " + menu.getName());
     }
 
+    /**
+     * 创建权限。
+     *
+     * @param permissionSave 权限保存
+     * @return 创建权限
+     */
     @Override
     @Transactional
-    public long createPermission(PermissionSaveDTO request) {
-        if (permissionRepository.existsByCodeIgnoreCase(CharSequenceUtil.trim(request.code()))) {
+    public long createPermission(PermissionSaveDTO permissionSave) {
+        if (permissionRepository.existsByCodeIgnoreCase(CharSequenceUtil.trim(permissionSave.code()))) {
             throw new BusinessException(RbacErrorCode.PERMISSION_CODE_CONFLICT);
         }
-        menu(request.menuId());
+        menu(permissionSave.menuId());
         SysPermission permission = new SysPermission();
-        applyPermission(permission, request);
+        applyPermission(permission, permissionSave);
         permissionRepository.save(permission);
         auditService.record("PERMISSION_CREATE", "PERMISSION", permission.getId(), "创建权限 " + permission.getCode());
         return permission.getId();
     }
 
+    /**
+     * 更新权限。
+     *
+     * @param permissionId 权限标识
+     * @param request 业务输入中的权限保存
+     */
     @Override
     @Transactional
     public void updatePermission(long permissionId, PermissionSaveDTO request) {
@@ -310,6 +407,11 @@ public class RbacManagementServiceImpl implements RbacManagementService {
         auditService.record("PERMISSION_UPDATE", "PERMISSION", permissionId, "修改权限 " + permission.getCode());
     }
 
+    /**
+     * 删除权限。
+     *
+     * @param permissionId 权限标识
+     */
     @Override
     @Transactional
     public void deletePermission(long permissionId) {
@@ -321,6 +423,12 @@ public class RbacManagementServiceImpl implements RbacManagementService {
         auditService.record("PERMISSION_DELETE", "PERMISSION", permissionId, "删除权限 " + permission.getCode());
     }
 
+    /**
+     * 应用用户。
+     *
+     * @param user 用户
+     * @param request 业务输入中的用户保存
+     */
     private void applyUser(SysUser user, UserSaveDTO request) {
         user.setNickname(trimToNull(request.nickName()));
         user.setPhone(trimToNull(request.userPhone()));
@@ -342,6 +450,13 @@ public class RbacManagementServiceImpl implements RbacManagementService {
         }
     }
 
+    /**
+     * 应用角色。
+     *
+     * @param role 角色
+     * @param request 业务输入中的角色保存
+     * @param authorityLevel 角色权限层级
+     */
     private void applyRole(SysRole role, RoleSaveDTO request, int authorityLevel) {
         role.setName(CharSequenceUtil.trim(request.roleName()));
         role.setCode(CharSequenceUtil.trim(request.roleCode()));
@@ -351,10 +466,23 @@ public class RbacManagementServiceImpl implements RbacManagementService {
         role.setAuthorityLevel(authorityLevel);
     }
 
+    /**
+     * 确定待保存角色分配对应的权限层级。
+     *
+     * @param request 业务输入中的角色保存
+     * @param defaultLevel 默认层级
+     * @return 请求的角色权限层级
+     */
     private int requestedAuthorityLevel(RoleSaveDTO request, int defaultLevel) {
         return ObjUtil.isNull(request.authorityLevel()) ? defaultLevel : request.authorityLevel();
     }
 
+    /**
+     * 应用菜单。
+     *
+     * @param menu 菜单
+     * @param request 业务输入中的菜单保存
+     */
     private void applyMenu(SysMenu menu, MenuSaveDTO request) {
         menu.setParentId(request.parentId());
         menu.setName(CharSequenceUtil.trim(request.name()));
@@ -368,6 +496,12 @@ public class RbacManagementServiceImpl implements RbacManagementService {
         menu.setEnabled(request.enabled());
     }
 
+    /**
+     * 应用权限。
+     *
+     * @param permission 权限
+     * @param request 业务输入中的权限保存
+     */
     private void applyPermission(SysPermission permission, PermissionSaveDTO request) {
         permission.setMenuId(request.menuId());
         permission.setCode(CharSequenceUtil.trim(request.code()));
@@ -376,6 +510,12 @@ public class RbacManagementServiceImpl implements RbacManagementService {
         permission.setEnabled(request.enabled());
     }
 
+    /**
+     * 解析角色集合。
+     *
+     * @param roleCodes 角色编码集合
+     * @return 匹配到的后台角色集合
+     */
     private Set<SysRole> resolveRoles(Collection<String> roleCodes) {
         if (CollUtil.isEmpty(roleCodes)) {
             return new LinkedHashSet<>();
@@ -390,6 +530,14 @@ public class RbacManagementServiceImpl implements RbacManagementService {
         return roles;
     }
 
+    /**
+     * 加载当前范围内的所有RBAC管理。
+     *
+     * @param values 值集合
+     * @param ids 标识集合
+     * @param type 类型
+     * @return 匹配到的T集合
+     */
     private <T> Set<T> loadAll(List<T> values, Set<Long> ids, String type) {
         if (values.size() != new HashSet<>(ids).size()) {
             throw new BusinessException(RbacErrorCode.INVALID_REFERENCE_LIST);
@@ -397,6 +545,12 @@ public class RbacManagementServiceImpl implements RbacManagementService {
         return new LinkedHashSet<>(values);
     }
 
+    /**
+     * 校验父级。
+     *
+     * @param parentId 父级标识
+     * @param menuId 菜单标识
+     */
     private void validateParent(Long parentId, Long menuId) {
         if (ObjUtil.isNull(parentId)) {
             return;
@@ -414,24 +568,54 @@ public class RbacManagementServiceImpl implements RbacManagementService {
         }
     }
 
+    /**
+     * 返回用户。
+     *
+     * @param id 目标RBAC管理的标识
+     * @return 后台用户
+     */
     private SysUser user(long id) {
         return userRepository.findWithAuthoritiesById(id)
             .orElseThrow(() -> new BusinessException(RbacErrorCode.USER_NOT_FOUND));
     }
 
+    /**
+     * 返回角色。
+     *
+     * @param id 目标RBAC管理的标识
+     * @return 后台角色
+     */
     private SysRole role(long id) {
         return roleRepository.findById(id).orElseThrow(() -> new BusinessException(RbacErrorCode.ROLE_NOT_FOUND));
     }
 
+    /**
+     * 返回菜单。
+     *
+     * @param id 目标RBAC管理的标识
+     * @return 后台菜单
+     */
     private SysMenu menu(long id) {
         return menuRepository.findById(id).orElseThrow(() -> new BusinessException(RbacErrorCode.MENU_NOT_FOUND));
     }
 
+    /**
+     * 返回权限。
+     *
+     * @param id 目标RBAC管理的标识
+     * @return 后台权限
+     */
     private SysPermission permission(long id) {
         return permissionRepository.findById(id)
             .orElseThrow(() -> new BusinessException(RbacErrorCode.PERMISSION_NOT_FOUND));
     }
 
+    /**
+     * 去除边界空白到空值。
+     *
+     * @param value 本次操作接收的值
+     * @return 将空白值修剪并归一为空值文本
+     */
     private String trimToNull(String value) {
         return CharSequenceUtil.isBlank(value) ? null : CharSequenceUtil.trim(value);
     }

@@ -29,11 +29,11 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficial
 public class WarframeImageResolverImpl implements WarframeImageResolver {
 
     @Resource
-    private WarframeImageDataProperties properties;
+    private WarframeImageDataProperties warframeImageDataProperties;
     @Resource
-    private WarframeOfficialRecordReadService catalog;
+    private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
     @Resource
-    private WarframeDatasetCache cache;
+    private WarframeDatasetCache warframeDatasetCache;
 
     /**
      * 解析引用或输入对应的实际业务对象。
@@ -71,9 +71,9 @@ public class WarframeImageResolverImpl implements WarframeImageResolver {
             }
             String forum = metadata.getForumName();
             if (forum != null && forum.matches("[a-zA-Z0-9_-]+")) {
-                return properties.getForumUrlTemplate().replace("{forumName}", encode(forum));
+                return warframeImageDataProperties.getForumUrlTemplate().replace("{forumName}", encode(forum));
             }
-            return properties.getBrowseUrlTemplate().replace("{path}", encodePath(reference));
+            return warframeImageDataProperties.getBrowseUrlTemplate().replace("{path}", encodePath(reference));
         }
         return null;
     }
@@ -121,14 +121,15 @@ public class WarframeImageResolverImpl implements WarframeImageResolver {
      * @return 本领域的不可变索引。
      */
     private IndexSnapshot snapshot(WarframeOfficialDataDomain domain) {
-        return cache.snapshot(WarframeDatasetCacheNames.official(domain), WarframeDatasetCacheNames.IMAGES, () -> {
-            Map<String, OfficialObjectDTO> entries = new LinkedHashMap<>();
-            for (WarframeOfficialRecordReadDTO record : catalog.records(domain)) {
-                if (record.data() != null)
-                    entries.put(record.bkey(), record.data());
-            }
-            return new IndexSnapshot(Map.copyOf(entries));
-        });
+        return warframeDatasetCache.snapshot(WarframeDatasetCacheNames.official(domain),
+            WarframeDatasetCacheNames.IMAGES, () -> {
+                Map<String, OfficialObjectDTO> entries = new LinkedHashMap<>();
+                for (WarframeOfficialRecordReadDTO record : warframeOfficialRecordReadService.records(domain)) {
+                    if (record.data() != null)
+                        entries.put(record.bkey(), record.data());
+                }
+                return new IndexSnapshot(Map.copyOf(entries));
+            });
     }
 
     /**
@@ -142,9 +143,8 @@ public class WarframeImageResolverImpl implements WarframeImageResolver {
             URI uri = URI.create(value);
             return uri.getHost() != null && uri.getUserInfo() == null && uri.getFragment() == null
                 && uri.getQuery() == null && (uri.getPort() == -1 || uri.getPort() == 443 || uri.getPort() == 80)
-                && safeAbsolutePath(uri.getPath())
-                && properties.getAllowedHosts().stream().anyMatch(host -> host.equalsIgnoreCase(uri.getHost()))
-                    ? uri.toASCIIString() : null;
+                && safeAbsolutePath(uri.getPath()) && warframeImageDataProperties.getAllowedHosts().stream()
+                    .anyMatch(host -> host.equalsIgnoreCase(uri.getHost())) ? uri.toASCIIString() : null;
         } catch (IllegalArgumentException exception) {
             return null;
         }
@@ -190,7 +190,8 @@ public class WarframeImageResolverImpl implements WarframeImageResolver {
      * @return 当前业务需要的已采纳官方记录对应的文本。
      */
     private String official(String path, String hash) {
-        return properties.getOfficialUrlTemplate().replace("{path}", encodePath(path)).replace("{hash}", encode(hash));
+        return warframeImageDataProperties.getOfficialUrlTemplate().replace("{path}", encodePath(path))
+            .replace("{hash}", encode(hash));
     }
 
     /**

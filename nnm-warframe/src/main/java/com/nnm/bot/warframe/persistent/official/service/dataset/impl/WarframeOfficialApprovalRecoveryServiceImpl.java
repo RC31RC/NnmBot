@@ -31,7 +31,7 @@ public class WarframeOfficialApprovalRecoveryServiceImpl implements WarframeOffi
     @Resource
     private WarframeOfficialImportBatchRepository batches;
     @Resource
-    private WarframeOfficialSnapshotParser parser;
+    private WarframeOfficialSnapshotParser warframeOfficialSnapshotParser;
     @Resource
     private DistributedLockManager locks;
     @Resource
@@ -41,9 +41,9 @@ public class WarframeOfficialApprovalRecoveryServiceImpl implements WarframeOffi
     @Resource
     private WarframeOfficialSnapshotStore objects;
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
     @Resource
-    private WarframeOfficialImportProperties properties;
+    private WarframeOfficialImportProperties warframeOfficialImportProperties;
 
     /**
      * 按采纳时的锁顺序恢复过期暂存，并清理未被批次引用的对象。
@@ -54,9 +54,11 @@ public class WarframeOfficialApprovalRecoveryServiceImpl implements WarframeOffi
     @RdtLock
     public void recoverStaging(String stagingId) {
         WarframeOfficialRefreshStaging work = staging.findById(stagingId).orElse(null);
-        if (work == null || !work.getCreatedAt().isBefore(Instant.now().minus(properties.getStaleStagingTtl())))
+        if (work == null || !work.getCreatedAt()
+            .isBefore(Instant.now().minus(warframeOfficialImportProperties.getStaleStagingTtl())))
             return;
-        List<String> paths = work.getProductPath() == null ? parser.supportedPaths() : List.of(work.getProductPath());
+        List<String> paths = work.getProductPath() == null ? warframeOfficialSnapshotParser.supportedPaths()
+            : List.of(work.getProductPath());
         lockPaths(paths);
         locks.lock(LockKey.named(OfficialDataConstants.class, OfficialDataConstants.LockPurpose.METADATA.key()));
         if (batches.existsById(stagingId)) {
@@ -66,7 +68,7 @@ public class WarframeOfficialApprovalRecoveryServiceImpl implements WarframeOffi
         }
         WarframeOfficialManifest manifest;
         try {
-            manifest = objectMapper.readValue(work.getManifestJson(), WarframeOfficialManifest.class);
+            manifest = jsonObjectMapper.readValue(work.getManifestJson(), WarframeOfficialManifest.class);
         } catch (JsonProcessingException exception) {
             throw new SystemException(OfficialApprovalErrorCode.SAVED_SNAPSHOT_CORRUPTED, "官方上传暂存清单无法恢复: " + stagingId,
                 exception);

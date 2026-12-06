@@ -14,7 +14,7 @@ public class WarframeBountyCycleClient {
     @Resource
     private WarframeBountyCycleHttpExchange httpExchange;
     @Resource
-    private WarframeBountyCycleProperties properties;
+    private WarframeBountyCycleProperties warframeBountyCycleProperties;
 
     /**
      * 获取赏金轮换 JSON 文本。
@@ -22,7 +22,8 @@ public class WarframeBountyCycleClient {
      * @return 有界读取的 JSON 文本。
      */
     public String fetch() {
-        String body = httpClient.executeGetOrThrow(properties.getUrl().toString(), httpExchange::fetch).body();
+        String body =
+            httpClient.executeGetOrThrow(warframeBountyCycleProperties.getUrl().toString(), httpExchange::fetch).body();
         return body == null ? "" : body;
     }
 }

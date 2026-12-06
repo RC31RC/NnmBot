@@ -53,6 +53,15 @@ public class RbacQueryServiceImpl implements RbacQueryService {
     @Resource
     private RbacHierarchyService hierarchyService;
 
+    /**
+     * 返回{@code users}。
+     *
+     * @param operatorId 操作人标识
+     * @param username 用户名
+     * @param current 当前
+     * @param size 本次处理的数据规模
+     * @return 带总条目数的当前页结果
+     */
     @Override
     public PageResult<UserListDTO> users(long operatorId, String username, int current, int size) {
         SysUser operator = userRepository.findWithAuthoritiesById(operatorId).filter(SysUser::isEnabled)
@@ -78,6 +87,15 @@ public class RbacQueryServiceImpl implements RbacQueryService {
         return PageResult.of(records, page.getNumber() + 1, page.getSize(), page.getTotalElements());
     }
 
+    /**
+     * 提供匹配到的角色。
+     *
+     * @param operatorId 操作人标识
+     * @param keyword 关键词
+     * @param current 当前
+     * @param size 本次处理的数据规模
+     * @return 匹配到的角色
+     */
     @Override
     public PageResult<RoleListDTO> roles(long operatorId, String keyword, int current, int size) {
         SysUser operator = hierarchyService.operator(operatorId);
@@ -95,6 +113,11 @@ public class RbacQueryServiceImpl implements RbacQueryService {
         return PageResult.of(records, page.getNumber() + 1, page.getSize(), page.getTotalElements());
     }
 
+    /**
+     * 提供当前用户可用的权限。
+     *
+     * @return 当前用户可用的权限
+     */
     @Override
     public List<PermissionDTO> permissions() {
         return permissionRepository
@@ -103,6 +126,12 @@ public class RbacQueryServiceImpl implements RbacQueryService {
             .toList();
     }
 
+    /**
+     * 提供符合查询范围的菜单。
+     *
+     * @param userId 后台用户标识
+     * @return 符合查询范围的菜单
+     */
     @Override
     public List<MenuDTO> menus(long userId) {
         SysUser user = userRepository.findWithAuthoritiesById(userId).filter(SysUser::isEnabled)
@@ -130,6 +159,11 @@ public class RbacQueryServiceImpl implements RbacQueryService {
             .sorted(menuComparator()).map(menu -> toMenuItem(menu, childrenByParent, permissionsByMenu)).toList();
     }
 
+    /**
+     * 返回符合当前条件的全部{@code Menus}集合。
+     *
+     * @return 匹配到的菜单DTO列表
+     */
     @Override
     public List<MenuDTO> allMenus() {
         Set<SysMenu> menus = Set.copyOf(menuRepository.findAllByOrderBySortOrderAscIdAsc());
@@ -145,6 +179,14 @@ public class RbacQueryServiceImpl implements RbacQueryService {
             .sorted(menuComparator()).map(menu -> toMenuItem(menu, childrenByParent, permissionsByMenu)).toList();
     }
 
+    /**
+     * 将当前数据转换为菜单条目。
+     *
+     * @param menu 菜单
+     * @param childrenByParent {@code children}按父级
+     * @param permissionsByMenu 权限集合按菜单
+     * @return 菜单
+     */
     private MenuDTO toMenuItem(SysMenu menu, Map<Long, List<SysMenu>> childrenByParent,
         Map<Long, List<SysPermission>> permissionsByMenu) {
         List<AuthDTO> authList = permissionsByMenu.getOrDefault(menu.getId(), List.of()).stream()
@@ -161,16 +203,36 @@ public class RbacQueryServiceImpl implements RbacQueryService {
             children.isEmpty() ? null : children);
     }
 
+    /**
+     * 返回{@code pageable}。
+     *
+     * @param current 当前
+     * @param size 本次处理的数据规模
+     * @param sortProperty 排序属性
+     * @return 页面请求
+     */
     private PageRequest pageable(int current, int size, String sortProperty) {
         int page = Math.max(current, 1) - 1;
         int pageSize = Math.min(Math.max(size, 1), 100);
         return PageRequest.of(page, pageSize, Sort.by(Sort.Direction.DESC, sortProperty));
     }
 
+    /**
+     * 返回菜单{@code Comparator}。
+     *
+     * @return {@code Comparator}
+     */
     private Comparator<SysMenu> menuComparator() {
         return Comparator.comparingInt(SysMenu::getSortOrder).thenComparing(SysMenu::getId);
     }
 
+    /**
+     * 将当前数据转换为用户条目。
+     *
+     * @param user 用户
+     * @param operator 操作人
+     * @return 用户列表
+     */
     private UserListDTO toUserItem(SysUser user, SysUser operator) {
         return new UserListDTO(user.getId(), user.isEnabled() ? "1" : "4", user.getUsername(), value(user.getGender()),
             value(user.getNickname()), value(user.getPhone()), value(user.getEmail()), user.getQqNumber(),
@@ -179,6 +241,12 @@ public class RbacQueryServiceImpl implements RbacQueryService {
             user.getUpdatedAt());
     }
 
+    /**
+     * 提供当前值。
+     *
+     * @param value 本次操作接收的值
+     * @return 当前值
+     */
     private String value(String value) {
         return ObjUtil.isNull(value) ? "" : value;
     }

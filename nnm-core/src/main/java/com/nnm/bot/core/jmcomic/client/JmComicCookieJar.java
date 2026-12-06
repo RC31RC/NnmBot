@@ -15,14 +15,30 @@ final class JmComicCookieJar implements CookieJar {
     private final Predicate<HttpUrl> allowedOrigin;
     private final ConcurrentMap<String, List<Cookie>> values = new ConcurrentHashMap<>();
 
+    /**
+     * 初始化JM Cookie JAR持有的状态与依赖。
+     *
+     * @param allowedOrigin 允许源站
+     */
     JmComicCookieJar(Predicate<HttpUrl> allowedOrigin) {
         this.allowedOrigin = allowedOrigin;
     }
 
+    /**
+     * 保留{@code Hosts}。
+     *
+     * @param hosts {@code hosts}
+     */
     void retainHosts(Set<String> hosts) {
         values.keySet().retainAll(hosts);
     }
 
+    /**
+     * 保存来源响应。
+     *
+     * @param url URL
+     * @param cookies {@code cookies}
+     */
     @Override
     public void saveFromResponse(HttpUrl url, List<Cookie> cookies) {
         if (!allowedOrigin.test(url)) {
@@ -43,6 +59,12 @@ final class JmComicCookieJar implements CookieJar {
         });
     }
 
+    /**
+     * 加载针对请求。
+     *
+     * @param url URL
+     * @return 匹配到的Cookie列表
+     */
     @Override
     public List<Cookie> loadForRequest(HttpUrl url) {
         if (!allowedOrigin.test(url)) {

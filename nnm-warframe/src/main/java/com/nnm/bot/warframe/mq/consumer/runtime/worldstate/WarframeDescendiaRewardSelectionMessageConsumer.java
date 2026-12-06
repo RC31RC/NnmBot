@@ -17,6 +17,11 @@ public class WarframeDescendiaRewardSelectionMessageConsumer
     @Resource
     private WarframeDescendiaService descendia;
 
+    /**
+     * 接收Warframe沉沦之地奖励选项事件并交给对应的业务处理。
+     *
+     * @param message 消息
+     */
     @Override
     public void consume(WarframeDescendiaRewardSelectionMessage message) {
         descendia.applyRemoteSelection(message.payload());

@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 public final class WarframeRewardSummaryFormatter {
     private static final Pattern INTERNAL_REFERENCE = Pattern.compile("/(?:Lotus|EE)/[^,，\\s]+");
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeRewardSummaryFormatter() {}
 
     /**
@@ -23,13 +24,13 @@ public final class WarframeRewardSummaryFormatter {
         if (replacements.isEmpty())
             return summary;
         Matcher matcher = INTERNAL_REFERENCE.matcher(summary);
-        StringBuffer result = new StringBuffer();
+        StringBuffer stringBuffer = new StringBuffer();
         while (matcher.find()) {
             String name = replacements.getOrDefault(matcher.group(), matcher.group());
-            matcher.appendReplacement(result, Matcher.quoteReplacement(name));
+            matcher.appendReplacement(stringBuffer, Matcher.quoteReplacement(name));
         }
-        matcher.appendTail(result);
-        return result.toString();
+        matcher.appendTail(stringBuffer);
+        return stringBuffer.toString();
     }
 
     /**

@@ -68,9 +68,12 @@ public interface WarframeMarketV1HttpExchange {
      * @param positiveStats 正面词条统计。
      * @param negativeStats 负面词条统计。
      * @param platform 市场或官方接口使用的平台代码。
+     * @param crossplay 是否返回可跨平台交易的挂单，缺省沿用协议行为。
      * @param language 本地化语言代码。
      * @param userAgent 用户代理人物。
      * @param authorization 授权。
+     * @param masteryMin 紫卡段位下限，普通拍卖搜索不传。
+     * @param masteryMax 紫卡段位上限，普通拍卖搜索不传。
      * @return 响应实体对象。
      */
     @GetExchange("/auctions/search")
@@ -79,7 +82,10 @@ public interface WarframeMarketV1HttpExchange {
         @RequestParam("buyout_policy") String buyoutPolicy, @RequestParam("sort_by") String sortBy,
         @RequestParam(value = "positive_stats", required = false) String positiveStats,
         @RequestParam(value = "negative_stats", required = false) String negativeStats,
-        @RequestHeader("Platform") String platform, @RequestHeader("Language") String language,
-        @RequestHeader("User-Agent") String userAgent,
-        @RequestHeader(value = "Authorization", required = false) String authorization);
+        @RequestHeader("Platform") String platform,
+        @RequestHeader(value = "Crossplay", required = false) String crossplay,
+        @RequestHeader("Language") String language, @RequestHeader("User-Agent") String userAgent,
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @RequestParam(value = "mastery_rank_min", required = false) Integer masteryMin,
+        @RequestParam(value = "mastery_rank_max", required = false) Integer masteryMax);
 }

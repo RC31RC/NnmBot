@@ -15,13 +15,20 @@ import jakarta.annotation.Resource;
  * 群组签到命令。签到对象是逻辑群组成员，不是后台系统用户。
  */
 @BotPluginCommand(code = SystemCommandCodes.SIGN_IN)
-public class SignInPlugin extends BotPlugin<Void, Void> {
+public class SignInPlugin extends BotPlugin<Void> {
 
     @Resource
     private GroupCommandService groupCommandService;
 
+    /**
+     * 执行签到插件命令，并组装可供回复层投递的数据。
+     *
+     * @param invocation 已经匹配的命令及其触发消息上下文
+     * @param parsed 解析完成的
+     * @return 包含业务状态和待回复内容的命令结果
+     */
     @Override
-    public CommandResult handle(CommandInvocation invocation, Void prepared, Void parsed) {
+    public CommandResult handle(CommandInvocation invocation, Void parsed) {
         GroupCommandOutcomeDTO outcome = groupCommandService.signIn(invocation.context());
         if (outcome.rejected())
             return CommandResult.rejected(outcome.text());

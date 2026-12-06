@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ForumArticleController {
 
     @Resource
-    private ForumArticleService service;
+    private ForumArticleService forumArticleService;
 
     @Resource
     private ForumUserAuthorityProvider authorityProvider;
@@ -39,7 +39,7 @@ public class ForumArticleController {
     @PostMapping("/query")
     @SaCheckPermission("warframe:forum:view")
     public ApiResponse<PageResult<ForumArticleVO>> query(@RequestBody ForumArticleQuery request) {
-        return ApiResponse.ok(service.query(request, currentOperator()));
+        return ApiResponse.ok(forumArticleService.query(request, currentOperator()));
     }
 
     /**
@@ -50,7 +50,7 @@ public class ForumArticleController {
     @PostMapping("/options")
     @SaCheckPermission("warframe:forum:view")
     public ApiResponse<ForumArticleOptionsVO> options() {
-        return ApiResponse.ok(service.options());
+        return ApiResponse.ok(forumArticleService.options());
     }
 
     /**
@@ -62,7 +62,7 @@ public class ForumArticleController {
     @PostMapping("/detail")
     @SaCheckPermission("warframe:forum:view")
     public ApiResponse<ForumArticleVO> detail(@Valid @RequestBody ForumArticleIdQuery request) {
-        return ApiResponse.ok(service.detail(request, currentOperator()));
+        return ApiResponse.ok(forumArticleService.detail(request, currentOperator()));
     }
 
     /**
@@ -74,7 +74,7 @@ public class ForumArticleController {
     @PostMapping("/create")
     @SaCheckPermission("warframe:forum:create")
     public ApiResponse<String> create(@Valid @RequestBody ForumArticleSaveDTO request) {
-        return ApiResponse.ok(String.valueOf(service.create(request, currentOperator())));
+        return ApiResponse.ok(String.valueOf(forumArticleService.create(request, currentOperator())));
     }
 
     /**
@@ -86,7 +86,7 @@ public class ForumArticleController {
     @PostMapping("/update")
     @SaCheckPermission("warframe:forum:update")
     public ApiResponse<Void> update(@Valid @RequestBody ForumArticleSaveDTO request) {
-        service.update(request, currentOperator());
+        forumArticleService.update(request, currentOperator());
         return ApiResponse.ok();
     }
 
@@ -99,7 +99,7 @@ public class ForumArticleController {
     @PostMapping("/delete")
     @SaCheckPermission("warframe:forum:delete")
     public ApiResponse<Void> delete(@Valid @RequestBody ForumArticleDeleteDTO request) {
-        service.delete(request, currentOperator());
+        forumArticleService.delete(request, currentOperator());
         return ApiResponse.ok();
     }
 

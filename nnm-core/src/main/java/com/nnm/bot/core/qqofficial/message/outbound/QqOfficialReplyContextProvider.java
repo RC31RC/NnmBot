@@ -24,23 +24,37 @@ import org.springframework.stereotype.Component;
 @Component
 public class QqOfficialReplyContextProvider implements BotReplyContextProvider {
 
+    /**
+     * 提供该实现适用的机器人渠道平台。
+     *
+     * @return 该实现适用的机器人渠道平台
+     */
     @Override
     public BotPlatform platform() {
         return BotPlatform.QQ_OFFICIAL;
     }
 
+    /**
+     * 创建QQ 官方回复上下文提供器。
+     *
+     * @param instance 实例
+     * @param binding 绑定
+     * @param origin 源站
+     * @param senderId 发送者标识
+     * @return 匹配到的结果，找不到时为空
+     */
     @Override
     public Optional<BotMessageContext> create(BotChannelInstanceMetadata instance, BotGroupBot binding,
         BotMessageContext origin, String senderId) {
-        QqOfficialMessageSource source = new QqOfficialMessageSource("PROACTIVE_GROUP_MESSAGE",
-            QqOfficialChatType.GROUP, binding.getScopeKey(), null, instance.botAccountId(), null, null);
+        QqOfficialMessageSource qqOfficialMessageSource = new QqOfficialMessageSource("PROACTIVE_GROUP_MESSAGE",
+            QqOfficialChatType.GROUP, binding.getScopeKey(), null, instance.botAccountId(), null, null, null);
         String effectiveSenderId = CharSequenceUtil.blankToDefault(senderId, "system");
-        BotMessageContext context = BotMessageContext.of(BotPlatform.QQ_OFFICIAL, BotMessageScope.GROUP,
+        BotMessageContext botMessageContext = BotMessageContext.of(BotPlatform.QQ_OFFICIAL, BotMessageScope.GROUP,
             instance.botAccountId(), effectiveSenderId, binding.getScopeKey(), null, origin.rawMessage(),
-            origin.message(), source, origin.attachments());
+            origin.message(), qqOfficialMessageSource, origin.attachments());
         if (ObjUtil.isNull(origin.dispatchId())) {
-            return Optional.of(context);
+            return Optional.of(botMessageContext);
         }
-        return Optional.of(context.withDispatchId(origin.dispatchId()));
+        return Optional.of(botMessageContext.withDispatchId(origin.dispatchId()));
     }
 }

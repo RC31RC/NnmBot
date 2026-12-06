@@ -25,10 +25,7 @@ public class WarframeCacheReader {
      * @return 匹配的业务结果；没有有效数据时为空。
      */
     public <T> Optional<T> get(String regionName, Object key, Supplier<Optional<T>> loader) {
-        if (!cacheManager.getCacheNames().contains(regionName)) {
-            throw new IllegalArgumentException("Unregistered Warframe cache region: " + regionName);
-        }
-        Cache cache = Objects.requireNonNull(cacheManager.getCache(regionName), regionName);
+        Cache cache = region(regionName);
         try {
             return Optional.ofNullable(cache.get(key, () -> loader.get().orElseThrow(UnavailableResult::new)));
         } catch (ValueRetrievalException exception) {
@@ -44,6 +41,19 @@ public class WarframeCacheReader {
             }
             throw exception;
         }
+    }
+
+    /**
+     * 返回区域。
+     *
+     * @param regionName 区域名称
+     * @return 缓存
+     */
+    private Cache region(String regionName) {
+        if (!cacheManager.getCacheNames().contains(regionName)) {
+            throw new IllegalArgumentException("Unregistered Warframe cache region: " + regionName);
+        }
+        return Objects.requireNonNull(cacheManager.getCache(regionName), regionName);
     }
 
     private static final class UnavailableResult extends RuntimeException {

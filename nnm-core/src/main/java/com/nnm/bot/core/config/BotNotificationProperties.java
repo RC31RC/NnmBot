@@ -18,6 +18,15 @@ import org.springframework.util.Assert;
 public record BotNotificationProperties(@DefaultValue("60s") Duration responseTimeout,
     @DefaultValue("15m") Duration retention, @DefaultValue("300ms") Duration pollInterval,
     @DefaultValue("24h") Duration resourceRetention, @DefaultValue("30d") Duration maxScheduleDelay) {
+    /**
+     * 初始化机器人通知持有的状态与依赖。
+     *
+     * @param responseTimeout 本次操作使用的响应超时
+     * @param retention 本次操作使用的保留期
+     * @param pollInterval 本次操作使用的{@code poll}间隔
+     * @param resourceRetention 本次操作使用的资源保留期
+     * @param maxScheduleDelay 本次操作使用的最大调度{@code Delay}
+     */
     public BotNotificationProperties {
         Assert.isTrue(maxScheduleDelay != null && maxScheduleDelay.toDays() >= 1 && maxScheduleDelay.toDays() <= 90,
             "notification max schedule delay must be 1–90 days");

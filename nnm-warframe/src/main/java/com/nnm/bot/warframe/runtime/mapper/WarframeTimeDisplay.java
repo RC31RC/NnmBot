@@ -10,6 +10,7 @@ public final class WarframeTimeDisplay {
     private static final DateTimeFormatter TIMESTAMP =
         DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.ROOT).withZone(ZoneId.of("Asia/Shanghai"));
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeTimeDisplay() {}
 
     /**

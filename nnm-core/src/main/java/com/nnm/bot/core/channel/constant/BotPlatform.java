@@ -14,6 +14,11 @@ public enum BotPlatform {
 
     private final Set<BotChannelCapability> capabilities;
 
+    /**
+     * 初始化机器人渠道平台持有的状态与依赖。
+     *
+     * @param capabilities 能力集合
+     */
     BotPlatform(BotChannelCapability... capabilities) {
         this.capabilities = Set.of(capabilities);
     }

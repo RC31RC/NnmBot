@@ -22,43 +22,86 @@ public class BotProactiveMessageSenderRouter {
 
     private final Map<BotPlatform, BotProactiveMessageSender> senders;
 
+    /**
+     * 初始化机器人主动消息发送器路由器持有的状态与依赖。
+     *
+     * @param senders {@code senders}
+     */
     public BotProactiveMessageSenderRouter(List<BotProactiveMessageSender> senders) {
         EnumMap<BotPlatform, BotProactiveMessageSender> indexed = new EnumMap<>(BotPlatform.class);
-        for (BotProactiveMessageSender sender : senders) {
-            BotProactiveMessageSender previous = indexed.put(sender.platform(), sender);
+        for (BotProactiveMessageSender botProactiveMessageSender : senders) {
+            BotProactiveMessageSender previous =
+                indexed.put(botProactiveMessageSender.platform(), botProactiveMessageSender);
             if (previous != null) {
-                throw new IllegalStateException("Duplicate proactive message sender: " + sender.platform());
+                throw new IllegalStateException(
+                    "Duplicate proactive message sender: " + botProactiveMessageSender.platform());
             }
         }
         this.senders = Map.copyOf(indexed);
     }
 
+    /**
+     * 发送组文本。
+     *
+     * @param platform 平台
+     * @param message 消息
+     */
     public void sendGroupText(BotPlatform platform, BotProactiveGroupMessage message) {
-        BotProactiveTarget target = new BotProactiveTarget(platform, message.botAccountId(), message.conversationId(),
-            message.mentionUserIds());
-        try (PreparedBotMessage prepared = prepare(target, List.of(new BotMessagePart.Text(message.text())))) {
+        BotProactiveTarget botProactiveTarget = new BotProactiveTarget(platform, message.botAccountId(),
+            message.conversationId(), message.mentionUserIds());
+        try (PreparedBotMessage prepared =
+            prepare(botProactiveTarget, List.of(new BotMessagePart.Text(message.text())))) {
             prepared.send();
         }
     }
 
+    /**
+     * 返回目标。
+     *
+     * @param target 当前操作使用的机器人主动目标
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     public ReplyTarget target(BotProactiveTarget target) {
         BotProactiveMessageSender sender = sender(target.platform());
         return new ReplyTarget() {
+            /**
+             * 判断当前实现是否支持指定能力。
+             *
+             * @param capability 能力
+             * @return 当前实现是否支持指定能力
+             */
             @Override
             public boolean supports(BotChannelCapability capability) {
                 return sender.supports(target, capability);
             }
 
+            /**
+             * 判断当前实现是否支持组合。
+             *
+             * @param kinds 类型集合
+             * @return 当前实现是否支持组合
+             */
             @Override
             public boolean supportsComposition(List<PartKind> kinds) {
                 return sender.supportsComposition(target, kinds);
             }
 
+            /**
+             * 判断当前条件是否允许预留。
+             *
+             * @param messages 消息
+             * @return 当前条件是否允许预留
+             */
             @Override
             public boolean canReserve(int messages) {
                 return messages > 0;
             }
 
+            /**
+             * 返回提及后台用户标识。
+             *
+             * @return 对应的提及后台用户标识
+             */
             @Override
             public String mentionUserId() {
                 return null;
@@ -66,10 +109,23 @@ public class BotProactiveMessageSenderRouter {
         };
     }
 
+    /**
+     * 准备预处理完成的机器人消息。
+     *
+     * @param target 当前操作使用的机器人主动目标
+     * @param parts 分片集合
+     * @return 预处理完成的机器人消息
+     */
     public PreparedBotMessage prepare(BotProactiveTarget target, List<BotMessagePart> parts) {
         return sender(target.platform()).prepare(target, parts);
     }
 
+    /**
+     * 按渠道平台选择主动消息发送器。
+     *
+     * @param platform 平台
+     * @return 机器人主动消息发送器
+     */
     private BotProactiveMessageSender sender(BotPlatform platform) {
         BotProactiveMessageSender sender = senders.get(platform);
         if (sender == null) {

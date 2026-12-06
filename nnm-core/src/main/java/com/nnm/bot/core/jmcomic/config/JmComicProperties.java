@@ -71,8 +71,6 @@ public class JmComicProperties {
     private List<String> webDomains = List.of("18comic.vip", "18comic.org");
     /** 镜像发布源读取及单个匿名探活的超时。 */
     private Duration mirrorProbeTimeout = Duration.ofSeconds(3);
-    /** 本应用实例的主动镜像刷新周期。 */
-    private Duration mirrorRefreshInterval = Duration.ofMinutes(15);
     /** 登录请求使用的客户端协议版本。 */
     private String appVersion = "2.1.14";
     /** 可选 HTTP 代理主机。 */
@@ -80,23 +78,44 @@ public class JmComicProperties {
     /** 可选 HTTP 代理端口。 */
     private Integer proxyPort;
 
+    /**
+     * 设置用户名。
+     *
+     * @param username 用户名
+     */
     public void setUsername(String username) {
         this.username = StrUtil.trimToNull(username);
     }
 
+    /**
+     * 设置密码。
+     *
+     * @param password 密码
+     */
     public void setPassword(String password) {
         this.password = StrUtil.isEmpty(password) ? null : password;
     }
 
+    /**
+     * 设置API{@code Domains}。
+     *
+     * @param apiDomains API{@code Domains}
+     */
     public void setApiDomains(List<String> apiDomains) {
         this.apiDomains = CollUtil.isEmpty(apiDomains) ? List.of()
             : apiDomains.stream().filter(StrUtil::isNotBlank).map(StrUtil::trim).toList();
     }
 
+    /**
+     * 设置{@code ProxyHost}。
+     *
+     * @param proxyHost {@code proxyHost}
+     */
     public void setProxyHost(String proxyHost) {
         this.proxyHost = StrUtil.trimToNull(proxyHost);
     }
 
+    /** 校验JM的约束，并拒绝不合法的输入或配置。 */
     @PostConstruct
     void validate() {
         if (ObjUtil.isNull(this.temporaryDirectory)) {
@@ -133,9 +152,8 @@ public class JmComicProperties {
         if (ObjUtil.isNotNull(this.proxyPort) && (this.proxyPort <= 0 || this.proxyPort > 65535)) {
             throw new IllegalStateException("nnm.jmcomic.proxy-port is invalid");
         }
-        if (ObjUtil.hasNull(mirrorProbeTimeout, mirrorRefreshInterval) || mirrorProbeTimeout.toMillis() < 1
-            || mirrorRefreshInterval.toMillis() < 1) {
-            throw new IllegalStateException("nnm.jmcomic mirror timings must be positive");
+        if (mirrorProbeTimeout == null || mirrorProbeTimeout.toMillis() < 1) {
+            throw new IllegalStateException("nnm.jmcomic mirror probe timeout must be positive");
         }
         if (enabled && (CollUtil.isEmpty(apiDomains) || StrUtil.isBlank(appVersion))) {
             throw new IllegalStateException("nnm.jmcomic requires API domains and an app version");

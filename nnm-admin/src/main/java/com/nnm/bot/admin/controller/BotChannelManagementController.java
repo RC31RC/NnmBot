@@ -28,65 +28,123 @@ import java.util.List;
 public class BotChannelManagementController {
 
     @Resource
-    private BotChannelManagementService service;
+    private BotChannelManagementService botChannelManagementService;
 
+    /**
+     * 返回实例集合。
+     *
+     * @param ignored 框架回调要求传入的参数
+     * @return 包含业务结果的响应
+     */
     @PostMapping("/query")
     @SaCheckPermission("bot:instance:view")
     public ApiResponse<List<BotChannelInstanceVO>> instances(@RequestBody(required = false) EmptyDTO ignored) {
-        return ApiResponse.ok(AdminBotChannelViewAssembler.toBotChannelInstanceVO(service.instances()));
+        return ApiResponse
+            .ok(AdminBotChannelViewAssembler.toBotChannelInstanceVO(botChannelManagementService.instances()));
     }
 
+    /**
+     * 创建OneBot。
+     *
+     * @param request 业务输入中的OneBot实例保存
+     * @return 包含长整数的响应
+     */
     @PostMapping("/onebot")
     @SaCheckPermission("bot:instance:create")
     public ApiResponse<Long> createOneBot(@Valid @RequestBody OneBotInstanceSaveDTO request) {
-        return ApiResponse.ok(service.createOneBot(request));
+        return ApiResponse.ok(botChannelManagementService.createOneBot(request));
     }
 
+    /**
+     * 更新OneBot。
+     *
+     * @param id 目标机器人渠道管理的标识
+     * @param request 业务输入中的OneBot实例保存
+     * @return 本次操作的响应状态
+     */
     @PostMapping("/onebot/{id}/update")
     @SaCheckPermission("bot:instance:update")
     public ApiResponse<Void> updateOneBot(@PathVariable long id, @Valid @RequestBody OneBotInstanceSaveDTO request) {
-        service.updateOneBot(id, request);
+        botChannelManagementService.updateOneBot(id, request);
         return ApiResponse.ok();
     }
 
+    /**
+     * 创建QQ 官方。
+     *
+     * @param request 业务输入中的QQ 官方实例保存
+     * @return 包含长整数的响应
+     */
     @PostMapping("/qq-official")
     @SaCheckPermission("bot:instance:create")
     public ApiResponse<Long> createQqOfficial(@Valid @RequestBody QqOfficialInstanceSaveDTO request) {
-        return ApiResponse.ok(service.createQqOfficial(request));
+        return ApiResponse.ok(botChannelManagementService.createQqOfficial(request));
     }
 
+    /**
+     * 更新QQ 官方。
+     *
+     * @param id 目标机器人渠道管理的标识
+     * @param request 业务输入中的QQ 官方实例保存
+     * @return 本次操作的响应状态
+     */
     @PostMapping("/qq-official/{id}/update")
     @SaCheckPermission("bot:instance:update")
     public ApiResponse<Void> updateQqOfficial(@PathVariable long id,
         @Valid @RequestBody QqOfficialInstanceSaveDTO request) {
-        service.updateQqOfficial(id, request);
+        botChannelManagementService.updateQqOfficial(id, request);
         return ApiResponse.ok();
     }
 
+    /**
+     * 删除机器人渠道管理。
+     *
+     * @param id 目标机器人渠道管理的标识
+     * @return 本次操作的响应状态
+     */
     @PostMapping("/{id}/delete")
     @SaCheckPermission("bot:instance:delete")
     public ApiResponse<Void> delete(@PathVariable long id) {
-        service.delete(id);
+        botChannelManagementService.delete(id);
         return ApiResponse.ok();
     }
 
+    /**
+     * 启动机器人渠道管理。
+     *
+     * @param id 目标机器人渠道管理的标识
+     * @return 本次操作的响应状态
+     */
     @PostMapping("/{id}/start")
     @SaCheckPermission("bot:instance:operate")
     public ApiResponse<Void> start(@PathVariable long id) {
-        service.start(id);
+        botChannelManagementService.start(id);
         return ApiResponse.ok();
     }
 
+    /**
+     * 停止机器人渠道管理。
+     *
+     * @param id 目标机器人渠道管理的标识
+     * @return 本次操作的响应状态
+     */
     @PostMapping("/{id}/stop")
     @SaCheckPermission("bot:instance:operate")
     public ApiResponse<Void> stop(@PathVariable long id) {
-        service.stop(id);
+        botChannelManagementService.stop(id);
         return ApiResponse.ok();
     }
 
+    /**
+     * 探测OneBot。
+     *
+     * @param request 业务输入中的OneBot账号探测查询
+     * @return 包含OneBot账号探测VO的响应
+     */
     @PostMapping("/onebot/probe")
     @SaCheckPermission("bot:instance:probe")
     public ApiResponse<OneBotAccountProbeVO> probeOneBot(@Valid @RequestBody OneBotAccountProbeQuery request) {
-        return ApiResponse.ok(AdminBotChannelViewAssembler.toOneBotAccountProbeVO(service.probeOneBot(request)));
+        return ApiResponse
+            .ok(AdminBotChannelViewAssembler.toOneBotAccountProbeVO(botChannelManagementService.probeOneBot(request)));
     }
 }

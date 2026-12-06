@@ -20,6 +20,13 @@ public final class QqOfficialMarkdownImages {
     private final QqOfficialEndpointClient api;
     private final BooleanSupplier ownership;
 
+    /**
+     * 初始化QQ 官方Markdown图片集合持有的状态与依赖。
+     *
+     * @param transport 传输
+     * @param api API
+     * @param ownership 所有权
+     */
     public QqOfficialMarkdownImages(QqOfficialTransport transport, QqOfficialEndpointClient api,
         BooleanSupplier ownership) {
         this.transport = transport;
@@ -78,6 +85,15 @@ public final class QqOfficialMarkdownImages {
         }
     }
 
+    /**
+     * 返回{@code call}。
+     *
+     * @param endpoint 端点
+     * @param target 目标
+     * @param body 正文
+     * @param type 类型
+     * @return T
+     */
     private <T> T call(QqOfficialApiEndpoint endpoint, Map<String, ?> target, Object body, Class<T> type) {
         requireOwnership();
         Supplier<T> request = api.prepare(endpoint, target, Map.of(), body, type);
@@ -85,11 +101,19 @@ public final class QqOfficialMarkdownImages {
         return request.get();
     }
 
+    /** 检查当前调用者仍持有 Markdown 图片上传权限。 */
     private void requireOwnership() {
         if (!ownership.getAsBoolean())
             throw new QqOfficialException(QqOfficialErrorCode.CONNECTION_LEASE_EXPIRED);
     }
 
+    /**
+     * 返回摘要。
+     *
+     * @param algorithm {@code algorithm}
+     * @param bytes 字节
+     * @return 摘要文本
+     */
     private static String digest(String algorithm, byte[] bytes) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance(algorithm).digest(bytes));

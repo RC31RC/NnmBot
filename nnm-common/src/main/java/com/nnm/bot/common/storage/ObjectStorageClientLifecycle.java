@@ -13,6 +13,7 @@ public class ObjectStorageClientLifecycle implements DisposableBean {
     @Resource
     private OkHttpClient objectStorageHttpClient;
 
+    /** 销毁当前组件占用的底层资源。 */
     @Override
     public void destroy() {
         objectStorageHttpClient.connectionPool().evictAll();

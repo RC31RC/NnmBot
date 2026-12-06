@@ -18,14 +18,14 @@ import org.springframework.stereotype.Component;
 public class ForumTemporaryFileCleanupTask {
 
     @Resource
-    private ForumFileService fileService;
+    private ForumFileService forumFileService;
 
     /**
      * 清理已过期文件。
      */
-    @Scheduled(fixedDelayString = "2h")
-    public void cleanExpiredFiles() {
-        int deleted = fileService.cleanExpiredTemporaryFiles();
+    @Scheduled(initialDelayString = "2h", fixedDelayString = "2h")
+    public void deleteExpiredForumTemporaryFiles() {
+        int deleted = forumFileService.cleanExpiredTemporaryFiles();
         if (deleted > 0) {
             log.info("Cleaned {} expired Warframe forum temporary files", deleted);
         }

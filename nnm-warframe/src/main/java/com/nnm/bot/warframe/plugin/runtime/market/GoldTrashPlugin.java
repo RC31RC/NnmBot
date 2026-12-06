@@ -17,7 +17,7 @@ public final class GoldTrashPlugin extends AbstractDucatsPlugin {
      * @return 命令处理结果，包含文本、展示对象或明确的输入错误。
      */
     @Override
-    public CommandResult handle(CommandInvocation invocation, Void prepared, String parsed) {
+    public CommandResult handle(CommandInvocation invocation, String parsed) {
         return ranking(true, parsed);
     }
 }

@@ -1,27 +1,17 @@
 package com.nnm.bot.warframe.runtime.service.riven;
 
 import com.nnm.bot.warframe.runtime.pojo.query.riven.WarframeRivenInsightsQuery;
-import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO.DpsVO;
-import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO.MarketVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenReferencesVO;
 import java.util.Map;
 
-/** 为已确定的紫卡结构补充市场和配装资料。 */
+/** 为已确定的紫卡结构读取最近发布的市场热门词条和 WFSim 推荐。 */
 public interface WarframeRivenInsightsService {
     /**
-     * 读取市场挂牌样本并计算热门词条和同属性报价。
+     * 读取各来源最近成功发布的参考资料。
      *
-     * @param query 已确认的武器、布局和词条
-     * @param names 官方属性编码到展示名
-     * @return 市场数据或该区块不可用的原因
+     * @param query 已确认的武器和词条组合
+     * @param names 官方词条编码及中文名称
+     * @return 已就绪的市场与 WFSim 参考
      */
-    MarketVO market(WarframeRivenInsightsQuery query, Map<String, String> names);
-
-    /**
-     * 读取 WFSim 发布的同属性配装评分。
-     *
-     * @param query 已确认的具体武器与词条
-     * @param names 官方属性编码到展示名
-     * @return 配装参考或该区块不可用的原因
-     */
-    DpsVO dps(WarframeRivenInsightsQuery query, Map<String, String> names);
+    WarframeRivenReferencesVO references(WarframeRivenInsightsQuery query, Map<String, String> names);
 }

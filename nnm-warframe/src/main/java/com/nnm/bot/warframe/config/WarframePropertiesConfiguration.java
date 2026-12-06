@@ -13,13 +13,13 @@ import com.nnm.bot.warframe.persistent.official.config.WarframeOfficialImportPro
 import com.nnm.bot.warframe.runtime.config.riven.WarframeRivenWeeklyProperties;
 import com.nnm.bot.warframe.runtime.config.riven.WarframeRivenDpsProperties;
 import com.nnm.bot.warframe.runtime.config.riven.WarframeRivenMarketProperties;
+import com.nnm.bot.warframe.runtime.config.riven.WarframeRivenLensProperties;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeBountyCycleProperties;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeInvasionProperties;
 import com.nnm.bot.warframe.runtime.config.kuva.WarframeKuvaMissionProperties;
 import com.nnm.bot.warframe.runtime.config.steelincursion.WarframeSteelIncursionProperties;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeCycleProperties;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeSteamItemStoreProperties;
-import com.nnm.bot.warframe.runtime.config.worldstate.WarframePollingProperties;
 import com.nnm.bot.warframe.persistent.curated.config.watch.WarframeSubscriptionProperties;
 import com.nnm.bot.warframe.persistent.official.config.worldstate.WarframeWorldStateDataProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -92,16 +92,6 @@ public class WarframePropertiesConfiguration {
     }
 
     /**
-     * 注册世界状态轮询配置，前缀由属性类声明。
-     *
-     * @return 世界状态轮询配置对象。
-     */
-    @Bean
-    public WarframePollingProperties warframePollingProperties() {
-        return new WarframePollingProperties();
-    }
-
-    /**
      * 注册赏金轮换配置，前缀由属性类声明。
      *
      * @return 赏金轮换配置对象。
@@ -145,10 +135,16 @@ public class WarframePropertiesConfiguration {
         return new WarframeRivenDpsProperties();
     }
 
-    /** @return 紫卡市场热门榜的平台和缓存配置。 */
+    /** @return 紫卡热门挂牌的采样预算及有效期。 */
     @Bean
     public WarframeRivenMarketProperties warframeRivenMarketProperties() {
         return new WarframeRivenMarketProperties();
+    }
+
+    /** @return RivenLens 推荐查询来源配置。 */
+    @Bean
+    public WarframeRivenLensProperties warframeRivenLensProperties() {
+        return new WarframeRivenLensProperties();
     }
 
     /**

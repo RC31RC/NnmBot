@@ -14,6 +14,15 @@ import java.util.Objects;
  */
 public record QqOfficialRequestPolicy(Duration timeout, int maxResponseBytes, int getAttempts, Duration retryDelay,
     Duration maxRetryDelay) {
+    /**
+     * 初始化QQ 官方HTTP 请求策略持有的状态与依赖。
+     *
+     * @param timeout 允许等待的最长时间
+     * @param maxResponseBytes 最大响应字节
+     * @param getAttempts 读取尝试次数
+     * @param retryDelay 本次操作使用的重试{@code Delay}
+     * @param maxRetryDelay 本次操作使用的最大重试{@code Delay}
+     */
     public QqOfficialRequestPolicy {
         Objects.requireNonNull(timeout);
         Objects.requireNonNull(retryDelay);

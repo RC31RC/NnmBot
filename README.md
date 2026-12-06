@@ -170,6 +170,8 @@ Trusted external render engines can implement `RenderEngineProvider` and registe
 Java `ServiceLoader`. External JAR discovery is disabled by default; see
 `docs/项目架构与开发约定.md` for the plugin contract and security boundary.
 
+默认主题的 Material Design 3 模板使用浏览器 Grid/Flexbox，由内置 Playwright Chromium 按 DPR 2 输出 PNG。运行环境需提前安装与 Maven Playwright 版本对应的 Chromium 和系统运行依赖。Noto Sans SC Variable 来自 Fontsource 5.3.1 并随应用 JAR 发放，许可证位于 `nnm-core/src/main/resources/render/fonts`。超过单图像素上限的命令结果优先在卡片行间分页，最多 8 页，并受累计字节限制。
+
 For the current backend module and responsibility map, see
 `docs/项目架构与开发约定.md`.
 

@@ -19,7 +19,7 @@ import java.util.List;
 @Service
 public class WarframeTranslationServiceImpl implements WarframeTranslationService {
     @Resource
-    private WarframeOfficialRecordReadService catalog;
+    private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
 
     /**
      * 按关键词查询已采纳的官方译名。
@@ -31,7 +31,7 @@ public class WarframeTranslationServiceImpl implements WarframeTranslationServic
     public WarframeTranslationCommandVO translations(String keyword) {
         String query = keyword == null ? "" : CharSequenceUtil.trim(keyword).toLowerCase(Locale.ROOT);
         List<WarframeOfficialRecordReadDTO> selected =
-            catalog.records(WarframeOfficialDataDomain.LANGUAGE_STRING).stream()
+            warframeOfficialRecordReadService.records(WarframeOfficialDataDomain.LANGUAGE_STRING).stream()
                 .filter(item -> CharSequenceUtil.isBlank(query)
                     || (item.bkey() + " " + first(((OfficialLanguageStringDTO)item.data()).getText()) + " "
                         + first(((OfficialLanguageStringDTO)item.data()).getZhText())).toLowerCase(Locale.ROOT)

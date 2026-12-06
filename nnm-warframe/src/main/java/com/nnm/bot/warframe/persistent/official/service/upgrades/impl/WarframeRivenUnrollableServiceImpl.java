@@ -27,7 +27,7 @@ public class WarframeRivenUnrollableServiceImpl implements WarframeRivenUnrollab
     private WarframeOfficialSelectionService selection;
 
     @Resource
-    private WarframeOfficialRecordReadService catalog;
+    private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
 
     /**
      * 按给定业务条件查询不可洗紫卡词条定义。
@@ -38,8 +38,10 @@ public class WarframeRivenUnrollableServiceImpl implements WarframeRivenUnrollab
     @Override
     public List<EntryVO> find(String keyword) {
         List<EntryVO> result = new ArrayList<>();
-        List<WarframeOfficialRecordReadDTO> attributes = catalog.records(WarframeOfficialDataDomain.RIVEN_ATTRIBUTE);
-        for (WarframeOfficialRecordReadDTO weapon : catalog.records(WarframeOfficialDataDomain.RIVEN_WEAPON)) {
+        List<WarframeOfficialRecordReadDTO> attributes =
+            warframeOfficialRecordReadService.records(WarframeOfficialDataDomain.RIVEN_ATTRIBUTE);
+        for (WarframeOfficialRecordReadDTO weapon : warframeOfficialRecordReadService
+            .records(WarframeOfficialDataDomain.RIVEN_WEAPON)) {
             Set<String> groups = new HashSet<>();
             OfficialRivenWeaponDTO weaponData = (OfficialRivenWeaponDTO)weapon.data();
             for (MarketListingsDTO listing : values(weaponData.getMarketListings())) {

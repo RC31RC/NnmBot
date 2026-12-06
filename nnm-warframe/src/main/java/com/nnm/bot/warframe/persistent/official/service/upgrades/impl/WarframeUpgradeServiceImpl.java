@@ -17,9 +17,9 @@ import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
 public class WarframeUpgradeServiceImpl implements WarframeUpgradeService {
     /** 固定字段到展示对象的具体映射。 */
     @Resource
-    private OfficialUpgradeMapper mapper;
+    private OfficialUpgradeMapper officialUpgradeMapper;
     @Resource
-    private WarframeOfficialSelectionService data;
+    private WarframeOfficialSelectionService warframeOfficialSelectionService;
 
     /**
      * 读取本业务直接使用的已采纳振幅晶体及升级定义。
@@ -29,7 +29,7 @@ public class WarframeUpgradeServiceImpl implements WarframeUpgradeService {
      */
     @Override
     public List<WarframeOfficialRecordReadDTO> selectedRecords(Category dataset) {
-        return data.records(dataset);
+        return warframeOfficialSelectionService.records(dataset);
     }
 
     /**
@@ -42,8 +42,8 @@ public class WarframeUpgradeServiceImpl implements WarframeUpgradeService {
      */
     @Override
     public List<WarframeUpgradeVO.EntryVO> find(Category dataset, String keyword, Integer rank) {
-        return data.find(dataset, keyword).stream().map(row -> mapper.map(row, dataset, rank)).filter(Objects::nonNull)
-            .toList();
+        return warframeOfficialSelectionService.find(dataset, keyword).stream()
+            .map(row -> officialUpgradeMapper.map(row, dataset, rank)).filter(Objects::nonNull).toList();
     }
 
 }

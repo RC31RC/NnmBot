@@ -19,9 +19,9 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficial
 @Service
 public class WarframeDefinitionServiceImpl implements WarframeDefinitionService {
     @Resource
-    private WarframeOfficialRecordReadService catalog;
+    private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
     @Resource
-    private WarframeOfficialSelectionService data;
+    private WarframeOfficialSelectionService warframeOfficialSelectionService;
 
     /**
      * 按查询条件筛选官方基础定义并返回分页结果。
@@ -34,7 +34,7 @@ public class WarframeDefinitionServiceImpl implements WarframeDefinitionService 
     @Override
     public WarframeDefinitionVO query(Category dataset, String keyword, int page) {
         List<EntryVO> result = new ArrayList<>();
-        for (WarframeOfficialRecordReadDTO root : data.find(dataset, keyword)) {
+        for (WarframeOfficialRecordReadDTO root : warframeOfficialSelectionService.find(dataset, keyword)) {
             List<FactVO> facts = OfficialFactMapper.facts(root.data(), root.bkey());
             result.add(new EntryVO(root.bkey(), name(root), description(root.data()), icon(root.data()),
                 iconUrl(root.data()), OFFICIAL_SOURCE_CODE, "ROOT_SELECTED", root.data(), facts));

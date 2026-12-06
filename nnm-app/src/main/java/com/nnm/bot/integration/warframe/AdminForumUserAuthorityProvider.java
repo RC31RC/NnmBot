@@ -16,15 +16,23 @@ public class AdminForumUserAuthorityProvider implements ForumUserAuthorityProvid
 
     /** 判断论坛操作所需的后台用户角色层级。 */
     @Resource
-    private RbacHierarchyService hierarchyService;
+    private RbacHierarchyService rbacHierarchyService;
 
+    /**
+     * @param administratorUserId 后台用户主键
+     * @return 用于论坛权限判定的有效角色层级
+     */
     @Override
-    public int effectiveLevel(long userId) {
-        return hierarchyService.effectiveLevel(userId);
+    public int effectiveLevel(long administratorUserId) {
+        return rbacHierarchyService.effectiveLevel(administratorUserId);
     }
 
+    /**
+     * @param administratorUserIds 待核对角色层级的后台用户主键
+     * @return 按用户主键分组的已分配角色层级
+     */
     @Override
-    public Map<Long, Integer> assignedLevels(Collection<Long> userIds) {
-        return hierarchyService.assignedLevels(userIds);
+    public Map<Long, Integer> assignedLevels(Collection<Long> administratorUserIds) {
+        return rbacHierarchyService.assignedLevels(administratorUserIds);
     }
 }

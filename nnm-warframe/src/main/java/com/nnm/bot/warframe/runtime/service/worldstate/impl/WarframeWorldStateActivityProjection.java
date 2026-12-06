@@ -142,10 +142,10 @@ final class WarframeWorldStateActivityProjection {
         Map<String, ActivityPresentation> matched = activityPresentations(
             officialLookup.records(WarframeOfficialDataDomain.ACTIVITY, new LinkedHashSet<>(fallback.values())));
         fallback.forEach((key, resolved) -> {
-            ActivityPresentation row = matched.get(normalize(resolved));
-            if (row != null)
-                presentations.put(normalize(key),
-                    new ActivityPresentation(row.name(), row.description(), resolved, List.of(resolved)));
+            ActivityPresentation activityPresentation = matched.get(normalize(resolved));
+            if (activityPresentation != null)
+                presentations.put(normalize(key), new ActivityPresentation(activityPresentation.name(),
+                    activityPresentation.description(), resolved, List.of(resolved)));
         });
     }
 
@@ -278,8 +278,9 @@ final class WarframeWorldStateActivityProjection {
     private static String languageName(Map<String, WarframeWorldStateCodebookEntryDTO> languages, String key) {
         if (key == null)
             return null;
-        WarframeWorldStateCodebookEntryDTO entry = languages.get(key);
-        return entry != null && entry.resolved() ? text(entry.displayName()) : null;
+        WarframeWorldStateCodebookEntryDTO warframeWorldStateCodebookEntry = languages.get(key);
+        return warframeWorldStateCodebookEntry != null && warframeWorldStateCodebookEntry.resolved()
+            ? text(warframeWorldStateCodebookEntry.displayName()) : null;
     }
 
     /**
@@ -316,6 +317,12 @@ final class WarframeWorldStateActivityProjection {
         }
     }
 
+    /**
+     * 返回{@code conquest}类型键。
+     *
+     * @param row 数据行
+     * @return 对应的{@code conquest}类型键
+     */
     static String conquestTypeKey(Map<?, ?> row) {
         String candidate = first(text(row.get("typeKey")), text(row.get("type")));
         return candidate != null && candidate.startsWith("CT_") ? candidate : null;
@@ -390,6 +397,14 @@ final class WarframeWorldStateActivityProjection {
         }
     }
 
+    /**
+     * 应用精确{@code Descent}。
+     *
+     * @param display 展示
+     * @param field 字段
+     * @param raw 原始
+     * @param row 当前操作使用的活动呈现
+     */
     private static void applyExactDescent(Map<String, Object> display, String field, Object raw,
         ActivityPresentation row) {
         display.put(field, row.name());
@@ -398,6 +413,12 @@ final class WarframeWorldStateActivityProjection {
         applyActivity(display, field, row);
     }
 
+    /**
+     * 返回符合当前条件的{@code descent}挑战群组集合。
+     *
+     * @param type 类型
+     * @return 匹配到的字符串列表
+     */
     private static List<String> descentChallengeGroups(Object type) {
         if (DESCENT_PROTOFRAME_TYPE.equals(type))
             return List.of(DESCENT_PROTOFRAMES);

@@ -14,8 +14,15 @@ import java.util.List;
 
 /** 在 HTTP 展示边界转换数据，保持服务传输合同独立。 */
 public final class AdminBotCommandViewAssembler {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private AdminBotCommandViewAssembler() {}
 
+    /**
+     * 将当前数据转换为机器人命令消耗积分VO。
+     *
+     * @param value 待转换的机器人命令消耗积分数据
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     public static BotCommandCostVO toBotCommandCostVO(BotCommandCostDTO value) {
         if (value == null)
             return null;
@@ -23,6 +30,12 @@ public final class AdminBotCommandViewAssembler {
             value.rewardEnabled());
     }
 
+    /**
+     * 将当前数据转换为机器人命令VO。
+     *
+     * @param value 待转换的机器人命令数据
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     public static BotCommandVO toBotCommandVO(BotCommandDTO value) {
         if (value == null)
             return null;
@@ -38,26 +51,56 @@ public final class AdminBotCommandViewAssembler {
             value.createdAt(), value.updatedAt());
     }
 
+    /**
+     * 将当前数据转换为机器人命令VO。
+     *
+     * @param values 值集合
+     * @return 匹配到的机器人命令VO列表
+     */
     public static List<BotCommandVO> toBotCommandVO(List<BotCommandDTO> values) {
         return values.stream().map(AdminBotCommandViewAssembler::toBotCommandVO).toList();
     }
 
+    /**
+     * 将当前数据转换为机器人命令角色VO。
+     *
+     * @param value 待转换的机器人命令角色数据
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     public static BotCommandRoleVO toBotCommandRoleVO(BotCommandRoleDTO value) {
         if (value == null)
             return null;
         return new BotCommandRoleVO(value.roleId(), value.roleName(), value.enabled(), value.assigned());
     }
 
+    /**
+     * 将当前数据转换为机器人命令角色VO。
+     *
+     * @param values 值集合
+     * @return 匹配到的机器人命令角色VO列表
+     */
     public static List<BotCommandRoleVO> toBotCommandRoleVO(List<BotCommandRoleDTO> values) {
         return values.stream().map(AdminBotCommandViewAssembler::toBotCommandRoleVO).toList();
     }
 
+    /**
+     * 将当前数据转换为机器人命令{@code Trigger}VO。
+     *
+     * @param value 待转换的机器人命令{@code Trigger}数据
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     public static BotCommandTriggerVO toBotCommandTriggerVO(BotCommandTriggerDTO value) {
         if (value == null)
             return null;
         return new BotCommandTriggerVO(value.name(), value.boundaryPolicy());
     }
 
+    /**
+     * 将当前数据转换为机器人模板VO。
+     *
+     * @param value 待转换的机器人模板数据
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     public static BotTemplateVO toBotTemplateVO(BotTemplateDTO value) {
         if (value == null)
             return null;
@@ -65,6 +108,12 @@ public final class AdminBotCommandViewAssembler {
             value.scene(), value.htmlContent(), value.enabled(), value.createdAt(), value.updatedAt());
     }
 
+    /**
+     * 将当前数据转换为机器人模板VO。
+     *
+     * @param values 值集合
+     * @return 匹配到的机器人模板VO列表
+     */
     public static List<BotTemplateVO> toBotTemplateVO(List<BotTemplateDTO> values) {
         return values.stream().map(AdminBotCommandViewAssembler::toBotTemplateVO).toList();
     }

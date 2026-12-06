@@ -42,16 +42,16 @@ public class RenderEngineProviderLoader {
     /**
      * 加载内置提供者并按优先级和标识稳定排序。
      *
-     * @param properties 插件发现配置
+     * @param renderPluginProperties 插件发现配置
      * @return 去重后的提供者列表
      */
-    public List<RenderEngineProvider> load(RenderPluginProperties properties) {
-        properties.validate();
+    public List<RenderEngineProvider> load(RenderPluginProperties renderPluginProperties) {
+        renderPluginProperties.validate();
         LinkedHashMap<String, RenderEngineProvider> providers = new LinkedHashMap<>();
         add(providers, new OpenHtmlToPdfProvider());
         add(providers, new PlaywrightProvider());
-        if (properties.isEnabled() && properties.isExternalEnabled()) {
-            loadExternal(properties.getDirectory(), providers);
+        if (renderPluginProperties.isEnabled() && renderPluginProperties.isExternalEnabled()) {
+            loadExternal(renderPluginProperties.getDirectory(), providers);
         }
         return providers.values().stream()
             .sorted(Comparator.comparingInt(RenderEngineProvider::order).thenComparing(RenderEngineProvider::id))
@@ -74,12 +74,12 @@ public class RenderEngineProviderLoader {
             if (jars.isEmpty()) {
                 return;
             }
-            URLClassLoader loader =
+            URLClassLoader urlClassLoader =
                 new URLClassLoader(jars.toArray(URL[]::new), RenderEngineProvider.class.getClassLoader());
             // 延长插件类加载器的生命周期，直到应用关闭时统一释放。
-            classLoaders.add(loader);
+            classLoaders.add(urlClassLoader);
             Iterator<Provider<RenderEngineProvider>> discovered =
-                ServiceLoader.load(RenderEngineProvider.class, loader).stream().iterator();
+                ServiceLoader.load(RenderEngineProvider.class, urlClassLoader).stream().iterator();
             int discoveryErrors = 0;
             while (discoveryErrors < MAX_DISCOVERY_ERRORS) {
                 try {
@@ -95,16 +95,22 @@ public class RenderEngineProviderLoader {
             if (discoveryErrors == MAX_DISCOVERY_ERRORS) {
                 log.warn("Stopped render provider discovery after {} errors from {}", MAX_DISCOVERY_ERRORS, directory);
             }
-        } catch (Exception e) {
-            log.warn("Failed to load render providers from {}: {}", directory, e.getMessage());
+        } catch (Exception exception) {
+            log.warn("Failed to load render providers from {}: {}", directory, exception.getMessage());
         }
     }
 
+    /**
+     * 将当前数据转换为URL。
+     *
+     * @param path 路径
+     * @return URL
+     */
     private URL toUrl(Path path) {
         try {
             return path.toUri().toURL();
-        } catch (IOException e) {
-            throw new IllegalArgumentException("Invalid render plugin path: " + path, e);
+        } catch (IOException ioException) {
+            throw new IllegalArgumentException("Invalid render plugin path: " + path, ioException);
         }
     }
 
@@ -112,27 +118,29 @@ public class RenderEngineProviderLoader {
      * 校验提供者并按忽略大小写的 ID 去重。
      *
      * @param providers 已发现的提供者集合
-     * @param provider 待注册的提供者
+     * @param renderEngineProvider 待注册的提供者
      */
-    private void add(LinkedHashMap<String, RenderEngineProvider> providers, RenderEngineProvider provider) {
-        if (ObjUtil.isNull(provider)) {
+    private void add(LinkedHashMap<String, RenderEngineProvider> providers, RenderEngineProvider renderEngineProvider) {
+        if (ObjUtil.isNull(renderEngineProvider)) {
             log.warn("Ignoring null render provider");
             return;
         }
         try {
-            String rawId = provider.id();
+            String rawId = renderEngineProvider.id();
             if (CharSequenceUtil.isBlank(rawId)) {
                 log.warn("Ignoring render provider with blank id");
                 return;
             }
             String id = CharSequenceUtil.trim(rawId).toLowerCase(Locale.ROOT);
             // 统一 ID 后再去重，避免不同大小写的重复实现进入选择列表。
-            RenderEngineProvider registered = new RegisteredProvider(id, provider.order(), provider);
+            RenderEngineProvider registered =
+                new RegisteredProvider(id, renderEngineProvider.order(), renderEngineProvider);
             if (ObjUtil.isNotNull(providers.putIfAbsent(id, registered))) {
                 log.warn("Ignoring duplicate render provider id [{}]", id);
             }
         } catch (RuntimeException | LinkageError e) {
-            log.warn("Ignoring invalid render provider [{}]: {}", provider.getClass().getName(), e.getMessage());
+            log.warn("Ignoring invalid render provider [{}]: {}", renderEngineProvider.getClass().getName(),
+                e.getMessage());
         }
     }
 
@@ -151,44 +159,89 @@ public class RenderEngineProviderLoader {
 
     /** 为默认轻量引擎提供 SPI 适配。 */
     private static final class OpenHtmlToPdfProvider implements RenderEngineProvider {
+        /**
+         * 返回标识。
+         *
+         * @return 标识文本
+         */
         @Override
         public String id() {
             return "openhtmltopdf";
         }
 
+        /**
+         * 返回OpenHTMLToPDF提供器在加载或分发时使用的排序值。
+         *
+         * @return 订单
+         */
         @Override
         public int order() {
             return 20;
         }
 
+        /**
+         * 判断可用是否成立。
+         *
+         * @param context 当前操作使用的渲染引擎提供器上下文
+         * @return 可用是否成立
+         */
         @Override
         public boolean isAvailable(RenderEngineProviderContext context) {
             return true;
         }
 
+        /**
+         * 创建渲染引擎。
+         *
+         * @param renderEngineProviderContext 渲染引擎提供器上下文
+         * @return 渲染引擎
+         */
         @Override
-        public RenderEngine create(RenderEngineProviderContext context) {
-            return new OpenHtmlToPdfEngine(context.templateBaseUri(), context.fontPaths());
+        public RenderEngine create(RenderEngineProviderContext renderEngineProviderContext) {
+            return new OpenHtmlToPdfEngine(renderEngineProviderContext.templateBaseUri(),
+                renderEngineProviderContext.fontPaths());
         }
     }
 
     /** 为高保真浏览器引擎提供 SPI 适配。 */
     private static final class PlaywrightProvider implements RenderEngineProvider {
+        /**
+         * 返回标识。
+         *
+         * @return 标识文本
+         */
         @Override
         public String id() {
             return "playwright";
         }
 
+        /**
+         * 返回 Playwright 渲染提供者的加载顺序。
+         *
+         * @return 订单
+         */
         @Override
         public int order() {
             return 10;
         }
 
+        /**
+         * 判断可用是否成立。
+         *
+         * @param context 当前操作使用的渲染引擎提供器上下文
+         * @return 可用是否成立
+         */
         @Override
         public boolean isAvailable(RenderEngineProviderContext context) {
             return new PlaywrightEngine(context.chromiumArgs()).isAvailable();
         }
 
+        /**
+         * 创建渲染引擎。
+         *
+         * @param context 当前操作使用的渲染引擎提供器上下文
+         * @return 渲染引擎
+         */
         @Override
         public RenderEngine create(RenderEngineProviderContext context) {
             return new PlaywrightEngine(context.chromiumArgs());
@@ -199,11 +252,23 @@ public class RenderEngineProviderLoader {
     private record RegisteredProvider(String id, int order,
         RenderEngineProvider delegate) implements RenderEngineProvider {
 
+        /**
+         * 判断可用是否成立。
+         *
+         * @param context 当前操作使用的渲染引擎提供器上下文
+         * @return 可用是否成立
+         */
         @Override
         public boolean isAvailable(RenderEngineProviderContext context) {
             return delegate.isAvailable(context);
         }
 
+        /**
+         * 创建渲染引擎。
+         *
+         * @param context 当前操作使用的渲染引擎提供器上下文
+         * @return 渲染引擎
+         */
         @Override
         public RenderEngine create(RenderEngineProviderContext context) {
             return delegate.create(context);

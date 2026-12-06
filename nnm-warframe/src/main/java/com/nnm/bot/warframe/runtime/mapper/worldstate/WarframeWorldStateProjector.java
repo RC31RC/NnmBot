@@ -353,6 +353,12 @@ public final class WarframeWorldStateProjector {
             "itemCount");
     }
 
+    /**
+     * 返回符合当前条件的赏金{@code Jobs}集合。
+     *
+     * @param mission 任务
+     * @return 匹配到的映射表列表
+     */
     private static List<Map<String, Object>> bountyJobs(SyndicateMissionDTO mission) {
         return mission.jobs().stream().map(job -> item("jobType", value(job.jobType(), job.type()), "type",
             value(job.type(), job.isVault() ? "隔离库" : job.jobType()), "minEnemyLevel", job.minEnemyLevel(),
@@ -365,6 +371,12 @@ public final class WarframeWorldStateProjector {
             .toList();
     }
 
+    /**
+     * 返回赏金周期轮次。
+     *
+     * @param mission 任务
+     * @return 按键组织的对象映射
+     */
     private static Map<String, Object> bountyCycleRound(SyndicateMissionDTO mission) {
         List<BountyCycleJobDTO> jobs = mission.supplementalJobs();
         List<BountyStaticPoolDTO> pools = mission.staticRewardPools().stream()
@@ -391,6 +403,12 @@ public final class WarframeWorldStateProjector {
             pairByTier ? List.of() : pools.stream().map(WarframeWorldStateProjector::bountyPool).toList());
     }
 
+    /**
+     * 返回赏金池。
+     *
+     * @param pool 池
+     * @return 按键组织的对象映射
+     */
     private static Map<String, Object> bountyPool(BountyStaticPoolDTO pool) {
         return item("poolId", pool.id(), "name", pool.name(), "minEnemyLevel", pool.minLevel(), "rewards",
             pool.rewards().stream()
@@ -430,6 +448,12 @@ public final class WarframeWorldStateProjector {
             snapshotTime(state));
     }
 
+    /**
+     * 返回快照时间。
+     *
+     * @param state 状态
+     * @return {@code Instant}
+     */
     private static Instant snapshotTime(WorldStateDTO state) {
         WorldStateMetadataDTO metadata = state.metadata();
         if (metadata.providerTimestamp() != null)
@@ -437,6 +461,16 @@ public final class WarframeWorldStateProjector {
         return metadata.fetchedAt() == null ? Instant.now() : metadata.fetchedAt();
     }
 
+    /**
+     * 返回符合当前条件的当前{@code Rounds}集合。
+     *
+     * @param rows 数据行集合
+     * @param identity 身份
+     * @param activation {@code activation}
+     * @param expiry 过期时间
+     * @param asOf 本次操作使用的{@code asOf}
+     * @return 匹配到的T列表
+     */
     private static <T> List<T> currentRounds(List<T> rows, Function<T, String> identity,
         Function<T, Instant> activation, Function<T, Instant> expiry, Instant asOf) {
         Comparator<T> order = Comparator.comparing(activation, Comparator.nullsFirst(Comparator.naturalOrder()))
@@ -590,6 +624,12 @@ public final class WarframeWorldStateProjector {
             "itemCount");
     }
 
+    /**
+     * 返回销售折扣。
+     *
+     * @param percentage {@code percentage}
+     * @return 销售折扣文本
+     */
     private static String saleDiscount(Double percentage) {
         return percentage == null || !Double.isFinite(percentage) || percentage < 0 || percentage > 100 ? ""
             : BigDecimal.valueOf(percentage).stripTrailingZeros().toPlainString() + "%";

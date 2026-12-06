@@ -44,33 +44,39 @@ public class DeliveryReceiptService {
     /**
      * 清理资源后生成最终报告，并将 UNKNOWN 项目交给实际发送渠道。
      *
-     * @param context 出站关联信息
+     * @param deliveryReceiptContext 出站关联信息
      * @param items 各条消息的发送结果
      * @param plans 已形成的渠道消息计划
      * @param cleanupFailures 资源清理诊断
      * @param failure 原发送异常，正常完成时为空
      * @return 最终投递报告
      */
-    public DeliveryReport finish(DeliveryReceiptContextDTO context, List<DeliveryReport.Item> items,
+    public DeliveryReport finish(DeliveryReceiptContextDTO deliveryReceiptContext, List<DeliveryReport.Item> items,
         List<ResponsePlan> plans, List<String> cleanupFailures, RuntimeException failure) {
         DeliveryReport report = DeliveryReport.from(items, plans, cleanupFailures);
         if (failure == null)
             return report;
         for (DeliveryReport.Item item : report.items()) {
             if (item.status() == DeliveryStatus.UNKNOWN) {
-                handleUnknown(new UnknownDeliveryDTO(context.platform(), item.instance(), context.conversationId(),
-                    context.correlationId(), context.commandCode(), item.logicalMessage(), item.part(), failure));
+                handleUnknown(new UnknownDeliveryDTO(deliveryReceiptContext.platform(), item.instance(),
+                    deliveryReceiptContext.conversationId(), deliveryReceiptContext.correlationId(),
+                    deliveryReceiptContext.commandCode(), item.logicalMessage(), item.part(), failure));
             }
         }
         return report;
     }
 
+    /**
+     * 处理未知。
+     *
+     * @param delivery 投递
+     */
     private void handleUnknown(UnknownDeliveryDTO delivery) {
-        UnknownDeliveryHandler handler = handlers.get(delivery.platform());
-        if (handler == null)
+        UnknownDeliveryHandler unknownDeliveryHandler = handlers.get(delivery.platform());
+        if (unknownDeliveryHandler == null)
             return;
         try {
-            handler.handle(delivery);
+            unknownDeliveryHandler.handle(delivery);
         } catch (RuntimeException failure) {
             // 后续处理只补充诊断，发送状态和原异常仍由最终报告表达。
             if (failure != delivery.cause())

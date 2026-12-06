@@ -45,9 +45,16 @@ public class UserProfileController {
         return ApiResponse.ok();
     }
 
-    private UserProfileVO toView(UserProfileSnapshotDTO snapshot) {
-        UserProfileDTO profile = snapshot.profile();
-        return new UserProfileVO(snapshot.username(), profile.avatar(), profile.cardBackground(), profile.nickName(),
-            profile.email(), profile.phone(), profile.gender(), snapshot.qqNumber());
+    /**
+     * 将当前数据转换为展示视图。
+     *
+     * @param userProfileSnapshot 用户个人资料快照
+     * @return 用户个人资料
+     */
+    private UserProfileVO toView(UserProfileSnapshotDTO userProfileSnapshot) {
+        UserProfileDTO userProfile = userProfileSnapshot.profile();
+        return new UserProfileVO(userProfileSnapshot.username(), userProfile.avatar(), userProfile.cardBackground(),
+            userProfile.nickName(), userProfile.email(), userProfile.phone(), userProfile.gender(),
+            userProfileSnapshot.qqNumber());
     }
 }

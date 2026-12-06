@@ -34,6 +34,14 @@ public class BotChannelRegistry {
     private final ConcurrentHashMap<String, BotChannelKey> instanceKeys = new ConcurrentHashMap<>();
     private final CopyOnWriteArrayList<Consumer<BotChannelSnapshot>> listeners = new CopyOnWriteArrayList<>();
 
+    /**
+     * 处理{@code register}相关状态。
+     *
+     * @param instanceId 实例标识
+     * @param key 用于检索或存储的键
+     * @param capabilities 能力集合
+     * @param enabled 启用
+     */
     public void register(String instanceId, BotChannelKey key, Set<BotChannelCapability> capabilities,
         boolean enabled) {
         registrationLock.lock();
@@ -59,6 +67,14 @@ public class BotChannelRegistry {
         }
     }
 
+    /**
+     * 注册{@code If}缺失。
+     *
+     * @param instanceId 实例标识
+     * @param key 用于检索或存储的键
+     * @param capabilities 能力集合
+     * @param enabled 启用
+     */
     public void registerIfAbsent(String instanceId, BotChannelKey key, Set<BotChannelCapability> capabilities,
         boolean enabled) {
         registrationLock.lock();
@@ -71,18 +87,38 @@ public class BotChannelRegistry {
         }
     }
 
+    /**
+     * 处理{@code connecting}相关状态。
+     *
+     * @param key 用于检索或存储的键
+     */
     public void connecting(BotChannelKey key) {
         update(key, BotChannelStatus.CONNECTING, null);
     }
 
+    /**
+     * 处理{@code connected}相关状态。
+     *
+     * @param key 用于检索或存储的键
+     */
     public void connected(BotChannelKey key) {
         update(key, BotChannelStatus.CONNECTED, null);
     }
 
+    /**
+     * 处理{@code disconnected}相关状态。
+     *
+     * @param key 用于检索或存储的键
+     */
     public void disconnected(BotChannelKey key) {
         update(key, BotChannelStatus.DISCONNECTED, null);
     }
 
+    /**
+     * 处理已停止相关状态。
+     *
+     * @param instanceId 实例标识
+     */
     public void stopped(String instanceId) {
         BotChannelKey key = instanceKeys.get(normalizeInstanceId(instanceId));
         if (ObjUtil.isNotNull(key)) {
@@ -90,18 +126,40 @@ public class BotChannelRegistry {
         }
     }
 
+    /**
+     * 处理{@code stopping}相关状态。
+     *
+     * @param key 用于检索或存储的键
+     */
     public void stopping(BotChannelKey key) {
         update(key, BotChannelStatus.STOPPING, null);
     }
 
+    /**
+     * 启动{@code Failed}。
+     *
+     * @param key 用于检索或存储的键
+     * @param error 触发本次处理的异常或失败原因
+     */
     public void startFailed(BotChannelKey key, Throwable error) {
         update(key, BotChannelStatus.START_FAILED, ObjUtil.isNull(error) ? null : error.getMessage());
     }
 
+    /**
+     * 处理{@code failed}相关状态。
+     *
+     * @param key 用于检索或存储的键
+     * @param error 触发本次处理的异常或失败原因
+     */
     public void failed(BotChannelKey key, Throwable error) {
         update(key, BotChannelStatus.ERROR, ObjUtil.isNull(error) ? null : error.getMessage());
     }
 
+    /**
+     * 处理{@code unregister}相关状态。
+     *
+     * @param instanceId 实例标识
+     */
     public void unregister(String instanceId) {
         registrationLock.lock();
         try {
@@ -114,10 +172,23 @@ public class BotChannelRegistry {
         }
     }
 
+    /**
+     * 检查{@code contains}是否满足条件。
+     *
+     * @param key 用于检索或存储的键
+     * @return 检查通过时返回 true
+     */
     public boolean contains(BotChannelKey key) {
         return channels.containsKey(key);
     }
 
+    /**
+     * 判断当前实现是否支持指定能力。
+     *
+     * @param key 用于检索或存储的键
+     * @param capability 能力
+     * @return 当前实现是否支持指定能力
+     */
     public boolean supports(BotChannelKey key, BotChannelCapability capability) {
         Assert.notNull(key, "key must not be null");
         Assert.notNull(capability, "capability must not be null");
@@ -125,12 +196,23 @@ public class BotChannelRegistry {
         return ObjUtil.isNotNull(channel) && channel.capabilities.contains(capability);
     }
 
+    /**
+     * 查找机器人渠道注册表。
+     *
+     * @param key 用于检索或存储的键
+     * @return 匹配到的结果，找不到时为空
+     */
     public Optional<BotChannelSnapshot> find(BotChannelKey key) {
         Assert.notNull(key, "key must not be null");
         MutableChannel channel = channels.get(key);
         return ObjUtil.isNull(channel) ? Optional.empty() : Optional.of(channel.snapshot());
     }
 
+    /**
+     * 返回符合当前条件的快照集合。
+     *
+     * @return 匹配到的机器人渠道快照列表
+     */
     public List<BotChannelSnapshot> snapshots() {
         return channels.values().stream().map(MutableChannel::snapshot)
             .sorted(Comparator.comparing(BotChannelSnapshot::instanceId)).toList();
@@ -145,24 +227,37 @@ public class BotChannelRegistry {
         return () -> listeners.remove(listener);
     }
 
+    /**
+     * 更新机器人渠道注册表。
+     *
+     * @param key 用于检索或存储的键
+     * @param status 状态
+     * @param error 触发本次处理的异常或失败原因
+     */
     private void update(BotChannelKey key, BotChannelStatus status, String error) {
         MutableChannel channel = channels.get(key);
         if (ObjUtil.isNull(channel)) {
             return;
         }
-        BotChannelSnapshot snapshot = channel.update(status, error);
-        if (ObjUtil.isNull(snapshot)) {
+        BotChannelSnapshot botChannelSnapshot = channel.update(status, error);
+        if (ObjUtil.isNull(botChannelSnapshot)) {
             return;
         }
         listeners.forEach(listener -> {
             try {
-                listener.accept(snapshot);
+                listener.accept(botChannelSnapshot);
             } catch (RuntimeException ignored) {
                 // 单个管理端订阅异常不能影响机器人连接线程的状态登记。
             }
         });
     }
 
+    /**
+     * 规范化实例标识。
+     *
+     * @param instanceId 实例标识
+     * @return 对应的规范化实例标识
+     */
     private static String normalizeInstanceId(String instanceId) {
         Assert.hasText(instanceId, "instanceId must not be blank");
         return CharSequenceUtil.trim(instanceId);
@@ -178,6 +273,14 @@ public class BotChannelRegistry {
         private volatile Instant statusChangedAt = Instant.now();
         private volatile String lastError;
 
+        /**
+         * 初始化机器人渠道注册表可变渠道持有的状态与依赖。
+         *
+         * @param instanceId 实例标识
+         * @param key 用于检索或存储的键
+         * @param capabilities 能力集合
+         * @param status 状态
+         */
         private MutableChannel(String instanceId, BotChannelKey key, Set<BotChannelCapability> capabilities,
             BotChannelStatus status) {
             this.instanceId = instanceId;
@@ -186,6 +289,13 @@ public class BotChannelRegistry {
             this.status = status;
         }
 
+        /**
+         * 更新机器人渠道快照。
+         *
+         * @param status 状态
+         * @param error 触发本次处理的异常或失败原因
+         * @return 匹配或构造出的结果，无法取得时返回 null
+         */
         private BotChannelSnapshot update(BotChannelStatus status, String error) {
             stateLock.lock();
             try {
@@ -210,6 +320,11 @@ public class BotChannelRegistry {
             }
         }
 
+        /**
+         * 根据当前可变状态生成可供调用方读取的渠道快照。
+         *
+         * @return 机器人渠道快照
+         */
         private BotChannelSnapshot snapshot() {
             return new BotChannelSnapshot(instanceId, key, capabilities, status, statusChangedAt, lastError);
         }
@@ -218,6 +333,7 @@ public class BotChannelRegistry {
     @FunctionalInterface
     public interface Subscription {
 
+        /** 释放订阅持有的资源。 */
         void close();
     }
 }

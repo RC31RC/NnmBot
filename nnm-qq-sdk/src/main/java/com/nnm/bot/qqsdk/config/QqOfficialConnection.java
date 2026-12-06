@@ -11,6 +11,11 @@ package com.nnm.bot.qqsdk.config;
  */
 public record QqOfficialConnection(String appId, String clientSecret, String tokenUrl, String apiBaseUrl,
     String gatewayUrl) {
+    /**
+     * 生成省略认证凭据的连接诊断文本。
+     *
+     * @return 对象的诊断文本
+     */
     @Override
     public String toString() {
         return "QqOfficialConnection[appId=" + appId + "]";

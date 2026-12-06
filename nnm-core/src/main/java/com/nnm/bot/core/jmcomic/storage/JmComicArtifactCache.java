@@ -61,40 +61,43 @@ public class JmComicArtifactCache {
     private DistributedLockManager locks;
     /** 缓存保留期与成品大小约束。 */
     @Resource
-    private JmComicProperties properties;
+    private JmComicProperties jmComicProperties;
 
     private String configurationId;
 
+    /** 加载JM成品缓存所需的配置和注册项。 */
     @PostConstruct
     void initialize() {
         // 账号和内容规则在各节点一致时才共享成品；对象键和日志不暴露上游账号。
         configurationId = Sha256.hex(StrUtil.format("{}|{}|{}|{}|{}|{}|{}|{}",
-            StrUtil.trimToEmpty(properties.getUsername()), properties.getApiDomains(), properties.getMaxChapterPages(),
-            properties.getMaxDownloadBytes(), properties.getMaxPdfBytes(), properties.getMaxImagePixels(),
-            properties.getMaxImageWidth(), properties.getJpegQuality()));
+            StrUtil.trimToEmpty(jmComicProperties.getUsername()), jmComicProperties.getApiDomains(),
+            jmComicProperties.getMaxChapterPages(), jmComicProperties.getMaxDownloadBytes(),
+            jmComicProperties.getMaxPdfBytes(), jmComicProperties.getMaxImagePixels(),
+            jmComicProperties.getMaxImageWidth(), jmComicProperties.getJpegQuality()));
     }
 
     /**
      * 复用对象存储中的整部 ZIP，每次请求重新签发限时链接。
      *
-     * @param target 整部作品下载目标
+     * @param jmComicDownloadTarget 整部作品下载目标
      * @param traceId 命令关联标识
      * @param download 未命中时生成并上传 ZIP 的任务
      * @return 整部作品的限时地址
      * @throws BusinessException 下载失败、等待同一目标超时或对象无法交付
      */
-    public JmComicDownloadLinkVO resolveAlbum(JmComicDownloadTarget target, String traceId,
+    public JmComicDownloadLinkVO resolveAlbum(JmComicDownloadTarget jmComicDownloadTarget, String traceId,
         Supplier<JmComicArtifactDTO> download) {
         try {
-            JmComicArtifactDTO artifact = resolve(target, traceId, cached -> storage.stat(cached.objectId())
-                .filter(object -> object.size() == cached.size()).map(object -> cached), key -> {
-                    JmComicArtifactDTO generated = download.get();
-                    key.ifPresent(cacheKey -> index(cacheKey, generated, traceId));
-                    return generated;
-                });
-            Duration validity = properties.getArtifactRetention();
-            String fileName = "jm-" + target.albumId() + '-' + artifact.pageCount() + "p.zip";
-            return new JmComicDownloadLinkVO(target.albumId(), artifact.pageCount(),
+            JmComicArtifactDTO artifact =
+                resolve(jmComicDownloadTarget, traceId, cached -> storage.stat(cached.objectId())
+                    .filter(object -> object.size() == cached.size()).map(object -> cached), key -> {
+                        JmComicArtifactDTO generated = download.get();
+                        key.ifPresent(cacheKey -> index(cacheKey, generated, traceId));
+                        return generated;
+                    });
+            Duration validity = jmComicProperties.getArtifactRetention();
+            String fileName = "jm-" + jmComicDownloadTarget.albumId() + '-' + artifact.pageCount() + "p.zip";
+            return new JmComicDownloadLinkVO(jmComicDownloadTarget.albumId(), artifact.pageCount(),
                 storage.signDownload(artifact.objectId(), validity, fileName), validity);
         } catch (ObjectStorageException failure) {
             throw new BusinessException(JmComicErrorCode.ALBUM_LINK_UNAVAILABLE, failure);
@@ -136,9 +139,18 @@ public class JmComicArtifactCache {
         });
     }
 
+    /**
+     * 读取指定漫画产物的缓存，必要时生成并登记可复用的产物。
+     *
+     * @param target 当前操作使用的JM下载目标
+     * @param traceId 跟踪标识
+     * @param reader {@code reader}
+     * @param generate {@code generate}
+     * @return T
+     */
     private <T> T resolve(JmComicDownloadTarget target, String traceId,
         Function<JmComicArtifactDTO, Optional<T>> reader, Function<Optional<String>, T> generate) {
-        if (!properties.isArtifactCacheEnabled())
+        if (!jmComicProperties.isArtifactCacheEnabled())
             return generate.apply(Optional.empty());
         String prefix = target.format() == JmComicFormat.PDF ? PDF_CACHE_PREFIX : CACHE_PREFIX;
         String key = prefix + configurationId + ':' + target.artifactId() + ':' + target.format().extension();
@@ -147,9 +159,10 @@ public class JmComicArtifactCache {
             return cached.get();
         try (LockScope scope = locks.beginScope()) {
             LockOptions defaults = locks.defaultOptions();
-            LockOptions options = new LockOptions(defaults.type(), properties.getDownloadWaitTimeout(), Duration.ZERO);
+            LockOptions lockOptions =
+                new LockOptions(defaults.type(), jmComicProperties.getDownloadWaitTimeout(), Duration.ZERO);
             try {
-                scope.lock(LockKey.forOperation(JmComicArtifactCache.class, GENERATE_LOCK, key), options);
+                scope.lock(LockKey.forOperation(JmComicArtifactCache.class, GENERATE_LOCK, key), lockOptions);
             } catch (RdtRedisException failure) {
                 log.warn("JM 文件 集群缓存不可用，执行本节点下载 trace={}", traceId, failure);
                 return generate.apply(Optional.empty());
@@ -173,6 +186,15 @@ public class JmComicArtifactCache {
         storage.deleteExpired(CLEANUP_PREFIX, now.minus(retention));
     }
 
+    /**
+     * 读取JM成品缓存。
+     *
+     * @param key 用于检索或存储的键
+     * @param target 当前操作使用的JM下载目标
+     * @param traceId 跟踪标识
+     * @param reader {@code reader}
+     * @return 匹配到的结果，找不到时为空
+     */
     private <T> Optional<T> read(String key, JmComicDownloadTarget target, String traceId,
         Function<JmComicArtifactDTO, Optional<T>> reader) {
         Optional<JmComicArtifactDTO> cached;
@@ -191,13 +213,31 @@ public class JmComicArtifactCache {
         });
     }
 
+    /**
+     * 判断{@code Reusable}是否成立。
+     *
+     * @param artifact 成品
+     * @param format 格式
+     * @return {@code Reusable}是否成立
+     */
     private boolean isReusable(JmComicArtifactDTO artifact, JmComicFormat format) {
-        long maxBytes = format == JmComicFormat.PDF ? properties.getMaxPdfBytes() : properties.getMaxDownloadBytes();
-        boolean chapterTooLong = format == JmComicFormat.PDF && artifact.pageCount() > properties.getMaxChapterPages();
+        long maxBytes =
+            format == JmComicFormat.PDF ? jmComicProperties.getMaxPdfBytes() : jmComicProperties.getMaxDownloadBytes();
+        boolean chapterTooLong =
+            format == JmComicFormat.PDF && artifact.pageCount() > jmComicProperties.getMaxChapterPages();
         return artifact.size() > 0 && artifact.size() <= maxBytes && artifact.pageCount() > 0 && !chapterTooLong
             && StrUtil.startWith(artifact.objectId(), OBJECT_PREFIX);
     }
 
+    /**
+     * 恢复章节。
+     *
+     * @param target 当前操作使用的JM下载目标
+     * @param workspace 工作区
+     * @param artifact 成品
+     * @param traceId 跟踪标识
+     * @return 匹配到的结果，找不到时为空
+     */
     private Optional<JmComicDocument> restoreChapter(JmComicDownloadTarget target, Path workspace,
         JmComicArtifactDTO artifact, String traceId) {
         if (StrUtil.isBlank(artifact.fileName())) {
@@ -209,9 +249,9 @@ public class JmComicArtifactCache {
             if (!directory.equals(path.getParent()))
                 return Optional.empty();
             Files.createDirectories(directory);
-            try (InputStream input = storage.open(artifact.objectId());
-                OutputStream output = Files.newOutputStream(path)) {
-                copyArtifact(input, output, artifact.size());
+            try (InputStream inputStream = storage.open(artifact.objectId());
+                OutputStream outputStream = Files.newOutputStream(path)) {
+                copyArtifact(inputStream, outputStream, artifact.size());
             }
             return Optional.of(new JmComicDocument(target.albumId(), artifact.title(), artifact.pageCount(),
                 target.format(), path, workspace));
@@ -221,6 +261,13 @@ public class JmComicArtifactCache {
         }
     }
 
+    /**
+     * 发布章节。
+     *
+     * @param key 用于检索或存储的键
+     * @param document 文档
+     * @param traceId 跟踪标识
+     */
     private void publishChapter(String key, JmComicDocument document, String traceId) {
         try {
             index(key, store(document), traceId);
@@ -229,6 +276,13 @@ public class JmComicArtifactCache {
         }
     }
 
+    /**
+     * 返回存储。
+     *
+     * @param document 文档
+     * @return JM成品
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private JmComicArtifactDTO store(JmComicDocument document) throws IOException {
         Path file = document.path();
         String objectId = OBJECT_PREFIX + UUID.randomUUID() + "." + document.format().extension();
@@ -240,14 +294,29 @@ public class JmComicArtifactCache {
         }
     }
 
+    /**
+     * 处理索引相关状态。
+     *
+     * @param key 用于检索或存储的键
+     * @param artifact 成品
+     * @param traceId 跟踪标识
+     */
     private void index(String key, JmComicArtifactDTO artifact, String traceId) {
         try {
-            states.put(key, artifact, properties.getArtifactRetention());
+            states.put(key, artifact, jmComicProperties.getArtifactRetention());
         } catch (RdtRedisException | RdtSerializationException failure) {
             log.warn("JM 成品已上传，缓存索引写入失败 trace={}", traceId, failure);
         }
     }
 
+    /**
+     * 复制成品。
+     *
+     * @param input 供本次操作读取的输入源
+     * @param output 接收本次输出的目标流
+     * @param size 本次处理的数据规模
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private void copyArtifact(InputStream input, OutputStream output, long size) throws IOException {
         byte[] buffer = new byte[32 * 1024];
         long remaining = size;

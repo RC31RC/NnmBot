@@ -39,9 +39,9 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
     private static final List<JobStatus> ACTIVE =
         List.of(JobStatus.SCHEDULED, JobStatus.SUBMITTING, JobStatus.RUNNING, JobStatus.CANCEL_REQUESTED);
     @Resource
-    private BotNotificationJobRepository jobs;
+    private BotNotificationJobRepository botNotificationJobRepository;
     @Resource
-    private BotNotificationStateService store;
+    private BotNotificationStateService botNotificationStateService;
     @Resource
     private BotGroupNotificationService notifications;
     @Resource
@@ -53,7 +53,7 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
     @Resource
     private AdminTaskCoordination coordination;
     @Resource
-    private NotificationJobProperties properties;
+    private NotificationJobProperties notificationJobProperties;
     @Resource
     private BotNotificationProperties notificationProperties;
     @Resource
@@ -61,62 +61,87 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
     @Resource
     private OperationAuditService audit;
 
+    /**
+     * 提交机器人预约通知作业。
+     *
+     * @param ownerId 所有者标识
+     * @param botGroupNotification 机器人业务群通知
+     * @return 机器人预约通知作业
+     */
     @Override
-    public BotNotificationJobDTO submit(long ownerId, BotGroupNotificationDTO request) {
-        BusinessAssert.notNull(request.submissionId(), BotManagementErrorCode.SUBMISSION_ID_REQUIRED);
-        UUID id = UUID.nameUUIDFromBytes((ownerId + ":" + request.submissionId()).getBytes(StandardCharsets.UTF_8));
-        BotNotificationJob job = coordination.reserve("notification-owner:" + ownerId, () -> {
-            BotNotificationJob existing = jobs.findById(id).orElse(null);
+    public BotNotificationJobDTO submit(long ownerId, BotGroupNotificationDTO botGroupNotification) {
+        BusinessAssert.notNull(botGroupNotification.submissionId(), BotManagementErrorCode.SUBMISSION_ID_REQUIRED);
+        UUID id = UUID
+            .nameUUIDFromBytes((ownerId + ":" + botGroupNotification.submissionId()).getBytes(StandardCharsets.UTF_8));
+        BotNotificationJob botNotificationJob = coordination.reserve("notification-owner:" + ownerId, () -> {
+            BotNotificationJob existing = botNotificationJobRepository.findById(id).orElse(null);
             if (existing != null) {
-                BusinessAssert.isTrue(existing.getOwnerId() == ownerId && existing.getRequest().equals(request),
+                BusinessAssert.isTrue(
+                    existing.getOwnerId() == ownerId && existing.getRequest().equals(botGroupNotification),
                     BotManagementErrorCode.SUBMISSION_CONFLICT);
                 return existing;
             }
             Instant now = Instant.now();
-            Instant due = request.scheduledAt() == null ? now : request.scheduledAt();
-            BusinessAssert.isTrue(request.scheduledAt() == null || due.isAfter(now),
+            Instant due = botGroupNotification.scheduledAt() == null ? now : botGroupNotification.scheduledAt();
+            BusinessAssert.isTrue(botGroupNotification.scheduledAt() == null || due.isAfter(now),
                 BotManagementErrorCode.SCHEDULE_IN_PAST);
             BusinessAssert.isTrue(!due.isAfter(now.plus(notificationProperties.maxScheduleDelay())),
                 BotManagementErrorCode.SCHEDULE_OUT_OF_RANGE);
-            BusinessAssert.isTrue(jobs.countByOwnerIdAndStatusIn(ownerId, ACTIVE) < properties.getMaxPendingPerUser(),
+            BusinessAssert.isTrue(botNotificationJobRepository.countByOwnerIdAndStatusIn(ownerId,
+                ACTIVE) < notificationJobProperties.getMaxPendingPerUser(),
                 BotManagementErrorCode.NOTIFICATION_CAPACITY_REACHED);
-            notifications.preview(ownerId, request);
-            NotificationResourceManifest manifest = resources.retain(ownerId, id, request.content().resourceIds(),
-                due.plus(notificationProperties.resourceRetention()));
+            notifications.preview(ownerId, botGroupNotification);
+            NotificationResourceManifest manifest = resources.retain(ownerId, id,
+                botGroupNotification.content().resourceIds(), due.plus(notificationProperties.resourceRetention()));
             BotNotificationJob created = new BotNotificationJob();
             created.setId(id);
             created.setOwnerId(ownerId);
-            created.setRequest(request);
+            created.setRequest(botGroupNotification);
             created.setResources(manifest);
             created.setScheduledAt(due);
             created.setStatus(JobStatus.SCHEDULED);
             created.setCreatedAt(now);
             created.setUpdatedAt(now);
             try {
-                return jobs.saveAndFlush(created);
+                return botNotificationJobRepository.saveAndFlush(created);
             } catch (RuntimeException failure) {
                 // 没有持久化任务的资源仍由有界保留期回收；不冒险删除提交结果未知的资源。
                 log.error("Notification job persistence failed id={} owner={}", id, ownerId, failure);
                 throw failure;
             }
         });
-        auditSafely(ownerId, "BOT_NOTIFICATION_SUBMIT", job.getId(),
-            "提交通知任务 status=" + job.getStatus() + " scheduledAt=" + job.getScheduledAt() + " groups="
-                + request.groupIds() + " " + contentSummary(request) + " composition=" + request.content().composition()
-                + " interaction=" + request.content().interaction());
-        if (request.scheduledAt() == null && job.getStatus() == JobStatus.SCHEDULED)
-            dispatch(job.getId());
-        return item(jobs.findById(id).orElseThrow());
+        auditSafely(ownerId, "BOT_NOTIFICATION_SUBMIT", botNotificationJob.getId(),
+            "提交通知任务 status=" + botNotificationJob.getStatus() + " scheduledAt=" + botNotificationJob.getScheduledAt()
+                + " groups=" + botGroupNotification.groupIds() + " " + contentSummary(botGroupNotification)
+                + " composition=" + botGroupNotification.content().composition() + " interaction="
+                + botGroupNotification.content().interaction());
+        if (botGroupNotification.scheduledAt() == null && botNotificationJob.getStatus() == JobStatus.SCHEDULED)
+            dispatch(botNotificationJob.getId());
+        return item(botNotificationJobRepository.findById(id).orElseThrow());
     }
 
+    /**
+     * list机器人预约通知作业。
+     *
+     * @param ownerId 所有者标识
+     * @return 匹配到的机器人预约通知作业DTO列表
+     */
     @Override
     public List<BotNotificationJobDTO> list(long ownerId) {
-        return jobs.findTop100ByOwnerIdOrderByCreatedAtDesc(ownerId).stream().map(this::item).toList();
+        return botNotificationJobRepository.findTop100ByOwnerIdOrderByCreatedAtDesc(ownerId).stream().map(this::item)
+            .toList();
     }
 
+    /**
+     * 返回取消。
+     *
+     * @param ownerId 所有者标识
+     * @param id 目标机器人预约通知作业的标识
+     * @return 机器人预约通知作业
+     */
     @Override
     public BotNotificationJobDTO cancel(long ownerId, UUID id) {
-        BotNotificationJob result = store.update(id, job -> {
+        BotNotificationJob result = botNotificationStateService.update(id, job -> {
             BusinessAssert.isTrue(job.getOwnerId() == ownerId, BotManagementErrorCode.NOTIFICATION_FORBIDDEN);
             if (job.getStatus().terminal())
                 return;
@@ -129,10 +154,11 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
         return item(result);
     }
 
+    /** 认领已到触发时间的预约通知并逐项派发。 */
     @Override
     public void dispatchDue() {
         Instant now = Instant.now();
-        for (BotNotificationJob job : jobs
+        for (BotNotificationJob job : botNotificationJobRepository
             .findTop50ByStatusAndScheduledAtLessThanEqualOrderByScheduledAtAsc(JobStatus.SCHEDULED, now)) {
             try {
                 dispatch(job.getId());
@@ -140,13 +166,13 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
                 log.error("Notification due dispatch failed id={}", job.getId(), failure);
             }
         }
-        for (BotNotificationJob job : jobs.findTop50ByStatusInAndUpdatedAtBefore(
+        for (BotNotificationJob job : botNotificationJobRepository.findTop50ByStatusInAndUpdatedAtBefore(
             List.of(JobStatus.SUBMITTING, JobStatus.RUNNING, JobStatus.CANCEL_REQUESTED),
-            now.minus(properties.getStaleTimeout()))) {
+            now.minus(notificationJobProperties.getStaleTimeout()))) {
             try {
-                store.update(job.getId(), current -> {
+                botNotificationStateService.update(job.getId(), current -> {
                     if (current.getStatus().terminal()
-                        || !current.getUpdatedAt().isBefore(now.minus(properties.getStaleTimeout())))
+                        || !current.getUpdatedAt().isBefore(now.minus(notificationJobProperties.getStaleTimeout())))
                         return;
                     current.setStatus(JobStatus.UNKNOWN);
                     current.setError("未取得任务最终结果，不自动重新提交；请核实群消息及逐目标回执");
@@ -155,25 +181,30 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
                 log.error("Notification stale reconciliation failed id={}", job.getId(), failure);
             }
         }
-        for (BotNotificationJob job : jobs.findTop50ByStatusInAndUpdatedAtBefore(
+        for (BotNotificationJob job : botNotificationJobRepository.findTop50ByStatusInAndUpdatedAtBefore(
             List.of(JobStatus.COMPLETED, JobStatus.CANCELLED, JobStatus.FAILED, JobStatus.UNKNOWN),
-            now.minus(properties.getHistoryRetention()))) {
+            now.minus(notificationJobProperties.getHistoryRetention()))) {
             try {
                 if (job.getResources().expiresAt().isBefore(now))
-                    jobs.deleteById(job.getId());
+                    botNotificationJobRepository.deleteById(job.getId());
             } catch (RuntimeException failure) {
                 log.error("Notification history cleanup failed id={}", job.getId(), failure);
             }
         }
     }
 
+    /**
+     * 派发机器人预约通知作业。
+     *
+     * @param id 目标机器人预约通知作业的标识
+     */
     private void dispatch(UUID id) {
         // DB 行锁原子认领；提交前落 SUBMITTING，进程崩溃后只标未知，不重放外部副作用。
         boolean[] claimed = {false};
-        BotNotificationJob job = store.update(id, current -> {
+        BotNotificationJob job = botNotificationStateService.update(id, current -> {
             if (current.getStatus() != JobStatus.SCHEDULED || current.getScheduledAt().isAfter(Instant.now()))
                 return;
-            if (current.getScheduledAt().plus(properties.getDispatchGrace()).isBefore(Instant.now())) {
+            if (current.getScheduledAt().plus(notificationJobProperties.getDispatchGrace()).isBefore(Instant.now())) {
                 current.setStatus(JobStatus.FAILED);
                 current.setError("已超过定时发送允许的补发窗口，未自动补发");
                 return;
@@ -195,7 +226,7 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
                     try {
                         BotGroupNotificationReportDTO report =
                             notifications.send(job.getRequest(), job.getResources(), reporter);
-                        store.update(id, current -> {
+                        botNotificationStateService.update(id, current -> {
                             current.setReport(report);
                             boolean unknown = report.deliveries().stream()
                                 .anyMatch(delivery -> delivery.status() == GroupDeliveryStatus.UNKNOWN
@@ -208,7 +239,7 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
                                 current.setError("部分平台发送结果未知，请核对逐目标回执；不会自动重发");
                         });
                         try {
-                            jobs.findById(id)
+                            botNotificationJobRepository.findById(id)
                                 .ifPresent(current -> auditSafely(current.getOwnerId(), "BOT_NOTIFICATION_RESULT", id,
                                     "status=" + current.getStatus() + " groups=" + current.getRequest().groupIds()
                                         + " deliveries=" + (report == null ? 0 : report.deliveries().size())));
@@ -221,7 +252,7 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
                         throw failure;
                     }
                 });
-            store.update(id, current -> {
+            botNotificationStateService.update(id, current -> {
                 current.setTaskId(task.taskId());
                 if (current.getStatus() == JobStatus.SUBMITTING)
                     current.setStatus(JobStatus.RUNNING);
@@ -232,9 +263,16 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
         }
     }
 
+    /**
+     * 记录无法判定平台是否已接收的投递尝试。
+     *
+     * @param id 目标机器人预约通知作业的标识
+     * @param reason 原因
+     * @param failure 触发本次处理的异常或失败原因
+     */
     private void recordUnknown(UUID id, String reason, Exception failure) {
         try {
-            store.update(id, current -> {
+            botNotificationStateService.update(id, current -> {
                 if (!current.getStatus().terminal()) {
                     current.setStatus(JobStatus.UNKNOWN);
                     current.setError(reason);
@@ -245,17 +283,37 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
         }
     }
 
+    /**
+     * 返回条目。
+     *
+     * @param job 作业
+     * @return 机器人预约通知作业
+     */
     private BotNotificationJobDTO item(BotNotificationJob job) {
         return new BotNotificationJobDTO(job.getId(), job.getStatus(), job.getScheduledAt(), job.getTaskId(),
             job.getRequest().groupIds(), job.getReport(), job.getError());
     }
 
+    /**
+     * 提取供管理端展示的通知内容摘要。
+     *
+     * @param request 业务输入中的机器人业务群通知
+     * @return 内容摘要文本
+     */
     private String contentSummary(BotGroupNotificationDTO request) {
         int blocks = request.content().messages().stream().mapToInt(message -> message.blocks().size()).sum();
         int actions = request.content().messages().stream().mapToInt(message -> message.actions().size()).sum();
         return "messages=" + request.content().messages().size() + " blocks=" + blocks + " actions=" + actions;
     }
 
+    /**
+     * 记录通知操作审计，隔离日志写入失败。
+     *
+     * @param ownerId 所有者标识
+     * @param action 由当前流程调用的业务回调
+     * @param id 目标机器人预约通知作业的标识
+     * @param detail 明细
+     */
     private void auditSafely(long ownerId, String action, UUID id, String detail) {
         try {
             audit.recordForOperator(ownerId, action, "BOT_NOTIFICATION_JOB", id, detail);

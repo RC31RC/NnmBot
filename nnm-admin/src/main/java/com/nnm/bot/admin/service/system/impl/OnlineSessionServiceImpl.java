@@ -31,6 +31,11 @@ public class OnlineSessionServiceImpl implements OnlineSessionService {
     @Resource
     private OperationAuditService auditService;
 
+    /**
+     * 返回符合当前条件的{@code sessions}集合。
+     *
+     * @return 匹配到的会话DTO列表
+     */
     @Override
     public List<SessionDTO> sessions() {
         StpLogic logic = StpUtil.getStpLogic();
@@ -41,6 +46,11 @@ public class OnlineSessionServiceImpl implements OnlineSessionService {
             .sorted(Comparator.comparing(SessionDTO::loginTime).reversed()).toList();
     }
 
+    /**
+     * 处理{@code kickout}相关状态。
+     *
+     * @param token 令牌
+     */
     @Override
     public void kickout(String token) {
         StpLogic logic = StpUtil.getStpLogic();
@@ -52,6 +62,13 @@ public class OnlineSessionServiceImpl implements OnlineSessionService {
         auditService.record("SESSION_KICKOUT", "SESSION", loginId, "强制下线指定会话");
     }
 
+    /**
+     * 将当前数据转换为会话。
+     *
+     * @param logic {@code logic}
+     * @param token 令牌
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     private SessionDTO toSession(StpLogic logic, String token) {
         Object loginId = logic.getLoginIdByToken(token);
         if (ObjUtil.isNull(loginId)) {
@@ -75,12 +92,20 @@ public class OnlineSessionServiceImpl implements OnlineSessionService {
             ObjUtil.isNull(terminal) ? null : terminal.getDeviceType(), loginTime, logic.getTokenTimeout(token));
     }
 
+    /**
+     * 返回终态。
+     *
+     * @param logic {@code logic}
+     * @param loginId 登录标识
+     * @param token 令牌
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     private SaTerminalInfo terminal(StpLogic logic, Object loginId, String token) {
-        SaSession session = logic.getSessionByLoginId(loginId, false);
-        if (ObjUtil.isNull(session)) {
+        SaSession saSession = logic.getSessionByLoginId(loginId, false);
+        if (ObjUtil.isNull(saSession)) {
             return null;
         }
-        return session.getTerminalList().stream().filter(item -> token.equals(item.getTokenValue())).findFirst()
+        return saSession.getTerminalList().stream().filter(item -> token.equals(item.getTokenValue())).findFirst()
             .orElse(null);
     }
 }

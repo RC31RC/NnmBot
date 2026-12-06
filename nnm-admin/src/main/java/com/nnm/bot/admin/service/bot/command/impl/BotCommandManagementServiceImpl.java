@@ -80,13 +80,18 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
     @Resource
     private SysRoleRepository systemRoleRepository;
 
+    /**
+     * 提供可供展示或选择的命令。
+     *
+     * @return 可供展示或选择的命令
+     */
     @Override
     public List<BotCommandDTO> commands() {
         Map<String, BotCommand> configured =
             commandRepository.findAll().stream().collect(Collectors.toMap(command -> normalize(command.getCode()),
                 command -> command, (left, right) -> right, LinkedHashMap::new));
         Map<String,
-            BotPlugin<?, ?>> plugins = commandRegistry.allPlugins().stream()
+            BotPlugin<?>> plugins = commandRegistry.allPlugins().stream()
                 .collect(Collectors.toMap(plugin -> normalize(commandRegistry.metadata(plugin).code()),
                     plugin -> plugin, (left, right) -> left, LinkedHashMap::new));
         Set<String> codes = new LinkedHashSet<>(plugins.keySet());
@@ -98,35 +103,47 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             .toList();
     }
 
+    /**
+     * 更新机器人命令管理。
+     *
+     * @param code 目标机器人命令管理的编码
+     * @param request 业务输入中的机器人命令保存
+     */
     @Override
     @Transactional
     public void update(String code, BotCommandSaveDTO request) {
-        BotPlugin<?, ?> plugin = commandRegistry.plugin(code)
+        BotPlugin<?> plugin = commandRegistry.plugin(code)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.COMMAND_NOT_FOUND));
         CommandDescriptor descriptor = commandRegistry.command(code).map(RuntimeCommand::descriptor).orElseGet(() -> {
             CommandMetadataDTO metadata = commandRegistry.metadata(plugin);
             return new CommandDescriptor(metadata.code(), metadata.name(), List.of(), "", "", metadata.matchType(),
                 metadata.order());
         });
-        BotCommand command = commandRepository.findByCodeIgnoreCase(code).orElseGet(BotCommand::new);
-        command.setCode(descriptor.code());
-        command.setName(valueOr(request.name(), descriptor.name()));
-        command.setGameCode(resolveGameCode(command, descriptor.code(), request.gameCode()));
-        command.setDescription(valueOr(request.description(), descriptor.description()));
-        command.setEnabled(BooleanUtil.isTrue(request.enabled()));
-        command
+        BotCommand botCommand = commandRepository.findByCodeIgnoreCase(code).orElseGet(BotCommand::new);
+        botCommand.setCode(descriptor.code());
+        botCommand.setName(valueOr(request.name(), descriptor.name()));
+        botCommand.setGameCode(resolveGameCode(botCommand, descriptor.code(), request.gameCode()));
+        botCommand.setDescription(valueOr(request.description(), descriptor.description()));
+        botCommand.setEnabled(BooleanUtil.isTrue(request.enabled()));
+        botCommand
             .setCooldownSeconds(Math.max(0, ObjUtil.isNull(request.cooldownSeconds()) ? 0 : request.cooldownSeconds()));
-        command.setMentionInvoker(BooleanUtil.isTrue(request.mentionInvoker()));
-        command.setPermissionOverride(request.permissionOverride());
-        command.setGroupRoleRequired(normalizeGroupRole(request.groupRoleRequired()));
-        command.setMemberRecordRequired(request.memberRecordRequired());
-        BotCommand saved = commandRepository.save(command);
+        botCommand.setMentionInvoker(BooleanUtil.isTrue(request.mentionInvoker()));
+        botCommand.setPermissionOverride(request.permissionOverride());
+        botCommand.setGroupRoleRequired(normalizeGroupRole(request.groupRoleRequired()));
+        botCommand.setMemberRecordRequired(request.memberRecordRequired());
+        BotCommand saved = commandRepository.save(botCommand);
 
         Map<String, BotCommandTriggerSaveDTO> triggers = normalizeTriggers(request.triggers());
         synchronizeTriggers(saved.getId(), triggers);
         commandInvalidator.invalidateAfterCommit();
     }
 
+    /**
+     * 提供匹配到的角色。
+     *
+     * @param code 目标机器人命令管理的编码
+     * @return 匹配到的角色
+     */
     @Override
     public List<BotCommandRoleDTO> roles(String code) {
         BotCommand command = commandRepository.findByCodeIgnoreCase(code)
@@ -139,6 +156,12 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             .toList();
     }
 
+    /**
+     * 更新角色集合。
+     *
+     * @param code 目标机器人命令管理的编码
+     * @param request 业务输入中的机器人命令角色保存
+     */
     @Override
     @Transactional
     public void updateRoles(String code, BotCommandRoleSaveDTO request) {
@@ -170,6 +193,12 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             commandInvalidator.invalidateAfterCommit();
     }
 
+    /**
+     * 提取关联命令权限的系统角色标识。
+     *
+     * @param code 目标机器人命令管理的编码
+     * @return 匹配到的长整数列表
+     */
     @Override
     public List<Long> systemRoleIds(String code) {
         BotCommand command = commandRepository.findByCodeIgnoreCase(code)
@@ -178,6 +207,12 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             .distinct().toList();
     }
 
+    /**
+     * 更新系统角色。
+     *
+     * @param code 目标机器人命令管理的编码
+     * @param request 业务输入中的机器人命令系统角色保存
+     */
     @Override
     @Transactional
     public void updateSystemRoles(String code, BotCommandSystemRoleSaveDTO request) {
@@ -215,6 +250,12 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             commandInvalidator.invalidateAfterCommit();
     }
 
+    /**
+     * 同步触发词集合。
+     *
+     * @param commandId 命令标识
+     * @param target 目标
+     */
     private void synchronizeTriggers(long commandId, Map<String, BotCommandTriggerSaveDTO> target) {
         List<BotCommandAlias> current = aliasRepository.findAllByCommandId(commandId);
         Map<String, BotCommandAlias> retained = new LinkedHashMap<>();
@@ -246,6 +287,12 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             aliasRepository.saveAllAndFlush(writing);
     }
 
+    /**
+     * 返回消耗积分。
+     *
+     * @param code 目标机器人命令管理的编码
+     * @return 机器人命令消耗积分
+     */
     @Override
     public BotCommandCostDTO cost(String code) {
         BotCommand command = commandRepository.findByCodeIgnoreCase(code)
@@ -256,6 +303,12 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             ObjUtil.isNotNull(cost) && cost.isRewardEnabled());
     }
 
+    /**
+     * 更新消耗积分。
+     *
+     * @param code 目标机器人命令管理的编码
+     * @param request 业务输入中的机器人命令消耗积分保存
+     */
     @Override
     @Transactional
     public void updateCost(String code, BotCommandCostSaveDTO request) {
@@ -276,6 +329,12 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
         commandInvalidator.invalidateAfterCommit();
     }
 
+    /**
+     * 规范化触发词集合。
+     *
+     * @param triggers 触发词集合
+     * @return 按键组织的机器人命令{@code Trigger}保存DTO映射
+     */
     private Map<String, BotCommandTriggerSaveDTO> normalizeTriggers(Collection<BotCommandTriggerSaveDTO> triggers) {
         if (CollUtil.isEmpty(triggers)) {
             return Map.of();
@@ -286,13 +345,19 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
                 continue;
             }
             String value = CharSequenceUtil.trim(trigger.name());
-            CommandBoundaryPolicy policy =
+            CommandBoundaryPolicy commandBoundaryPolicy =
                 ObjUtil.defaultIfNull(trigger.boundaryPolicy(), CommandBoundaryPolicy.defaultFor(value));
-            normalized.putIfAbsent(value.toLowerCase(Locale.ROOT), new BotCommandTriggerSaveDTO(value, policy));
+            normalized.putIfAbsent(value.toLowerCase(Locale.ROOT),
+                new BotCommandTriggerSaveDTO(value, commandBoundaryPolicy));
         }
         return Collections.unmodifiableMap(normalized);
     }
 
+    /**
+     * 加载系统角色按命令。
+     *
+     * @return 按键组织的列表映射
+     */
     private Map<Long, List<SystemRoleDTO>> loadSystemRolesByCommand() {
         List<BotCommandRole> bindings = systemRoleBindingRepository.findAll();
         Set<Long> roleIds = bindings.stream().map(BotCommandRole::getRoleId).collect(Collectors.toSet());
@@ -307,7 +372,15 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             }, Collectors.toList())));
     }
 
-    private BotCommandDTO toItem(BotPlugin<?, ?> plugin, BotCommand command,
+    /**
+     * 将当前数据转换为条目。
+     *
+     * @param plugin 插件
+     * @param command 命令
+     * @param systemRolesByCommand 系统角色按命令
+     * @return 机器人命令
+     */
+    private BotCommandDTO toItem(BotPlugin<?> plugin, BotCommand command,
         Map<Long, List<SystemRoleDTO>> systemRolesByCommand) {
         CommandMetadataDTO metadata = ObjUtil.isNull(plugin) ? null : commandRegistry.metadata(plugin);
         String code = ObjUtil.isNull(command) ? metadata.code() : command.getCode();
@@ -334,10 +407,24 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             ObjUtil.isNull(command) ? null : command.getUpdatedAt());
     }
 
+    /**
+     * 返回规范化。
+     *
+     * @param code 目标机器人命令管理的编码
+     * @return 规范化文本
+     */
     private String normalize(String code) {
         return ObjUtil.isNull(code) ? "" : CharSequenceUtil.trim(code).toLowerCase(Locale.ROOT);
     }
 
+    /**
+     * 解析游戏编码。
+     *
+     * @param command 命令
+     * @param descriptorCode 描述符编码
+     * @param requestedGameCode 请求的游戏编码
+     * @return 对应的{@code resolve}游戏编码
+     */
     private String resolveGameCode(BotCommand command, String descriptorCode, String requestedGameCode) {
         String pluginGameCode = pluginGameCode(descriptorCode);
         if (ObjUtil.isNotNull(pluginGameCode)) {
@@ -352,6 +439,12 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
         return defaultGameCode(descriptorCode);
     }
 
+    /**
+     * 规范化群内角色。
+     *
+     * @param role 角色
+     * @return 规范化群内角色文本
+     */
     private String normalizeGroupRole(String role) {
         if (CharSequenceUtil.isBlank(role)) {
             return null;
@@ -363,7 +456,15 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
         return normalized;
     }
 
-    private String gameCode(BotCommand command, BotPlugin<?, ?> plugin, String descriptorCode) {
+    /**
+     * 返回游戏编码。
+     *
+     * @param command 命令
+     * @param plugin 插件
+     * @param descriptorCode 描述符编码
+     * @return 对应的游戏编码
+     */
+    private String gameCode(BotCommand command, BotPlugin<?> plugin, String descriptorCode) {
         if (ObjUtil.isNotNull(plugin)) {
             return commandRegistry.metadata(plugin).gameCode();
         }
@@ -380,10 +481,23 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
         return commandRegistry.plugin(code).map(plugin -> commandRegistry.metadata(plugin).gameCode()).orElse(null);
     }
 
+    /**
+     * 返回默认游戏编码。
+     *
+     * @param code 目标机器人命令管理的编码
+     * @return 对应的默认游戏编码
+     */
     private String defaultGameCode(String code) {
         return Set.of("status", "help", "sign-in", "bind").contains(normalize(code)) ? "system" : "warframe";
     }
 
+    /**
+     * 返回值或。
+     *
+     * @param value 本次操作接收的值
+     * @param fallback 降级结果
+     * @return 值或文本
+     */
     private static String valueOr(String value, String fallback) {
         return CharSequenceUtil.isBlank(value) ? fallback : CharSequenceUtil.trim(value);
     }

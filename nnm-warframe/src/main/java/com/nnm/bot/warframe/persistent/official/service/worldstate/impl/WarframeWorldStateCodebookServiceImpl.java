@@ -57,13 +57,13 @@ public class WarframeWorldStateCodebookServiceImpl implements WarframeWorldState
         for (String reference : references) {
             if (CharSequenceUtil.isBlank(reference))
                 continue;
-            WarframeWorldStateCodebookEntryDTO entry =
+            WarframeWorldStateCodebookEntryDTO warframeWorldStateCodebookEntry =
                 entries.get(CharSequenceUtil.trim(reference).toLowerCase(Locale.ROOT));
-            if (entry != null) {
-                result.put(reference, entry);
-                if (!WarframeNameNormalizer.hasChinese(entry.displayName())
-                    && CharSequenceUtil.isNotBlank(entry.nameKey()))
-                    languageKeys.put(reference, entry.nameKey());
+            if (warframeWorldStateCodebookEntry != null) {
+                result.put(reference, warframeWorldStateCodebookEntry);
+                if (!WarframeNameNormalizer.hasChinese(warframeWorldStateCodebookEntry.displayName())
+                    && CharSequenceUtil.isNotBlank(warframeWorldStateCodebookEntry.nameKey()))
+                    languageKeys.put(reference, warframeWorldStateCodebookEntry.nameKey());
             } else if (reference.startsWith("/Lotus/Language/")) {
                 languageKeys.put(reference, reference);
             }

@@ -18,8 +18,6 @@ public class WarframeSteelIncursionProperties {
     private URI url;
     /** 成功快照的刷新周期。 */
     private Duration refreshInterval = Duration.ofDays(10);
-    /** 来源失败后的本地重试周期。 */
-    private Duration retryInterval = Duration.ofMinutes(1);
     /** 每次快照保留的未来排期跨度。 */
     private Duration dataWindow = Duration.ofDays(5);
     /** 单次来源响应的最大字节数。 */
@@ -36,7 +34,7 @@ public class WarframeSteelIncursionProperties {
         URI endpoint = requestUrl();
         if (endpoint.getHost() == null || !"https".equalsIgnoreCase(endpoint.getScheme()))
             throw new IllegalArgumentException("Invalid warframe.pull.steel-incursions.url");
-        if (invalid(refreshInterval) || invalid(retryInterval) || invalid(dataWindow)
+        if (invalid(refreshInterval) || invalid(dataWindow)
             || dataWindow.toSeconds() % Duration.ofDays(1).toSeconds() != 0 || dataWindow.toDays() > 30
             || maxResponseBytes < 1 || maxResponseBytes >= Integer.MAX_VALUE)
             throw new IllegalArgumentException("Invalid warframe.pull.steel-incursions configuration");

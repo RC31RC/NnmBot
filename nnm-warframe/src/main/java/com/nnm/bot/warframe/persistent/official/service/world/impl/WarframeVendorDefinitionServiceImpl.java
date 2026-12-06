@@ -26,7 +26,7 @@ public class WarframeVendorDefinitionServiceImpl implements WarframeVendorDefini
     private WarframeOfficialSelectionService selection;
 
     @Resource
-    private WarframeOfficialRecordReadService catalog;
+    private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
 
     /**
      * 按查询条件筛选商人静态定义并返回分页结果。
@@ -40,15 +40,17 @@ public class WarframeVendorDefinitionServiceImpl implements WarframeVendorDefini
     public WarframeVendorDefinitionVO query(String keyword, VendorSection section, int page) {
         List<EntryVO> result = new ArrayList<>();
         List<String> vendors = new ArrayList<>();
-        for (WarframeOfficialRecordReadDTO root : catalog.records(WarframeOfficialDataDomain.VENDOR)) {
-            OfficialVendorDTO value = (OfficialVendorDTO)root.data();
-            VendorDTO vendor = new VendorDTO(bool(value.getIsDynamic()), bool(value.getIsOneBinPerCycle()),
-                count(value.getNumItemsMinValue()), count(value.getNumItemsMaxValue()), null,
-                first(value.getRandomSeedType()), first(value.getRequiredGoalTag()));
+        for (WarframeOfficialRecordReadDTO root : warframeOfficialRecordReadService
+            .records(WarframeOfficialDataDomain.VENDOR)) {
+            OfficialVendorDTO officialVendor = (OfficialVendorDTO)root.data();
+            VendorDTO vendor =
+                new VendorDTO(bool(officialVendor.getIsDynamic()), bool(officialVendor.getIsOneBinPerCycle()),
+                    count(officialVendor.getNumItemsMinValue()), count(officialVendor.getNumItemsMaxValue()), null,
+                    first(officialVendor.getRandomSeedType()), first(officialVendor.getRequiredGoalTag()));
             vendors.add(root.bkey());
             int order = 0;
             if (section == VendorSection.ITEMS) {
-                for (OfficialVendorDTO.ItemsDTO child : values(value.getItems())) {
+                for (OfficialVendorDTO.ItemsDTO child : values(officialVendor.getItems())) {
                     OfficialVendorDTO.ItemsItemReferencesDTO reference = at(child.getItemReferences(), 0);
                     String itemName = reference == null ? ""
                         : first(reference.getNameZh(), reference.getNameEn(), reference.getName());
@@ -78,7 +80,7 @@ public class WarframeVendorDefinitionServiceImpl implements WarframeVendorDefini
             } else {
                 int bin = 0;
                 for (List<OfficialVendorDTO.RandomItemPricesPerBinDTO> members : values(
-                    value.getRandomItemPricesPerBin())) {
+                    officialVendor.getRandomItemPricesPerBin())) {
                     for (OfficialVendorDTO.RandomItemPricesPerBinDTO price : values(members)) {
                         String name = values(price.getItemReferences()).stream()
                             .map(item -> first(item.getNameZh(), item.getNameEn(), item.getName())).findFirst()

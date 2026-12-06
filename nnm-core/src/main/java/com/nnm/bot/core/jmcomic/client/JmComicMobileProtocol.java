@@ -25,21 +25,53 @@ final class JmComicMobileProtocol {
         "Mozilla/5.0 (Linux; Android 9; V1938CT Build/PQ3A.190705.11211812; wv) AppleWebKit/537.36"
             + " (KHTML, like Gecko) Version/4.0 Chrome/91.0.4472.114 Mobile Safari/537.36";
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private JmComicMobileProtocol() {}
 
+    /**
+     * 返回时间戳。
+     *
+     * @return 时间戳文本
+     */
     static String timestamp() {
         return Long.toString(Instant.now().getEpochSecond());
     }
 
+    /**
+     * request构建器。
+     *
+     * @param url URL
+     * @param timestamp 时间戳
+     * @param version 版本
+     * @return 构建器
+     */
     static Request.Builder request(HttpUrl url, String timestamp, String version) {
         return new Request.Builder().url(url).header("token", md5Hex(timestamp + TOKEN_SALT))
             .header("tokenparam", timestamp + ',' + version).header("user-agent", USER_AGENT);
     }
 
-    static JsonNode decodeMetadata(ObjectMapper json, String value, String timestamp) throws IOException {
-        return decode(json, value, timestamp + DATA_SALT);
+    /**
+     * 解码元数据。
+     *
+     * @param jsonObjectMapper JSON JSON 映射器
+     * @param value 本次操作接收的值
+     * @param timestamp 时间戳
+     * @return JSON节点
+     * @throws IOException 发生读取、写入或传输错误
+     */
+    static JsonNode decodeMetadata(ObjectMapper jsonObjectMapper, String value, String timestamp) throws IOException {
+        return decode(jsonObjectMapper, value, timestamp + DATA_SALT);
     }
 
+    /**
+     * 返回解码。
+     *
+     * @param json JSON
+     * @param value 本次操作接收的值
+     * @param seed {@code seed}
+     * @return JSON节点
+     * @throws IOException 发生读取、写入或传输错误
+     */
     static JsonNode decode(ObjectMapper json, String value, String seed) throws IOException {
         if (StrUtil.isBlank(value)) {
             throw new IOException("JM response payload missing");
@@ -48,16 +80,22 @@ final class JmComicMobileProtocol {
             byte[] key = md5Hex(seed).getBytes(StandardCharsets.US_ASCII);
             Cipher cipher = Cipher.getInstance("AES/ECB/PKCS5Padding");
             cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"));
-            JsonNode payload = json.readTree(cipher.doFinal(Base64.getDecoder().decode(value.strip())));
-            if (payload == null || (!payload.isObject() && !payload.isArray())) {
+            JsonNode jsonNode = json.readTree(cipher.doFinal(Base64.getDecoder().decode(value.strip())));
+            if (jsonNode == null || (!jsonNode.isObject() && !jsonNode.isArray())) {
                 throw new IOException("JM response payload has an unexpected shape");
             }
-            return payload;
+            return jsonNode;
         } catch (GeneralSecurityException | IllegalArgumentException failure) {
             throw new IOException("JM response payload could not be decoded", failure);
         }
     }
 
+    /**
+     * 返回{@code md5Hex}。
+     *
+     * @param value 本次操作接收的值
+     * @return {@code md5Hex}文本
+     */
     private static String md5Hex(String value) {
         try {
             return HexFormat.of()

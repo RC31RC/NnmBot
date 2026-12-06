@@ -23,17 +23,23 @@ import java.util.Optional;
 public class BotGroupCommandContextResolver {
 
     @Resource
-    private BotTopologyStore topology;
+    private BotTopologyStore botTopologyStore;
     @Resource
     private BotChannelRegistry channels;
 
+    /**
+     * 解析机器人业务群命令上下文解析器。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @return 匹配到的结果，找不到时为空
+     */
     public Optional<BotGroupCommandContext> resolve(BotMessageContext context) {
         if (context == null || !context.isGroupMessage()) {
             return Optional.empty();
         }
         if (context.execution() != null)
             return Optional.ofNullable(context.execution().group());
-        return resolve(context, topology.snapshot());
+        return resolve(context, botTopologyStore.snapshot());
     }
 
     /**
@@ -45,7 +51,8 @@ public class BotGroupCommandContextResolver {
     public boolean isSourceAllowed(BotMessageContext context) {
         if (!context.isGroupMessage())
             return true;
-        Binding current = topology.freshSnapshot().map(snapshot -> activeBinding(context, snapshot)).orElse(null);
+        Binding current =
+            botTopologyStore.freshSnapshot().map(snapshot -> activeBinding(context, snapshot)).orElse(null);
         if (current == null)
             return false;
         if (context.execution() == null)
@@ -54,12 +61,27 @@ public class BotGroupCommandContextResolver {
         return expected != null && current.id() == expected.id() && current.groupId() == expected.groupId();
     }
 
-    private Optional<BotGroupCommandContext> resolve(BotMessageContext context, BotTopologySnapshot snapshot) {
-        Binding binding = activeBinding(context, snapshot);
-        return binding == null ? Optional.empty() : Optional
-            .of(new BotGroupCommandContext(snapshot.groups().get(binding.groupId()).entity(), binding.entity()));
+    /**
+     * 解析机器人业务群命令上下文解析器。
+     *
+     * @param botMessageContext 机器人消息上下文
+     * @param botTopologySnapshot 机器人拓扑快照
+     * @return 匹配到的结果，找不到时为空
+     */
+    private Optional<BotGroupCommandContext> resolve(BotMessageContext botMessageContext,
+        BotTopologySnapshot botTopologySnapshot) {
+        Binding binding = activeBinding(botMessageContext, botTopologySnapshot);
+        return binding == null ? Optional.empty() : Optional.of(
+            new BotGroupCommandContext(botTopologySnapshot.groups().get(binding.groupId()).entity(), binding.entity()));
     }
 
+    /**
+     * 返回有效绑定。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param snapshot 快照
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     private Binding activeBinding(BotMessageContext context, BotTopologySnapshot snapshot) {
         Long instanceId = snapshot.instanceIds().get(new BotChannelKey(context.platform(), context.botAccountId()));
         if (instanceId == null || !snapshot.metadata().get(instanceId).enabled())
@@ -69,8 +91,14 @@ public class BotGroupCommandContextResolver {
         return binding != null && binding.enabled() && snapshot.enabled(binding.groupId()) ? binding : null;
     }
 
+    /**
+     * 返回执行展示视图。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @return 命令执行上下文
+     */
     public CommandExecutionContext executionView(BotMessageContext context) {
-        BotTopologySnapshot snapshot = topology.snapshot();
+        BotTopologySnapshot snapshot = botTopologyStore.snapshot();
         BotGroupCommandContext group = context.isGroupMessage() ? resolve(context, snapshot).orElse(null) : null;
         if (group == null)
             return new CommandExecutionContext(null, null, List.of(), null);
@@ -87,7 +115,7 @@ public class BotGroupCommandContextResolver {
      * @return 已连接实例的平台列表，保留同平台多个实例
      */
     public List<BotPlatform> connectedPlatforms(long groupId) {
-        BotTopologySnapshot snapshot = topology.snapshot();
+        BotTopologySnapshot snapshot = botTopologyStore.snapshot();
         return snapshot.bindings().getOrDefault(groupId, List.of()).stream().filter(Binding::enabled)
             .map(binding -> snapshot.metadata().get(binding.botInstanceId()))
             .filter(instance -> instance != null && instance.enabled())

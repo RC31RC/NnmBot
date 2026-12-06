@@ -38,18 +38,30 @@ import java.util.UUID;
 public class BotGroupManagementController {
 
     @Resource
-    private BotGroupManagementService service;
+    private BotGroupManagementService botGroupManagementService;
     @Resource
     private BotGroupNotificationService notifications;
     @Resource
     private BotNotificationJobService notificationJobs;
 
+    /**
+     * list机器人业务群管理。
+     *
+     * @param ignored 框架回调要求传入的参数
+     * @return 包含业务结果的响应
+     */
     @PostMapping("/query")
     @SaCheckPermission("bot:group:view")
     public ApiResponse<List<BotGroupVO>> list(@RequestBody(required = false) EmptyDTO ignored) {
-        return ApiResponse.ok(AdminBotGroupViewAssembler.toBotGroupVO(service.list()));
+        return ApiResponse.ok(AdminBotGroupViewAssembler.toBotGroupVO(botGroupManagementService.list()));
     }
 
+    /**
+     * 发送通知。
+     *
+     * @param request 业务输入中的机器人业务群通知
+     * @return 包含机器人预约通知作业VO的响应
+     */
     @PostMapping("/notifications")
     @SaCheckPermission("bot:notification:send")
     public ApiResponse<BotNotificationJobVO> sendNotification(@Valid @RequestBody BotGroupNotificationDTO request) {
@@ -57,6 +69,11 @@ public class BotGroupManagementController {
             .toBotNotificationJobVO(notificationJobs.submit(StpUtil.getLoginIdAsLong(), request)));
     }
 
+    /**
+     * 返回通知{@code Jobs}。
+     *
+     * @return 包含业务结果的响应
+     */
     @PostMapping("/notifications/query")
     @SaCheckPermission("bot:notification:send")
     public ApiResponse<List<BotNotificationJobVO>> notificationJobs() {
@@ -64,6 +81,12 @@ public class BotGroupManagementController {
             .toBotNotificationJobVO(notificationJobs.list(StpUtil.getLoginIdAsLong())));
     }
 
+    /**
+     * 取消通知。
+     *
+     * @param id 目标机器人业务群管理的标识
+     * @return 包含机器人预约通知作业VO的响应
+     */
     @PostMapping("/notifications/{id}/cancel")
     @SaCheckPermission("bot:notification:send")
     public ApiResponse<BotNotificationJobVO> cancelNotification(@PathVariable UUID id) {
@@ -71,6 +94,12 @@ public class BotGroupManagementController {
             .toBotNotificationJobVO(notificationJobs.cancel(StpUtil.getLoginIdAsLong(), id)));
     }
 
+    /**
+     * 预览通知。
+     *
+     * @param request 业务输入中的机器人业务群通知
+     * @return 包含业务结果的响应
+     */
     @PostMapping("/notifications/preview")
     @SaCheckPermission("bot:notification:preview")
     public ApiResponse<List<BotNotificationPreviewVO>>
@@ -79,99 +108,192 @@ public class BotGroupManagementController {
             .toBotNotificationPreviewVO(notifications.preview(StpUtil.getLoginIdAsLong(), request)));
     }
 
+    /**
+     * 创建机器人业务群管理。
+     *
+     * @param request 业务输入中的机器人业务群创建
+     * @return 包含长整数的响应
+     */
     @PostMapping
     @SaCheckPermission("bot:group:update")
     public ApiResponse<Long> create(@Valid @RequestBody BotGroupCreateDTO request) {
-        return ApiResponse.ok(service.create(request));
+        return ApiResponse.ok(botGroupManagementService.create(request));
     }
 
+    /**
+     * 预览组更新。
+     *
+     * @param id 目标机器人业务群管理的标识
+     * @param request 业务输入中的机器人业务群更新
+     * @return 包含机器人业务群绑定预览VO的响应
+     */
     @PostMapping("/{id}/preview")
     @SaCheckPermission("bot:group:update")
     public ApiResponse<BotGroupBindingPreviewVO> previewGroupUpdate(@PathVariable long id,
         @Valid @RequestBody BotGroupUpdateDTO request) {
-        return ApiResponse
-            .ok(AdminBotGroupViewAssembler.toBotGroupBindingPreviewVO(service.previewGroupUpdate(id, request)));
+        return ApiResponse.ok(AdminBotGroupViewAssembler
+            .toBotGroupBindingPreviewVO(botGroupManagementService.previewGroupUpdate(id, request)));
     }
 
+    /**
+     * 更新机器人业务群管理。
+     *
+     * @param id 目标机器人业务群管理的标识
+     * @param request 业务输入中的机器人业务群更新
+     * @return 本次操作的响应状态
+     */
     @PostMapping("/{id}/update")
     @SaCheckPermission("bot:group:update")
     public ApiResponse<Void> update(@PathVariable long id, @Valid @RequestBody BotGroupUpdateDTO request) {
-        service.update(id, request);
+        botGroupManagementService.update(id, request);
         return ApiResponse.ok();
     }
 
+    /**
+     * 删除机器人业务群管理。
+     *
+     * @param id 目标机器人业务群管理的标识
+     * @return 本次操作的响应状态
+     */
     @PostMapping("/{id}/delete")
     @SaCheckPermission("bot:group:delete")
     public ApiResponse<Void> delete(@PathVariable long id) {
-        service.delete(id);
+        botGroupManagementService.delete(id);
         return ApiResponse.ok();
     }
 
+    /**
+     * 预览绑定。
+     *
+     * @param id 目标机器人业务群管理的标识
+     * @param request 业务输入中的机器人业务群机器人保存
+     * @return 包含机器人业务群绑定预览VO的响应
+     */
     @PostMapping("/{id}/bots/preview")
     @SaCheckPermission("bot:group:update")
     public ApiResponse<BotGroupBindingPreviewVO> previewBinding(@PathVariable long id,
         @Valid @RequestBody BotGroupBotSaveDTO request) {
-        return ApiResponse
-            .ok(AdminBotGroupViewAssembler.toBotGroupBindingPreviewVO(service.previewBinding(id, request)));
+        return ApiResponse.ok(AdminBotGroupViewAssembler
+            .toBotGroupBindingPreviewVO(botGroupManagementService.previewBinding(id, request)));
     }
 
+    /**
+     * 预览绑定更新。
+     *
+     * @param id 目标机器人业务群管理的标识
+     * @param bindingId 绑定标识
+     * @param request 业务输入中的机器人业务群机器人更新
+     * @return 包含机器人业务群绑定预览VO的响应
+     */
     @PostMapping("/{id}/bots/{bindingId}/preview")
     @SaCheckPermission("bot:group:update")
     public ApiResponse<BotGroupBindingPreviewVO> previewBindingUpdate(@PathVariable long id,
         @PathVariable long bindingId, @Valid @RequestBody BotGroupBotUpdateDTO request) {
         return ApiResponse.ok(AdminBotGroupViewAssembler
-            .toBotGroupBindingPreviewVO(service.previewBindingUpdate(id, bindingId, request)));
+            .toBotGroupBindingPreviewVO(botGroupManagementService.previewBindingUpdate(id, bindingId, request)));
     }
 
+    /**
+     * 绑定机器人。
+     *
+     * @param id 目标机器人业务群管理的标识
+     * @param request 业务输入中的机器人业务群机器人保存
+     * @return 本次操作的响应状态
+     */
     @PostMapping("/{id}/bots")
     @SaCheckPermission("bot:group:update")
     public ApiResponse<Void> bindBot(@PathVariable long id, @Valid @RequestBody BotGroupBotSaveDTO request) {
-        service.bindBot(id, request);
+        botGroupManagementService.bindBot(id, request);
         return ApiResponse.ok();
     }
 
+    /**
+     * 解除绑定机器人。
+     *
+     * @param id 目标机器人业务群管理的标识
+     * @param bindingId 绑定标识
+     * @return 本次操作的响应状态
+     */
     @PostMapping("/{id}/bots/{bindingId}/delete")
     @SaCheckPermission("bot:group:update")
     public ApiResponse<Void> unbindBot(@PathVariable long id, @PathVariable long bindingId) {
-        service.unbindBot(id, bindingId);
+        botGroupManagementService.unbindBot(id, bindingId);
         return ApiResponse.ok();
     }
 
+    /**
+     * 更新机器人。
+     *
+     * @param id 目标机器人业务群管理的标识
+     * @param bindingId 绑定标识
+     * @param request 业务输入中的机器人业务群机器人更新
+     * @return 本次操作的响应状态
+     */
     @PostMapping("/{id}/bots/{bindingId}/update")
     @SaCheckPermission("bot:group:update")
     public ApiResponse<Void> updateBot(@PathVariable long id, @PathVariable long bindingId,
         @Valid @RequestBody BotGroupBotUpdateDTO request) {
-        service.updateBot(id, bindingId, request);
+        botGroupManagementService.updateBot(id, bindingId, request);
         return ApiResponse.ok();
     }
 
+    /**
+     * 返回成员集合。
+     *
+     * @param id 目标机器人业务群管理的标识
+     * @param ignored 框架回调要求传入的参数
+     * @return 包含业务结果的响应
+     */
     @PostMapping("/{id}/members/query")
     @SaCheckPermission("bot:group:view")
     public ApiResponse<List<BotGroupMemberVO>> members(@PathVariable long id,
         @RequestBody(required = false) EmptyDTO ignored) {
-        return ApiResponse.ok(AdminBotGroupViewAssembler.toBotGroupMemberVO(service.members(id)));
+        return ApiResponse.ok(AdminBotGroupViewAssembler.toBotGroupMemberVO(botGroupManagementService.members(id)));
     }
 
+    /**
+     * 更新成员。
+     *
+     * @param groupId 群组标识
+     * @param memberId 群成员标识
+     * @param request 业务输入中的机器人业务群成员更新
+     * @return 本次操作的响应状态
+     */
     @PostMapping("/{groupId}/members/{memberId}/update")
     @SaCheckPermission("bot:group:update")
     public ApiResponse<Void> updateMember(@PathVariable long groupId, @PathVariable long memberId,
         @Valid @RequestBody BotGroupMemberUpdateDTO request) {
-        service.updateMember(groupId, memberId, request);
+        botGroupManagementService.updateMember(groupId, memberId, request);
         return ApiResponse.ok();
     }
 
+    /**
+     * 删除成员。
+     *
+     * @param groupId 群组标识
+     * @param memberId 群成员标识
+     * @return 本次操作的响应状态
+     */
     @PostMapping("/{groupId}/members/{memberId}/delete")
     @SaCheckPermission("bot:group:delete")
     public ApiResponse<Void> deleteMember(@PathVariable long groupId, @PathVariable long memberId) {
-        service.deleteMember(groupId, memberId);
+        botGroupManagementService.deleteMember(groupId, memberId);
         return ApiResponse.ok();
     }
 
+    /**
+     * 更新成员积分。
+     *
+     * @param groupId 群组标识
+     * @param memberId 群成员标识
+     * @param request 业务输入中的机器人业务群成员积分更新
+     * @return 本次操作的响应状态
+     */
     @PostMapping("/{groupId}/members/{memberId}/points/update")
     @SaCheckPermission("bot:group:update")
     public ApiResponse<Void> updateMemberPoints(@PathVariable long groupId, @PathVariable long memberId,
         @Valid @RequestBody BotGroupMemberPointsUpdateDTO request) {
-        service.updateMemberPoints(groupId, memberId, request);
+        botGroupManagementService.updateMemberPoints(groupId, memberId, request);
         return ApiResponse.ok();
     }
 }

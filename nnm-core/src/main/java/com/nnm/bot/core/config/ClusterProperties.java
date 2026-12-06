@@ -26,6 +26,21 @@ public record ClusterProperties(@DefaultValue("2h") Duration taskRetention, @Def
     @DefaultValue("60s") Duration discoveryTimeout, @DefaultValue("120s") Duration componentFailureThreshold,
     @DefaultValue("30s") Duration componentStartupGrace, @DefaultValue("2m") Duration componentFailoverBackoff,
     @DefaultValue("128") int maxTaskSubscriptions) {
+    /**
+     * 初始化集群持有的状态与依赖。
+     *
+     * @param taskRetention 本次操作使用的任务保留期
+     * @param taskTimeout 本次操作使用的任务超时
+     * @param taskPollInterval 本次操作使用的任务{@code Poll}间隔
+     * @param ownerLease 本次操作使用的所有权租约
+     * @param reconcileInterval 本次操作使用的{@code reconcile}间隔
+     * @param messageDedupRetention 本次操作使用的消息去重保留期
+     * @param discoveryTimeout 本次操作使用的发现超时
+     * @param componentFailureThreshold 本次操作使用的组件失败阈值
+     * @param componentStartupGrace 本次操作使用的组件{@code StartupGrace}
+     * @param componentFailoverBackoff 本次操作使用的组件{@code Failover}退避
+     * @param maxTaskSubscriptions 最大任务{@code Subscriptions}
+     */
     public ClusterProperties {
         for (Duration value : new Duration[] {taskRetention, taskTimeout, taskPollInterval, ownerLease,
             reconcileInterval, messageDedupRetention, discoveryTimeout, componentFailureThreshold,

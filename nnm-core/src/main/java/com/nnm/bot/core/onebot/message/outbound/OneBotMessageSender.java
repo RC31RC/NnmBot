@@ -45,37 +45,66 @@ public class OneBotMessageSender implements BotMessageSender {
     @Resource
     private ReplyProperties replyProperties;
 
+    /**
+     * 提供该实现适用的机器人渠道平台。
+     *
+     * @return 该实现适用的机器人渠道平台
+     */
     @Override
     public BotPlatform platform() {
         return BotPlatform.ONEBOT;
     }
 
+    /**
+     * 判断当前实现是否支持指定能力。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param capability 能力
+     * @return 当前实现是否支持指定能力
+     */
     @Override
     public boolean supports(BotMessageContext context, BotChannelCapability capability) {
         return capability == BotChannelCapability.TEXT_MESSAGE || capability == BotChannelCapability.IMAGE_MESSAGE
             || capability == BotChannelCapability.FILE_MESSAGE;
     }
 
+    /**
+     * 判断当前实现是否支持组合。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param parts 分片集合
+     * @return 当前实现是否支持组合
+     */
     @Override
     public boolean supportsComposition(BotMessageContext context, List<PartKind> parts) {
         return !parts.isEmpty() && parts.stream()
             .allMatch(kind -> kind == PartKind.TEXT || kind == PartKind.IMAGE || kind == PartKind.MARKDOWN);
     }
 
+    /**
+     * 准备预处理完成的机器人消息。
+     *
+     * @param botMessageContext 机器人消息上下文
+     * @param blocks 内容块
+     * @param mentionUserId 提及后台用户标识
+     * @param permit 许可
+     * @return 预处理完成的机器人消息
+     */
     @Override
-    public PreparedBotMessage prepare(BotMessageContext context, List<BotMessagePart> blocks, String mentionUserId,
-        BotMessageSendPermit permit) {
+    public PreparedBotMessage prepare(BotMessageContext botMessageContext, List<BotMessagePart> blocks,
+        String mentionUserId, BotMessageSendPermit permit) {
         if (blocks.size() == 1 && blocks.getFirst() instanceof File file) {
-            return prepareFile(context, file.resource(), permit);
+            return prepareFile(botMessageContext, file.resource(), permit);
         }
         if (blocks.size() == 1 && blocks.getFirst() instanceof Text text) {
-            boolean hasMention = mentionUserIdIsUsable(context, mentionUserId);
-            String message = hasMention ? withMention(context, text.content(), mentionUserId) : text.content();
-            return prepareMessage(context, message, !hasMention, permit);
+            boolean hasMention = mentionUserIdIsUsable(botMessageContext, mentionUserId);
+            String message =
+                hasMention ? withMention(botMessageContext, text.content(), mentionUserId) : text.content();
+            return prepareMessage(botMessageContext, message, !hasMention, permit);
         }
         if (blocks.isEmpty())
             throw new IllegalArgumentException("Message blocks must not be empty");
-        MsgUtils message = messageBuilder(context, mentionUserId);
+        MsgUtils message = messageBuilder(botMessageContext, mentionUserId);
         for (BotMessagePart block : blocks) {
             switch (block) {
                 case Text text -> message.text(escapeText(text.content()));
@@ -97,20 +126,44 @@ public class OneBotMessageSender implements BotMessageSender {
                     throw new BotChannelCapabilityException(platform(), BotChannelCapability.IMAGE_MESSAGE, "非法顺序图文内容");
             }
         }
-        return prepareMessage(context, message.build(), false, permit);
+        return prepareMessage(botMessageContext, message.build(), false, permit);
     }
 
+    /**
+     * 返回{@code escape}文本。
+     *
+     * @param text 文本
+     * @return {@code escape}文本文本
+     */
     static String escapeText(String text) {
         return text.replace("&", "&amp;").replace("[", "&#91;").replace("]", "&#93;");
     }
 
+    /**
+     * 准备消息。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param message 消息
+     * @param escape {@code escape}
+     * @param permit 许可
+     * @return 预处理完成的机器人消息
+     */
     private PreparedBotMessage prepareMessage(BotMessageContext context, String message, boolean escape,
         BotMessageSendPermit permit) {
-        OneBotMessageSource source = context.nativeSource(OneBotMessageSource.class);
-        return new PreparedBotMessage(() -> receipt(source.bot().sendMsg(source.event(), message, escape)), () -> {
-        }, permit);
+        OneBotMessageSource oneBotMessageSource = context.nativeSource(OneBotMessageSource.class);
+        return new PreparedBotMessage(
+            () -> receipt(oneBotMessageSource.bot().sendMsg(oneBotMessageSource.event(), message, escape)), () -> {
+            }, permit);
     }
 
+    /**
+     * 准备文件。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param file 文件
+     * @param permit 许可
+     * @return 预处理完成的机器人消息
+     */
     private PreparedBotMessage prepareFile(BotMessageContext context, BotFile file, BotMessageSendPermit permit) {
         OneBotMessageSource source = context.nativeSource(OneBotMessageSource.class);
         if (!context.isGroupMessage() && !context.isPrivateMessage()) {
@@ -127,10 +180,10 @@ public class OneBotMessageSender implements BotMessageSender {
         }
         // upload_*_file 是产生文件消息的动作，不能在资源准备阶段执行，也不额外发一条提及。
         return new PreparedBotMessage(() -> {
-            ActionRaw result = context.isGroupMessage()
+            ActionRaw actionRaw = context.isGroupMessage()
                 ? source.bot().uploadGroupFile(targetId, staged.uploadReference(), file.fileName())
                 : source.bot().uploadPrivateFile(targetId, staged.uploadReference(), file.fileName());
-            ensureFileSuccess(result, file, staged);
+            ensureFileSuccess(actionRaw, file, staged);
             return new BotMessageReceipt(null);
         }, () -> {
             try {
@@ -142,12 +195,27 @@ public class OneBotMessageSender implements BotMessageSender {
         }, permit);
     }
 
+    /**
+     * 返回包含指定提及的OneBot消息发送器。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param text 文本
+     * @param mentionUserId 提及后台用户标识
+     * @return 包含提及文本
+     */
     private static String withMention(BotMessageContext context, String text, String mentionUserId) {
         // 附加 at 后 auto_escape 必须关闭；正文单独转义，避免用户文本被解释为 CQ 指令。
         String escaped = text.replace("&", "&amp;").replace("[", "&#91;").replace("]", "&#93;");
         return messageBuilder(context, mentionUserId).text(escaped).build();
     }
 
+    /**
+     * 返回消息构建器。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param mentionUserId 提及后台用户标识
+     * @return {@code MsgUtils}
+     */
     private static MsgUtils messageBuilder(BotMessageContext context, String mentionUserId) {
         MsgUtils builder = MsgUtils.builder();
         if (mentionUserIdIsUsable(context, mentionUserId)) {
@@ -156,6 +224,13 @@ public class OneBotMessageSender implements BotMessageSender {
         return builder;
     }
 
+    /**
+     * 检查提及后台用户标识{@code IsUsable}是否满足条件。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param mentionUserId 提及后台用户标识
+     * @return 检查通过时返回 true
+     */
     private static boolean mentionUserIdIsUsable(BotMessageContext context, String mentionUserId) {
         if (!context.isGroupMessage() || mentionUserId == null || CharSequenceUtil.isBlank(mentionUserId)) {
             return false;
@@ -168,21 +243,34 @@ public class OneBotMessageSender implements BotMessageSender {
         }
     }
 
-    static BotMessageReceipt receipt(ActionData<MsgId> result) {
-        if (result != null && ResponseStatus.fromCode(result.getStatus()).isFailure()) {
+    /**
+     * 返回回执。
+     *
+     * @param actionData 交互数据
+     * @return 机器人消息回执
+     */
+    static BotMessageReceipt receipt(ActionData<MsgId> actionData) {
+        if (actionData != null && ResponseStatus.fromCode(actionData.getStatus()).isFailure()) {
             // SDK 超时也合成 failed，缺少足以确认平台未接受的回执。
-            throw new SystemException(BotChannelErrorCode.MESSAGE_SEND_FAILED, "OneBot 消息结果无法确认: " + result);
+            throw new SystemException(BotChannelErrorCode.MESSAGE_SEND_FAILED, "OneBot 消息结果无法确认: " + actionData);
         }
-        if (ObjUtil.isNull(result) || !ResponseStatus.fromCode(result.getStatus()).isSuccess()
-            || (ObjUtil.isNotNull(result.getRetCode()) && result.getRetCode() != 0)) {
-            throw new SystemException(BotChannelErrorCode.MESSAGE_SEND_FAILED, "OneBot 消息发送失败: " + result);
+        if (ObjUtil.isNull(actionData) || !ResponseStatus.fromCode(actionData.getStatus()).isSuccess()
+            || (ObjUtil.isNotNull(actionData.getRetCode()) && actionData.getRetCode() != 0)) {
+            throw new SystemException(BotChannelErrorCode.MESSAGE_SEND_FAILED, "OneBot 消息发送失败: " + actionData);
         }
-        if (result.getData() == null || result.getData().getMessageId() == null) {
+        if (actionData.getData() == null || actionData.getData().getMessageId() == null) {
             throw new SystemException(BotChannelErrorCode.UPSTREAM_RESPONSE_INVALID, "OneBot 消息创建回执缺少 message_id");
         }
-        return new BotMessageReceipt(result.getData().getMessageId().toString());
+        return new BotMessageReceipt(actionData.getData().getMessageId().toString());
     }
 
+    /**
+     * 确认文件成功。
+     *
+     * @param result 当前操作使用的交互原始
+     * @param file 文件
+     * @param stagedFile 暂存文件
+     */
     private static void ensureFileSuccess(ActionRaw result, BotFile file, StagedFile stagedFile) {
         if (result != null && ResponseStatus.fromCode(result.getStatus()).isFailure()) {
             throw new SystemException(BotChannelErrorCode.MESSAGE_SEND_FAILED, "OneBot 文件结果无法确认: " + result);

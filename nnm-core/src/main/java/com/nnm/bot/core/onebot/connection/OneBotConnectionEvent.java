@@ -21,24 +21,46 @@ public class OneBotConnectionEvent extends CoreEvent {
     @Resource
     private BotChannelRegistry channelRegistry;
 
+    /**
+     * 构建 OneBot 连接进入在线状态的事件。
+     *
+     * @param bot 机器人
+     */
     @Override
     public void online(Bot bot) {
         this.channelRegistry.connected(key(bot.getSelfId()));
         log.info("OneBot connected, botId={}", bot.getSelfId());
     }
 
+    /**
+     * 处理{@code offline}相关状态。
+     *
+     * @param account 账号
+     */
     @Override
     public void offline(long account) {
         this.channelRegistry.disconnected(key(account));
         log.warn("OneBot disconnected, botId={}", account);
     }
 
+    /**
+     * 检查会话是否满足条件。
+     *
+     * @param webSocketSession WebSocket会话
+     * @return 检查通过时返回 true
+     */
     @Override
-    public boolean session(WebSocketSession session) {
-        log.debug("OneBot WebSocket session established, remoteAddress={}", session.getRemoteAddress());
+    public boolean session(WebSocketSession webSocketSession) {
+        log.debug("OneBot WebSocket session established, remoteAddress={}", webSocketSession.getRemoteAddress());
         return true;
     }
 
+    /**
+     * 提供对象在相应命名空间下的键。
+     *
+     * @param account 账号
+     * @return 对象在相应命名空间下的键
+     */
     private static BotChannelKey key(long account) {
         return new BotChannelKey(BotPlatform.ONEBOT, String.valueOf(account));
     }

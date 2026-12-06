@@ -33,7 +33,7 @@ public class RenderEngineConfig {
 
     /** 引擎与模板处理的运行参数。 */
     @Resource
-    private RenderProperties properties;
+    private RenderProperties renderProperties;
     /** 外部插件发现开关与目录。 */
     @Resource
     private RenderPluginProperties pluginProperties;
@@ -48,7 +48,7 @@ public class RenderEngineConfig {
     /** 校验配置并发现可用提供者。 */
     @PostConstruct
     void initialize() {
-        properties.validate();
+        renderProperties.validate();
         this.providers = providerLoader.load(pluginProperties);
         this.configuredProvider = pluginProperties.getProvider();
     }
@@ -56,33 +56,34 @@ public class RenderEngineConfig {
     /** 创建按当前配置选定的渲染引擎。 */
     @Bean
     public RenderEngine renderEngine() {
-        RenderEngineProviderContext context =
-            new RenderEngineProviderContext("file:///templates/", properties.getPlaywright().getChromiumArgs(),
-                properties.getFonts().getPaths().stream().map(Path::of).toList());
+        RenderEngineProviderContext renderEngineProviderContext =
+            new RenderEngineProviderContext("file:///templates/", renderProperties.getPlaywright().getChromiumArgs(),
+                renderProperties.getFonts().getPaths().stream().map(Path::of).toList());
         if (CharSequenceUtil.isNotBlank(configuredProvider)) {
-            return create(CharSequenceUtil.trim(configuredProvider), context);
+            return create(CharSequenceUtil.trim(configuredProvider), renderEngineProviderContext);
         }
-        return switch (properties.getEngine()) {
-            case PLAYWRIGHT -> create("playwright", context);
-            case OPENHTMLTOPDF -> create("openhtmltopdf", context);
-            case AUTO -> autoSelect(context);
+        return switch (renderProperties.getEngine()) {
+            case PLAYWRIGHT -> create("playwright", renderEngineProviderContext);
+            case OPENHTMLTOPDF -> create("openhtmltopdf", renderEngineProviderContext);
+            case AUTO -> autoSelect(renderEngineProviderContext);
         };
     }
 
     /** 自动模式优先选择可用且符合内存预算的引擎。 */
     private RenderEngine autoSelect(RenderEngineProviderContext context) {
         boolean enoughMemoryForPlaywright = hasEnoughMemoryForPlaywright();
-        for (RenderEngineProvider provider : providers) {
-            if (CharSequenceUtil.equalsIgnoreCase(provider.id(), "playwright") && !enoughMemoryForPlaywright) {
+        for (RenderEngineProvider renderEngineProvider : providers) {
+            if (CharSequenceUtil.equalsIgnoreCase(renderEngineProvider.id(), "playwright")
+                && !enoughMemoryForPlaywright) {
                 continue;
             }
             try {
-                if (provider.isAvailable(context)) {
-                    log.info("Auto-selected [{}] render provider", provider.id());
-                    return instantiate(provider, context);
+                if (renderEngineProvider.isAvailable(context)) {
+                    log.info("Auto-selected [{}] render provider", renderEngineProvider.id());
+                    return instantiate(renderEngineProvider, context);
                 }
             } catch (RuntimeException | LinkageError e) {
-                log.warn("Render provider [{}] is unavailable: {}", provider.id(), e.getMessage());
+                log.warn("Render provider [{}] is unavailable: {}", renderEngineProvider.id(), e.getMessage());
             }
         }
         return create("openhtmltopdf", context);
@@ -101,11 +102,24 @@ public class RenderEngineConfig {
         return instantiate(provider, context);
     }
 
+    /**
+     * 返回{@code instantiate}。
+     *
+     * @param provider 提供器
+     * @param context 当前操作使用的渲染引擎提供器上下文
+     * @return 渲染引擎
+     */
     private RenderEngine instantiate(RenderEngineProvider provider, RenderEngineProviderContext context) {
         return Objects.requireNonNull(provider.create(context),
             () -> "Render provider returned null: " + provider.id());
     }
 
+    /**
+     * 查找渲染引擎提供器。
+     *
+     * @param id 当前业务对象的唯一标识
+     * @return 渲染引擎提供器
+     */
     private RenderEngineProvider find(String id) {
         String normalized = id.toLowerCase(Locale.ROOT);
         return providers.stream().filter(provider -> CharSequenceUtil.trim(provider.id()).equalsIgnoreCase(normalized))

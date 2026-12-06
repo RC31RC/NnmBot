@@ -22,9 +22,9 @@ import java.util.Map;
 public class WarframeBundleServiceImpl implements WarframeBundleService {
     /** 固定字段到展示对象的具体映射。 */
     @Resource
-    private OfficialBundleMapper mapper;
+    private OfficialBundleMapper officialBundleMapper;
     @Resource
-    private WarframeOfficialSelectionService data;
+    private WarframeOfficialSelectionService warframeOfficialSelectionService;
     @Resource
     private WarframeMaterialService materials;
 
@@ -40,8 +40,9 @@ public class WarframeBundleServiceImpl implements WarframeBundleService {
     public WarframeBundleVO page(Category dataset, String keyword, int page) {
         Map<String, WarframeMaterialVO.EntryVO> definitions = materials.find(dataset, keyword).stream()
             .collect(Collectors.toMap(WarframeMaterialVO.EntryVO::uniqueName, Function.identity()));
-        List<WarframeBundleVO.EntryVO> entries = data.find(dataset, keyword).stream()
-            .map(row -> mapper.map(row, dataset, definitions.get(row.bkey()))).filter(Objects::nonNull).toList();
+        List<WarframeBundleVO.EntryVO> entries = warframeOfficialSelectionService.find(dataset, keyword).stream()
+            .map(row -> officialBundleMapper.map(row, dataset, definitions.get(row.bkey()))).filter(Objects::nonNull)
+            .toList();
         return WarframeBundleVO.page(keyword, dataset.label(), entries, page);
     }
 }

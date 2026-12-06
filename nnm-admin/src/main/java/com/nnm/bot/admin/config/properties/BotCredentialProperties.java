@@ -14,10 +14,20 @@ public class BotCredentialProperties {
     /** 加密渠道访问凭据的密钥；启动时要求至少 16 个字符。 */
     private String encryptionKey;
 
+    /**
+     * 读取{@code encryption}键。
+     *
+     * @return 对应的读取{@code Encryption}键
+     */
     public String getEncryptionKey() {
         return encryptionKey;
     }
 
+    /**
+     * 更新{@code encryption}键。
+     *
+     * @param encryptionKey {@code encryption}键
+     */
     public void setEncryptionKey(String encryptionKey) {
         this.encryptionKey = encryptionKey;
     }

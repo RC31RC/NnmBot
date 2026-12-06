@@ -23,22 +23,26 @@ public final class WarframeCommunityViewMapper {
     /**
      * 将待审核索引转换为管理员展示项。
      *
-     * @param value 已过滤失效项的预览索引。
+     * @param warframeCommunityPendingPreview 已过滤失效项的预览索引。
      * @return 管理端待审核列表项。
      */
-    public static WarframeCommunityPendingPreviewVO pending(WarframeCommunityPendingPreviewDTO value) {
-        return new WarframeCommunityPendingPreviewVO(value.id(), value.dataset(), value.createdAt(), value.expiresAt(),
-            value.inputCount(), value.addedCount(), value.changedCount(), value.invalidCount());
+    public static WarframeCommunityPendingPreviewVO
+        pending(WarframeCommunityPendingPreviewDTO warframeCommunityPendingPreview) {
+        return new WarframeCommunityPendingPreviewVO(warframeCommunityPendingPreview.id(),
+            warframeCommunityPendingPreview.dataset(), warframeCommunityPendingPreview.createdAt(),
+            warframeCommunityPendingPreview.expiresAt(), warframeCommunityPendingPreview.inputCount(),
+            warframeCommunityPendingPreview.addedCount(), warframeCommunityPendingPreview.changedCount(),
+            warframeCommunityPendingPreview.invalidCount());
     }
 
     /**
      * 将当前页的社区导入差异映射为管理端展示对象。
      *
-     * @param value 已分页的社区预览数据。
+     * @param warframeCommunityPreviewPage 已分页的社区预览数据。
      * @return 供管理端审核使用的预览页。
      */
-    public static WarframeCommunityPreviewPageVO preview(WarframeCommunityPreviewPageDTO value) {
-        PageResult<WarframeCommunityOperationDTO> operations = value.operations();
+    public static WarframeCommunityPreviewPageVO preview(WarframeCommunityPreviewPageDTO warframeCommunityPreviewPage) {
+        PageResult<WarframeCommunityOperationDTO> operations = warframeCommunityPreviewPage.operations();
         List<WarframeCommunityOperationVO> records = operations.records().stream().map(operation -> {
             Map<String, WarframeCommunityFieldChangeVO> fields = new LinkedHashMap<>();
             operation.fields().forEach(
@@ -46,9 +50,12 @@ public final class WarframeCommunityViewMapper {
             return new WarframeCommunityOperationVO(operation.id(), operation.key(), operation.type(),
                 operation.value(), operation.baselineId(), operation.baselineVersion(), fields);
         }).toList();
-        return new WarframeCommunityPreviewPageVO(value.id(), value.dataset(), value.createdAt(), value.expiresAt(),
-            value.inputCount(), value.addedCount(), value.changedCount(), value.invalidCount(),
-            value.issues().stream()
+        return new WarframeCommunityPreviewPageVO(warframeCommunityPreviewPage.id(),
+            warframeCommunityPreviewPage.dataset(), warframeCommunityPreviewPage.createdAt(),
+            warframeCommunityPreviewPage.expiresAt(), warframeCommunityPreviewPage.inputCount(),
+            warframeCommunityPreviewPage.addedCount(), warframeCommunityPreviewPage.changedCount(),
+            warframeCommunityPreviewPage.invalidCount(),
+            warframeCommunityPreviewPage.issues().stream()
                 .map(issue -> new WarframeCommunityImportIssueVO(issue.recordNumber(), issue.key(), issue.field(),
                     issue.message()))
                 .toList(),

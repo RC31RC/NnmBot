@@ -19,26 +19,56 @@ public class ExecutorProperties {
     /** 应用关闭时等待任务退出的最长时长。 */
     private Duration awaitTermination = Duration.ofSeconds(30);
 
+    /**
+     * 读取{@code virtual}。
+     *
+     * @return {@code Virtual}
+     */
     public Virtual getVirtual() {
         return virtual;
     }
 
+    /**
+     * 读取平台。
+     *
+     * @return 平台
+     */
     public Platform getPlatform() {
         return platform;
     }
 
+    /**
+     * 读取命令接入。
+     *
+     * @return 命令接入
+     */
     public CommandIngress getCommandIngress() {
         return commandIngress;
     }
 
+    /**
+     * 读取计算密集任务线程池的配置。
+     *
+     * @return 计算任务
+     */
     public Computation getComputation() {
         return computation;
     }
 
+    /**
+     * 读取{@code awaitTermination}。
+     *
+     * @return 时长
+     */
     public Duration getAwaitTermination() {
         return awaitTermination;
     }
 
+    /**
+     * 更新{@code awaitTermination}。
+     *
+     * @param awaitTermination 本次操作使用的{@code awaitTermination}
+     */
     public void setAwaitTermination(Duration awaitTermination) {
         this.awaitTermination = awaitTermination;
     }
@@ -103,10 +133,20 @@ public class ExecutorProperties {
         private final Task task = new Task();
         private final Scheduler scheduler = new Scheduler();
 
+        /**
+         * 读取任务。
+         *
+         * @return 任务
+         */
         public Task getTask() {
             return task;
         }
 
+        /**
+         * 读取{@code scheduler}。
+         *
+         * @return {@code Scheduler}
+         */
         public Scheduler getScheduler() {
             return scheduler;
         }
@@ -121,34 +161,74 @@ public class ExecutorProperties {
         private int queueCapacity = 4;
         private Duration keepAlive = Duration.ofSeconds(60);
 
+        /**
+         * 读取{@code core}大小。
+         *
+         * @return {@code Core}大小
+         */
         public int getCoreSize() {
             return coreSize;
         }
 
+        /**
+         * 更新{@code core}大小。
+         *
+         * @param coreSize {@code core}大小
+         */
         public void setCoreSize(int coreSize) {
             this.coreSize = coreSize;
         }
 
+        /**
+         * 读取最大大小。
+         *
+         * @return 最大大小
+         */
         public int getMaxSize() {
             return maxSize;
         }
 
+        /**
+         * 更新最大大小。
+         *
+         * @param maxSize 最大大小
+         */
         public void setMaxSize(int maxSize) {
             this.maxSize = maxSize;
         }
 
+        /**
+         * 读取队列容量。
+         *
+         * @return 队列容量
+         */
         public int getQueueCapacity() {
             return queueCapacity;
         }
 
+        /**
+         * 更新队列容量。
+         *
+         * @param queueCapacity 队列容量
+         */
         public void setQueueCapacity(int queueCapacity) {
             this.queueCapacity = queueCapacity;
         }
 
+        /**
+         * 读取保活。
+         *
+         * @return 时长
+         */
         public Duration getKeepAlive() {
             return keepAlive;
         }
 
+        /**
+         * 更新保活。
+         *
+         * @param keepAlive 本次操作使用的保活
+         */
         public void setKeepAlive(Duration keepAlive) {
             this.keepAlive = keepAlive;
         }
@@ -159,10 +239,20 @@ public class ExecutorProperties {
 
         private int poolSize = 2;
 
+        /**
+         * 读取池大小。
+         *
+         * @return 池大小
+         */
         public int getPoolSize() {
             return poolSize;
         }
 
+        /**
+         * 更新池大小。
+         *
+         * @param poolSize 池大小
+         */
         public void setPoolSize(int poolSize) {
             this.poolSize = poolSize;
         }

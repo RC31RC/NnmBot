@@ -23,11 +23,11 @@ import java.util.Set;
 public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRuleService {
 
     @Resource
-    private WarframeGroupWatchRuleRepository repository;
+    private WarframeGroupWatchRuleRepository warframeGroupWatchRuleRepository;
 
     /** 与删群、删成员及成员合并共用成员行锁，保持规则归属有效。 */
     @Resource
-    private BotGroupMemberRepository members;
+    private BotGroupMemberRepository botGroupMemberRepository;
 
     /**
      * 创建新的业务记录。
@@ -47,16 +47,16 @@ public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRule
         String normalizedType = watchType == null ? "" : CharSequenceUtil.trim(watchType);
         String normalizedKey = watchKey == null ? "" : CharSequenceUtil.trim(watchKey);
         String normalizedValue = watchValue == null ? "" : CharSequenceUtil.trim(watchValue);
-        return WarframeGroupWatchRuleDTO
-            .from(repository.findFirstByGroupIdAndMemberIdAndWatchTypeAndWatchKeyAndWatchValue(groupId, memberId,
-                normalizedType, normalizedKey, normalizedValue).map(this::reenable).orElseGet(() -> {
+        return WarframeGroupWatchRuleDTO.from(
+            warframeGroupWatchRuleRepository.findFirstByGroupIdAndMemberIdAndWatchTypeAndWatchKeyAndWatchValue(groupId,
+                memberId, normalizedType, normalizedKey, normalizedValue).map(this::reenable).orElseGet(() -> {
                     WarframeGroupWatchRule rule = new WarframeGroupWatchRule();
                     rule.setGroupId(groupId);
                     rule.setMemberId(memberId);
                     rule.setWatchType(normalizedType);
                     rule.setWatchKey(normalizedKey);
                     rule.setWatchValue(normalizedValue);
-                    return repository.save(rule);
+                    return warframeGroupWatchRuleRepository.save(rule);
                 }));
     }
 
@@ -70,7 +70,7 @@ public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRule
         if (!rule.isEnabled()) {
             rule.setEnabled(true);
             rule.setNotifyEnabled(true);
-            return repository.save(rule);
+            return warframeGroupWatchRuleRepository.save(rule);
         }
         return rule;
     }
@@ -93,20 +93,27 @@ public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRule
         String normalizedKey = watchKey == null ? "*" : CharSequenceUtil.trim(watchKey);
         String normalizedValue = watchValue == null ? "" : CharSequenceUtil.trim(watchValue);
         List<WarframeGroupWatchRule> rules = "*".equals(normalizedKey)
-            ? repository.findAllByGroupIdAndMemberIdAndWatchTypeAndWatchValueAndEnabledTrue(groupId, memberId,
-                normalizedType, normalizedValue)
-            : repository.findAllByGroupIdAndMemberIdAndWatchTypeAndWatchKeyAndWatchValueAndEnabledTrue(groupId,
-                memberId, normalizedType, normalizedKey, normalizedValue);
+            ? warframeGroupWatchRuleRepository.findAllByGroupIdAndMemberIdAndWatchTypeAndWatchValueAndEnabledTrue(
+                groupId, memberId, normalizedType, normalizedValue)
+            : warframeGroupWatchRuleRepository
+                .findAllByGroupIdAndMemberIdAndWatchTypeAndWatchKeyAndWatchValueAndEnabledTrue(groupId, memberId,
+                    normalizedType, normalizedKey, normalizedValue);
         if (CollUtil.isEmpty(rules)) {
             return false;
         }
         rules.forEach(rule -> rule.setEnabled(false));
-        repository.saveAll(rules);
+        warframeGroupWatchRuleRepository.saveAll(rules);
         return true;
     }
 
+    /**
+     * 锁定成员。
+     *
+     * @param groupId 群组标识
+     * @param memberId 群成员标识
+     */
     private void lockMember(long groupId, long memberId) {
-        members.lockIdByIdAndGroupId(memberId, groupId)
+        botGroupMemberRepository.lockIdByIdAndGroupId(memberId, groupId)
             .orElseThrow(() -> new BusinessException(WarframeWatchErrorCode.MEMBER_NOT_FOUND));
     }
 
@@ -118,13 +125,20 @@ public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRule
     @Override
     @Transactional(readOnly = true)
     public List<WarframeGroupWatchRuleDTO> findEnabledRules() {
-        return repository.findActiveMemberRules().stream().map(WarframeGroupWatchRuleDTO::from).toList();
+        return warframeGroupWatchRuleRepository.findActiveMemberRules().stream().map(WarframeGroupWatchRuleDTO::from)
+            .toList();
     }
 
+    /**
+     * 查找有效通知标识集合。
+     *
+     * @param ids 标识集合
+     * @return 匹配到的长整数集合
+     */
     @Override
     @Transactional(readOnly = true)
     public Set<Long> findActiveNotificationIds(Collection<Long> ids) {
-        return ids.isEmpty() ? Set.of() : repository.findActiveNotificationIds(ids);
+        return ids.isEmpty() ? Set.of() : warframeGroupWatchRuleRepository.findActiveNotificationIds(ids);
     }
 
     /**
@@ -136,7 +150,7 @@ public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRule
     @Override
     @Transactional(readOnly = true)
     public List<WarframeGroupWatchRuleDTO> findEnabledRules(long groupId) {
-        return repository.findAllProjectedByGroupIdAndEnabledTrue(groupId);
+        return warframeGroupWatchRuleRepository.findAllProjectedByGroupIdAndEnabledTrue(groupId);
     }
 
     /**
@@ -149,6 +163,6 @@ public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRule
     @Override
     @Transactional(readOnly = true)
     public List<WarframeGroupWatchRuleDTO> findEnabledRules(long groupId, long memberId) {
-        return repository.findAllProjectedByGroupIdAndMemberIdAndEnabledTrue(groupId, memberId);
+        return warframeGroupWatchRuleRepository.findAllProjectedByGroupIdAndMemberIdAndEnabledTrue(groupId, memberId);
     }
 }

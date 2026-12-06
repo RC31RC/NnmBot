@@ -4,6 +4,7 @@ import java.util.List;
 
 /** JM 客户端供业务查询使用的目录和详情投影。 */
 public final class JmComicCatalogDTO {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private JmComicCatalogDTO() {}
 
     /** 漫画搜索和推荐的摘要。按编号直达时上游可能只返回编号。 */

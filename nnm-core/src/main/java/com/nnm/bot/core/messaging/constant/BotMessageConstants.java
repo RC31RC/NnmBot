@@ -2,6 +2,7 @@ package com.nnm.bot.core.messaging.constant;
 
 /** 同一业务域的稳定枚举；持久化值与 API 枚举字符串保持不变。 */
 public final class BotMessageConstants {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private BotMessageConstants() {}
 
     public enum BotIncomingAttachmentType {

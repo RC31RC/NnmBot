@@ -21,13 +21,13 @@ import java.util.List;
 @RequestMapping("/api/admin/warframe/groups/{groupId}/members/{memberId}/subscriptions")
 public class WarframeSubscriptionController {
     @Resource
-    private WarframeSubscriptionManagementService service;
+    private WarframeSubscriptionManagementService warframeSubscriptionManagementService;
 
     /** @return 后台可配置的订阅主题。 */
     @PostMapping("/topics")
     @SaCheckPermission("bot:group:view")
     public ApiResponse<List<WarframeSubscriptionTopicVO>> topics() {
-        return ApiResponse.ok(service.topics());
+        return ApiResponse.ok(warframeSubscriptionManagementService.topics());
     }
 
     /**
@@ -42,7 +42,7 @@ public class WarframeSubscriptionController {
     @SaCheckPermission("bot:group:update")
     public ApiResponse<Void> create(@PathVariable long groupId, @PathVariable long memberId,
         @Valid @RequestBody WarframeSubscriptionCreateDTO request) {
-        service.create(groupId, memberId, request);
+        warframeSubscriptionManagementService.create(groupId, memberId, request);
         return ApiResponse.ok();
     }
 
@@ -57,7 +57,7 @@ public class WarframeSubscriptionController {
     @SaCheckPermission("bot:group:view")
     public ApiResponse<List<WarframeMemberSubscriptionVO>> list(@PathVariable long groupId,
         @PathVariable long memberId) {
-        return ApiResponse.ok(service.list(groupId, memberId));
+        return ApiResponse.ok(warframeSubscriptionManagementService.list(groupId, memberId));
     }
 
     /**
@@ -73,7 +73,7 @@ public class WarframeSubscriptionController {
     @SaCheckPermission("bot:group:update")
     public ApiResponse<Void> update(@PathVariable long groupId, @PathVariable long memberId, @PathVariable long ruleId,
         @Valid @RequestBody WarframeSubscriptionUpdateDTO request) {
-        service.update(groupId, memberId, ruleId, request);
+        warframeSubscriptionManagementService.update(groupId, memberId, ruleId, request);
         return ApiResponse.ok();
     }
 
@@ -89,7 +89,7 @@ public class WarframeSubscriptionController {
     @SaCheckPermission("bot:group:update")
     public ApiResponse<Void> delete(@PathVariable long groupId, @PathVariable long memberId,
         @PathVariable long ruleId) {
-        service.delete(groupId, memberId, ruleId);
+        warframeSubscriptionManagementService.delete(groupId, memberId, ruleId);
         return ApiResponse.ok();
     }
 }

@@ -89,23 +89,24 @@ public final class WarframeOfficialValues {
     /**
      * 优先使用本地检索字段中的名称。
      *
-     * @param row 当前数据行。
+     * @param warframeOfficialRecordRead 当前数据行。
      * @return 优先使用的业务名称对应的文本。
      */
-    public static String name(WarframeOfficialRecordReadDTO row) {
-        return first(row.localizedName(), row.officialName(), row.bkey());
+    public static String name(WarframeOfficialRecordReadDTO warframeOfficialRecordRead) {
+        return first(warframeOfficialRecordRead.localizedName(), warframeOfficialRecordRead.officialName(),
+            warframeOfficialRecordRead.bkey());
     }
 
     /**
      * 按各具体文件的描述字段构造文本。
      *
-     * @param value 待处理的字段值。
+     * @param officialObject 待处理的字段值。
      * @return 业务对象的说明对应的文本。
      */
-    public static String description(OfficialObjectDTO value) {
-        if (value == null)
+    public static String description(OfficialObjectDTO officialObject) {
+        if (officialObject == null)
             return "";
-        return switch (value) {
+        return switch (officialObject) {
             case OfficialSyndicateDTO data ->
                 first(data.getDescriptionZh(), data.getDescriptionEn(), data.getDescription());
             case OfficialActivityDTO data -> first(data.getDescriptionZh(), data.getDescriptionEn());

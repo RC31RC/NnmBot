@@ -70,7 +70,7 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
     @Resource
     private GroupNotificationResultStore results;
     @Resource
-    private BotNotificationProperties properties;
+    private BotNotificationProperties botNotificationProperties;
     @Resource
     private ReplyProperties replyLimits;
     @Resource
@@ -82,11 +82,19 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
     @Resource
     private NotificationCancellationStore cancellations;
 
+    /**
+     * 预览机器人业务群通知。
+     *
+     * @param ownerId 所有者标识
+     * @param botGroupNotification 机器人业务群通知
+     * @return 匹配到的机器人通知预览DTO列表
+     */
     @Override
-    public List<BotNotificationPreviewDTO> preview(long ownerId, BotGroupNotificationDTO request) {
-        request.content().validate(replyLimits);
-        request.content().resourceIds().forEach(id -> resources.owned(ownerId, id));
-        return targets(request, resources.drafts(ownerId, request.content().resourceIds())).stream()
+    public List<BotNotificationPreviewDTO> preview(long ownerId, BotGroupNotificationDTO botGroupNotification) {
+        botGroupNotification.content().validate(replyLimits);
+        botGroupNotification.content().resourceIds().forEach(id -> resources.owned(ownerId, id));
+        return targets(botGroupNotification, resources.drafts(ownerId, botGroupNotification.content().resourceIds()))
+            .stream()
             .map(target -> new BotNotificationPreviewDTO(target.group().getId(), target.group().getName(),
                 target.platform(), target.target() == null ? "" : target.target().botAccountId(),
                 target.conversationId(), !target.plans().isEmpty(), target.reason(),
@@ -106,13 +114,22 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
             .toList();
     }
 
+    /**
+     * 发送机器人业务群通知报告。
+     *
+     * @param request 业务输入中的机器人业务群通知
+     * @param manifest 清单
+     * @param reporter 上报器
+     * @return 机器人业务群通知报告
+     * @throws InterruptedException 等待或执行期间线程被中断
+     */
     @Override
     public BotGroupNotificationReportDTO send(BotGroupNotificationDTO request, NotificationResourceManifest manifest,
         TaskProgressReporter reporter) throws InterruptedException {
         request.content().validate(replyLimits);
         List<DeliveryDTO> deliveries = new ArrayList<>();
         Map<UUID, DeliveryDTO> waiting = new LinkedHashMap<>();
-        Instant expires = Instant.now().plus(properties.responseTimeout());
+        Instant expires = Instant.now().plus(botNotificationProperties.responseTimeout());
         for (Target selected : targets(request, manifest)) {
             DeliveryDTO delivery = new DeliveryDTO(selected.group().getId(), selected.group().getName(),
                 selected.platform(), selected.conversationId(), GroupDeliveryStatus.IN_PROGRESS, "", null);
@@ -142,13 +159,13 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
             }
         }
         int total = deliveries.size() + waiting.size();
-        long deadline = System.nanoTime() + properties.responseTimeout().toNanos();
+        long deadline = System.nanoTime() + botNotificationProperties.responseTimeout().toNanos();
         while (!waiting.isEmpty() && System.nanoTime() < deadline) {
             results.findAll(waiting.keySet()).forEach((id, result) -> deliveries
                 .add(outcome(waiting.remove(id), deliveryStatus(result.status()), result.message(), result.report())));
             reporter.report("SENDING", "等待各目标逐条发送结果", deliveries.size(), total);
             if (!waiting.isEmpty())
-                Thread.sleep(properties.pollInterval());
+                Thread.sleep(botNotificationProperties.pollInterval());
         }
         waiting.values().forEach(
             target -> deliveries.add(outcome(target, GroupDeliveryStatus.UNKNOWN, "未取得最终结果，请核实后决定是否重试", null)));
@@ -162,6 +179,13 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
             List.copyOf(deliveries));
     }
 
+    /**
+     * 返回符合当前条件的目标集合。
+     *
+     * @param request 业务输入中的机器人业务群通知
+     * @param manifest 清单
+     * @return 匹配到的目标列表
+     */
     private List<Target> targets(BotGroupNotificationDTO request, NotificationResourceManifest manifest) {
         List<Long> ids = request.groupIds().stream().distinct().toList();
         BusinessAssert.isTrue(!ids.isEmpty() && ids.size() <= 200, BotManagementErrorCode.GROUP_SELECTION_INVALID);
@@ -182,17 +206,19 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
             BotChannelInstance bot = bots.get(binding.getBotInstanceId());
             if (group == null || !group.isEnabled() || bot == null || !bot.isEnabled())
                 continue;
-            BotProactiveTarget target =
+            BotProactiveTarget botProactiveTarget =
                 new BotProactiveTarget(bot.getPlatform(), bot.getBotAccountId(), binding.getScopeKey(), List.of());
             represented.add(group.getId());
-            Target existing = destinations.get(target.identity());
+            Target existing = destinations.get(botProactiveTarget.identity());
             if (existing != null && !existing.plans().isEmpty())
                 continue;
-            BotChannelSnapshot snapshot = snapshots.get(new BotChannelKey(bot.getPlatform(), bot.getBotAccountId()));
-            List<ResponsePlan> plans = snapshot != null && snapshot.status() == BotChannelStatus.CONNECTED
-                ? dispatcher.preview(target, request.content(), manifest) : List.of();
-            destinations.put(target.identity(), new Target(group, bot.getPlatform().name(), binding.getScopeKey(),
-                target, plans, plans.isEmpty() ? "没有在线且满足完整展示方案的机器人" : ""));
+            BotChannelSnapshot botChannelSnapshot =
+                snapshots.get(new BotChannelKey(bot.getPlatform(), bot.getBotAccountId()));
+            List<ResponsePlan> plans =
+                botChannelSnapshot != null && botChannelSnapshot.status() == BotChannelStatus.CONNECTED
+                    ? dispatcher.preview(botProactiveTarget, request.content(), manifest) : List.of();
+            destinations.put(botProactiveTarget.identity(), new Target(group, bot.getPlatform().name(),
+                binding.getScopeKey(), botProactiveTarget, plans, plans.isEmpty() ? "没有在线且满足完整展示方案的机器人" : ""));
         }
         List<Target> result = new ArrayList<>(destinations.values());
         for (Long id : ids) {
@@ -203,6 +229,15 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
         return List.copyOf(result);
     }
 
+    /**
+     * 提供处理结果。
+     *
+     * @param target 当前操作使用的投递
+     * @param status 状态
+     * @param message 消息
+     * @param report 报告
+     * @return 处理结果
+     */
     private DeliveryDTO outcome(DeliveryDTO target, GroupDeliveryStatus status, String message, DeliveryReport report) {
         return new DeliveryDTO(target.groupId(), target.groupName(), target.platform(), target.conversationId(), status,
             message, report);

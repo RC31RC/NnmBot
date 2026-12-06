@@ -49,17 +49,19 @@ public class JmComicWebClient {
 
     /** 网页镜像及请求时限。 */
     @Resource
-    private JmComicProperties properties;
+    private JmComicProperties jmComicProperties;
 
     private List<HttpUrl> origins;
     private OkHttpClient http;
 
+    /** 初始化JM网页客户端使用的 HTTP 客户端与请求配置。 */
     @PostConstruct
     void initialize() {
-        origins = properties.getWebDomains().stream().map(JmComicHttp::origin).distinct().toList();
-        http = JmComicHttp.client(properties, properties.getRequestTimeout()).build();
+        origins = jmComicProperties.getWebDomains().stream().map(JmComicHttp::origin).distinct().toList();
+        http = JmComicHttp.client(jmComicProperties, jmComicProperties.getRequestTimeout()).build();
     }
 
+    /** 取消JM网页客户端的在途请求并清空连接池。 */
     @PreDestroy
     void close() {
         http.dispatcher().cancelAll();
@@ -110,6 +112,12 @@ public class JmComicWebClient {
         }), page);
     }
 
+    /**
+     * 读取页面。
+     *
+     * @param endpoint 端点
+     * @return 文档
+     */
     private Document readPage(UnaryOperator<HttpUrl.Builder> endpoint) {
         IOException unavailable = null;
         for (HttpUrl origin : origins) {
@@ -122,8 +130,17 @@ public class JmComicWebClient {
         throw new BusinessException(JmComicErrorCode.UPSTREAM_UNAVAILABLE, unavailable);
     }
 
-    private static Document getPage(OkHttpClient client, HttpUrl page, HttpUrl origin) throws IOException {
-        try (Response response = execute(client, request(page).build(), origin)) {
+    /**
+     * 获取页面。
+     *
+     * @param okHttpClient {@code ok}HTTP客户端
+     * @param page 页面
+     * @param origin 源站
+     * @return 文档
+     * @throws IOException 发生读取、写入或传输错误
+     */
+    private static Document getPage(OkHttpClient okHttpClient, HttpUrl page, HttpUrl origin) throws IOException {
+        try (Response response = execute(okHttpClient, request(page).build(), origin)) {
             if (!response.isSuccessful() || !isHtml(response.body())) {
                 throw new IOException("JM web page HTTP " + response.code());
             }
@@ -143,6 +160,15 @@ public class JmComicWebClient {
         }
     }
 
+    /**
+     * 执行响应。
+     *
+     * @param client 客户端
+     * @param initial {@code initial}
+     * @param origin 源站
+     * @return 响应
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private static Response execute(OkHttpClient client, Request initial, HttpUrl origin) throws IOException {
         Request request = initial;
         for (int index = 0; index <= MAX_REDIRECTS; index++) {
@@ -162,6 +188,13 @@ public class JmComicWebClient {
         throw new IOException("JM web redirect limit exceeded");
     }
 
+    /**
+     * 解析作品。
+     *
+     * @param document 文档
+     * @param id 当前业务对象的唯一标识
+     * @return JM作品
+     */
     private static JmComicAlbumDTO parseAlbum(Document document, String id) {
         Element title = document.getElementById("book-name");
         Element idField = document.getElementById("album_id");
@@ -186,6 +219,13 @@ public class JmComicWebClient {
         return new JmComicAlbumDTO(id, title.text(), ordered);
     }
 
+    /**
+     * 解析挂单。
+     *
+     * @param document 文档
+     * @param page 页面
+     * @return 带总条目数的当前页结果
+     */
     private static PageResult<ComicDTO> parseListing(Document document, int page) {
         String redirected = idFromPath(HttpUrl.get(document.location()).encodedPath(), ALBUM_PATH);
         Element heading = document.getElementById("book-name");
@@ -207,21 +247,48 @@ public class JmComicWebClient {
         return PageResult.of(List.copyOf(rows.values()), page, rows.size(), Math.max(rows.size(), number(total, 0)));
     }
 
+    /**
+     * 返回标识来源链接。
+     *
+     * @param link 链接
+     * @param route 路由
+     * @return 标识来源链接文本
+     */
     private static String idFromLink(Element link, Pattern route) {
         HttpUrl value = HttpUrl.parse(link.absUrl("href"));
         return value == null ? null : idFromPath(value.encodedPath(), route);
     }
 
+    /**
+     * 返回标识来源路径。
+     *
+     * @param path 路径
+     * @param route 路由
+     * @return 标识来源路径文本
+     */
     private static String idFromPath(String path, Pattern route) {
         Matcher match = route.matcher(path);
         return match.find() ? match.group(1) : null;
     }
 
+    /**
+     * 计算或读取数值。
+     *
+     * @param text 文本
+     * @param fallback 降级结果
+     * @return 数值
+     */
     private static int number(String text, int fallback) {
         Matcher match = LEADING_NUMBER.matcher(text);
         return match.find() ? Integer.parseInt(match.group()) : fallback;
     }
 
+    /**
+     * 返回页面数值。
+     *
+     * @param page 页面
+     * @return 页面数值文本
+     */
     private static String pageNumber(int page) {
         if (page < 1) {
             throw new IllegalArgumentException("JM 查询页码必须从 1 开始");
@@ -229,16 +296,33 @@ public class JmComicWebClient {
         return Integer.toString(page);
     }
 
+    /**
+     * 校验必需的标识。
+     *
+     * @param id 当前业务对象的唯一标识
+     */
     private static void requireId(String id) {
         BusinessAssert.isTrue(id != null && ID.matcher(id).matches(), JmComicErrorCode.INVALID_ALBUM_ID);
     }
 
+    /**
+     * request构建器。
+     *
+     * @param url URL
+     * @return 构建器
+     */
     private static Request.Builder request(HttpUrl url) {
         return new Request.Builder().url(url).header("User-Agent", USER_AGENT);
     }
 
-    private static boolean isHtml(ResponseBody body) {
-        MediaType type = body == null ? null : body.contentType();
+    /**
+     * 判断HTML是否成立。
+     *
+     * @param responseBody 响应体
+     * @return HTML是否成立
+     */
+    private static boolean isHtml(ResponseBody responseBody) {
+        MediaType type = responseBody == null ? null : responseBody.contentType();
         return type != null && ("html".equals(type.subtype()) || "xhtml+xml".equals(type.subtype()));
     }
 

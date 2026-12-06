@@ -24,13 +24,13 @@ import java.util.Map;
 @Component
 public class WarframeRivenWeeklyParser {
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
     private ObjectReader inputReader;
 
     /** 官方接口允许单引号和无引号字段名，只放宽该协议所需的语法。 */
     @PostConstruct
     void initialize() {
-        inputReader = WarframeInputBinding.strictMapper(objectMapper).readerForListOf(RivenWeeklyRawData.class)
+        inputReader = WarframeInputBinding.strictMapper(jsonObjectMapper).readerForListOf(RivenWeeklyRawData.class)
             .with(JsonReadFeature.ALLOW_SINGLE_QUOTES.mappedFeature())
             .with(JsonReadFeature.ALLOW_UNQUOTED_FIELD_NAMES.mappedFeature());
     }
@@ -47,17 +47,18 @@ public class WarframeRivenWeeklyParser {
         List<RivenWeeklyRawData> rows = inputReader.readValue(body);
         Assert.isTrue(CollUtil.isNotEmpty(rows) && rows.size() <= maxRecords, "周紫卡响应必须为非空且未超过上限的数组");
         Map<List<String>, Map<Boolean, RivenWeeklyStatisticsDTO>> grouped = new LinkedHashMap<>();
-        for (RivenWeeklyRawData row : rows) {
-            Assert.isTrue(row != null && CharSequenceUtil.isNotBlank(row.getItemType()) && row.getRerolled() != null,
-                "周紫卡记录缺少类别或洗练标记");
-            String weapon = row.getCompatibility();
-            String type = row.getItemType();
-            RivenWeeklyStatisticsDTO statistics = new RivenWeeklyStatisticsDTO(number(row.getAverage()),
-                number(row.getMedian()), number(row.getMinimum()), number(row.getMaximum()),
-                number(row.getStandardDeviation()), number(row.getPopulation()));
+        for (RivenWeeklyRawData rivenWeeklyRawData : rows) {
+            Assert.isTrue(rivenWeeklyRawData != null && CharSequenceUtil.isNotBlank(rivenWeeklyRawData.getItemType())
+                && rivenWeeklyRawData.getRerolled() != null, "周紫卡记录缺少类别或洗练标记");
+            String weapon = rivenWeeklyRawData.getCompatibility();
+            String type = rivenWeeklyRawData.getItemType();
+            RivenWeeklyStatisticsDTO statistics = new RivenWeeklyStatisticsDTO(number(rivenWeeklyRawData.getAverage()),
+                number(rivenWeeklyRawData.getMedian()), number(rivenWeeklyRawData.getMinimum()),
+                number(rivenWeeklyRawData.getMaximum()), number(rivenWeeklyRawData.getStandardDeviation()),
+                number(rivenWeeklyRawData.getPopulation()));
             Map<Boolean, RivenWeeklyStatisticsDTO> variants =
                 grouped.computeIfAbsent(List.of(type, weapon == null ? "" : weapon), ignored -> new LinkedHashMap<>());
-            Assert.isTrue(variants.putIfAbsent(row.getRerolled(), statistics) == null, "周紫卡记录身份重复");
+            Assert.isTrue(variants.putIfAbsent(rivenWeeklyRawData.getRerolled(), statistics) == null, "周紫卡记录身份重复");
         }
         List<RivenWeeklyEntryDTO> entries = new ArrayList<>(grouped.size());
         grouped.forEach((identity, variants) -> entries

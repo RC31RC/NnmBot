@@ -20,16 +20,15 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-abstract class AbstractUpgradePlugin extends BotPlugin<Void, WarframeUpgradeCommandDTO> {
+abstract class AbstractUpgradePlugin extends BotPlugin<WarframeUpgradeCommandDTO> {
     /**
      * 取得已匹配的命令参数，供业务命令解析。
      *
      * @param invocation 当前命令调用
-     * @param prepared 无额外准备输入
      * @return 已规范化的命令参数
      */
     @Override
-    protected WarframeUpgradeCommandDTO parse(CommandInvocation invocation, Void prepared) {
+    public WarframeUpgradeCommandDTO parse(CommandInvocation invocation) {
         String query = invocation.arguments() == null ? "" : CharSequenceUtil.trim(invocation.arguments());
         int page = 1;
         Integer rank = null;
@@ -95,6 +94,6 @@ abstract class AbstractUpgradePlugin extends BotPlugin<Void, WarframeUpgradeComm
         }
         if (CollUtil.isEmpty(display.items()))
             text.append("\n没有找到匹配的记录");
-        return CommandResult.html(text.toString(), display);
+        return CommandResult.htmlWithFallback(display, text.toString());
     }
 }

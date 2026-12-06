@@ -12,10 +12,27 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 /** 独立查询社区维护的裂罅融合规则。 */
 public interface WarframeCommunityRivenSpliceRepository
     extends JpaRepository<WarframeCommunityRivenSplice, Long>, JpaSpecificationExecutor<WarframeCommunityRivenSplice> {
+    /**
+     * 按记录键在集合中查找Warframe社区紫卡词条融合。
+     *
+     * @param keys 键集合
+     * @return 匹配到的Warframe社区紫卡词条融合列表
+     */
     List<WarframeCommunityRivenSplice> findAllByRecordKeyIn(Collection<String> keys);
 
+    /**
+     * 按记录键在集合中查找Warframe社区紫卡词条融合。
+     *
+     * @param keys 键集合
+     * @return 匹配到的Warframe社区紫卡词条融合DTO列表
+     */
     List<WarframeCommunityRivenSpliceDTO> findAllProjectedByRecordKeyIn(Collection<String> keys);
 
+    /**
+     * 查找Warframe社区紫卡词条融合，并按记录键升序排序。
+     *
+     * @return 匹配到的Warframe社区紫卡词条融合DTO列表
+     */
     List<WarframeCommunityRivenSpliceDTO> findAllProjectedByOrderByRecordKeyAsc();
 
     /**

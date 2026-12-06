@@ -58,6 +58,19 @@ public enum WarframeSubscriptionTopic {
     private final String description;
     private final List<String> aliases;
 
+    /**
+     * 初始化Warframe订阅{@code Topic}持有的状态与依赖。
+     *
+     * @param type 类型
+     * @param label 标签
+     * @param notificationLabel 通知标签
+     * @param filterable {@code filterable}
+     * @param webOnly 网页仅
+     * @param defaultBonus 默认加成
+     * @param exampleArguments {@code example}参数
+     * @param description 说明
+     * @param aliases 别名集合
+     */
     WarframeSubscriptionTopic(String type, String label, String notificationLabel, boolean filterable, boolean webOnly,
         String defaultBonus, String exampleArguments, String description, String... aliases) {
         this.type = type;

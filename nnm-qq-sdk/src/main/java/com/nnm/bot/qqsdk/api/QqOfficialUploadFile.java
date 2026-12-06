@@ -12,6 +12,13 @@ import java.util.Objects;
  * @param streams 每次返回一个从开头读取的新流
  */
 public record QqOfficialUploadFile(String fileName, long size, StreamSupplier streams) {
+    /**
+     * 初始化QQ 官方上传文件持有的状态与依赖。
+     *
+     * @param fileName 文件名
+     * @param size 本次处理的数据规模
+     * @param streams {@code streams}
+     */
     public QqOfficialUploadFile {
         if (fileName == null || fileName.isBlank() || size < 1) {
             throw new IllegalArgumentException("QQ 上传文件名或大小无效");
@@ -32,6 +39,12 @@ public record QqOfficialUploadFile(String fileName, long size, StreamSupplier st
     /** 能报告文件打开失败的流工厂。 */
     @FunctionalInterface
     public interface StreamSupplier {
+        /**
+         * 打开输入流。
+         *
+         * @return 供调用方继续使用并关闭的流
+         * @throws IOException 发生读取、写入或传输错误
+         */
         InputStream open() throws IOException;
     }
 }

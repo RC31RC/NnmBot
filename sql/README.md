@@ -6,6 +6,15 @@
 
 ## 开发库
 
+已确认执行的 01～05 与默认主题模板脚本已归并。Wiki 页名、重定向和搜索别名（含原有 Wiki 专用映射）统一归入 `community.sql`。术语列注释与 Material Design 3 默认场景归入 `init.sql`，紫卡模板包含等级候选和满级估算。
+
+新增表结构、注释、系统数据、命令模板或社区资料时，在 `sql/` 根目录新增编号增量。已有库手工执行增量，确认后再归并；本次归并后从 `01_*.sql` 重新编号。
+
+模板生成源位于 `sql/templates/material/`。修改源后按场景生成增量，例如
+`python3 sql/templates/generate_pending.py --output sql/01_riven_analysis_template.sql --scene riven-analyse:primary`。生成器只写编号增量。
+
+取得站方提供的 MediaWiki XML 导出后，可用 `python3 sql/wiki/generate_community_catalog.py --export <导出.xml或.xml.gz> --source '灰机 Warframe Wiki 授权导出' --output sql/01_community_wiki_catalog.sql` 生成对应增量，文件编号使用当前下一个空位。默认导入主命名空间，通过 `--namespace` 指定其他已核对的命名空间。导入器核对站点身份、解析重定向，并跳过已有查询键。
+
 新库运行 `init.sql` 建立结构及系统固定数据；社区资料通常在运行时由管理端录入。`community.sql` 仅用于新库需要一次性导入本轮已核对的参考业务数据时手工执行，不是运行时同步前提。
 `init.sql` 包含管理员通知表及权限、官方审核批次状态、命令 HTML 模板、无参数命令说明模板、按武器聚合的紫卡周成交模板及沉沦之地楼层映射表；关联命令由插件代码声明，不建立关联表。空库由开发者手工执行一次 `init.sql`，之后由 Hibernate `ddl-auto: validate` 校验；应用不会自动建表、改表或执行 SQL。
 
@@ -23,7 +32,7 @@
 
 本轮世界数据命令收敛的净效果已归入 `init.sql`，已执行的 `02_align_warframe_world_commands.sql` 已删除。退役静态资料命令及其模板在初始化基线中已经移除，商城分类、社区活动、赤毒任务、钢铁侵袭和玄骸武器命令直接由基线建立。
 
-开发库已执行的 03～09 已归入 `init.sql` 并清理。新库直接初始化玄骸拍卖及默认能力角色关联、商品和紫卡走势入口、9 条 Wiki 专用页名、15 条 WFSim 词条映射、独立融合数据集和 22 条配方。紫卡分析、紫卡走势和商品走势的默认模板以停用草稿登记。普通商品实时查询成交统计，紫卡低价区日参考价和热门榜缓存于 Redis。后续手工增量从 `01_*.sql` 编号，已有库无需重放初始化脚本。
+开发库已执行的 03～09 已归入 `init.sql` 并清理。新库直接初始化玄骸拍卖及默认能力角色关联、商品和紫卡走势入口、15 条 WFSim 词条映射、独立融合数据集和 22 条配方。旧的紫卡分析、紫卡走势和商品走势模板保留为停用草稿，默认投递使用 Material Design 3 模板。普通商品实时查询成交统计，紫卡低价区日参考价和热门榜缓存于 Redis。后续手工增量从 `01_*.sql` 编号，已有库无需重放初始化脚本。
 
 开发库已执行的命令帮助与群组模型调整 01～03 已归入 `init.sql`。初始化结构已移除 `bot_command.show_in_help`、`bot_robot_role.code`、`bot_group.code`、`bot_group_member.kook_id` 和 `bot_group_member.display_name`。逻辑群组主键及群组机器人关联主键使用整数类型。
 
@@ -56,9 +65,9 @@ MQ 通知失败只记录日志；其他实例等待缓存正常过期、淘汰�
 
 空库先执行 **`init.sql`**；需要其余参考资料时，再手工执行 **`community.sql`**。旧仲裁补丁 `01_community_arbitration_system_localization.sql` 和 `02_community_arbitration_estimated_grades.sql` 已在开发库执行，其净效果分别并入 `community.sql` 的官方星球名称联查和估值等级 CASE，现已删除；已有库不重放这些初始化脚本。后续已有库增量从 `01_*.sql` 编号。官方资料仍通过审核流程导入；20 条楼层记录只是官方公告的固定楼层→奖池映射，不是本周随机结果，也不复制已采纳的官方掉落池。
 
-需要补充其他参考资料时可执行 `community.sql`：只插入完全缺失的身份，不覆盖人工/官方记录，也不推进缓存版本。手工 SQL 不触发应用缓存刷新，请在应用启动前执行。可用 `python3 scripts/riven-analysis.py` 离线复核野猪样例，加 `--live` 查询当前挂牌和配装榜单。
+需要补充其他参考资料时可执行 `community.sql`：只插入完全缺失的身份，不覆盖人工/官方记录，也不推进缓存版本。手工 SQL 不触发应用缓存刷新，请在应用启动前执行。可用 `python3 scripts/riven-analysis.py` 离线复核野猪样例，加 `--live` 查询 RivenLens 推荐和 WFSim 配装榜单。
 
-`community.sql` 包含 313 组社区物品别名、43 条裂罅别名及组合、88 个 arbi.wf.wiki 仲裁节点（80 个近 180 天玩家数据估值、8 个无样本）、34 条其余自维护官方模型资料（17 条物品本地化、17 条首领代码簿）和 9 条来自参考词表的限域显示映射。网站已有的 16 个节点评级优先保留，S/A+/A/A-/B/C 依次映射为本项目 A/B/C/D/E/F；其余 64 个有估值节点按这 80 个节点的精华收益六分位推算，边界为 `459/563/614/694/781`（从低到高为 F/E/D/C/B/A），8 个无估值节点保持 `NULL`。推算等级是收益估值档位，不代表 arbi.wf.wiki 原始评级。移到 `init.sql` 的 17 条记录、火灾术语和 Wiki 专用页名由基线一次写入。
+`community.sql` 包含 313 组社区物品别名、43 条裂罅别名及组合、88 个 arbi.wf.wiki 仲裁节点（80 个近 180 天玩家数据估值、8 个无样本）、34 条其余自维护官方模型资料（17 条物品本地化、17 条首领代码簿）和 9 条来自参考词表的限域显示映射。网站已有的 16 个节点评级优先保留，S/A+/A/A-/B/C 依次映射为本项目 A/B/C/D/E/F；其余 64 个有估值节点按这 80 个节点的精华收益六分位推算，边界为 `459/563/614/694/781`（从低到高为 F/E/D/C/B/A），8 个无估值节点保持 `NULL`。推算等级是收益估值档位，不代表 arbi.wf.wiki 原始评级。17 条基础记录和火灾术语由 `init.sql` 写入，Wiki 专用页名由 `community.sql` 写入。
 
 归并后的结构化数据及来源校验摘要在 `scripts/database/data/warframe-reference-*.json`，源数据许可证
 与种子放在同一目录。先阅读 [参考数据核对说明](../scripts/database/data/参考数据核对说明.md)：其中解释选取的来源与未导入原因；后续逐条技术处置见 [参考资料后续处理](../scripts/database/data/参考资料后续处理.md)。候选仍按候选保留，不冒充已确认的唯一身份，也不代表所有参考功能已移植。“未导入”不等于“无效”。机器 JSON 保留用于来源追溯和自动校验。

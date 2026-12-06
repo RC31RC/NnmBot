@@ -32,12 +32,19 @@ public class OneBotInboundMessageHandler {
     // @GuildMessageHandler
     // @PrivateMessageHandler
     // @GroupMessageHandler
+    /**
+     * 处理消息事件并更新OneBot{@code Inbound}消息处理器的状态。
+     *
+     * @param bot 机器人
+     * @param event 事件
+     * @return 检查通过时返回 true
+     */
     @AnyMessageHandler
     public boolean onMessage(Bot bot, AnyMessageEvent event) {
-        WebSocketSession session = bot.getSession();
-        long receivedAt = messageArrivals.receivedAt(session.getId(), String.valueOf(bot.getSelfId()),
+        WebSocketSession webSocketSession = bot.getSession();
+        long receivedAt = messageArrivals.receivedAt(webSocketSession.getId(), String.valueOf(bot.getSelfId()),
             String.valueOf(event.getMessageId()));
-        BotMessageContext context = OneBotMessageContextFactory.from(bot, event).withReceivedAt(receivedAt);
-        return commandIngressService.accept(context, session::isOpen).handled();
+        BotMessageContext botMessageContext = OneBotMessageContextFactory.from(bot, event).withReceivedAt(receivedAt);
+        return commandIngressService.accept(botMessageContext, webSocketSession::isOpen).handled();
     }
 }

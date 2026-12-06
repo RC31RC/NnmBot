@@ -18,23 +18,44 @@ import org.springframework.stereotype.Component;
 @Component
 public class BotConnectionAffinityResolver {
     @Resource
-    private BotTopologyStore topology;
+    private BotTopologyStore botTopologyStore;
 
+    /**
+     * 解析当前连接的所属组件或放置亲和性。
+     *
+     * @param records 记录集合
+     * @return 按键组织的字符串映射
+     */
     public Map<String, String> resolve(List<BotChannelInstanceRecord> records) {
-        BotTopologySnapshot snapshot = topology.snapshot();
-        return snapshot.connectionGroups();
+        BotTopologySnapshot botTopologySnapshot = botTopologyStore.snapshot();
+        return botTopologySnapshot.connectionGroups();
     }
 
+    /**
+     * 解析当前连接的所属组件或放置亲和性。
+     *
+     * @param records 记录集合
+     * @param candidates 候选项
+     * @return 按键组织的字符串映射
+     */
     public Map<String, String> resolve(List<BotChannelInstanceRecord> records, List<BotGroupBot> candidates) {
-        Set<Long> enabledGroups = topology.snapshot().groups().values().stream().filter(group -> group.enabled())
-            .map(group -> group.id()).collect(Collectors.toSet());
+        Set<Long> enabledGroups = botTopologyStore.snapshot().groups().values().stream()
+            .filter(group -> group.enabled()).map(group -> group.id()).collect(Collectors.toSet());
         return resolve(records, candidates, enabledGroups);
     }
 
+    /**
+     * 解析当前连接的所属组件或放置亲和性。
+     *
+     * @param records 记录集合
+     * @param candidates 候选项
+     * @param enabledGroups 启用群组集合
+     * @return 按键组织的字符串映射
+     */
     public Map<String, String> resolve(List<BotChannelInstanceRecord> records, List<BotGroupBot> candidates,
         Set<Long> enabledGroups) {
         Map<Long, BotChannelInstanceRecord> indexed = new HashMap<>();
-        BotTopologySnapshot snapshot = topology.snapshot();
+        BotTopologySnapshot snapshot = botTopologyStore.snapshot();
         records.forEach(record -> {
             Long id = snapshot.instanceIds().get(new BotChannelKey(record.platform(), record.botAccountId()));
             if (id != null)
@@ -43,13 +64,29 @@ public class BotConnectionAffinityResolver {
         return resolve(indexed, candidates, enabledGroups);
     }
 
+    /**
+     * 解析当前连接的所属组件或放置亲和性。
+     *
+     * @param records 记录集合
+     * @param candidates 候选项
+     * @param enabledGroups 启用群组集合
+     * @return 按键组织的字符串映射
+     */
     public Map<String, String> resolve(Map<Long, BotChannelInstanceRecord> records, List<BotGroupBot> candidates,
         Set<Long> enabledGroups) {
         return BotTopologySnapshot.connectionGroups(records, candidates, enabledGroups);
     }
 
+    /**
+     * 返回实例标识。
+     *
+     * @param records 记录集合
+     * @param id 当前业务对象的唯一标识
+     * @return 匹配到的结果，找不到时为空
+     */
     public Optional<String> instanceId(List<BotChannelInstanceRecord> records, Long id) {
-        return Optional.ofNullable(topology.snapshot().instances().get(id)).map(BotChannelInstanceRecord::instanceId);
+        return Optional.ofNullable(botTopologyStore.snapshot().instances().get(id))
+            .map(BotChannelInstanceRecord::instanceId);
     }
 
 }

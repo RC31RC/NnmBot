@@ -19,17 +19,31 @@ import org.springframework.stereotype.Component;
 @Component
 public class OneBotReplyContextProvider implements BotReplyContextProvider {
     @Resource
-    private BotContainer bots;
+    private BotContainer botContainer;
 
+    /**
+     * 提供该实现适用的机器人渠道平台。
+     *
+     * @return 该实现适用的机器人渠道平台
+     */
     @Override
     public BotPlatform platform() {
         return BotPlatform.ONEBOT;
     }
 
+    /**
+     * 创建OneBot回复上下文提供器。
+     *
+     * @param instance 实例
+     * @param binding 绑定
+     * @param origin 源站
+     * @param senderId 发送者标识
+     * @return 匹配到的结果，找不到时为空
+     */
     @Override
     public Optional<BotMessageContext> create(BotChannelInstanceMetadata instance, BotGroupBot binding,
         BotMessageContext origin, String senderId) {
-        Bot bot = bots.robots.get(Long.parseLong(instance.botAccountId()));
+        Bot bot = botContainer.robots.get(Long.parseLong(instance.botAccountId()));
         if (bot == null)
             return Optional.empty();
         AnyMessageEvent event = new AnyMessageEvent();

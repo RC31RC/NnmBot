@@ -24,19 +24,36 @@ public class QqOfficialMessageReadProvider implements BotMessageReadProvider {
     @Resource
     private QqOfficialGatewayClient gateway;
     @Resource
-    private HttpClient http;
+    private HttpClient httpClient;
 
+    /**
+     * 提供该实现适用的机器人渠道平台。
+     *
+     * @return 该实现适用的机器人渠道平台
+     */
     @Override
     public BotPlatform platform() {
         return BotPlatform.QQ_OFFICIAL;
     }
 
+    /**
+     * 判断当前条件是否允许读取引用。
+     *
+     * @param botMessageContext 机器人消息上下文
+     * @return 当前条件是否允许读取引用
+     */
     @Override
-    public boolean canReadReference(BotMessageContext context) {
-        return context.reference() != null && context.reference().kind() == ReferenceKind.MESSAGE_ID
-            && context.nativeSource(QqOfficialMessageSource.class).chatType() == QqOfficialChatType.CHANNEL;
+    public boolean canReadReference(BotMessageContext botMessageContext) {
+        return botMessageContext.reference() != null && botMessageContext.reference().kind() == ReferenceKind.MESSAGE_ID
+            && botMessageContext.nativeSource(QqOfficialMessageSource.class).chatType() == QqOfficialChatType.CHANNEL;
     }
 
+    /**
+     * 读取引用。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @return 匹配到的机器人入站附件列表
+     */
     @Override
     public List<BotIncomingAttachment> readReference(BotMessageContext context) {
         if (!canReadReference(context))
@@ -45,13 +62,21 @@ public class QqOfficialMessageReadProvider implements BotMessageReadProvider {
             .readChannelMessage(context.conversationId(), context.reference().id()));
     }
 
+    /**
+     * 读取图像。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param attachment 附件
+     * @param maxBytes 允许的最大字节数
+     * @return 读取图像
+     */
     @Override
     public byte[] readImage(BotMessageContext context, BotIncomingAttachment attachment, long maxBytes) {
         String url = attachment.url();
         if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) {
             throw unavailable();
         }
-        return http.getLimitedBytes(url, Map.of("Accept", "image/*"), maxBytes);
+        return httpClient.getLimitedBytes(url, Map.of("Accept", "image/*"), maxBytes);
     }
 
     /** 不虚构群聊/C2C 的历史或文件 ID 下载接口。 */

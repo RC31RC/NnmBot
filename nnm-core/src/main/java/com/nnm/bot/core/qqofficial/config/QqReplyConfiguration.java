@@ -17,6 +17,11 @@ public class QqReplyConfiguration {
         return new QqOfficialMediaCache(properties);
     }
 
+    /**
+     * 返回QQ回复时钟。
+     *
+     * @return 时钟
+     */
     @Bean
     @Primary
     public Clock qqReplyClock() {

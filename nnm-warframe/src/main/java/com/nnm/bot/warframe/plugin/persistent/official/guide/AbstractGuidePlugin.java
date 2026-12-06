@@ -14,21 +14,16 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-abstract class AbstractGuidePlugin extends BotPlugin<Void, WarframeGuideCommandDTO> {
+abstract class AbstractGuidePlugin extends BotPlugin<WarframeGuideCommandDTO> {
     /**
      * 取得已匹配的命令参数，供业务命令解析。
      *
      * @param invocation 当前命令调用
-     * @param prepared 无额外准备输入
      * @return 已规范化的命令参数
      */
     @Override
-    protected WarframeGuideCommandDTO parse(CommandInvocation invocation, Void prepared) {
-        try {
-            return query(invocation.arguments(), supportsLayers());
-        } catch (BusinessException exception) {
-            return new WarframeGuideCommandDTO("", null, null, 1, exception.getMessage());
-        }
+    public WarframeGuideCommandDTO parse(CommandInvocation invocation) {
+        return query(invocation.arguments(), supportsLayers());
     }
 
     /** 地图命令额外接受图层参数。 */

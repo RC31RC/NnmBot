@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ForumPublicArticleController {
 
     @Resource
-    private ForumArticleService service;
+    private ForumArticleService forumArticleService;
 
     /**
      * 读取指定对象的业务详情。
@@ -24,6 +24,6 @@ public class ForumPublicArticleController {
      */
     @PostMapping("/{id}")
     public ApiResponse<ForumArticlePublicVO> detail(@PathVariable long id) {
-        return ApiResponse.ok(service.publicDetail(id));
+        return ApiResponse.ok(forumArticleService.publicDetail(id));
     }
 }

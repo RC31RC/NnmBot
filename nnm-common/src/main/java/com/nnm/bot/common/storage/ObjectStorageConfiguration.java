@@ -18,16 +18,18 @@ public class ObjectStorageConfiguration {
 
     /** 为 MinIO SDK 设置统一超时、连接池及 TLS 默认校验。 */
     @Resource
-    private ObjectStorageProperties properties;
+    private ObjectStorageProperties objectStorageProperties;
 
     /** 创建受连接池容量约束的 OkHttp 客户端。 */
     @Bean
     public OkHttpClient objectStorageHttpClient() {
         // SDK multipart 上传也受同一个客户端限制；保留默认 TLS 校验，不自动创建 bucket。
-        return new OkHttpClient.Builder().connectTimeout(properties.getConnectTimeout())
-            .readTimeout(properties.getReadTimeout()).writeTimeout(properties.getWriteTimeout())
-            .callTimeout(properties.getCallTimeout()).retryOnConnectionFailure(false)
-            .connectionPool(new ConnectionPool(properties.getMaxConcurrentRequests(), 5, TimeUnit.MINUTES)).build();
+        return new OkHttpClient.Builder().connectTimeout(objectStorageProperties.getConnectTimeout())
+            .readTimeout(objectStorageProperties.getReadTimeout())
+            .writeTimeout(objectStorageProperties.getWriteTimeout())
+            .callTimeout(objectStorageProperties.getCallTimeout()).retryOnConnectionFailure(false)
+            .connectionPool(new ConnectionPool(objectStorageProperties.getMaxConcurrentRequests(), 5, TimeUnit.MINUTES))
+            .build();
     }
 
     /**
@@ -38,7 +40,7 @@ public class ObjectStorageConfiguration {
      */
     @Bean
     public MinioClient objectStorageClient(OkHttpClient objectStorageHttpClient) {
-        return createClient(properties.getEndpoint(), objectStorageHttpClient);
+        return createClient(objectStorageProperties.getEndpoint(), objectStorageHttpClient);
     }
 
     /**
@@ -49,13 +51,21 @@ public class ObjectStorageConfiguration {
      */
     @Bean
     public MinioClient objectStorageDownloadClient(OkHttpClient objectStorageHttpClient) {
-        String endpoint = CharSequenceUtil.blankToDefault(properties.getPublicEndpoint(), properties.getEndpoint());
+        String endpoint = CharSequenceUtil.blankToDefault(objectStorageProperties.getPublicEndpoint(),
+            objectStorageProperties.getEndpoint());
         return createClient(endpoint, objectStorageHttpClient);
     }
 
+    /**
+     * 创建客户端。
+     *
+     * @param endpoint 端点
+     * @param httpClient HTTP客户端
+     * @return MinIO客户端
+     */
     private MinioClient createClient(String endpoint, OkHttpClient httpClient) {
         return MinioClient.builder().endpoint(endpoint)
-            .credentials(properties.getAccessKey(), properties.getSecretKey()).region(properties.getRegion())
-            .httpClient(httpClient).build();
+            .credentials(objectStorageProperties.getAccessKey(), objectStorageProperties.getSecretKey())
+            .region(objectStorageProperties.getRegion()).httpClient(httpClient).build();
     }
 }

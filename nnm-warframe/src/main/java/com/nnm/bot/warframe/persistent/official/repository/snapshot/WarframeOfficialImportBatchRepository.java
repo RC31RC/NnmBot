@@ -13,10 +13,22 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface WarframeOfficialImportBatchRepository extends JpaRepository<WarframeOfficialImportBatch, String> {
+    /**
+     * 按批次标识获取带写锁的官方资料导入批次。
+     *
+     * @param id 目标Warframe官方资料导入批次的标识
+     * @return 匹配到的结果，找不到时为空
+     */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select b from WarframeOfficialImportBatch b where b.id = :id")
     Optional<WarframeOfficialImportBatch> lockById(@Param("id") String id);
 
+    /**
+     * 按状态与采纳方案JSON{@code Is}空值查找Warframe官方资料导入批次，并按创建时间升序排序。
+     *
+     * @param status 状态
+     * @return 匹配到的Warframe官方资料导入批次列表
+     */
     List<WarframeOfficialImportBatch> findAllByStatusAndApplyPlanJsonIsNullOrderByCreatedAtAsc(String status);
 
     /**
@@ -44,6 +56,13 @@ public interface WarframeOfficialImportBatchRepository extends JpaRepository<War
      */
     List<WarframeOfficialImportBatch> findAllByStatusAndApplyingAtBefore(String status, Instant cutoff);
 
+    /**
+     * 按状态与截止时间晚于指定时刻查找Warframe官方资料导入批次，并按创建时间降序排序。
+     *
+     * @param status 状态
+     * @param now 执行本操作使用的当前时刻
+     * @return 匹配到的Warframe官方资料导入批次列表
+     */
     List<WarframeOfficialImportBatch> findAllByStatusAndExpiresAtAfterOrderByCreatedAtDesc(String status, Instant now);
 
     /**

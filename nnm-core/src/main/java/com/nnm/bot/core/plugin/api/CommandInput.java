@@ -6,6 +6,12 @@ import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandInputMo
 
 /** 参数来源标记与类型化输入；结构化输入可以为 null，以支持无参命令。 */
 public record CommandInput<A>(CommandInputMode mode, A parameters) {
+    /**
+     * 初始化命令输入持有的状态与依赖。
+     *
+     * @param mode 模式
+     * @param parameters 参数
+     */
     public CommandInput {
         if (mode == null || (mode == CommandInputMode.TEXT && parameters != null))
             throw new SystemException(CommandErrorCode.COMMAND_INPUT_INVALID, "文本输入不能预先携带结构化参数，且必须指定输入模式");

@@ -83,6 +83,12 @@ public class WarframeOfficialImportProperties {
             && uri.getFragment() == null && "https".equalsIgnoreCase(uri.getScheme());
     }
 
+    /**
+     * 判断HTTP是否满足约束。
+     *
+     * @param uri URI
+     * @return HTTP是否满足约束
+     */
     private static boolean validHttp(URI uri) {
         return uri != null && uri.getHost() != null && uri.getUserInfo() == null && uri.getQuery() == null
             && uri.getFragment() == null

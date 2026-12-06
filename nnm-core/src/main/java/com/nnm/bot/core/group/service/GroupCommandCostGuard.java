@@ -33,8 +33,15 @@ public class GroupCommandCostGuard implements CommandCostGuard {
     @Resource
     private CommandPointPolicy commandPointPolicy;
 
+    /**
+     * 校验消耗积分可用性。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param descriptor 描述符
+     * @param cost 消耗积分
+     */
     @Override
-    public void checkPreparation(BotMessageContext context, CommandDescriptor descriptor,
+    public void checkCostAvailability(BotMessageContext context, CommandDescriptor descriptor,
         CommandCostConfigurationDTO cost) {
         if (!cost.active())
             return;
@@ -47,6 +54,14 @@ public class GroupCommandCostGuard implements CommandCostGuard {
         }
     }
 
+    /**
+     * 返回预留。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param descriptor 描述符
+     * @param cost 消耗积分
+     * @return 命令消耗积分预留
+     */
     @Override
     @Transactional
     public CommandCostReservationDTO reserve(BotMessageContext context, CommandDescriptor descriptor,
@@ -80,14 +95,27 @@ public class GroupCommandCostGuard implements CommandCostGuard {
         return CommandCostReservationDTO.approved(cost.rewardPoints(), rewardKey);
     }
 
-    private BotGroupMember requirePointMember(long groupId, BotMessageContext context) {
-        BotGroupMember member =
-            memberIdentityResolver.findByPlatformIdentity(groupId, context.platform(), context.senderId())
-                .orElseThrow(() -> new BusinessException(PointErrorCode.ACCOUNT_NOT_FOUND));
+    /**
+     * 校验必需的积分成员。
+     *
+     * @param groupId 群组标识
+     * @param botMessageContext 机器人消息上下文
+     * @return 机器人业务群成员
+     */
+    private BotGroupMember requirePointMember(long groupId, BotMessageContext botMessageContext) {
+        BotGroupMember member = memberIdentityResolver
+            .findByPlatformIdentity(groupId, botMessageContext.platform(), botMessageContext.senderId())
+            .orElseThrow(() -> new BusinessException(PointErrorCode.ACCOUNT_NOT_FOUND));
         BusinessAssert.isTrue(member.isEnabled(), PointErrorCode.ACCOUNT_UNAVAILABLE);
         return member;
     }
 
+    /**
+     * 校验必需的组。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @return 机器人业务群命令上下文
+     */
     private BotGroupCommandContext requireGroup(BotMessageContext context) {
         BusinessAssert.isTrue(context.isGroupMessage(), PointErrorCode.COMMAND_GROUP_REQUIRED);
         return groupContextResolver.resolve(context)
@@ -118,10 +146,22 @@ public class GroupCommandCostGuard implements CommandCostGuard {
         return commandPointPolicy.completeReward(descriptor, result, change);
     }
 
+    /**
+     * 返回已拒绝。
+     *
+     * @param reason 原因
+     * @return 命令消耗积分预留
+     */
     private CommandCostReservationDTO denied(String reason) {
         return CommandCostReservationDTO.denied(reason);
     }
 
+    /**
+     * 检查{@code exists}是否满足条件。
+     *
+     * @param idempotencyKey 幂等键
+     * @return 检查通过时返回 true
+     */
     private boolean exists(String idempotencyKey) {
         return pointAccountService.existsByIdempotencyKey(idempotencyKey);
     }

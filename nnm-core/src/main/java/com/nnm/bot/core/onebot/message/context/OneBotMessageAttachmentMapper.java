@@ -15,8 +15,15 @@ import java.util.Map;
 /** 将 OneBot 消息段中的文件字段转换为平台无关附件。 */
 public final class OneBotMessageAttachmentMapper {
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private OneBotMessageAttachmentMapper() {}
 
+    /**
+     * 使用给定数据构造OneBot消息附件映射器。
+     *
+     * @param messageSegments 消息{@code Segments}
+     * @return 匹配到的机器人入站附件列表
+     */
     public static List<BotIncomingAttachment> from(List<ArrayMsg> messageSegments) {
         if (CollUtil.isEmpty(messageSegments)) {
             return List.of();
@@ -33,6 +40,13 @@ public final class OneBotMessageAttachmentMapper {
         return List.copyOf(attachments);
     }
 
+    /**
+     * 将当前数据转换为附件。
+     *
+     * @param segment 路径段
+     * @param type 类型
+     * @return 机器人入站附件
+     */
     private static BotIncomingAttachment toAttachment(ArrayMsg segment, BotIncomingAttachmentType type) {
         String url = firstText(segment, "url", "file");
         if (url != null && !url.startsWith("https://") && !url.startsWith("http://"))
@@ -51,6 +65,13 @@ public final class OneBotMessageAttachmentMapper {
             positiveInt(segment.getLongData("height")), metadata);
     }
 
+    /**
+     * 返回第一项文本。
+     *
+     * @param segment 路径段
+     * @param keys 键集合
+     * @return 第一项文本文本
+     */
     private static String firstText(ArrayMsg segment, String... keys) {
         for (String key : keys) {
             String value = segment.getStringData(key);
@@ -61,6 +82,12 @@ public final class OneBotMessageAttachmentMapper {
         return null;
     }
 
+    /**
+     * 返回内容类型来源名称。
+     *
+     * @param fileName 文件名
+     * @return 内容类型来源名称文本
+     */
     private static String contentTypeFromName(String fileName) {
         if (CharSequenceUtil.isBlank(fileName)) {
             return null;
@@ -77,6 +104,12 @@ public final class OneBotMessageAttachmentMapper {
         return null;
     }
 
+    /**
+     * 计算或读取正面长整数。
+     *
+     * @param value 本次操作接收的值
+     * @return 正面长整数
+     */
     private static Long positiveLong(long value) {
         if (value <= 0) {
             return null;
@@ -84,6 +117,12 @@ public final class OneBotMessageAttachmentMapper {
         return value;
     }
 
+    /**
+     * 计算或读取正面{@code Int}。
+     *
+     * @param value 本次操作接收的值
+     * @return 正面{@code Int}
+     */
     private static Integer positiveInt(long value) {
         if (value <= 0 || value > Integer.MAX_VALUE) {
             return null;

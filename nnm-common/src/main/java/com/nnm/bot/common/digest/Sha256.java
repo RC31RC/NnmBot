@@ -7,6 +7,7 @@ import java.util.HexFormat;
 
 /** 生成稳定的 UTF-8 字符串摘要，供缓存身份与关联键使用。 */
 public final class Sha256 {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private Sha256() {}
 
     /**

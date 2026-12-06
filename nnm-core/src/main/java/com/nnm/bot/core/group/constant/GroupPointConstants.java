@@ -7,6 +7,7 @@ import org.springframework.http.HttpStatus;
 
 /** 群组积分的稳定记账类型与互斥用途，枚举名保持数据库和协议既有值。 */
 public final class GroupPointConstants {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private GroupPointConstants() {}
 
     /** 积分流水的业务原因，不以描述文本判断是否可以退款。 */

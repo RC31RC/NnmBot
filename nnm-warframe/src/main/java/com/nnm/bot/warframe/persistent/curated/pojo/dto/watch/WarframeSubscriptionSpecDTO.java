@@ -31,15 +31,15 @@ public record WarframeSubscriptionSpecDTO(String type, String key, String value)
         if (input.length() > MAX_INPUT_LENGTH) {
             return null;
         }
-        Matcher command = COMMAND.matcher(input);
-        if (!command.matches()) {
+        Matcher matcher = COMMAND.matcher(input);
+        if (!matcher.matches()) {
             return null;
         }
-        WarframeSubscriptionTopic topic = WarframeSubscriptionTopic.find(command.group(1));
+        WarframeSubscriptionTopic topic = WarframeSubscriptionTopic.find(matcher.group(1));
         if (topic == null || !topic.isConfigurable() || topic.isWebOnly()) {
             return null;
         }
-        return fromSelection(topic.getType(), command.group(2));
+        return fromSelection(topic.getType(), matcher.group(2));
     }
 
     /**
@@ -73,6 +73,13 @@ public record WarframeSubscriptionSpecDTO(String type, String key, String value)
         return new WarframeSubscriptionSpecDTO(topic.getType(), FILTER, String.join("|", filters));
     }
 
+    /**
+     * 返回武器。
+     *
+     * @param topic {@code topic}
+     * @param input 输入
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     private static WarframeSubscriptionSpecDTO weapon(WarframeSubscriptionTopic topic, String input) {
         String percent = topic.getDefaultBonus();
         String weapon = "";

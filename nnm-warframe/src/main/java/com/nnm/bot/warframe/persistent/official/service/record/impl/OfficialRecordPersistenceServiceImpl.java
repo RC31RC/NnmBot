@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersistenceService {
     @Resource
-    private OfficialRepositoryRegistry repositories;
+    private OfficialRepositoryRegistry officialRepositoryRegistry;
     @Resource
     private OfficialTableRelations relations;
 
@@ -36,7 +36,7 @@ public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersi
      * @return 官方主表数据访问对象。
      */
     private OfficialMainRepository<?> repository(String domain) {
-        return repositories.require(WarframeOfficialDataDomain.fromCode(domain));
+        return officialRepositoryRegistry.require(WarframeOfficialDataDomain.fromCode(domain));
     }
 
     /**
@@ -59,7 +59,7 @@ public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersi
     @Override
     @Transactional
     public OfficialRecord save(OfficialRecord record) {
-        return repositories.require(record).saveRecord(record);
+        return officialRepositoryRegistry.require(record).saveRecord(record);
     }
 
     /**
@@ -72,7 +72,7 @@ public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersi
     @Transactional
     public OfficialRecord saveAndFlush(OfficialRecord record) {
         OfficialRecord saved = save(record);
-        repositories.require(record).flush();
+        officialRepositoryRegistry.require(record).flush();
         return saved;
     }
 
@@ -85,8 +85,8 @@ public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersi
     @Override
     public Optional<OfficialRecord> findById(long id) {
         // 管理端记录 ID 在各数据集间唯一；普通命令按已知数据集直达对应 Repository。
-        for (OfficialMainRepository<?> repository : repositories.all()) {
-            Optional<? extends OfficialRecord> found = repository.findById(id);
+        for (OfficialMainRepository<?> officialMainRepository : officialRepositoryRegistry.all()) {
+            Optional<? extends OfficialRecord> found = officialMainRepository.findById(id);
             if (found.isPresent())
                 return Optional.of(found.get());
         }
@@ -105,7 +105,7 @@ public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersi
             return List.of();
         Collection<Long> remaining = new LinkedHashSet<>(ids);
         List<OfficialRecord> result = new ArrayList<>();
-        for (OfficialMainRepository<?> repository : repositories.all()) {
+        for (OfficialMainRepository<?> repository : officialRepositoryRegistry.all()) {
             List<? extends OfficialRecord> found = repository.findAllById(remaining);
             result.addAll(found);
             found.forEach(record -> remaining.remove(record.getId()));
@@ -201,7 +201,7 @@ public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersi
      */
     @Override
     public Optional<WarframeOfficialRecordDTO> findDataById(long id) {
-        for (OfficialMainRepository<?> repository : repositories.all()) {
+        for (OfficialMainRepository<?> repository : officialRepositoryRegistry.all()) {
             Optional<WarframeOfficialRecordDTO> found = repository.findDataById(id);
             if (found.isPresent())
                 return found;
@@ -221,7 +221,7 @@ public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersi
             return List.of();
         Collection<Long> remaining = new LinkedHashSet<>(ids);
         List<WarframeOfficialRecordDTO> result = new ArrayList<>();
-        for (OfficialMainRepository<?> repository : repositories.all()) {
+        for (OfficialMainRepository<?> repository : officialRepositoryRegistry.all()) {
             List<WarframeOfficialRecordDTO> found = repository.findDataByIds(remaining);
             result.addAll(found);
             found.forEach(record -> remaining.remove(record.getId()));
@@ -240,7 +240,7 @@ public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersi
     @Override
     public Map<String, Long> officialIdentities(Collection<String> paths) {
         Map<String, Long> identities = new LinkedHashMap<>();
-        for (OfficialMainRepository<?> repository : repositories.all()) {
+        for (OfficialMainRepository<?> repository : officialRepositoryRegistry.all()) {
             if (!paths.contains(repository.domain().productPath()))
                 continue;
             // 闭合标量投影，不加载主表实体或完整源文本。
@@ -259,7 +259,7 @@ public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersi
      */
     @Override
     public Optional<OfficialRecord> findById(WarframeOfficialDataDomain domain, long id) {
-        return repositories.require(domain).findById(id).map(record -> record);
+        return officialRepositoryRegistry.require(domain).findById(id).map(record -> record);
     }
 
     /**
@@ -271,7 +271,7 @@ public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersi
      */
     @Override
     public Optional<WarframeOfficialRecordDTO> findDataById(WarframeOfficialDataDomain domain, long id) {
-        return repositories.require(domain).findDataById(id);
+        return officialRepositoryRegistry.require(domain).findDataById(id);
     }
 
     /**
@@ -286,6 +286,6 @@ public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersi
         if (ids.isEmpty())
             return;
         relations.deleteChildren(domain.domainCode(), ids);
-        repositories.require(domain).deleteAllByIdInBatch(ids);
+        officialRepositoryRegistry.require(domain).deleteAllByIdInBatch(ids);
     }
 }

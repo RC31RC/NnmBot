@@ -27,6 +27,12 @@ public record WarframeSubscriptionUsageVO(String title, String usage, List<Examp
         return new WarframeSubscriptionUsageVO(title, usage, chat, web);
     }
 
+    /**
+     * 返回参数。
+     *
+     * @param topic {@code topic}
+     * @return 参数文本
+     */
     private static String arguments(WarframeSubscriptionTopic topic) {
         String condition = topic.getExampleArguments();
         return condition.isEmpty() ? topic.getLabel() : topic.getLabel() + " " + condition;

@@ -36,15 +36,15 @@ import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData.Payload
 @Service
 public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsService {
     @Resource
-    private WarframeMarketApiClient client;
+    private WarframeMarketApiClient warframeMarketApiClient;
     @Resource
     private WarframeCacheReader cacheReader;
     @Resource
-    private WarframeMarketApiProperties properties;
+    private WarframeMarketApiProperties warframeMarketApiProperties;
     @Resource
     private WarframeOfficialRecordReadService officialCatalog;
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
 
     /**
      * 按业务规则生成成交统计排行。
@@ -56,8 +56,8 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
      */
     @Override
     public Optional<WarframeDucatRankingVO> ranking(boolean gold, String keyword, int page) {
-        Optional<List<RawPeriod>> raw =
-            cacheReader.get(WarframeCacheNames.MARKET_STATISTICS, "ducats:" + properties.getPlatform(), this::download);
+        Optional<List<RawPeriod>> raw = cacheReader.get(WarframeCacheNames.MARKET_STATISTICS,
+            "ducats:" + warframeMarketApiProperties.getPlatform(), this::download);
         if (raw.isEmpty())
             return Optional.empty();
         Map<String, CatalogItem> catalog = catalog();
@@ -70,7 +70,8 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
                 .filter(row -> CharSequenceUtil.isBlank(filter) || row.name().toLowerCase(Locale.ROOT).contains(filter)
                     || row.slug().toLowerCase(Locale.ROOT).contains(filter))
                 .sorted(Comparator.comparing(ItemVO::ducatsPerPlatinum).reversed().thenComparing(ItemVO::itemId))
-                .limit(properties.getDucatsLimit()).skip((long)(Math.max(1, page) - 1) * 10).limit(10).toList();
+                .limit(warframeMarketApiProperties.getDucatsLimit()).skip((long)(Math.max(1, page) - 1) * 10).limit(10)
+                .toList();
             periods.add(new PeriodVO(period.name(), items));
         }
         return Optional
@@ -83,18 +84,19 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
      * @return 匹配的业务结果；没有有效数据时为空。
      */
     private Optional<List<RawPeriod>> download() {
-        HttpResult response = client.fetchDucatsResult();
-        if (response == null || !response.isSuccess() || response.body() == null)
+        HttpResult httpResult = warframeMarketApiClient.fetchDucatsResult();
+        if (httpResult == null || !httpResult.isSuccess() || httpResult.body() == null)
             return Optional.empty();
         try {
-            MarketResponseRawData<Void> root = objectMapper.readValue(response.body(),
-                objectMapper.getTypeFactory().constructParametricType(MarketResponseRawData.class, Void.class));
-            PayloadRawData payload = root.getPayload();
-            if (payload == null || payload.getPreviousHour() == null || payload.getPreviousDay() == null) {
+            MarketResponseRawData<Void> root = jsonObjectMapper.readValue(httpResult.body(),
+                jsonObjectMapper.getTypeFactory().constructParametricType(MarketResponseRawData.class, Void.class));
+            PayloadRawData payloadRawData = root.getPayload();
+            if (payloadRawData == null || payloadRawData.getPreviousHour() == null
+                || payloadRawData.getPreviousDay() == null) {
                 throw new SystemException(MarketErrorCode.RESPONSE_INVALID, "杜卡德统计缺少小时或日统计分区");
             }
-            List<RawPeriod> result =
-                List.of(period("上一小时", payload.getPreviousHour()), period("上一日", payload.getPreviousDay()));
+            List<RawPeriod> result = List.of(period("上一小时", payloadRawData.getPreviousHour()),
+                period("上一日", payloadRawData.getPreviousDay()));
             return Optional.of(List.copyOf(result));
         } catch (IOException exception) {
             throw new SystemException(MarketErrorCode.RESPONSE_INVALID, "杜卡德统计响应无法解析", exception);
@@ -110,12 +112,13 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
      */
     private RawPeriod period(String label, List<DucatRawData> values) {
         List<ItemVO> rows = new ArrayList<>();
-        for (DucatRawData value : values) {
-            if (value == null || value.getItem() == null || value.getDucats() == null || value.getRatio() == null
-                || value.getRatio().signum() <= 0)
+        for (DucatRawData ducatRawData : values) {
+            if (ducatRawData == null || ducatRawData.getItem() == null || ducatRawData.getDucats() == null
+                || ducatRawData.getRatio() == null || ducatRawData.getRatio().signum() <= 0)
                 continue;
-            rows.add(new ItemVO(value.getItem(), "", "", value.getDucats(), value.getWeightedPrice(), value.getRatio(),
-                value.getVolume() == null ? 0 : value.getVolume(), value.getDatetime()));
+            rows.add(new ItemVO(ducatRawData.getItem(), "", "", ducatRawData.getDucats(),
+                ducatRawData.getWeightedPrice(), ducatRawData.getRatio(),
+                ducatRawData.getVolume() == null ? 0 : ducatRawData.getVolume(), ducatRawData.getDatetime()));
         }
         return new RawPeriod(label, List.copyOf(rows));
     }
@@ -128,9 +131,9 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
     private Map<String, CatalogItem> catalog() {
         Map<String, CatalogItem> values = new LinkedHashMap<>();
         for (WarframeOfficialRecordReadDTO record : officialCatalog.records(WarframeOfficialDataDomain.MARKET_ITEM)) {
-            OfficialMarketItemDTO item = (OfficialMarketItemDTO)record.data();
+            OfficialMarketItemDTO officialMarketItem = (OfficialMarketItemDTO)record.data();
             String name = record.localizedName() == null ? record.officialName() : record.localizedName();
-            values.put(item.getId(), new CatalogItem(name, item.getSlug()));
+            values.put(officialMarketItem.getId(), new CatalogItem(name, officialMarketItem.getSlug()));
         }
         return values;
     }
@@ -143,10 +146,11 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
      * @return 单个物品的展示条目。
      */
     private static ItemVO localize(ItemVO item, Map<String, CatalogItem> catalog) {
-        CatalogItem entry = catalog.get(item.itemId());
-        return new ItemVO(item.itemId(), entry == null || entry.name() == null ? "未收录物品" : entry.name(),
-            entry == null ? "" : entry.slug(), item.ducats(), item.weightedPrice(), item.ducatsPerPlatinum(),
-            item.volume(), item.statisticsAt());
+        CatalogItem catalogItem = catalog.get(item.itemId());
+        return new ItemVO(item.itemId(),
+            catalogItem == null || catalogItem.name() == null ? "未收录物品" : catalogItem.name(),
+            catalogItem == null ? "" : catalogItem.slug(), item.ducats(), item.weightedPrice(),
+            item.ducatsPerPlatinum(), item.volume(), item.statisticsAt());
     }
 
     private record CatalogItem(String name, String slug) {

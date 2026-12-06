@@ -16,7 +16,7 @@ import jakarta.annotation.Resource;
 public class WarframeCommunityDatasetInvalidationMessageConsumer
     implements RdtMessageConsumer<WarframeCommunityDatasetInvalidationMessage> {
     @Resource
-    private WarframeDatasetCache cache;
+    private WarframeDatasetCache warframeDatasetCache;
 
     /**
      * 记录当前实例收到的社区数据集版本。
@@ -25,6 +25,6 @@ public class WarframeCommunityDatasetInvalidationMessageConsumer
      */
     @Override
     public void consume(WarframeCommunityDatasetInvalidationMessage message) {
-        cache.observe(message.payload().dataset(), message.payload().revision());
+        warframeDatasetCache.observe(message.payload().dataset(), message.payload().revision());
     }
 }

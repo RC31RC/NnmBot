@@ -15,6 +15,16 @@ import java.util.Objects;
  */
 public record QqOfficialGatewayOptions(Duration connectTimeout, Duration reconnectDelay, long intents, int shardIndex,
     int shardCount, int maxPayloadChars) {
+    /**
+     * 初始化QQ 官方网关选项持有的状态与依赖。
+     *
+     * @param connectTimeout 本次操作使用的连接超时
+     * @param reconnectDelay 本次操作使用的{@code reconnectDelay}
+     * @param intents {@code intents}
+     * @param shardIndex 分片索引
+     * @param shardCount 分片数量
+     * @param maxPayloadChars 最大载荷{@code Chars}
+     */
     public QqOfficialGatewayOptions {
         Objects.requireNonNull(connectTimeout);
         Objects.requireNonNull(reconnectDelay);

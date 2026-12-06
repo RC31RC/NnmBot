@@ -24,7 +24,7 @@ public class GroupCommandCoordinator {
     @Resource
     private BotGroupCommandContextResolver groups;
     @Resource
-    private BotGroupMemberIdentityResolver members;
+    private BotGroupMemberIdentityResolver botGroupMemberIdentityResolver;
     @Resource
     private CommandReceiptRegistry receipts;
 
@@ -35,19 +35,19 @@ public class GroupCommandCoordinator {
      * @return 仍有有效来源的命令；排队期间群组解绑或停用时为空。
      */
     public Optional<CommandMatch> prepare(CommandMatch match) {
-        BotMessageContext context = match.invocation().context();
-        if (context.execution() != null)
-            return isSourceAllowed(context) ? Optional.of(match) : Optional.empty();
-        CommandExecutionContext groupView = groups.executionView(context);
-        if (context.isGroupMessage() && groupView.groupView() == null)
+        BotMessageContext botMessageContext = match.invocation().context();
+        if (botMessageContext.execution() != null)
+            return isSourceAllowed(botMessageContext) ? Optional.of(match) : Optional.empty();
+        CommandExecutionContext groupView = groups.executionView(botMessageContext);
+        if (botMessageContext.isGroupMessage() && groupView.groupView() == null)
             return Optional.empty();
         CommandExecutionContext view =
             groupView.groupView() == null || groups.connectedPlatforms(groupView.groupView().id()).size() < 2
                 ? groupView
                 : new CommandExecutionContext(groupView.groupView(), groupView.bindingView(), groupView.bindings(),
-                    CommandExecutionContext.Member
-                        .of(members.findByContext(groupView.groupView().id(), context).orElse(null)));
-        BotMessageContext prepared = context.withExecution(view);
+                    CommandExecutionContext.Member.of(botGroupMemberIdentityResolver
+                        .findByContext(groupView.groupView().id(), botMessageContext).orElse(null)));
+        BotMessageContext prepared = botMessageContext.withExecution(view);
         if (!isSourceAllowed(prepared))
             return Optional.empty();
         return Optional.of(new CommandMatch(match.command(), new CommandInvocation(prepared,
@@ -79,6 +79,13 @@ public class GroupCommandCoordinator {
         return shouldIgnore(match, true);
     }
 
+    /**
+     * 判断当前状态是否应当忽略。
+     *
+     * @param match 匹配结果
+     * @param fresh {@code fresh}
+     * @return 当前状态是否应当忽略
+     */
     private boolean shouldIgnore(CommandMatch match, boolean fresh) {
         BotMessageContext context = match.invocation().context();
         if (SystemCommandCodes.BIND.equals(normalizeCommand(match.invocation().commandCode()))) {
@@ -91,11 +98,19 @@ public class GroupCommandCoordinator {
             .filter(group -> groups.connectedPlatforms(group.group().getId()).contains(BotPlatform.ONEBOT))
             .map(group -> {
                 long groupId = group.group().getId();
-                return (fresh ? members.findEligibleMember(groupId, context) : members.findByContext(groupId, context)
-                    .filter(BotGroupMember::isEnabled).filter(BotGroupMember::hasQqBinding)).isEmpty();
+                return (fresh ? botGroupMemberIdentityResolver.findEligibleMember(groupId, context)
+                    : botGroupMemberIdentityResolver.findByContext(groupId, context).filter(BotGroupMember::isEnabled)
+                        .filter(BotGroupMember::hasQqBinding))
+                    .isEmpty();
             }).orElse(false);
     }
 
+    /**
+     * 返回{@code observe}。
+     *
+     * @param match 匹配结果
+     * @return 命令匹配结果
+     */
     public CommandMatch observe(CommandMatch match) {
         BotMessageContext context = match.invocation().context();
         if (context.channelOnly())
@@ -112,19 +127,39 @@ public class GroupCommandCoordinator {
             match.invocation().matchedAlias(), match.invocation().arguments()));
     }
 
+    /**
+     * 检查{@code claim}是否满足条件。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @return 检查通过时返回 true
+     */
     public boolean claim(BotMessageContext context) {
         // 分组单 owner 保证这些线程同处一个 JVM；不再把轮次或原生消息 ID 写入 Redis。
         return receipts.claimLocal(context);
     }
 
+    /**
+     * 判断重放是否成立。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @return 重放是否成立
+     */
     public boolean isReplay(BotMessageContext context) {
         return receipts.isReplay(context);
     }
 
+    /**
+     * 根据命令、会话和消息信息生成跨渠道去重指纹。
+     *
+     * @param group 组
+     * @param match 匹配结果
+     * @return 关联指纹文本
+     */
     private String correlationFingerprint(BotGroupCommandContext group, CommandMatch match) {
         BotMessageContext context = match.invocation().context();
         String command = normalizeCommand(match.invocation().commandCode());
-        BotGroupMember member = members.findByContext(group.group().getId(), context).orElse(null);
+        BotGroupMember member =
+            botGroupMemberIdentityResolver.findByContext(group.group().getId(), context).orElse(null);
         String sender =
             !SystemCommandCodes.BIND.equals(command) && member != null && member.isEnabled() && member.hasQqBinding()
                 ? "member:" + member.getId() : "native:" + context.platform().name() + ":" + context.senderId();
@@ -132,10 +167,22 @@ public class GroupCommandCoordinator {
             StrUtil.trimToEmpty(match.invocation().arguments())));
     }
 
+    /**
+     * 规范化命令。
+     *
+     * @param command 命令
+     * @return 规范化命令文本
+     */
     private static String normalizeCommand(String command) {
         return command == null ? "" : command.strip().toLowerCase(Locale.ROOT);
     }
 
+    /**
+     * 返回平台原生身份。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @return 平台原生身份文本
+     */
     static String nativeIdentity(BotMessageContext context) {
         if (StrUtil.isBlank(context.messageId()))
             return null;
@@ -143,6 +190,12 @@ public class GroupCommandCoordinator {
             context.conversationId(), context.messageId()));
     }
 
+    /**
+     * 编码组件。
+     *
+     * @param components 组件
+     * @return 编码组件文本
+     */
     private static String encodeComponents(String... components) {
         StringBuilder encoded = new StringBuilder();
         for (String component : components) {

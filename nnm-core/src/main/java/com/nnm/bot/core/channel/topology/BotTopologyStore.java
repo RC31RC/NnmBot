@@ -17,7 +17,7 @@ public class BotTopologyStore {
 
     /** 从管理模块加载持久化渠道与作用域配置。 */
     @Resource
-    private BotTopologyLoader loader;
+    private BotTopologyLoader botTopologyLoader;
     /** 完整快照与本轮加载起点同时发布。 */
     private volatile LoadedTopology latest;
 
@@ -27,7 +27,7 @@ public class BotTopologyStore {
         refreshLock.lock();
         try {
             long started = nanoTime.getAsLong();
-            BotTopologySnapshot loaded = loader.load();
+            BotTopologySnapshot loaded = botTopologyLoader.load();
             LoadedTopology previous = latest;
             if (previous != null && previous.snapshot().version().equals(loaded.version())) {
                 loaded = previous.snapshot();

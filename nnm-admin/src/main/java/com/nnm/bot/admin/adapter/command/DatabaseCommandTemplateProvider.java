@@ -13,10 +13,18 @@ import org.springframework.stereotype.Component;
 public class DatabaseCommandTemplateProvider implements CommandTemplateProvider {
 
     @Resource
-    private BotCommandTemplateRepository repository;
+    private BotCommandTemplateRepository botCommandTemplateRepository;
 
+    /**
+     * 按主题、命令和场景查找当前启用的回复模板。
+     *
+     * @param themeId 主题标识
+     * @param commandCode 命令编码
+     * @param scene 场景
+     * @return 匹配到的结果，找不到时为空
+     */
     @Override
     public Optional<CommandTemplateDTO> find(long themeId, String commandCode, CommandTemplateScene scene) {
-        return repository.findActive(themeId, commandCode, scene.code());
+        return botCommandTemplateRepository.findActive(themeId, commandCode, scene.code());
     }
 }

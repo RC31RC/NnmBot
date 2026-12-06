@@ -74,7 +74,7 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
     private WarframeOpenWorldBountyProjection bountyProjection;
 
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
 
     @Resource
     private WarframeWorldStateRuleService worldStateRuleService;
@@ -86,11 +86,11 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
     /**
      * 结合已采纳静态资料补全运行时数据。
      *
-     * @param output 需要补全或转换的输出数据。
+     * @param warframeWorldStateCommand 需要补全或转换的输出数据。
      * @return 当前命令的标题、状态及展示条目。
      */
-    public WarframeWorldStateCommandVO enrich(WarframeWorldStateCommandVO output) {
-        return enrich(output, null);
+    public WarframeWorldStateCommandVO enrich(WarframeWorldStateCommandVO warframeWorldStateCommand) {
+        return enrich(warframeWorldStateCommand, null);
     }
 
     /**
@@ -107,11 +107,24 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         return enrichForDisplay(List.of(output), commandCode).getFirst();
     }
 
+    /**
+     * 补充展示所需的解析状态、名称或候选数据。
+     *
+     * @param outputs {@code outputs}
+     * @return 匹配到的Warframe世界状态命令VO列表
+     */
     @Override
     public List<WarframeWorldStateCommandVO> enrichForDisplay(List<WarframeWorldStateCommandVO> outputs) {
         return enrichForDisplay(outputs, null);
     }
 
+    /**
+     * 补充展示所需的解析状态、名称或候选数据。
+     *
+     * @param outputs {@code outputs}
+     * @param code 目标Warframe引用投影补充的编码
+     * @return 匹配到的Warframe世界状态命令VO列表
+     */
     private List<WarframeWorldStateCommandVO> enrichForDisplay(List<WarframeWorldStateCommandVO> outputs, String code) {
         // 保留原始标识供图片和物品元数据查库，本地化结果用于最终展示。
         List<WarframeWorldStateCommandVO> displays = enrichAll(outputs, code);
@@ -195,6 +208,13 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         }).toList();
     }
 
+    /**
+     * 返回{@code circuitIdentities}。
+     *
+     * @param output 输出
+     * @param mappings 映射集合
+     * @return Warframe世界状态命令
+     */
     private static WarframeWorldStateCommandVO circuitIdentities(WarframeWorldStateCommandVO output,
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
         if (mappings.isEmpty() || !(output.data().get("items") instanceof List<?> items))
@@ -692,6 +712,14 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         return reference.startsWith("/") || INTERNAL_REFERENCE_CODE.matcher(reference).matches();
     }
 
+    /**
+     * 判断是否存在{@code Resolved}引用键。
+     *
+     * @param row 数据行
+     * @param field 字段
+     * @param value 本次操作接收的值
+     * @return 是否存在{@code Resolved}引用键
+     */
     private static boolean hasResolvedReferenceKey(Map<?, ?> row, String field, Object value) {
         if (!(value instanceof String display) || CharSequenceUtil.isBlank(display) || isInternalReference(display))
             return false;
@@ -708,6 +736,12 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
             && !WarframeWorldStateResolutionStatus.isResolvedReference(code));
     }
 
+    /**
+     * 判断{@code Internal}引用是否成立。
+     *
+     * @param value 本次操作接收的值
+     * @return {@code Internal}引用是否成立
+     */
     private static boolean isInternalReference(String value) {
         return value.startsWith("/") || INTERNAL_REFERENCE_CODE.matcher(value).matches();
     }

@@ -9,11 +9,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class CommandRegistryRefreshTask {
     @Resource
-    private CommandRegistry registry;
+    private CommandRegistry commandRegistry;
 
-    /** 周期由 nnm.cache.bot.command-refresh 指定，默认 60 秒。 */
-    @Scheduled(fixedDelayString = "${nnm.cache.bot.command-refresh:60s}")
-    public void execute() {
-        registry.refresh();
+    /** 刷新启动时已加载的命令配置，补偿未收到的变更通知。 */
+    @Scheduled(initialDelayString = "60s", fixedDelayString = "60s")
+    public void refreshCommandRegistry() {
+        commandRegistry.refresh();
     }
 }

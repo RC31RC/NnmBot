@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""紫卡分析原型。默认用野猪截图的卡面观测值；--live 附加实时市场和 WFSim。"""
+"""紫卡分析原型。默认用野猪截图的卡面观测值；--live 附加 RivenLens 推荐和 WFSim 配装。"""
 import argparse
-from collections import Counter
 import gzip
 import json
 import math
@@ -179,7 +178,7 @@ def build(args):
                                                          for w in family_weapons],
               'splicePreview': {'method': '单词条保留相对浮动的估算', 'rows': fusions}}
     if args.live:
-        for key, loader in (('market', lambda: market(slug, args, shape, name)),
+        for key, loader in (('guidance', lambda: guidance(selected['nameEn'], kind, name, defs)),
                             ('dps', lambda: dps(selected['nameEn'], kind, values, negative))):
             try:
                 result[key] = loader()
@@ -189,7 +188,7 @@ def build(args):
 
 
 def request(url, payload=None):
-    cmd = ['curl', '-fsS', '--max-time', '8', '-A', 'NnmBot/1.0', '-H', 'Platform: pc']
+    cmd = ['curl', '-fsS', '--max-time', '8', '-A', 'NnmBot/1.0']
     if payload is not None:
         cmd += ['-H', 'Content-Type: application/json', '-H', 'Accept: application/json, text/event-stream',
                 '--data', json.dumps(payload)]
@@ -197,51 +196,41 @@ def request(url, payload=None):
     return json.loads(next((line[6:] for line in raw.splitlines() if line.startswith('data: ')), raw))
 
 
-def market(slug, args, shape, name):
-    def listings(sort, positives=()):
-        params = {'type': 'riven', 'weapon_url_name': slug, 'buyout_policy': 'direct', 'sort_by': sort,
-                  'polarity': 'any', 'negative_stats': 'has' if shape[1] else 'none'}
-        if positives:
-            params['positive_stats'] = ','.join(positives)
-        raw = request('https://api.warframe.market/v1/auctions/search?' + urlencode(params))['payload']['auctions']
-        accepted = {}
-        for row in raw:
-            item = row['item']
-            if (row['closed'] or row['private'] or not row['visible'] or not row['is_direct_sell']
-                    or not row['buyout_price'] or row['owner']['status'] not in ('online', 'ingame')
-                    or item['weapon_url_name'] != slug):
-                continue
-            signs = {a['url_name']: a['positive'] for a in item['attributes']}
-            pos = frozenset(k for k, v in signs.items() if v)
-            neg = frozenset(k for k, v in signs.items() if not v)
-            if (len(pos), len(neg)) == shape:
-                accepted[row['id']] = (row['buyout_price'], pos, neg, item['mod_rank'])
-        return list(accepted.values()), len(raw)
+def guidance(weapon, kind, label, definitions):
+    weapon_class = 'melee' if kind == 'zaw' else kind
+    params = {'weapon': weapon}
+    if weapon_class in {'rifle', 'shotgun', 'pistol', 'melee', 'archgun'}:
+        params['class'] = weapon_class
+    reply = request('https://rivenlens.com/api/secure-profile-guidance?' + urlencode(params))
+    profile = reply.get('result') or {}
+    identities = {(profile.get(key) or '').casefold() for key in ('weapon', 'variant')}
+    source = profile.get('guidance')
+    if not reply.get('ok') or weapon.casefold() not in identities or not source:
+        return {'state': 'unavailable'}
+    if 'class' in params and profile.get('resolvedClass') != params['class']:
+        return {'state': 'unavailable'}
 
-    rows, returned = listings('price_desc')
-    sample = sorted(rows, key=lambda row: -row[0])[:args.sample]
-    def quantile(prices, fraction):
-        i = (len(prices) - 1) * fraction
-        lo = int(i)
-        return prices[lo] + (prices[min(lo + 1, len(prices) - 1)] - prices[lo]) * (i - lo)
+    equivalents = {value: key for key, value in WFSIM_CODES.items() if ':' not in key}
+    equivalents.update({'attack_speed': SPEED, 'damage_corpus': 'damage_vs_corpus',
+                        'damage_grineer': 'damage_vs_grineer', 'damage_infested': 'damage_vs_infested'})
 
-    def rank(index):
-        if not sample:
-            return []
-        counts = Counter(code for row in sample for code in row[index])
-        sorted_prices = sorted(row[0] for row in sample)
-        cutoffs = [quantile(sorted_prices, fraction) for fraction in (.2, .4, .6, .8)]
-        weights = [1 + sum(row[0] > cutoff for cutoff in cutoffs) for row in sample]
-        weighted = Counter()
-        for row, weight in zip(sample, weights):
-            for code in row[index]:
-                weighted[code] += weight
-        return [{'code': code, 'name': name(code), 'count': counts[code],
-                 'sharePercent': counts[code] * 100 / len(sample),
-                 'weightedSharePercent': weighted[code] * 100 / sum(weights)}
-                for code in sorted(counts, key=lambda code: (-weighted[code], -counts[code], code))[:5]]
-    return {'platform': 'pc', 'shape': list(shape), 'sampleSize': len(sample), 'returned': returned,
-            'positive': rank(1), 'negative': rank(2)}
+    def ranked(*groups):
+        rows = {}
+        for group in groups:
+            for stat in group or []:
+                code = equivalents.get(stat['stat'], stat['stat'])
+                rows.setdefault(code, label(code).lstrip('+') if code in definitions else stat.get('label') or code)
+        return [{'rank': rank, 'code': code, 'name': name}
+                for rank, (code, name) in enumerate(list(rows.items())[:5], 1)]
+
+    positive = source.get('positives') or {}
+    negative = source.get('negatives') or {}
+    splice = source.get('splicing') or {}
+    return {'state': 'available', 'weapon': profile.get('variant' if profile.get('variantSpecific') else 'family'),
+            'reviewedAt': profile.get('reviewedAt'),
+            'positive': ranked(positive.get('S'), splice.get('top'), splice.get('strong'),
+                               positive.get('A'), positive.get('B'), splice.get('situational')),
+            'negative': ranked(negative.get('ideal'), negative.get('acceptable'))}
 
 
 def dps(weapon, kind, values, negative):
@@ -260,10 +249,10 @@ def dps(weapon, kind, values, negative):
     buffs = sorted(code(k) for k in values if not negative[k])
     malus = next((code(k) for k in values if negative[k]), 'none')
 
-    def board(exact):
+    def board():
         response = tool('builder_rivens_read', {'weapon': matches[0]['id'], 'ruler': 'standard_single_target',
-            'mode': 'base', 'bonuses': buffs if exact else [],
-            'malus': malus if exact or malus == 'none' else 'any', 'pooled': False})
+            'mode': 'base', 'bonuses': [],
+            'malus': malus if malus == 'none' else 'any', 'pooled': False})
         result = []
         for group in response.get('groups', []):
             free = float((group.get('riven_free') or {}).get('score', 0))
@@ -275,15 +264,16 @@ def dps(weapon, kind, values, negative):
                 shared = len(set(positives) & set(buffs))
                 if len(positives) != len(buffs) or (negative_stat == 'none') != (malus == 'none'):
                     continue
-                if (exact and (positives != buffs or negative_stat != malus)) or (not exact and not shared):
+                if not shared:
                     continue
                 score = float(row['score'])
                 result.append({'benchmark': group.get('ruler'), 'mode': group['mode'], 'base': free, 'score': score,
                                'gainPercent': (score / free - 1) * 100, 'url': row.get('link'), 'bonuses': positives,
-                               'malus': negative_stat, 'shared': shared, 'exact': exact})
-        return sorted(result, key=lambda row: (-row['shared'], row['malus'] != malus, -row['gainPercent']))[:3]
+                               'malus': negative_stat, 'shared': shared, 'exact': positives == buffs and negative_stat == malus})
+        exact = [row for row in result if row['exact']]
+        return sorted(exact or result, key=lambda row: (-row['shared'], row['malus'] != malus, -row['gainPercent']))[:3]
 
-    result = board(True) or board(False)
+    result = board()
     return {'state': 'available' if result else 'no-comparable-board-sample', 'rows': result}
 
 
@@ -293,7 +283,6 @@ def main():
     parser.add_argument('--attr', action='append', help='官方词条编码=带符号卡面数值，可重复')
     parser.add_argument('--rank', type=int, choices=range(9), default=8)
     parser.add_argument('--mastery', type=int, help='实际卡面显示的使用段位')
-    parser.add_argument('--sample', type=int, choices=range(1, 101), default=30)
     parser.add_argument('--data', type=Path, default=DATA)
     parser.add_argument('--live', action='store_true')
     parser.add_argument('--recipe-sql', action='store_true')

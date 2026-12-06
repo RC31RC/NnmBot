@@ -14,7 +14,7 @@ public interface CommandCostGuard {
      * @param descriptor 命令元数据
      * @param cost 同一命令配置快照中的积分规则
      */
-    default void checkPreparation(BotMessageContext context, CommandDescriptor descriptor,
+    default void checkCostAvailability(BotMessageContext context, CommandDescriptor descriptor,
         CommandCostConfigurationDTO cost) {}
 
     /**

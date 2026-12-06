@@ -65,9 +65,9 @@ public class WarframeOfficialSnapshotValidator {
         "upgrades/riven-weapons.json.gz", Set.of("/weapons"));
 
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
     @Resource
-    private WarframeOfficialImportProperties properties;
+    private WarframeOfficialImportProperties warframeOfficialImportProperties;
 
     /**
      * 读取并校验官方数据发布清单。
@@ -76,9 +76,9 @@ public class WarframeOfficialSnapshotValidator {
      * @return 游戏资料数据文件发布清单对象。
      */
     public WarframeOfficialManifest manifest(Path path) {
-        try (JsonParser parser = strictParser(path)) {
-            WarframeOfficialManifest manifest = objectMapper.readValue(parser, WarframeOfficialManifest.class);
-            check(parser.nextToken() == null, OfficialSnapshotErrorCode.MANIFEST_TRAILING_JSON);
+        try (JsonParser jsonParser = strictParser(path)) {
+            WarframeOfficialManifest manifest = jsonObjectMapper.readValue(jsonParser, WarframeOfficialManifest.class);
+            check(jsonParser.nextToken() == null, OfficialSnapshotErrorCode.MANIFEST_TRAILING_JSON);
             check(manifest != null, OfficialSnapshotErrorCode.MANIFEST_EMPTY);
             check(manifest.schemaVersion() == OfficialSnapshotProtocol.SCHEMA_VERSION,
                 OfficialSnapshotErrorCode.MANIFEST_VERSION_UNSUPPORTED);
@@ -89,21 +89,23 @@ public class WarframeOfficialSnapshotValidator {
                     && OfficialSnapshotProtocol.BUILD_ID_PATTERN.matcher(manifest.buildId()).matches(),
                 OfficialSnapshotErrorCode.MANIFEST_BUILD_ID_INVALID);
             check(manifest.createdAt() != null, OfficialSnapshotErrorCode.MANIFEST_CREATED_AT_MISSING);
-            check(CollUtil.isNotEmpty(manifest.files()) && manifest.files().size() <= properties.getMaxFiles(),
+            check(
+                CollUtil.isNotEmpty(manifest.files())
+                    && manifest.files().size() <= warframeOfficialImportProperties.getMaxFiles(),
                 OfficialSnapshotErrorCode.MANIFEST_FILE_COUNT_INVALID);
             Set<String> paths = new HashSet<>();
-            for (FileEntry entry : manifest.files()) {
-                check(entry != null, OfficialSnapshotErrorCode.MANIFEST_FILE_EMPTY);
-                validatePath(entry.path());
-                check(REQUIRED_PATHS.contains(entry.path()), OfficialSnapshotErrorCode.FILE_UNREGISTERED);
-                check(paths.add(entry.path()), OfficialSnapshotErrorCode.FILE_PATH_DUPLICATE);
-                check(entry.sha256() != null && entry.sha256().matches("[a-f0-9]{64}"),
+            for (FileEntry fileEntry : manifest.files()) {
+                check(fileEntry != null, OfficialSnapshotErrorCode.MANIFEST_FILE_EMPTY);
+                validatePath(fileEntry.path());
+                check(REQUIRED_PATHS.contains(fileEntry.path()), OfficialSnapshotErrorCode.FILE_UNREGISTERED);
+                check(paths.add(fileEntry.path()), OfficialSnapshotErrorCode.FILE_PATH_DUPLICATE);
+                check(fileEntry.sha256() != null && fileEntry.sha256().matches("[a-f0-9]{64}"),
                     OfficialSnapshotErrorCode.FILE_DIGEST_INVALID);
-                check(entry.bytes() > 0 && entry.bytes() <= properties.getMaxFileBytes(),
+                check(fileEntry.bytes() > 0 && fileEntry.bytes() <= warframeOfficialImportProperties.getMaxFileBytes(),
                     OfficialSnapshotErrorCode.FILE_SIZE_LIMIT);
-                check(OfficialSnapshotProtocol.GZIP_MEDIA_TYPE.equals(entry.mediaType()),
+                check(OfficialSnapshotProtocol.GZIP_MEDIA_TYPE.equals(fileEntry.mediaType()),
                     OfficialSnapshotErrorCode.FILE_MEDIA_TYPE_INVALID);
-                check(entry.recordCount() == null || entry.recordCount() >= 0,
+                check(fileEntry.recordCount() == null || fileEntry.recordCount() >= 0,
                     OfficialSnapshotErrorCode.FILE_RECORD_COUNT_INVALID);
             }
             Set<String> missing = new HashSet<>(REQUIRED_PATHS);
@@ -123,17 +125,19 @@ public class WarframeOfficialSnapshotValidator {
      */
     public void file(FileEntry entry, Path path) {
         try {
-            check(Files.isRegularFile(path) && Files.size(path) == entry.bytes()
-                && entry.bytes() <= properties.getMaxFileBytes(), OfficialSnapshotErrorCode.FILE_SIZE_MISMATCH);
+            check(
+                Files.isRegularFile(path) && Files.size(path) == entry.bytes()
+                    && entry.bytes() <= warframeOfficialImportProperties.getMaxFileBytes(),
+                OfficialSnapshotErrorCode.FILE_SIZE_MISMATCH);
             MessageDigest digest = sha256();
-            try (InputStream input = new DigestInputStream(Files.newInputStream(path), digest)) {
-                input.transferTo(OutputStream.nullOutputStream());
+            try (InputStream inputStream = new DigestInputStream(Files.newInputStream(path), digest)) {
+                inputStream.transferTo(OutputStream.nullOutputStream());
             }
             check(HexFormat.of().formatHex(digest.digest()).equals(entry.sha256()),
                 OfficialSnapshotErrorCode.FILE_DIGEST_MISMATCH);
             try (InputStream compressed = Files.newInputStream(path);
                 InputStream input = new GZIPInputStream(compressed);
-                JsonParser parser = objectMapper.getFactory().createParser(input)) {
+                JsonParser parser = jsonObjectMapper.getFactory().createParser(input)) {
                 parser.enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION.mappedFeature());
                 JsonToken root = parser.nextToken();
                 boolean expectedArray = ARRAY_PATHS.contains(entry.path());
@@ -147,9 +151,10 @@ public class WarframeOfficialSnapshotValidator {
                     check(parser.currentToken() != null, OfficialSnapshotErrorCode.FILE_TRUNCATED);
                     if (parser.currentToken() == JsonToken.FIELD_NAME) {
                         String field = parser.currentName();
-                        JsonToken value = parser.nextToken();
+                        JsonToken jsonToken = parser.nextToken();
                         if (required.containsKey(field)) {
-                            check(required.get(field) == value, OfficialSnapshotErrorCode.FILE_WRAPPER_FIELD_INVALID);
+                            check(required.get(field) == jsonToken,
+                                OfficialSnapshotErrorCode.FILE_WRAPPER_FIELD_INVALID);
                             seen.add(field);
                         }
                         count += "rewards/drop-tables.json.gz".equals(entry.path()) && "contexts".equals(field)
@@ -248,11 +253,13 @@ public class WarframeOfficialSnapshotValidator {
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
     private JsonParser strictParser(Path path) throws IOException {
-        check(path != null && Files.isRegularFile(path) && Files.size(path) > 0
-            && Files.size(path) <= properties.getMaxFileBytes(), OfficialSnapshotErrorCode.MANIFEST_SIZE_INVALID);
+        check(
+            path != null && Files.isRegularFile(path) && Files.size(path) > 0
+                && Files.size(path) <= warframeOfficialImportProperties.getMaxFileBytes(),
+            OfficialSnapshotErrorCode.MANIFEST_SIZE_INVALID);
         InputStream compressed = Files.newInputStream(path);
         try {
-            JsonParser parser = objectMapper.getFactory().createParser(new GZIPInputStream(compressed));
+            JsonParser parser = jsonObjectMapper.getFactory().createParser(new GZIPInputStream(compressed));
             parser.enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION.mappedFeature());
             return parser;
         } catch (IOException | RuntimeException exception) {

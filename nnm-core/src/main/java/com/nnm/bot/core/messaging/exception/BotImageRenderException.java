@@ -12,6 +12,12 @@ import com.nnm.bot.core.channel.constant.BotChannelErrorCode;
  */
 public class BotImageRenderException extends SystemException {
 
+    /**
+     * 构造机器人图像渲染异常，保留错误定位所需的信息。
+     *
+     * @param detail 明细
+     * @param cause 提供底层诊断的原始异常
+     */
     public BotImageRenderException(String detail, Throwable cause) {
         super(BotChannelErrorCode.IMAGE_RENDER_FAILED, "命令图片渲染失败: " + detail, cause);
     }

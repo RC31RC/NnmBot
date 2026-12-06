@@ -8,5 +8,6 @@ public final class QqOfficialGatewayEvents {
     public static final String AT_MESSAGE_CREATE = "AT_MESSAGE_CREATE";
     public static final String DIRECT_MESSAGE_CREATE = "DIRECT_MESSAGE_CREATE";
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private QqOfficialGatewayEvents() {}
 }

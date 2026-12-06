@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
  * 从官方遗物根关系树读取奖励和地点；同身份自维护整树优先，不跨来源拼接明细。
  * </p>
  */
-abstract class AbstractRelicPlugin extends BotPlugin<Void, WarframeRelicCommandDTO> {
+abstract class AbstractRelicPlugin extends BotPlugin<WarframeRelicCommandDTO> {
 
     /**
      * 将尾部分页参数解析成遗物检索条件。
@@ -35,7 +35,7 @@ abstract class AbstractRelicPlugin extends BotPlugin<Void, WarframeRelicCommandD
      * @return 查询对象；非法分页时为 null。
      */
     @Override
-    protected WarframeRelicCommandDTO parse(CommandInvocation invocation, Void prepared) {
+    public WarframeRelicCommandDTO parse(CommandInvocation invocation) {
         return parseQuery(invocation.arguments());
     }
 
@@ -64,7 +64,7 @@ abstract class AbstractRelicPlugin extends BotPlugin<Void, WarframeRelicCommandD
         List<WarframeRelicDetailsDTO> details = relicService.findDetails(query.keyword());
         WarframeRelicVO display = WarframeRelicVO.relics(query.keyword(), details, query.page(),
             relic -> imageResolver.resolve(relic.icon(), relic.sourceCode()));
-        return CommandResult.html("遗物：" + display.pagination(), display);
+        return CommandResult.html(display);
     }
 
     /**

@@ -23,26 +23,59 @@ public class QqOfficialMessageSender implements BotMessageSender {
     @Resource
     private QqOfficialPassiveReplyBudget replyBudget;
 
+    /**
+     * 提供该实现适用的机器人渠道平台。
+     *
+     * @return 该实现适用的机器人渠道平台
+     */
     @Override
     public BotPlatform platform() {
         return BotPlatform.QQ_OFFICIAL;
     }
 
+    /**
+     * 判断当前条件是否允许预留。
+     *
+     * @param botMessageContext 机器人消息上下文
+     * @param count 数量
+     * @return 当前条件是否允许预留
+     */
     @Override
-    public boolean canReserve(BotMessageContext context, int count) {
-        return replyBudget.canReserve(context, count);
+    public boolean canReserve(BotMessageContext botMessageContext, int count) {
+        return replyBudget.canReserve(botMessageContext, count);
     }
 
+    /**
+     * 返回符合当前条件的预留集合。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param count 数量
+     * @return 匹配到的机器人消息发送许可列表
+     */
     @Override
     public List<BotMessageSendPermit> reserve(BotMessageContext context, int count) {
         return replyBudget.reserve(context, count);
     }
 
+    /**
+     * 判断当前实现是否支持指定能力。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param capability 能力
+     * @return 当前实现是否支持指定能力
+     */
     @Override
     public boolean supports(BotMessageContext context, BotChannelCapability capability) {
         return supportsCapability(capability, supportsMedia(context));
     }
 
+    /**
+     * 判断当前实现是否支持组合。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param parts 分片集合
+     * @return 当前实现是否支持组合
+     */
     @Override
     public boolean supportsComposition(BotMessageContext context, List<PartKind> parts) {
         return supportsParts(parts, supportsMedia(context));
@@ -57,6 +90,13 @@ public class QqOfficialMessageSender implements BotMessageSender {
         };
     }
 
+    /**
+     * 判断当前实现是否支持分片集合。
+     *
+     * @param parts 分片集合
+     * @param media 媒体
+     * @return 当前实现是否支持分片集合
+     */
     static boolean supportsParts(List<PartKind> parts, boolean media) {
         if (parts.contains(PartKind.IMAGE)) {
             // QQ 单次只携带一张图片，可同时附正文和键盘。
@@ -69,10 +109,25 @@ public class QqOfficialMessageSender implements BotMessageSender {
         return !parts.isEmpty();
     }
 
+    /**
+     * 判断当前实现是否支持媒体。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @return 当前实现是否支持媒体
+     */
     private boolean supportsMedia(BotMessageContext context) {
         return context.nativeSource(QqOfficialMessageSource.class).supportsMedia();
     }
 
+    /**
+     * 准备预处理完成的机器人消息。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param blocks 内容块
+     * @param mentionUserId 提及后台用户标识
+     * @param permit 许可
+     * @return 预处理完成的机器人消息
+     */
     @Override
     public PreparedBotMessage prepare(BotMessageContext context, List<BotMessagePart> blocks, String mentionUserId,
         BotMessageSendPermit permit) {

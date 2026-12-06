@@ -213,11 +213,17 @@ public interface OfficialMainRepository<T extends OfficialRecord>
             builder.equal(entity.get("maintenanceType"), maintenanceType)));
     }
 
+    /**
+     * 将当前数据转换为数据。
+     *
+     * @param projection 投影
+     * @return Warframe官方记录
+     */
     private WarframeOfficialRecordDTO toData(OfficialSummaryDTO projection) {
-        WarframeOfficialRecordDTO data = projection.toData();
-        data.setProductPath(domain().productPath());
-        data.setDomainCode(domain().domainCode());
-        return data;
+        WarframeOfficialRecordDTO warframeOfficialRecord = projection.toData();
+        warframeOfficialRecord.setProductPath(domain().productPath());
+        warframeOfficialRecord.setDomainCode(domain().domainCode());
+        return warframeOfficialRecord;
     }
 
     /**

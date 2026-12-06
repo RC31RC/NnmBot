@@ -9,6 +9,12 @@ public enum WarframeConquestType {
     private final String code;
     private final String variantGroup;
 
+    /**
+     * 初始化Warframe{@code Conquest}类型持有的状态与依赖。
+     *
+     * @param code 协议或业务定义中的编码
+     * @param variantGroup 变体组
+     */
     WarframeConquestType(String code, String variantGroup) {
         this.code = code;
         this.variantGroup = variantGroup;

@@ -26,6 +26,7 @@ public final class WarframeWorldStateResolutionMapper {
         "attackerRewards", "defenderRewards", "attackerFaction", "defenderFaction", "agentType", "jobType",
         "lastDiscoveredLocation", "mode", "deviation", "ally");
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeWorldStateResolutionMapper() {}
 
     /**
@@ -179,6 +180,14 @@ public final class WarframeWorldStateResolutionMapper {
         return clean(resolved);
     }
 
+    /**
+     * 检查{@code resolved}按编码键是否满足条件。
+     *
+     * @param row 数据行
+     * @param field 字段
+     * @param raw 原始
+     * @return 检查通过时返回 true
+     */
     private static boolean resolvedByCodeKey(Map<?, ?> row, String field, String raw) {
         return row.get(field) instanceof String display && clean(display).equals(clean(raw))
             && row.get(field + "Key") instanceof String key && INTERNAL_CODE.matcher(key).matches()
@@ -339,6 +348,11 @@ public final class WarframeWorldStateResolutionMapper {
     /** 聚合同一字段的原值、解析状态与候选，供管理端和命令展示。 */
     private record PendingReference(String path, String reference, WarframeWorldStateResolutionStatus status,
         String resolvedValue, List<String> candidates) {
+        /**
+         * 将当前数据转换为VO。
+         *
+         * @return Warframe世界状态解析结果
+         */
         private WarframeWorldStateResolutionVO toVO() {
             return new WarframeWorldStateResolutionVO(path, reference, status, resolvedValue, candidates);
         }

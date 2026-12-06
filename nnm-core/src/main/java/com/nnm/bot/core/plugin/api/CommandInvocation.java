@@ -19,6 +19,14 @@ import java.util.List;
  */
 public record CommandInvocation(BotMessageContext context, String commandCode, String matchedAlias, String arguments) {
 
+    /**
+     * 初始化命令{@code Invocation}持有的状态与依赖。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param commandCode 命令编码
+     * @param matchedAlias 命中的别名
+     * @param arguments 参数
+     */
     public CommandInvocation {
         // 编码与别名只能来自已校验的命令注册表；缺失是内部匹配链路故障，不是用户参数错误。
         if (context == null) {
@@ -39,6 +47,13 @@ public record CommandInvocation(BotMessageContext context, String commandCode, S
         return context.reference();
     }
 
+    /**
+     * 校验必需的文本。
+     *
+     * @param value 接受本次校验或规范化的值
+     * @param field 字段
+     * @return 必需文本文本
+     */
     private static String requireText(String value, String field) {
         String normalized = value == null ? "" : CharSequenceUtil.trim(value);
         if (CharSequenceUtil.isBlank(normalized)) {

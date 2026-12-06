@@ -63,9 +63,9 @@ public class WarframeOfficialSnapshotStore {
     @Resource
     private WarframeOfficialSnapshotValidator validator;
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
     @Resource
-    private WarframeOfficialSnapshotParser parser;
+    private WarframeOfficialSnapshotParser warframeOfficialSnapshotParser;
 
     /**
      * 从对象存储逐条读取并校验整个版本文件，缺失或损坏的基线不可用于审批。
@@ -83,15 +83,15 @@ public class WarframeOfficialSnapshotStore {
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 unavailable", exception);
         }
-        try (InputStream input =
+        try (InputStream inputStream =
             new DigestInputStream(storage.open(DATASET_OBJECT_PREFIX + sha256 + "/" + domain.productPath()), digest)) {
             // 解析器会关闭传入流；校验边界仍需保留压缩流以复核完整原件摘要。
-            parser.forEachRecord(new FilterInputStream(input) {
+            warframeOfficialSnapshotParser.forEachRecord(new FilterInputStream(inputStream) {
                 /** 保持摘要流开放，供解析结束后继续校验完整原件。 */
                 @Override
                 public void close() {}
             }, domain, consumer);
-            input.transferTo(OutputStream.nullOutputStream());
+            inputStream.transferTo(OutputStream.nullOutputStream());
         }
         if (!sha256.equalsIgnoreCase(HexFormat.of().formatHex(digest.digest()))) {
             throw new IOException("Official snapshot digest mismatch: " + domain.productPath());
@@ -109,12 +109,12 @@ public class WarframeOfficialSnapshotStore {
      */
     public OfficialImportRecordDTO record(String sha256, WarframeOfficialDataDomain domain, String recordKey)
         throws IOException {
-        AtomicReference<OfficialImportRecordDTO> result = new AtomicReference<>();
+        AtomicReference<OfficialImportRecordDTO> atomicReference = new AtomicReference<>();
         readRecords(sha256, domain, item -> {
             if (recordKey.equals(item.recordKey()))
-                result.set(item);
+                atomicReference.set(item);
         });
-        return result.get();
+        return atomicReference.get();
     }
 
     private static final String PREVIEW_OBJECT_PREFIX = "warframe/official-preview/";
@@ -130,6 +130,12 @@ public class WarframeOfficialSnapshotStore {
         return key + "/" + path + "/" + category.name() + ".jsonl";
     }
 
+    /**
+     * 建立索引键。
+     *
+     * @param key 用于检索或存储的键
+     * @return 对应的索引键
+     */
     private static String indexKey(String key) {
         return key + "-index.json";
     }
@@ -151,16 +157,28 @@ public class WarframeOfficialSnapshotStore {
         private int count;
         private long bytes;
 
+        /**
+         * 初始化组{@code Writer}持有的状态与依赖。
+         *
+         * @param directory 目录
+         * @throws IOException 发生读取、写入或传输错误
+         */
         private GroupWriter(Path directory) throws IOException {
             file = Files.createTempFile(directory, ".official-changes-", ".part");
         }
 
+        /**
+         * 处理{@code append}相关状态。
+         *
+         * @param change {@code change}
+         * @throws IOException 发生读取、写入或传输错误
+         */
         private void append(WarframeOfficialRecordChangeDTO change) throws IOException {
             if (output == null)
                 output = new BufferedOutputStream(Files.newOutputStream(file, StandardOpenOption.APPEND));
             if (count % INDEX_STRIDE == 0)
                 offsets.add(bytes);
-            byte[] record = objectMapper.writeValueAsBytes(
+            byte[] record = jsonObjectMapper.writeValueAsBytes(
                 new StoredChangeDTO(change.recordKey(), change.displayName(), change.fieldChanges()));
             output.write(record);
             output.write('\n');
@@ -168,6 +186,11 @@ public class WarframeOfficialSnapshotStore {
             count = Math.addExact(count, 1);
         }
 
+        /**
+         * 返回索引。
+         *
+         * @return 组索引
+         */
         private GroupIndex index() {
             return new GroupIndex(count, bytes, List.copyOf(offsets));
         }
@@ -192,6 +215,15 @@ public class WarframeOfficialSnapshotStore {
         return writeChanges(changesKey(batchId), changes, directory);
     }
 
+    /**
+     * 写入变更。
+     *
+     * @param key 用于检索或存储的键
+     * @param changes 变更
+     * @param directory 目录
+     * @return 官方{@code Change}数量统计
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private OfficialChangeCountsDTO writeChanges(String key, WarframeOfficialChangeSource changes, Path directory)
         throws IOException {
         Map<String, Map<String, GroupWriter>> writers = new TreeMap<>();
@@ -211,12 +243,12 @@ public class WarframeOfficialSnapshotStore {
                             closeGroup(writers.get(activePath.get()));
                         activePath.set(path);
                         Map<String, GroupWriter> groups = writers.computeIfAbsent(path, ignored -> new TreeMap<>());
-                        GroupWriter writer = groups.get(category.name());
-                        if (writer == null) {
-                            writer = new GroupWriter(directory);
-                            groups.put(category.name(), writer);
+                        GroupWriter groupWriter = groups.get(category.name());
+                        if (groupWriter == null) {
+                            groupWriter = new GroupWriter(directory);
+                            groups.put(category.name(), groupWriter);
                         }
-                        writer.append(change);
+                        groupWriter.append(change);
                     } catch (IOException exception) {
                         throw new UncheckedIOException(exception);
                     }
@@ -243,7 +275,7 @@ public class WarframeOfficialSnapshotStore {
                 indexed.put(entry.getKey(), fileIndex);
                 counts.put(entry.getKey(), fileCounts);
             }
-            byte[] indexBytes = objectMapper.writeValueAsBytes(new ChangeIndex(indexed));
+            byte[] indexBytes = jsonObjectMapper.writeValueAsBytes(new ChangeIndex(indexed));
             uploaded.add(indexKey(key));
             try (InputStream input = new ByteArrayInputStream(indexBytes)) {
                 storage.put(indexKey(key), input, indexBytes.length, "application/json");
@@ -270,12 +302,25 @@ public class WarframeOfficialSnapshotStore {
         }
     }
 
+    /**
+     * 结束当前审计分组，并保存其变更文件索引。
+     *
+     * @param groups 群组集合
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private static void closeGroup(Map<String, GroupWriter> groups) throws IOException {
         if (groups != null)
             for (GroupWriter writer : groups.values())
                 writer.close();
     }
 
+    /**
+     * 处理上传相关状态。
+     *
+     * @param key 用于检索或存储的键
+     * @param file 文件
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private void upload(String key, Path file) throws IOException {
         try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
             channel.force(true);
@@ -285,9 +330,16 @@ public class WarframeOfficialSnapshotStore {
         }
     }
 
+    /**
+     * 读取索引。
+     *
+     * @param key 用于检索或存储的键
+     * @return {@code Change}索引
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private ChangeIndex readIndex(String key) throws IOException {
         try (InputStream input = storage.open(indexKey(key))) {
-            ChangeIndex index = objectMapper.readValue(input, ChangeIndex.class);
+            ChangeIndex index = jsonObjectMapper.readValue(input, ChangeIndex.class);
             if (index == null || index.files() == null)
                 throw new IOException("Invalid preview index");
             for (Entry<String, Map<String, GroupIndex>> file : index.files().entrySet()) {
@@ -319,9 +371,9 @@ public class WarframeOfficialSnapshotStore {
         long to = end == group.count() ? group.bytes() : group.offsets().get(end / INDEX_STRIDE);
         int read = 0;
         try (InputStream input = storage.openRange(groupKey(key, path, category), from, to - from);
-            JsonParser reader = objectMapper.getFactory().createParser(input)) {
-            while (reader.nextToken() != null) {
-                StoredChangeDTO stored = objectMapper.readValue(reader, StoredChangeDTO.class);
+            JsonParser jsonParser = jsonObjectMapper.getFactory().createParser(input)) {
+            while (jsonParser.nextToken() != null) {
+                StoredChangeDTO stored = jsonObjectMapper.readValue(jsonParser, StoredChangeDTO.class);
                 consumer.accept(new WarframeOfficialRecordChangeDTO(path, stored.recordKey(), stored.displayName(),
                     category.name(), stored.fieldChanges()));
                 read++;
@@ -331,6 +383,16 @@ public class WarframeOfficialSnapshotStore {
             throw new IOException("Truncated preview group: " + path + "/" + category);
     }
 
+    /**
+     * 依次读取已保存的官方资料差异并交给调用方处理。
+     *
+     * @param key 用于检索或存储的键
+     * @param index 待处理元素的位置
+     * @param path 路径
+     * @param category 分类
+     * @param consumer 消费者
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private void forEachChange(String key, ChangeIndex index, String path, ChangeType category,
         Consumer<WarframeOfficialRecordChangeDTO> consumer) throws IOException {
         GroupIndex group = index.files().getOrDefault(path, Map.of()).get(category.name());
@@ -420,11 +482,11 @@ public class WarframeOfficialSnapshotStore {
      */
     public OfficialFilteredChangesDTO filterChanges(String sourceKey, String targetKey,
         WarframeOfficialApplyDTO selection, Path directory) throws IOException {
-        ChangeIndex source = readIndex(sourceKey);
+        ChangeIndex changeIndex = readIndex(sourceKey);
         if (selection == null || selection.allGroups().stream()
             .anyMatch(group -> group == null || group.path() == null || group.changeType() == null
-                || !source.files().containsKey(group.path())
-                || !source.files().get(group.path()).containsKey(group.changeType())))
+                || !changeIndex.files().containsKey(group.path())
+                || !changeIndex.files().get(group.path()).containsKey(group.changeType())))
             throw new BusinessException(OfficialApprovalErrorCode.FILE_CATEGORY_NOT_SELECTED);
         Set<WarframeOfficialRecordSelectionDTO> selected = new HashSet<>(selection.changes());
         Set<WarframeOfficialRecordSelectionDTO> excluded = new HashSet<>(selection.excluded());
@@ -432,11 +494,14 @@ public class WarframeOfficialSnapshotStore {
             || !Collections.disjoint(selected, excluded))
             throw new BusinessException(OfficialApprovalErrorCode.SELECTION_DUPLICATE);
         Set<WarframeOfficialFileCategoryDTO> overriddenGroups = new HashSet<>();
-        for (WarframeOfficialRecordSelectionDTO item : selection.changes()) {
-            WarframeOfficialFileCategoryDTO group = new WarframeOfficialFileCategoryDTO(item.path(), item.changeType());
-            if (item.path() == null || item.changeType() == null || item.recordKey() == null
-                || !source.files().containsKey(item.path())
-                || !source.files().get(item.path()).containsKey(item.changeType()))
+        for (WarframeOfficialRecordSelectionDTO warframeOfficialRecordSelection : selection.changes()) {
+            WarframeOfficialFileCategoryDTO group = new WarframeOfficialFileCategoryDTO(
+                warframeOfficialRecordSelection.path(), warframeOfficialRecordSelection.changeType());
+            if (warframeOfficialRecordSelection.path() == null || warframeOfficialRecordSelection.changeType() == null
+                || warframeOfficialRecordSelection.recordKey() == null
+                || !changeIndex.files().containsKey(warframeOfficialRecordSelection.path())
+                || !changeIndex.files().get(warframeOfficialRecordSelection.path())
+                    .containsKey(warframeOfficialRecordSelection.changeType()))
                 throw new BusinessException(OfficialApprovalErrorCode.RECORD_NOT_SELECTED);
             overriddenGroups.add(group);
         }
@@ -453,7 +518,7 @@ public class WarframeOfficialSnapshotStore {
         Map<String, Map<String, GroupIndex>> remaining = new TreeMap<>();
         List<String> uploaded = new ArrayList<>();
         try {
-            for (Entry<String, Map<String, GroupIndex>> file : source.files().entrySet()) {
+            for (Entry<String, Map<String, GroupIndex>> file : changeIndex.files().entrySet()) {
                 String path = file.getKey();
                 Map<String, GroupIndex> kept = new TreeMap<>();
                 for (ChangeType category : CATEGORIES) {
@@ -478,7 +543,7 @@ public class WarframeOfficialSnapshotStore {
                     GroupWriter[] writer = {null};
                     try {
                         try {
-                            forEachChange(sourceKey, source, path, category, change -> {
+                            forEachChange(sourceKey, changeIndex, path, category, change -> {
                                 WarframeOfficialRecordSelectionDTO key =
                                     new WarframeOfficialRecordSelectionDTO(path, change.recordKey(), category.name());
                                 if (excluded.contains(key) && all)
@@ -520,7 +585,7 @@ public class WarframeOfficialSnapshotStore {
             }
             if (!matchedSelected.equals(selected) || !matchedExcluded.equals(excluded))
                 throw new BusinessException(OfficialApprovalErrorCode.SELECTED_RECORD_CHANGED);
-            byte[] indexBytes = objectMapper.writeValueAsBytes(new ChangeIndex(remaining));
+            byte[] indexBytes = jsonObjectMapper.writeValueAsBytes(new ChangeIndex(remaining));
             uploaded.add(indexKey(targetKey));
             try (InputStream input = new ByteArrayInputStream(indexBytes)) {
                 storage.put(indexKey(targetKey), input, indexBytes.length, "application/json");
@@ -531,9 +596,9 @@ public class WarframeOfficialSnapshotStore {
                 groups.forEach((category, group) -> fileCounts.put(category, group.count()));
                 counts.put(path, fileCounts);
             });
-            OfficialChangeCountsDTO result = new OfficialChangeCountsDTO(counts);
-            return new OfficialFilteredChangesDTO(targetKey, result.totals(), result.files(), result.files().keySet(),
-                selectedPaths, matched[0]);
+            OfficialChangeCountsDTO officialChangeCounts = new OfficialChangeCountsDTO(counts);
+            return new OfficialFilteredChangesDTO(targetKey, officialChangeCounts.totals(),
+                officialChangeCounts.files(), officialChangeCounts.files().keySet(), selectedPaths, matched[0]);
         } catch (IOException | RuntimeException exception) {
             for (String objectKey : uploaded) {
                 try {
@@ -568,13 +633,13 @@ public class WarframeOfficialSnapshotStore {
     /**
      * 写入指定键对应的数据。
      *
-     * @param entry 条目。
+     * @param fileEntry 条目。
      * @param file 本次上传或读取的文件。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
-    public void put(FileEntry entry, Path file) throws IOException {
+    public void put(FileEntry fileEntry, Path file) throws IOException {
         try (InputStream input = Files.newInputStream(file)) {
-            storage.put(key(entry), input, entry.bytes(), entry.mediaType());
+            storage.put(key(fileEntry), input, fileEntry.bytes(), fileEntry.mediaType());
         }
     }
 
@@ -589,7 +654,8 @@ public class WarframeOfficialSnapshotStore {
         Files.createDirectories(target.getParent());
         Path temporary = Files.createTempFile(target.getParent(), ".dataset-", ".part");
         try {
-            try (InputStream input = storage.open(key(entry)); OutputStream output = Files.newOutputStream(temporary)) {
+            try (InputStream input = storage.open(key(entry));
+                OutputStream outputStream = Files.newOutputStream(temporary)) {
                 byte[] buffer = new byte[32 * 1024];
                 long size = 0;
                 int count;
@@ -597,7 +663,7 @@ public class WarframeOfficialSnapshotStore {
                     if (count > entry.bytes() - size) {
                         throw new IOException("Stored dataset exceeds manifest bytes: " + entry.path());
                     }
-                    output.write(buffer, 0, count);
+                    outputStream.write(buffer, 0, count);
                     size += count;
                 }
             }

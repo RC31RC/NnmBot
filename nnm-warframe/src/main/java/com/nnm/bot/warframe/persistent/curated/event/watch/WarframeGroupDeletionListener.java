@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class WarframeGroupDeletionListener {
     @Resource
-    private WarframeGroupWatchRuleRepository repository;
+    private WarframeGroupWatchRuleRepository warframeGroupWatchRuleRepository;
 
     /**
      * 同步删除群组专属规则；失败直接传播，使群组删除事务回滚。
@@ -20,14 +20,14 @@ public class WarframeGroupDeletionListener {
      */
     @EventListener
     public void delete(BotGroupDeletingEvent event) {
-        repository.deleteAllByGroupId(event.groupId());
-        repository.flush();
+        warframeGroupWatchRuleRepository.deleteAllByGroupId(event.groupId());
+        warframeGroupWatchRuleRepository.flush();
     }
 
     /** 清理成员的订阅，与成员删除在同一个事务提交。 */
     @EventListener
     public void deleteMember(BotGroupMemberDeletingEvent event) {
-        repository.deleteAllByGroupIdAndMemberId(event.groupId(), event.memberId());
-        repository.flush();
+        warframeGroupWatchRuleRepository.deleteAllByGroupIdAndMemberId(event.groupId(), event.memberId());
+        warframeGroupWatchRuleRepository.flush();
     }
 }

@@ -48,15 +48,15 @@ public class WarframeItemNameServiceImpl implements WarframeItemNameService {
             WarframeOfficialNameIndexDTO index = officialLookup.nameIndex(domain);
             for (String key : keys) {
                 for (String identity : index.matches(domain, key)) {
-                    WarframeOfficialNameDTO item = index.items().get(identity);
-                    if (item == null)
+                    WarframeOfficialNameDTO warframeOfficialName = index.items().get(identity);
+                    if (warframeOfficialName == null)
                         continue;
                     Map<String, WarframeOfficialNameDTO> found =
                         matches.computeIfAbsent(key, ignored -> new LinkedHashMap<>());
-                    String businessKey =
-                        WarframeOfficialReferenceKeys.candidates(item.bkey()).getLast().toLowerCase(Locale.ROOT);
+                    String businessKey = WarframeOfficialReferenceKeys.candidates(warframeOfficialName.bkey()).getLast()
+                        .toLowerCase(Locale.ROOT);
                     // 同身份的官方记录可能同时来自物品表和本地化表；优先中文，其次保留可展示名称。
-                    found.merge(businessKey, item, (previous, current) -> {
+                    found.merge(businessKey, warframeOfficialName, (previous, current) -> {
                         if (WarframeNameNormalizer.hasChinese(current.localizedName())
                             && !WarframeNameNormalizer.hasChinese(previous.localizedName()))
                             return current;

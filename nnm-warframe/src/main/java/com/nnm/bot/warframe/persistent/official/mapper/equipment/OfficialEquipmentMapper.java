@@ -18,15 +18,15 @@ public class OfficialEquipmentMapper {
     /**
      * 按实际输入类型选择编译期字段映射。
      *
-     * @param row 当前数据行。
+     * @param warframeOfficialRecordRead 当前数据行。
      * @return 单个战甲或武器的展示条目。
      */
-    public WarframeEquipmentVO.EntryVO map(WarframeOfficialRecordReadDTO row) {
-        return switch (row.data()) {
-            case OfficialWarframeDTO value -> map(row, value);
-            case OfficialWeaponDTO value -> map(row, value);
-            case OfficialArchwingDTO value -> map(row, value);
-            case OfficialAbilityDTO value -> map(row, value);
+    public WarframeEquipmentVO.EntryVO map(WarframeOfficialRecordReadDTO warframeOfficialRecordRead) {
+        return switch (warframeOfficialRecordRead.data()) {
+            case OfficialWarframeDTO value -> map(warframeOfficialRecordRead, value);
+            case OfficialWeaponDTO value -> map(warframeOfficialRecordRead, value);
+            case OfficialArchwingDTO value -> map(warframeOfficialRecordRead, value);
+            case OfficialAbilityDTO value -> map(warframeOfficialRecordRead, value);
             default -> null;
         };
     }
@@ -35,26 +35,26 @@ public class OfficialEquipmentMapper {
      * OfficialWarframeDTO 的具体字段映射。
      *
      * @param row 当前数据行。
-     * @param value 待处理的字段值。
+     * @param officialWarframe 待处理的字段值。
      * @return 单个战甲或武器的展示条目。
      */
-    private WarframeEquipmentVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialWarframeDTO value) {
+    private WarframeEquipmentVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialWarframeDTO officialWarframe) {
         List<WarframeEquipmentVO.MetricVO> metrics = new ArrayList<>();
-        if (value.getHealth() != null)
-            metrics.add(new WarframeEquipmentVO.MetricVO("生命", value.getHealth()));
-        if (value.getShield() != null)
-            metrics.add(new WarframeEquipmentVO.MetricVO("护盾", value.getShield()));
-        if (value.getArmor() != null)
-            metrics.add(new WarframeEquipmentVO.MetricVO("护甲", value.getArmor()));
-        if (value.getPower() != null)
-            metrics.add(new WarframeEquipmentVO.MetricVO("能量", value.getPower()));
-        if (value.getSprintSpeed() != null)
-            metrics.add(new WarframeEquipmentVO.MetricVO("冲刺", value.getSprintSpeed()));
-        if (value.getMasteryReq() != null)
-            metrics.add(new WarframeEquipmentVO.MetricVO("段位", value.getMasteryReq()));
+        if (officialWarframe.getHealth() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("生命", officialWarframe.getHealth()));
+        if (officialWarframe.getShield() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("护盾", officialWarframe.getShield()));
+        if (officialWarframe.getArmor() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("护甲", officialWarframe.getArmor()));
+        if (officialWarframe.getPower() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("能量", officialWarframe.getPower()));
+        if (officialWarframe.getSprintSpeed() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("冲刺", officialWarframe.getSprintSpeed()));
+        if (officialWarframe.getMasteryReq() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("段位", officialWarframe.getMasteryReq()));
         List<WarframeEquipmentVO.AbilityVO> abilities = new ArrayList<>();
         int order = 1;
-        for (OfficialWarframeDTO.AbilitiesDTO child : values(value.getAbilities())) {
+        for (OfficialWarframeDTO.AbilitiesDTO child : values(officialWarframe.getAbilities())) {
             abilities.add(new WarframeEquipmentVO.AbilityVO(order++,
                 first(child.getAbilityUniqueName(), child.getUniqueName(), child.getRecordKey()),
                 first(child.getAbilityNameZh(), child.getNameZh(), child.getNameEn(), child.getAbilityName(),
@@ -62,52 +62,54 @@ public class OfficialEquipmentMapper {
                 description(child), decimal(child.getEnergyRequiredToActivate()), first(child.getIcon()),
                 first(child.getAbilityIconUrl(), child.getIconUrl()), OFFICIAL_SOURCE_CODE));
         }
-        return new WarframeEquipmentVO.EntryVO(row.bkey(), name(row), description(value), first(value.getIcon()),
-            first(value.getIconUrl()), OFFICIAL_SOURCE_CODE, "ROOT_SELECTED", metrics, abilities);
+        return new WarframeEquipmentVO.EntryVO(row.bkey(), name(row), description(officialWarframe),
+            first(officialWarframe.getIcon()), first(officialWarframe.getIconUrl()), OFFICIAL_SOURCE_CODE,
+            "ROOT_SELECTED", metrics, abilities);
     }
 
     /**
      * OfficialWeaponDTO 的具体字段映射。
      *
      * @param row 当前数据行。
-     * @param value 待处理的字段值。
+     * @param officialWeapon 待处理的字段值。
      * @return 单个战甲或武器的展示条目。
      */
-    private WarframeEquipmentVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialWeaponDTO value) {
+    private WarframeEquipmentVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialWeaponDTO officialWeapon) {
         List<WarframeEquipmentVO.MetricVO> metrics = new ArrayList<>();
-        if (value.getMasteryReq() != null)
-            metrics.add(new WarframeEquipmentVO.MetricVO("段位", value.getMasteryReq()));
-        if (value.getTotalDamage() != null)
-            metrics.add(new WarframeEquipmentVO.MetricVO("总伤害", value.getTotalDamage()));
+        if (officialWeapon.getMasteryReq() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("段位", officialWeapon.getMasteryReq()));
+        if (officialWeapon.getTotalDamage() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("总伤害", officialWeapon.getTotalDamage()));
         List<WarframeEquipmentVO.AbilityVO> abilities = new ArrayList<>();
-        return new WarframeEquipmentVO.EntryVO(row.bkey(), name(row), description(value), first(value.getIcon()),
-            first(value.getIconUrl()), OFFICIAL_SOURCE_CODE, "ROOT_SELECTED", metrics, abilities);
+        return new WarframeEquipmentVO.EntryVO(row.bkey(), name(row), description(officialWeapon),
+            first(officialWeapon.getIcon()), first(officialWeapon.getIconUrl()), OFFICIAL_SOURCE_CODE, "ROOT_SELECTED",
+            metrics, abilities);
     }
 
     /**
      * OfficialArchwingDTO 的具体字段映射。
      *
      * @param row 当前数据行。
-     * @param value 待处理的字段值。
+     * @param officialArchwing 待处理的字段值。
      * @return 单个战甲或武器的展示条目。
      */
-    private WarframeEquipmentVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialArchwingDTO value) {
+    private WarframeEquipmentVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialArchwingDTO officialArchwing) {
         List<WarframeEquipmentVO.MetricVO> metrics = new ArrayList<>();
-        if (value.getHealth() != null)
-            metrics.add(new WarframeEquipmentVO.MetricVO("生命", value.getHealth()));
-        if (value.getShield() != null)
-            metrics.add(new WarframeEquipmentVO.MetricVO("护盾", value.getShield()));
-        if (value.getArmor() != null)
-            metrics.add(new WarframeEquipmentVO.MetricVO("护甲", value.getArmor()));
-        if (value.getPower() != null)
-            metrics.add(new WarframeEquipmentVO.MetricVO("能量", value.getPower()));
-        if (value.getSprintSpeed() != null)
-            metrics.add(new WarframeEquipmentVO.MetricVO("冲刺", value.getSprintSpeed()));
-        if (value.getMasteryReq() != null)
-            metrics.add(new WarframeEquipmentVO.MetricVO("段位", value.getMasteryReq()));
+        if (officialArchwing.getHealth() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("生命", officialArchwing.getHealth()));
+        if (officialArchwing.getShield() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("护盾", officialArchwing.getShield()));
+        if (officialArchwing.getArmor() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("护甲", officialArchwing.getArmor()));
+        if (officialArchwing.getPower() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("能量", officialArchwing.getPower()));
+        if (officialArchwing.getSprintSpeed() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("冲刺", officialArchwing.getSprintSpeed()));
+        if (officialArchwing.getMasteryReq() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("段位", officialArchwing.getMasteryReq()));
         List<WarframeEquipmentVO.AbilityVO> abilities = new ArrayList<>();
         int order = 1;
-        for (OfficialArchwingDTO.AbilitiesDTO child : values(value.getAbilities())) {
+        for (OfficialArchwingDTO.AbilitiesDTO child : values(officialArchwing.getAbilities())) {
             abilities.add(new WarframeEquipmentVO.AbilityVO(order++,
                 first(child.getAbilityUniqueName(), child.getUniqueName(), child.getRecordKey()),
                 first(child.getAbilityNameZh(), child.getNameZh(), child.getNameEn(), child.getAbilityName(),
@@ -115,21 +117,23 @@ public class OfficialEquipmentMapper {
                 description(child), decimal(child.getEnergyRequiredToActivate()), first(child.getIcon()),
                 first(child.getAbilityIconUrl(), child.getIconUrl()), OFFICIAL_SOURCE_CODE));
         }
-        return new WarframeEquipmentVO.EntryVO(row.bkey(), name(row), description(value), first(value.getIcon()),
-            first(value.getIconUrl()), OFFICIAL_SOURCE_CODE, "ROOT_SELECTED", metrics, abilities);
+        return new WarframeEquipmentVO.EntryVO(row.bkey(), name(row), description(officialArchwing),
+            first(officialArchwing.getIcon()), first(officialArchwing.getIconUrl()), OFFICIAL_SOURCE_CODE,
+            "ROOT_SELECTED", metrics, abilities);
     }
 
     /**
      * OfficialAbilityDTO 的具体字段映射。
      *
      * @param row 当前数据行。
-     * @param value 待处理的字段值。
+     * @param officialAbility 待处理的字段值。
      * @return 单个战甲或武器的展示条目。
      */
-    private WarframeEquipmentVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialAbilityDTO value) {
+    private WarframeEquipmentVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialAbilityDTO officialAbility) {
         List<WarframeEquipmentVO.MetricVO> metrics = new ArrayList<>();
         List<WarframeEquipmentVO.AbilityVO> abilities = new ArrayList<>();
-        return new WarframeEquipmentVO.EntryVO(row.bkey(), name(row), description(value), first(value.getIcon()),
-            first(value.getIconUrl()), OFFICIAL_SOURCE_CODE, "ROOT_SELECTED", metrics, abilities);
+        return new WarframeEquipmentVO.EntryVO(row.bkey(), name(row), description(officialAbility),
+            first(officialAbility.getIcon()), first(officialAbility.getIconUrl()), OFFICIAL_SOURCE_CODE,
+            "ROOT_SELECTED", metrics, abilities);
     }
 }

@@ -21,20 +21,20 @@ final class ForumArticleSpecifications {
     /**
      * 根据文章查询参数组合状态、栏目、标签和关键词筛选条件。
      *
-     * @param request 本次查询的筛选与分页参数。
+     * @param forumArticleQuery 本次查询的筛选与分页参数。
      * @return 筛选规格对象。
      */
-    static Specification<ForumArticle> specification(ForumArticleQuery request) {
+    static Specification<ForumArticle> specification(ForumArticleQuery forumArticleQuery) {
         return (root, query, criteriaBuilder) -> {
             List<Predicate> predicates = new ArrayList<>();
-            if (request.enabled() != null) {
-                predicates.add(criteriaBuilder.equal(root.get("enabled"), request.enabled()));
+            if (forumArticleQuery.enabled() != null) {
+                predicates.add(criteriaBuilder.equal(root.get("enabled"), forumArticleQuery.enabled()));
             }
-            if (CharSequenceUtil.isNotBlank(request.category())) {
-                predicates.add(
-                    criteriaBuilder.like(criteriaBuilder.lower(root.get("category")), likePattern(request.category())));
+            if (CharSequenceUtil.isNotBlank(forumArticleQuery.category())) {
+                predicates.add(criteriaBuilder.like(criteriaBuilder.lower(root.get("category")),
+                    likePattern(forumArticleQuery.category())));
             }
-            for (String tag : request.tags()) {
+            for (String tag : forumArticleQuery.tags()) {
                 if (CharSequenceUtil.isBlank(tag)) {
                     continue;
                 }
@@ -46,8 +46,8 @@ final class ForumArticleSpecifications {
                 predicates.add(criteriaBuilder.like(surroundedTags, likePattern("," + CharSequenceUtil.trim(tag)
                     .toLowerCase(Locale.ROOT).replace(",", "").replace("，", "").replace("、", "") + ",")));
             }
-            if (CharSequenceUtil.isNotBlank(request.keyword())) {
-                String pattern = likePattern(request.keyword());
+            if (CharSequenceUtil.isNotBlank(forumArticleQuery.keyword())) {
+                String pattern = likePattern(forumArticleQuery.keyword());
                 predicates
                     .add(criteriaBuilder.or(criteriaBuilder.like(criteriaBuilder.lower(root.get("slug")), pattern),
                         criteriaBuilder.like(criteriaBuilder.lower(root.get("title")), pattern),

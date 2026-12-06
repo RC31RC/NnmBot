@@ -9,5 +9,10 @@ import java.lang.annotation.Target;
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)
 public @interface BotExceptionHandler {
+    /**
+     * 提供当前值。
+     *
+     * @return 当前值
+     */
     Class<? extends Exception>[] value();
 }

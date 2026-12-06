@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 /** 名称输入规范化；物品检索和周紫卡代码簿保留各自的标点语义。 */
 public final class WarframeNameNormalizer {
     private static final Pattern ARCHWING_DISPLAY_MARKER = Pattern.compile("^<ARCHWING>\\s*", Pattern.CASE_INSENSITIVE);
+    private static final Pattern ITEM_SEPARATORS = Pattern.compile("[\\s_\\-·•/\\\\]+");
 
     /**
      * 禁止实例化，仅通过本类的静态方法使用此能力。
@@ -28,7 +29,7 @@ public final class WarframeNameNormalizer {
         }
         String normalized =
             Normalizer.normalize(CharSequenceUtil.trim(input), Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
-        return normalized.replaceAll("[\\s_\\-·•/\\\\]+", "");
+        return ITEM_SEPARATORS.matcher(normalized).replaceAll("");
     }
 
     /**
@@ -88,6 +89,12 @@ public final class WarframeNameNormalizer {
             && value.codePoints().anyMatch(code -> Character.UnicodeScript.of(code) == Character.UnicodeScript.HAN);
     }
 
+    /**
+     * 返回规范化后的{@code Phrase}。
+     *
+     * @param value 接受本次校验或规范化的值
+     * @return 规范化后的{@code Phrase}文本
+     */
     private static String normalizedPhrase(String value) {
         return CharSequenceUtil.trim(Normalizer.normalize(CharSequenceUtil.emptyIfNull(value), Normalizer.Form.NFKC))
             .replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);

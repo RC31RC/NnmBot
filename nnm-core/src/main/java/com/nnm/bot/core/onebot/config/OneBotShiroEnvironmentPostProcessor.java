@@ -14,6 +14,12 @@ public final class OneBotShiroEnvironmentPostProcessor implements EnvironmentPos
     private static final String CHANNEL_PREFIX = "nnm.bot.channels.onebot.shiro.";
     private static final String SDK_PREFIX = "shiro.";
 
+    /**
+     * 在 Spring 建立上下文前补充 OneBot 所需的 Shiro 配置。
+     *
+     * @param environment 环境
+     * @param application {@code application}
+     */
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
         // 配置文件已导入，SDK 的条件装配尚未开始。占位符由 Spring 解析，可读取环境变量及启动参数。
@@ -28,6 +34,13 @@ public final class OneBotShiroEnvironmentPostProcessor implements EnvironmentPos
         environment.getPropertySources().addFirst(new MapPropertySource("oneBotShiroProperties", properties));
     }
 
+    /**
+     * 返回渠道属性。
+     *
+     * @param name 用于查找或展示的名称
+     * @param fallback 降级结果
+     * @return 渠道属性文本
+     */
     private static String channelProperty(String name, String fallback) {
         return "${" + CHANNEL_PREFIX + name + ":" + fallback + "}";
     }

@@ -18,16 +18,16 @@ public class OfficialBundleMapper {
     /**
      * 按实际输入类型选择编译期字段映射。
      *
-     * @param row 当前数据行。
+     * @param warframeOfficialRecordRead 当前数据行。
      * @param dataset 本次操作所属的数据文件或社区资料类型。
      * @param definition 定义。
      * @return 单个组合包的展示条目。
      */
-    public WarframeBundleVO.EntryVO map(WarframeOfficialRecordReadDTO row, Category dataset,
+    public WarframeBundleVO.EntryVO map(WarframeOfficialRecordReadDTO warframeOfficialRecordRead, Category dataset,
         WarframeMaterialVO.EntryVO definition) {
-        return switch (row.data()) {
-            case OfficialBundleDTO value -> map(row, value, dataset, definition);
-            case OfficialRewardPackDTO value -> map(row, value, dataset, definition);
+        return switch (warframeOfficialRecordRead.data()) {
+            case OfficialBundleDTO value -> map(warframeOfficialRecordRead, value, dataset, definition);
+            case OfficialRewardPackDTO value -> map(warframeOfficialRecordRead, value, dataset, definition);
             default -> null;
         };
     }
@@ -36,16 +36,16 @@ public class OfficialBundleMapper {
      * OfficialBundleDTO 的具体字段映射。
      *
      * @param row 当前数据行。
-     * @param value 待处理的字段值。
+     * @param officialBundle 待处理的字段值。
      * @param dataset 本次操作所属的数据文件或社区资料类型。
      * @param definition 定义。
      * @return 单个组合包的展示条目。
      */
-    private WarframeBundleVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialBundleDTO value, Category dataset,
-        WarframeMaterialVO.EntryVO definition) {
+    private WarframeBundleVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialBundleDTO officialBundle,
+        Category dataset, WarframeMaterialVO.EntryVO definition) {
         List<WarframeBundleVO.ComponentVO> components = new ArrayList<>();
         int order = 0;
-        for (OfficialBundleDTO.ComponentsDTO item : values(value.getComponents())) {
+        for (OfficialBundleDTO.ComponentsDTO item : values(officialBundle.getComponents())) {
             components.add(new WarframeBundleVO.ComponentVO(order++, "", "", null, ""));
         }
         List<WarframeBundleVO.RollVO> rolls = new ArrayList<>();
@@ -56,21 +56,21 @@ public class OfficialBundleMapper {
      * OfficialRewardPackDTO 的具体字段映射。
      *
      * @param row 当前数据行。
-     * @param value 待处理的字段值。
+     * @param officialRewardPack 待处理的字段值。
      * @param dataset 本次操作所属的数据文件或社区资料类型。
      * @param definition 定义。
      * @return 单个组合包的展示条目。
      */
-    private WarframeBundleVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialRewardPackDTO value,
+    private WarframeBundleVO.EntryVO map(WarframeOfficialRecordReadDTO row, OfficialRewardPackDTO officialRewardPack,
         Category dataset, WarframeMaterialVO.EntryVO definition) {
         List<WarframeBundleVO.ComponentVO> components = new ArrayList<>();
         int order = 0;
-        for (OfficialRewardPackDTO.ComponentsDTO item : values(value.getComponents())) {
+        for (OfficialRewardPackDTO.ComponentsDTO item : values(officialRewardPack.getComponents())) {
             components.add(new WarframeBundleVO.ComponentVO(order++, "", "", null, ""));
         }
         List<WarframeBundleVO.RollVO> rolls = new ArrayList<>();
         int roll = 0;
-        for (RarityWeightsPerRollDTO weights : values(value.getRarityWeightsPerRoll())) {
+        for (RarityWeightsPerRollDTO weights : values(officialRewardPack.getRarityWeightsPerRoll())) {
             List<WarframeBundleVO.WeightVO> entries = new ArrayList<>();
             if (weights.getCommon() != null)
                 entries.add(new WarframeBundleVO.WeightVO("COMMON", weights.getCommon()));

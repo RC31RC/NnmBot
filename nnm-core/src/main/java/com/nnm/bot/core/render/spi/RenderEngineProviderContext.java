@@ -16,6 +16,12 @@ import java.nio.file.Path;
  */
 public record RenderEngineProviderContext(String templateBaseUri, List<String> chromiumArgs, List<Path> fontPaths) {
 
+    /**
+     * 初始化渲染引擎提供器上下文持有的状态与依赖。
+     *
+     * @param templateBaseUri 模板基准URI
+     * @param chromiumArgs {@code chromium}参数
+     */
     public RenderEngineProviderContext(String templateBaseUri, List<String> chromiumArgs) {
         this(templateBaseUri, chromiumArgs, List.of());
     }

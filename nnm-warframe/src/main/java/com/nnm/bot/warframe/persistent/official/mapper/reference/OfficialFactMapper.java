@@ -18,17 +18,17 @@ public final class OfficialFactMapper {
     /**
      * 数组和对象由各自业务展示模型负责，通用列表仅枚举有值的具体标量字段。
      *
-     * @param value 待处理的字段值。
+     * @param officialObject 待处理的字段值。
      * @param identity 用于定位本次请求的业务身份。
      * @return 按当前条件筛选或转换后的数据集合。
      */
-    public static List<FactVO> facts(OfficialObjectDTO value, String identity) {
+    public static List<FactVO> facts(OfficialObjectDTO officialObject, String identity) {
         List<FactVO> result = new ArrayList<>();
-        if (value == null)
+        if (officialObject == null)
             return result;
-        for (Field field : OfficialObjectFields.fields(value.getClass())) {
+        for (Field field : OfficialObjectFields.fields(officialObject.getClass())) {
             String key = field.getAnnotation(JsonProperty.class).value();
-            Object item = OfficialObjectFields.get(value, key);
+            Object item = OfficialObjectFields.get(officialObject, key);
             if (item instanceof String || item instanceof Number || item instanceof Boolean) {
                 result.add(new FactVO(key, identity, item.toString()));
             }

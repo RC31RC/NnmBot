@@ -67,13 +67,13 @@ public final class OfficialObjectFields {
     /**
      * 读取 DTO 的具体字段值。
      *
-     * @param value 待处理的字段值。
+     * @param officialObject 待处理的字段值。
      * @param key 当前记录或字段的查找键。
      * @return 按当前字段合同转换的值，保留允许的缺省状态。
      */
-    public static Object get(OfficialObjectDTO value, String key) {
+    public static Object get(OfficialObjectDTO officialObject, String key) {
         try {
-            return field(value.getClass(), key).get(value);
+            return field(officialObject.getClass(), key).get(officialObject);
         } catch (IllegalAccessException exception) {
             throw new IllegalStateException("无法读取已建模字段：" + key, exception);
         }
@@ -98,16 +98,17 @@ public final class OfficialObjectFields {
     /**
      * 对包头元数据按声明的字段类型绑定，不构造 JSON 树或裸 Map。
      *
-     * @param mapper 组件已经配置的 Jackson 映射器。
-     * @param parser 已定位到当前输入值的流式解析器。
+     * @param jsonObjectMapper 组件已经配置的 Jackson 映射器。
+     * @param jsonParser 已定位到当前输入值的流式解析器。
      * @param value 待处理的字段值。
      * @param key 当前记录或字段的查找键。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
-    public static void read(ObjectMapper mapper, JsonParser parser, OfficialObjectDTO value, String key)
+    public static void read(ObjectMapper jsonObjectMapper, JsonParser jsonParser, OfficialObjectDTO value, String key)
         throws IOException {
         Field field = field(value.getClass(), key);
-        Object item = mapper.readerFor(mapper.constructType(field.getGenericType())).readValue(parser);
+        Object item =
+            jsonObjectMapper.readerFor(jsonObjectMapper.constructType(field.getGenericType())).readValue(jsonParser);
         set(value, key, item);
     }
 }

@@ -1,68 +1,334 @@
 package com.nnm.bot.core.render.engine;
 
-import com.microsoft.playwright.options.ScreenshotType;
+import com.google.gson.JsonObject;
 import com.microsoft.playwright.Browser;
+import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.BrowserType;
+import com.microsoft.playwright.CDPSession;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
-import com.nnm.bot.core.render.RenderEngine;
-import com.nnm.bot.core.render.RenderOptions;
+import com.microsoft.playwright.options.ScreenshotType;
+import com.microsoft.playwright.options.WaitUntilState;
 import com.nnm.bot.common.constant.ComputationErrorCode;
 import com.nnm.bot.common.error.BusinessException;
-
+import com.nnm.bot.core.messaging.exception.BotImageRenderException;
+import com.nnm.bot.core.messaging.render.RenderedCommandImage;
+import com.nnm.bot.core.render.RenderEngine;
+import com.nnm.bot.core.render.RenderOptions;
+import com.nnm.bot.core.render.config.RenderProperties;
+import java.time.Duration;
+import java.util.Base64;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
+import lombok.extern.slf4j.Slf4j;
 
-/** 使用无头 Chromium 渲染支持浏览器布局的 HTML 页面。 */
-public class PlaywrightEngine implements RenderEngine {
+/** 使用同一个无头 Chromium，每次渲染创建并关闭独立浏览器上下文。 */
+@Slf4j
+public class PlaywrightEngine implements RenderEngine, AutoCloseable {
+    private static final String PLAYWRIGHT_CLASS = "com.microsoft.playwright.Playwright";
+    private static final double MATERIAL_DPR = 2;
+    /** 限制 Chromium 光栅边长，给长图保留单次截图能力。 */
+    private static final int MAX_BITMAP_EDGE = 16_000;
+    private static final int MATERIAL_VIEWPORT_HEIGHT = 96;
 
-    /** 启动 Chromium 时附加的命令行参数。 */
+    /** 同一时间只有一个线程调用 Playwright，浏览器与图片缓存共用此边界。 */
+    private final ReentrantLock browserLock = new ReentrantLock(true);
     private final List<String> chromiumArgs;
+    private Duration assetTimeout;
+    private MaterialImageCache assets;
+    private Playwright playwright;
+    private Browser browser;
 
     /**
-     * 创建使用指定 Chromium 参数的引擎。
+     * 构造浏览器引擎供渲染 SPI 使用。
      *
-     * @param chromiumArgs 浏览器启动参数
+     * @param chromiumArgs Chromium 启动参数
      */
     public PlaywrightEngine(List<String> chromiumArgs) {
-        this.chromiumArgs = chromiumArgs;
+        this.chromiumArgs = List.copyOf(chromiumArgs);
+        configureMaterial(new RenderProperties.Playwright());
     }
 
+    /**
+     * 初始化 Material 素材预算。由图片服务在接收渲染任务前调用。
+     *
+     * @param settings 当前应用的素材加载和缓存配置
+     */
+    public void configureMaterial(RenderProperties.Playwright settings) {
+        assetTimeout = settings.getAssetTimeout();
+        assets = new MaterialImageCache(settings.getMaxAssetCacheBytes(), settings.getAssetCacheTtl());
+    }
+
+    /**
+     * 渲染HTML到图像。
+     *
+     * @param html HTML
+     * @return 渲染HTML到图像
+     */
     @Override
     public byte[] renderHtmlToImage(String html) {
         return renderHtmlToImage(html, RenderOptions.builder().build());
     }
 
+    /**
+     * 渲染HTML到图像。
+     *
+     * @param html HTML
+     * @param renderOptions 渲染选项
+     * @return 渲染HTML到图像
+     */
     @Override
-    public byte[] renderHtmlToImage(String html, RenderOptions options) {
-        // 浏览器与页面按调用创建并关闭，避免并发渲染共享页面状态。
-        try (Playwright playwright = Playwright.create(); Browser browser =
-            playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true).setArgs(chromiumArgs))) {
-            Page page = browser.newPage();
-            page.setViewportSize(options.getWidth(), 800);
-            page.setContent(html);
-            page.waitForLoadState();
+    public byte[] renderHtmlToImage(String html, RenderOptions renderOptions) {
+        return render(html, renderOptions, false).content();
+    }
 
-            Number width = (Number)page.evaluate("Math.max(innerWidth, document.documentElement.scrollWidth)");
-            Number height = (Number)page.evaluate("Math.max(innerHeight, document.documentElement.scrollHeight)");
-            if (width.doubleValue() * height.doubleValue() > options.getMaxImagePixels()) {
-                throw new BusinessException(ComputationErrorCode.RESULT_TOO_LARGE);
+    /**
+     * 等待素材解码并渲染一张 Material 命令图，长图按资源上限调整像素密度。
+     *
+     * @param html 已展开的静态 HTML
+     * @param options 视口与位图预算
+     * @return 单张 PNG 及素材加载状态
+     */
+    public RenderedCommandImage renderMaterialCard(String html, RenderOptions options) {
+        return render(html, options, true);
+    }
+
+    /**
+     * 返回渲染。
+     *
+     * @param html HTML
+     * @param options 选项
+     * @param material 材料
+     * @return {@code Rendered}命令图像
+     */
+    private RenderedCommandImage render(String html, RenderOptions options, boolean material) {
+        try {
+            browserLock.lockInterruptibly();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new BotImageRenderException("等待 Chromium 渲染时被中断", interrupted);
+        }
+        long started = System.nanoTime();
+        double preferredDensity = material ? MATERIAL_DPR : 1;
+        int viewportHeight = material ? MATERIAL_VIEWPORT_HEIGHT : 800;
+        try (BrowserContext browserContext = browser().newContext(new Browser.NewContextOptions()
+            .setViewportSize(options.getWidth(), viewportHeight).setDeviceScaleFactor(preferredDensity))) {
+            Page page = browserContext.newPage();
+            page.setDefaultTimeout(8000);
+            MaterialImageCache.PageAssets pageAssets = null;
+            if (material) {
+                pageAssets = assets.attach(page);
+                BundledCardFont.route(page);
             }
-
-            return page.screenshot(new Page.ScreenshotOptions().setFullPage(true).setType(ScreenshotType.PNG));
+            page.setContent(material ? BundledCardFont.inject(html) : html,
+                new Page.SetContentOptions().setWaitUntil(WaitUntilState.DOMCONTENTLOADED));
+            long loading = System.nanoTime();
+            Map<?, ?> readiness = awaitAssets(page, assetTimeout.toMillis());
+            if (pageAssets != null)
+                pageAssets.remember((List<?>)readiness.get("loaded"));
+            int missing = ((Number)readiness.get("missing")).intValue();
+            boolean complete = missing == 0 && Boolean.TRUE.equals(readiness.get("fontsReady"));
+            long shooting = System.nanoTime();
+            BitmapLayout layout = bitmapLayout(page, options, preferredDensity, material);
+            byte[] result = capture(browserContext, page, options.getWidth(), viewportHeight, preferredDensity, layout);
+            log.debug("命令图片渲染 初始化ms={} 素材ms={} 截图ms={} 缺失素材={} DPR={}", ms(loading - started), ms(shooting - loading),
+                ms(System.nanoTime() - shooting), missing, layout.density());
+            if (!complete)
+                log.warn("模板素材达到加载边界 缺失图片={} 字体就绪={}", missing, readiness.get("fontsReady"));
+            return new RenderedCommandImage(result, complete);
+        } catch (LinkageError failure) {
+            throw new BotImageRenderException("无法加载 Playwright 渲染依赖", failure);
+        } finally {
+            browserLock.unlock();
         }
     }
 
+    /**
+     * 提供当前渲染引擎使用的 Chromium 浏览器。
+     *
+     * @return 浏览器
+     */
+    private Browser browser() {
+        if (browser != null && browser.isConnected())
+            return browser;
+        closeBrowser();
+        playwright = Playwright.create();
+        browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true).setArgs(chromiumArgs));
+        return browser;
+    }
+
+    /**
+     * 等待资源。
+     *
+     * @param page 页面
+     * @param timeoutMillis 超时时间（毫秒）
+     * @return 按键组织的映射
+     */
+    private static Map<?, ?> awaitAssets(Page page, long timeoutMillis) {
+        return (Map<?, ?>)page.evaluate(
+            """
+                async timeout => {
+                  const images = Array.from(document.images);
+                  const loaded = new Set();
+                  const decoded = new Set();
+                  let fontsReady = false;
+                  let timer;
+                  const deadline = new Promise(resolve => { timer = setTimeout(resolve, timeout); });
+                  const fonts = document.fonts.ready.then(() => { fontsReady = [...document.fonts].every(face => face.status !== 'error'); });
+                  const tasks = images.map(async image => {
+                    image.loading = 'eager';
+                    try {
+                      await image.decode();
+                      if (image.naturalWidth > 0) {
+                        decoded.add(image);
+                        loaded.add(image.currentSrc);
+                      }
+                    } catch (error) {
+                      // 在解码失败和总等待到期后明确展示同样的缺图状态。
+                    }
+                  });
+                  await Promise.race([Promise.all([fonts, ...tasks]), deadline]);
+                  clearTimeout(timer);
+                  for (const image of images) {
+                    if (decoded.has(image)) continue;
+                    const replacement = document.createElement('span');
+                    replacement.className = 'asset-unavailable';
+                    replacement.textContent = '图标暂不可用';
+                    image.replaceWith(replacement);
+                  }
+                  return { loaded: [...loaded], missing: images.length - decoded.size, fontsReady };
+                }
+                """,
+            (double)timeoutMillis);
+    }
+
+    /**
+     * 返回{@code bitmap}版式。
+     *
+     * @param page 页面
+     * @param options 选项
+     * @param preferredDensity 优先采用的{@code Density}
+     * @param material 材料
+     * @return {@code Bitmap}版式
+     */
+    private static BitmapLayout bitmapLayout(Page page, RenderOptions options, double preferredDensity,
+        boolean material) {
+        Map<?, ?> dimensions = (Map<?, ?>)page.evaluate("""
+            () => ({
+              width: Math.max(innerWidth, document.documentElement.scrollWidth),
+              height: Math.max(innerHeight, document.documentElement.scrollHeight)
+            })
+            """);
+        int width = ((Number)dimensions.get("width")).intValue();
+        int height = ((Number)dimensions.get("height")).intValue();
+        double density =
+            Math.min(preferredDensity, Math.min(Math.sqrt(options.getMaxImagePixels() / ((double)width * height)),
+                (double)MAX_BITMAP_EDGE / Math.max(width, height)));
+        if (density < preferredDensity) {
+            // 只缩放位图，布局沿用原视口，并为整数像素舍入留出余量。
+            density = Math.floor(density * 100) / 100;
+            if (!material || density < .25)
+                throw new BusinessException(ComputationErrorCode.RESULT_TOO_LARGE);
+        }
+        return new BitmapLayout(width, height, density);
+    }
+
+    /**
+     * 返回采集。
+     *
+     * @param context 当前操作使用的浏览器上下文
+     * @param page 页面
+     * @param viewportWidth {@code viewport}宽度
+     * @param viewportHeight {@code viewport}高度
+     * @param preferredDensity 优先采用的{@code Density}
+     * @param layout 版式
+     * @return 采集
+     */
+    private static byte[] capture(BrowserContext context, Page page, int viewportWidth, int viewportHeight,
+        double preferredDensity, BitmapLayout layout) {
+        if (layout.density() >= preferredDensity)
+            return page.screenshot(new Page.ScreenshotOptions().setFullPage(true).setType(ScreenshotType.PNG));
+
+        // Playwright 的 fullPage 内部会恢复初始 DPR，长图使用同一会话直接捕获整个文档。
+        CDPSession metrics = context.newCDPSession(page);
+        JsonObject values = new JsonObject();
+        values.addProperty("width", viewportWidth);
+        values.addProperty("height", viewportHeight);
+        values.addProperty("deviceScaleFactor", layout.density());
+        values.addProperty("mobile", false);
+        metrics.send("Emulation.setDeviceMetricsOverride", values);
+        JsonObject clip = new JsonObject();
+        clip.addProperty("x", 0);
+        clip.addProperty("y", 0);
+        clip.addProperty("width", layout.width());
+        clip.addProperty("height", layout.height());
+        clip.addProperty("scale", 1);
+        JsonObject jsonObject = new JsonObject();
+        jsonObject.addProperty("format", "png");
+        jsonObject.addProperty("captureBeyondViewport", true);
+        jsonObject.add("clip", clip);
+        return Base64.getDecoder().decode(metrics.send("Page.captureScreenshot", jsonObject).get("data").getAsString());
+    }
+
+    private record BitmapLayout(int width, int height, double density) {
+    }
+
+    /**
+     * 计算或读取毫秒。
+     *
+     * @param nanos 纳秒
+     * @return 毫秒
+     */
+    private static long ms(long nanos) {
+        return TimeUnit.NANOSECONDS.toMillis(nanos);
+    }
+
+    /** 在渲染完成后关闭 Spring 所有的浏览器进程。 */
+    @Override
+    public void close() {
+        browserLock.lock();
+        try {
+            closeBrowser();
+        } finally {
+            browserLock.unlock();
+        }
+    }
+
+    /** 关闭浏览器。 */
+    private void closeBrowser() {
+        if (playwright != null) {
+            try {
+                playwright.close();
+            } finally {
+                playwright = null;
+                browser = null;
+            }
+        }
+    }
+
+    /**
+     * 提供供配置与诊断使用的渲染引擎名称。
+     *
+     * @return 供配置与诊断使用的渲染引擎名称
+     */
     @Override
     public String engineName() {
         return "playwright";
     }
 
+    /**
+     * 判断可用是否成立。
+     *
+     * @return 可用是否成立
+     */
     @Override
     public boolean isAvailable() {
         try {
-            Class.forName("Playwright");
+            Class.forName(PLAYWRIGHT_CLASS, false, PlaywrightEngine.class.getClassLoader());
             return true;
-        } catch (ClassNotFoundException e) {
+        } catch (ClassNotFoundException | LinkageError unavailable) {
             return false;
         }
     }

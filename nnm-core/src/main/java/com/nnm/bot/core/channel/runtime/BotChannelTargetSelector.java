@@ -30,19 +30,33 @@ import org.springframework.stereotype.Component;
 public class BotChannelTargetSelector {
 
     @Resource
-    private BotChannelRegistry registry;
+    private BotChannelRegistry botChannelRegistry;
     @Resource
     private ObjectProvider<ClusterBotRuntime> clusterProvider;
     @Resource
-    private BotTopologyStore topology;
+    private BotTopologyStore botTopologyStore;
 
+    /**
+     * 返回符合当前条件的候选项集合。
+     *
+     * @param groupId 群组标识
+     * @return 匹配到的机器人渠道目标列表
+     */
     public List<BotChannelTarget> candidates(long groupId) {
-        BotTopologySnapshot snapshot = topology.snapshot();
-        return candidatesInternal(snapshot.groupBindings(groupId), snapshot.metadata(), Set.of(), snapshot);
+        BotTopologySnapshot botTopologySnapshot = botTopologyStore.snapshot();
+        return candidatesInternal(botTopologySnapshot.groupBindings(groupId), botTopologySnapshot.metadata(), Set.of(),
+            botTopologySnapshot);
     }
 
+    /**
+     * 返回符合当前条件的候选项集合。
+     *
+     * @param groupId 群组标识
+     * @param bindings 绑定集合
+     * @return 匹配到的机器人渠道目标列表
+     */
     public List<BotChannelTarget> candidates(long groupId, List<Binding> bindings) {
-        BotTopologySnapshot snapshot = topology.snapshot();
+        BotTopologySnapshot snapshot = botTopologyStore.snapshot();
         return candidatesInternal(bindings.stream().map(BotTopologySnapshot.Binding::entity)
             .filter(binding -> binding.getGroupId() == groupId).toList(), snapshot.metadata(), Set.of(), snapshot);
     }
@@ -56,7 +70,7 @@ public class BotChannelTargetSelector {
      * @return 该绑定仍启用且实例已连接、仍由本节点持有时为真。
      */
     public boolean isGroupTargetAvailable(long groupId, BotChannelKey key, String scopeKey) {
-        BotTopologySnapshot snapshot = topology.snapshot();
+        BotTopologySnapshot snapshot = botTopologyStore.snapshot();
         Long instanceId = snapshot.instanceIds().get(key);
         if (instanceId == null || !snapshot.enabled(groupId))
             return false;
@@ -66,30 +80,68 @@ public class BotChannelTargetSelector {
             && instance.enabled() && isLocalConnected(key, clusterProvider.getObject());
     }
 
+    /**
+     * 返回符合当前条件的候选项集合。
+     *
+     * @param values 值集合
+     * @param records 记录集合
+     * @return 匹配到的机器人渠道目标列表
+     */
     public List<BotChannelTarget> candidates(List<BotGroupBot> values, Map<Long, BotChannelInstanceRecord> records) {
         return candidates(values, records, Set.of());
     }
 
+    /**
+     * 返回符合当前条件的候选项集合。
+     *
+     * @param values 值集合
+     * @param records 记录集合
+     * @param requiredCapabilities 必需的能力集合
+     * @return 匹配到的机器人渠道目标列表
+     */
     public List<BotChannelTarget> candidates(List<BotGroupBot> values, Map<Long, BotChannelInstanceRecord> records,
         Set<BotChannelCapability> requiredCapabilities) {
         Map<Long, BotChannelInstanceMetadata> metadata = records.entrySet().stream()
             .collect(Collectors.toMap(Map.Entry::getKey, entry -> BotChannelInstanceMetadata.of(entry.getValue())));
-        return candidatesInternal(values, metadata, requiredCapabilities, topology.snapshot());
+        return candidatesInternal(values, metadata, requiredCapabilities, botTopologyStore.snapshot());
     }
 
+    /**
+     * 返回候选项。
+     *
+     * @param groupIds 组标识集合
+     * @return 按键组织的列表映射
+     */
     public Map<Long, List<BotChannelTarget>> candidates(Collection<Long> groupIds) {
         if (groupIds.isEmpty())
             return Map.of();
-        BotTopologySnapshot snapshot = topology.snapshot();
+        BotTopologySnapshot snapshot = botTopologyStore.snapshot();
         return candidatesInternal(groupIds.stream().flatMap(id -> snapshot.groupBindings(id).stream()).toList(),
             snapshot.metadata(), Set.of(), snapshot).stream()
             .collect(Collectors.groupingBy(target -> target.binding().getGroupId()));
     }
 
-    public boolean supports(BotChannelTarget target, Set<BotChannelCapability> capabilities) {
-        return capabilities.stream().allMatch(capability -> registry.supports(target.key(), capability));
+    /**
+     * 判断当前实现是否支持指定能力。
+     *
+     * @param botChannelTarget 机器人渠道目标
+     * @param capabilities 能力集合
+     * @return 当前实现是否支持指定能力
+     */
+    public boolean supports(BotChannelTarget botChannelTarget, Set<BotChannelCapability> capabilities) {
+        return capabilities.stream()
+            .allMatch(capability -> botChannelRegistry.supports(botChannelTarget.key(), capability));
     }
 
+    /**
+     * 返回符合当前条件的候选项{@code Internal}集合。
+     *
+     * @param values 值集合
+     * @param records 记录集合
+     * @param requiredCapabilities 必需的能力集合
+     * @param topologySnapshot 拓扑快照
+     * @return 匹配到的机器人渠道目标列表
+     */
     private List<BotChannelTarget> candidatesInternal(List<BotGroupBot> values,
         Map<Long, BotChannelInstanceMetadata> records, Set<BotChannelCapability> requiredCapabilities,
         BotTopologySnapshot topologySnapshot) {
@@ -108,8 +160,15 @@ public class BotChannelTargetSelector {
             .filter(target -> supports(target, requiredCapabilities)).toList();
     }
 
+    /**
+     * 判断本地{@code Connected}是否成立。
+     *
+     * @param key 用于检索或存储的键
+     * @param cluster 集群
+     * @return 本地{@code Connected}是否成立
+     */
     private boolean isLocalConnected(BotChannelKey key, ClusterBotRuntime cluster) {
-        return registry.find(key).filter(snapshot -> snapshot.status() == BotChannelStatus.CONNECTED).isPresent()
-            && cluster.isLocalOwner(key);
+        return botChannelRegistry.find(key).filter(snapshot -> snapshot.status() == BotChannelStatus.CONNECTED)
+            .isPresent() && cluster.isLocalOwner(key);
     }
 }

@@ -13,16 +13,15 @@ import com.nnm.bot.warframe.runtime.service.market.WarframeMarketDucatsService;
 import jakarta.annotation.Resource;
 import java.util.regex.Pattern;
 
-abstract class AbstractDucatsPlugin extends BotPlugin<Void, String> {
+abstract class AbstractDucatsPlugin extends BotPlugin<String> {
     /**
      * 取得已匹配的命令参数，供业务命令解析。
      *
      * @param invocation 当前命令调用
-     * @param prepared 无额外准备输入
      * @return 已规范化的命令参数
      */
     @Override
-    protected String parse(CommandInvocation invocation, Void prepared) {
+    public String parse(CommandInvocation invocation) {
         return invocation.arguments() == null ? "" : CharSequenceUtil.trim(invocation.arguments());
     }
 
@@ -54,7 +53,7 @@ abstract class AbstractDucatsPlugin extends BotPlugin<Void, String> {
             return CommandResult.rejected(OfficialCommandErrorCode.QUERY_TOO_LONG.getMessage());
         String title = gold ? "金垃圾" : "银垃圾";
         return ducatsService.ranking(gold, keyword, page)
-            .map(value -> CommandResult.text(title + "\n" + value.summary()))
+            .map(value -> CommandResult.htmlWithFallback(value, title + "\n" + value.summary()))
             .orElseGet(() -> CommandResult.text("市场成交统计暂时不可用，请稍后重试"));
     }
 }

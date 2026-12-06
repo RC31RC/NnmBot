@@ -32,10 +32,10 @@ public class JmComicApiMirrors {
 
     /** 获取配置镜像、发布源以及探活的时间预算。 */
     @Resource
-    private JmComicProperties properties;
+    private JmComicProperties jmComicProperties;
     /** 解析名单和移动端探活返回。 */
     @Resource
-    private ObjectMapper json;
+    private ObjectMapper jsonObjectMapper;
 
     private final ReentrantLock refreshLock = new ReentrantLock();
     private List<HttpUrl> configured;
@@ -43,20 +43,28 @@ public class JmComicApiMirrors {
     private volatile List<HttpUrl> available;
     private OkHttpClient http;
 
+    /** 初始化JM API镜像集合使用的 HTTP 客户端与请求配置。 */
     @PostConstruct
     void initialize() {
-        configured = properties.getApiDomains().stream().map(JmComicHttp::origin).distinct().toList();
-        publishers = properties.getApiDiscoveryUrls().stream().map(JmComicHttp::url).distinct().limit(2).toList();
+        configured = jmComicProperties.getApiDomains().stream().map(JmComicHttp::origin).distinct().toList();
+        publishers =
+            jmComicProperties.getApiDiscoveryUrls().stream().map(JmComicHttp::url).distinct().limit(2).toList();
         available = configured;
-        http = JmComicHttp.client(properties, properties.getMirrorProbeTimeout()).build();
+        http = JmComicHttp.client(jmComicProperties, jmComicProperties.getMirrorProbeTimeout()).build();
     }
 
+    /** 取消JM API镜像集合的在途请求并清空连接池。 */
     @PreDestroy
     void close() {
         http.dispatcher().cancelAll();
         http.connectionPool().evictAll();
     }
 
+    /**
+     * 返回符合当前条件的候选项集合。
+     *
+     * @return 匹配到的HTTP URL列表
+     */
     List<HttpUrl> candidates() {
         return available;
     }
@@ -65,7 +73,7 @@ public class JmComicApiMirrors {
      * 获取新名单并验证移动端响应。轮次全部失败时保留最近的可用快照及配置地址。
      */
     public void refresh() {
-        if (!properties.isEnabled() || !refreshLock.tryLock()) {
+        if (!jmComicProperties.isEnabled() || !refreshLock.tryLock()) {
             return;
         }
         try {
@@ -84,6 +92,11 @@ public class JmComicApiMirrors {
         }
     }
 
+    /**
+     * 返回符合当前条件的发现集合。
+     *
+     * @return 匹配到的HTTP URL列表
+     */
     private List<HttpUrl> discover() {
         for (HttpUrl publisher : publishers) {
             try (Response response = http.newCall(new Request.Builder().url(publisher).build()).execute()) {
@@ -92,7 +105,7 @@ public class JmComicApiMirrors {
                 }
                 byte[] raw = JmComicHttp.readBytes(response.body(), MAX_DIRECTORY_BYTES);
                 JsonNode serverList = JmComicMobileProtocol
-                    .decode(json, new String(raw, StandardCharsets.UTF_8), DIRECTORY_SALT).path("Server");
+                    .decode(jsonObjectMapper, new String(raw, StandardCharsets.UTF_8), DIRECTORY_SALT).path("Server");
                 List<HttpUrl> next = parseServerList(serverList);
                 if (!next.isEmpty()) {
                     return next;
@@ -104,6 +117,12 @@ public class JmComicApiMirrors {
         return List.of();
     }
 
+    /**
+     * 解析服务端清单。
+     *
+     * @param nodes {@code nodes}
+     * @return 匹配到的HTTP URL列表
+     */
     private List<HttpUrl> parseServerList(JsonNode nodes) {
         if (!nodes.isArray()) {
             return List.of();
@@ -121,6 +140,12 @@ public class JmComicApiMirrors {
         return new ArrayList<>(urls);
     }
 
+    /**
+     * 检查探测是否满足条件。
+     *
+     * @param host {@code host}
+     * @return 检查通过时返回 true
+     */
     private boolean probe(HttpUrl host) {
         String timestamp = JmComicMobileProtocol.timestamp();
         Request request =
@@ -129,10 +154,10 @@ public class JmComicApiMirrors {
             if (!response.isSuccessful()) {
                 return false;
             }
-            JsonNode responseNode =
-                json.readTree(JmComicHttp.readBytes(response.body(), JmComicMobileProtocol.MAX_METADATA_BYTES));
-            return responseNode != null && responseNode.path("code").asInt() == 200
-                && JmComicMobileProtocol.decodeMetadata(json, responseNode.path("data").asText(), timestamp).isObject();
+            JsonNode responseNode = jsonObjectMapper
+                .readTree(JmComicHttp.readBytes(response.body(), JmComicMobileProtocol.MAX_METADATA_BYTES));
+            return responseNode != null && responseNode.path("code").asInt() == 200 && JmComicMobileProtocol
+                .decodeMetadata(jsonObjectMapper, responseNode.path("data").asText(), timestamp).isObject();
         } catch (IOException failure) {
             return false;
         }

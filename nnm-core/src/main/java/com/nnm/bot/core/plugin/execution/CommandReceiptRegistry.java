@@ -26,7 +26,7 @@ public class CommandReceiptRegistry implements AutoCloseable {
     private final ReentrantLock receiptsLock = new ReentrantLock();
 
     @Resource
-    private CommandRoutingProperties properties;
+    private CommandRoutingProperties commandRoutingProperties;
     @Resource
     private BotCacheProperties cacheProperties;
     private CacheManager manager;
@@ -35,23 +35,31 @@ public class CommandReceiptRegistry implements AutoCloseable {
     private Cache<String, Boolean> nativeClaims;
     private Cache<String, Boolean> roundClaims;
 
+    /** 初始化命令回执注册表使用的本地缓存与失效策略。 */
     @PostConstruct
     public void initialize() {
         manager = CacheManager.getInstance("nnm-receipts-" + UUID.randomUUID());
         windows = new Cache2kBuilder<String, List<String>>() {}.manager(manager).name("windows")
-            .entryCapacity(properties.maxPendingCommands()).strictEviction(true)
-            .expireAfterWrite(properties.receiptRetention()).sharpExpiry(true).build();
+            .entryCapacity(commandRoutingProperties.maxPendingCommands()).strictEviction(true)
+            .expireAfterWrite(commandRoutingProperties.receiptRetention()).sharpExpiry(true).build();
         batches = new Cache2kBuilder<String, Batch>() {}.manager(manager).name("receipts")
-            .entryCapacity(properties.maxPendingCommands()).strictEviction(true)
-            .expireAfterWrite(properties.receiptRetention()).sharpExpiry(true).build();
+            .entryCapacity(commandRoutingProperties.maxPendingCommands()).strictEviction(true)
+            .expireAfterWrite(commandRoutingProperties.receiptRetention()).sharpExpiry(true).build();
         nativeClaims = Cache2kBuilder.of(String.class, Boolean.class).manager(manager).name("native-claims")
             .entryCapacity(cacheProperties.replayCapacity()).strictEviction(true)
             .expireAfterWrite(cacheProperties.replayRetention()).sharpExpiry(true).build();
         roundClaims = Cache2kBuilder.of(String.class, Boolean.class).manager(manager).name("round-claims")
-            .entryCapacity(properties.maxPendingCommands()).strictEviction(true)
-            .expireAfterWrite(properties.receiptRetention()).sharpExpiry(true).build();
+            .entryCapacity(commandRoutingProperties.maxPendingCommands()).strictEviction(true)
+            .expireAfterWrite(commandRoutingProperties.receiptRetention()).sharpExpiry(true).build();
     }
 
+    /**
+     * 观察并记录本地。
+     *
+     * @param fingerprint 指纹
+     * @param context 当前操作使用的机器人消息上下文
+     * @return {@code observe}本地文本
+     */
     public String observeLocal(String fingerprint, BotMessageContext context) {
         receiptsLock.lock();
         try {
@@ -73,7 +81,8 @@ public class CommandReceiptRegistry implements AutoCloseable {
                 long earliest = Math.min(batch.firstReceivedAt, context.receivedAt());
                 long latest = Math.max(batch.lastReceivedAt, context.receivedAt());
                 long distance = Math.abs(batch.firstReceivedAt - context.receivedAt());
-                if (latest - earliest <= properties.correlationWindow().toMillis() && distance < nearest) {
+                if (latest - earliest <= commandRoutingProperties.correlationWindow().toMillis()
+                    && distance < nearest) {
                     selected = candidate;
                     nearest = distance;
                 }
@@ -92,6 +101,12 @@ public class CommandReceiptRegistry implements AutoCloseable {
         }
     }
 
+    /**
+     * 处理{@code register}相关状态。
+     *
+     * @param id 当前业务对象的唯一标识
+     * @param context 当前操作使用的机器人消息上下文
+     */
     public void register(String id, BotMessageContext context) {
         receiptsLock.lock();
         try {
@@ -112,6 +127,12 @@ public class CommandReceiptRegistry implements AutoCloseable {
         }
     }
 
+    /**
+     * 返回符合当前条件的{@code receipts}集合。
+     *
+     * @param id 当前业务对象的唯一标识
+     * @return 匹配到的机器人消息上下文列表
+     */
     public List<BotMessageContext> receipts(String id) {
         receiptsLock.lock();
         try {
@@ -122,11 +143,23 @@ public class CommandReceiptRegistry implements AutoCloseable {
         }
     }
 
+    /**
+     * 判断重放是否成立。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @return 重放是否成立
+     */
     public boolean isReplay(BotMessageContext context) {
         String nativeId = GroupCommandCoordinator.nativeIdentity(context);
         return nativeId != null && nativeClaims.containsKey(nativeId);
     }
 
+    /**
+     * 在本节点防止重复认领相同的消息触发。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @return 检查通过时返回 true
+     */
     public boolean claimLocal(BotMessageContext context) {
         receiptsLock.lock();
         try {
@@ -140,14 +173,29 @@ public class CommandReceiptRegistry implements AutoCloseable {
         }
     }
 
+    /**
+     * 判断两个候选是否代表同一次平台消息接收。
+     *
+     * @param left 左侧参与运算的值
+     * @param right 右侧参与运算的值
+     * @return 两个候选是否代表同一次平台消息接收
+     */
     private static boolean sameReceipt(BotMessageContext left, BotMessageContext right) {
         return sameAccount(left, right) && Objects.equals(left.messageId(), right.messageId());
     }
 
+    /**
+     * 检查{@code same}账号是否满足条件。
+     *
+     * @param left 左侧参与运算的值
+     * @param right 右侧参与运算的值
+     * @return 检查通过时返回 true
+     */
     private static boolean sameAccount(BotMessageContext left, BotMessageContext right) {
         return left.platform() == right.platform() && left.botAccountId().equals(right.botAccountId());
     }
 
+    /** 释放命令回执注册表持有的资源。 */
     @PreDestroy
     @Override
     public void close() {

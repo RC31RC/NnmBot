@@ -16,45 +16,47 @@ public class OfficialRecordSaveDeserializer extends JsonDeserializer<WarframeOff
     /**
      * 仅缓存待判定类型的 token 序列，不生成任意字段树或 Map。
      *
-     * @param parser 已定位到当前输入值的流式解析器。
-     * @param context Jackson 当前反序列化上下文，用于报告协议字段错误。
+     * @param jsonParser 已定位到当前输入值的流式解析器。
+     * @param deserializationContext Jackson 当前反序列化上下文，用于报告协议字段错误。
      * @return 游戏资料官方记录保存对象。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
     @Override
-    public WarframeOfficialRecordSaveDTO deserialize(JsonParser parser, DeserializationContext context)
-        throws IOException {
+    public WarframeOfficialRecordSaveDTO deserialize(JsonParser jsonParser,
+        DeserializationContext deserializationContext) throws IOException {
         String domain = null;
         String group = null;
         boolean confirmed = false;
         boolean replace = false;
-        try (TokenBuffer data = new TokenBuffer(parser)) {
+        try (TokenBuffer data = new TokenBuffer(jsonParser)) {
             boolean found = false;
-            while (parser.nextToken() != JsonToken.END_OBJECT) {
-                String field = parser.currentName();
-                parser.nextToken();
+            while (jsonParser.nextToken() != JsonToken.END_OBJECT) {
+                String field = jsonParser.currentName();
+                jsonParser.nextToken();
                 switch (field) {
-                    case "domain" -> domain = parser.getValueAsString();
-                    case "group" -> group = parser.getValueAsString();
-                    case "confirmed" -> confirmed = parser.getBooleanValue();
-                    case "replaceExisting" -> replace = parser.getBooleanValue();
+                    case "domain" -> domain = jsonParser.getValueAsString();
+                    case "group" -> group = jsonParser.getValueAsString();
+                    case "confirmed" -> confirmed = jsonParser.getBooleanValue();
+                    case "replaceExisting" -> replace = jsonParser.getBooleanValue();
                     case "data" -> {
-                        data.copyCurrentStructure(parser);
+                        data.copyCurrentStructure(jsonParser);
                         found = true;
                     }
                     default -> {
-                        return context.reportInputMismatch(WarframeOfficialRecordSaveDTO.class, "未登记的请求字段：%s", field);
+                        return deserializationContext.reportInputMismatch(WarframeOfficialRecordSaveDTO.class,
+                            "未登记的请求字段：%s", field);
                     }
                 }
             }
             if (!found || domain == null)
-                return context.reportInputMismatch(WarframeOfficialRecordSaveDTO.class, "必须提供 domain 与 data");
-            OfficialRecordDTO value;
+                return deserializationContext.reportInputMismatch(WarframeOfficialRecordSaveDTO.class,
+                    "必须提供 domain 与 data");
+            OfficialRecordDTO officialRecord;
             try (JsonParser input = data.asParserOnFirstToken()) {
-                value = WarframeOfficialInputParser.parseCurrentValue((ObjectMapper)parser.getCodec(),
+                officialRecord = WarframeOfficialInputParser.parseCurrentValue((ObjectMapper)jsonParser.getCodec(),
                     WarframeOfficialDataDomain.fromCode(domain), input);
             }
-            return new WarframeOfficialRecordSaveDTO(domain, value, confirmed, replace, group);
+            return new WarframeOfficialRecordSaveDTO(domain, officialRecord, confirmed, replace, group);
         }
     }
 }

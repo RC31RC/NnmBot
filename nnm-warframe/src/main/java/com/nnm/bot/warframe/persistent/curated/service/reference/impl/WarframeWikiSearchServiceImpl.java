@@ -1,146 +1,169 @@
 package com.nnm.bot.warframe.persistent.curated.service.reference.impl;
 
-import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
+import com.nnm.bot.warframe.normalization.WarframeNameSimilarity;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeWikiPageDTO;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeWikiSearchService;
-import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameIndexDTO;
-import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
 import jakarta.annotation.Resource;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.ToDoubleFunction;
-import org.apache.commons.text.similarity.LevenshteinDistance;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 
-/** Wiki 搜索允许按相似度推荐页面，保留候选供玩家选择。 */
+/** 在社区维护的 Wiki 页名中匹配标题和玩家称呼。 */
 @Service
 public class WarframeWikiSearchServiceImpl implements WarframeWikiSearchService {
     private static final double EXACT_NAME_SCORE = 4;
     private static final double EXACT_MAPPING_SCORE = 5;
     private static final int MIN_FRAGMENT_LENGTH = 2;
-    private static final LevenshteinDistance EDIT_DISTANCE = new LevenshteinDistance(2);
-    private static final Comparator<Match> MATCH_ORDER =
-        Comparator.comparingDouble(Match::score).reversed().thenComparing(match -> pageKey(match.page().pageName()))
-            .thenComparing(match -> match.page().title()).thenComparing(match -> match.page().pageName());
+    private static final int MAX_SPELLING_EDITS = 2;
+    private static final double MIN_FUZZY_SIMILARITY = 2D / 3;
+    private static final double FRAGMENT_SCORE_BASE = 2;
+    private static final double SPELLING_SCORE_BASE = 1;
+    private static final Pattern NON_ARTICLE_TARGET =
+        Pattern.compile("(?i)^(?:special|特殊|特別|特别)[:：]|://|(?:^|/)\\.{1,2}(?:/|$)");
+    private static final Comparator<Match> MATCH_ORDER = Comparator.comparingDouble(Match::score).reversed()
+        .thenComparing(match -> normalizedPageTitle(match.pageTitle())).thenComparing(Match::pageTitle);
 
-    /** 提供已采纳的官方名称和页名投影。 */
+    /** 提供经过核对的 Wiki 页名和玩家别名。 */
     @Resource
-    private WarframeOfficialLookupService officialLookup;
-
-    /** 提供社区物品别名与可以直接定位页面的 Wiki 映射。 */
-    @Resource
-    private WarframeCommunityCatalogService communityCatalog;
+    private WarframeCommunityCatalogService warframeCommunityCatalogService;
 
     @Override
-    public List<WarframeWikiPageDTO> search(String keyword) {
-        String input = WarframeNameNormalizer.item(keyword);
-        if (input.isEmpty())
+    public List<WarframeWikiPageDTO> search(String searchKeyword) {
+        String normalizedKeyword = WarframeNameNormalizer.item(searchKeyword);
+        if (normalizedKeyword.isEmpty() || searchKeyword.strip().startsWith("/"))
             return List.of();
-        List<WarframeOfficialNameIndexDTO> indexes = Arrays.stream(WarframeOfficialDataDomain.values())
-            .filter(domain -> domain.itemIndex() || domain == WarframeOfficialDataDomain.ITEM_LOCALIZATION
-                || domain == WarframeOfficialDataDomain.MARKET_ITEM
-                || domain == WarframeOfficialDataDomain.RIVEN_WEAPON)
-            .map(officialLookup::nameIndex).toList();
-        Map<String, Match> matches = new HashMap<>();
-        if (keyword.strip().startsWith("/")) {
-            indexes.forEach(index -> index.names().getOrDefault(input, List.of()).stream().map(index.items()::get)
-                .filter(row -> row != null && keyword.strip().equalsIgnoreCase(row.bkey()))
-                .forEach(row -> add(matches, page(row), EXACT_NAME_SCORE)));
-        } else {
-            Map<String, List<String>> terms = communityCatalog.termTargets();
-            Map<String, List<String>> aliases = communityCatalog.aliasTargets();
-            collect(matches, indexes, terms, aliases, name -> directScore(input, name));
-            if (matches.isEmpty() && input.length() > MIN_FRAGMENT_LENGTH)
-                collect(matches, indexes, terms, aliases, name -> fuzzyScore(input, name));
+
+        Map<String, List<String>> wikiTitlesBySearchName = warframeCommunityCatalogService.termTargets();
+        Map<String, List<String>> wikiTitlesByAlias = resolveCommunityAliases(wikiTitlesBySearchName);
+        Map<String, Match> matchesByPageTitle = new HashMap<>();
+        ToDoubleFunction<String> nameScoring = candidateName -> nameScore(normalizedKeyword, candidateName);
+        collectPageMatches(matchesByPageTitle, wikiTitlesBySearchName, nameScoring);
+        collectPageMatches(matchesByPageTitle, wikiTitlesByAlias, nameScoring);
+        if (matchesByPageTitle.isEmpty() && normalizedKeyword.length() > MIN_FRAGMENT_LENGTH) {
+            ToDoubleFunction<String> prefixScoring = candidateName -> prefixScore(normalizedKeyword, candidateName);
+            collectPageMatches(matchesByPageTitle, wikiTitlesBySearchName, prefixScoring);
+            collectPageMatches(matchesByPageTitle, wikiTitlesByAlias, prefixScoring);
         }
-        return matches.values().stream().sorted(MATCH_ORDER).map(Match::page).toList();
+        return matchesByPageTitle.values().stream().sorted(MATCH_ORDER)
+            .map(match -> new WarframeWikiPageDTO(match.pageTitle())).toList();
     }
 
-    private static void collect(Map<String, Match> matches, List<WarframeOfficialNameIndexDTO> indexes,
-        Map<String, List<String>> terms, Map<String, List<String>> aliases, ToDoubleFunction<String> score) {
-        terms.forEach((name, targets) -> targets.forEach(target -> {
-            double rank = Math.max(mappingScore(score.applyAsDouble(name)),
-                score.applyAsDouble(WarframeNameNormalizer.item(target)));
-            add(matches, new WarframeWikiPageDTO(target, target), rank);
-        }));
-        aliases.forEach((name, targets) -> {
-            double rank = score.applyAsDouble(name);
-            if (rank <= 0)
-                return;
-            for (String target : targets) {
-                String key = WarframeNameNormalizer.item(target);
-                indexes.forEach(index -> index.names().getOrDefault(key, List.of()).stream().map(index.items()::get)
-                    .forEach(row -> add(matches, page(row), mappingScore(rank))));
+    /**
+     * 把社区别名接到已核对的页面，可经维护过的查询名或规范页名定位。
+     *
+     * @param wikiTitlesBySearchName 规范化查询名到 Wiki 页名的映射
+     * @return 只保留可关联到受管页名的社区别名
+     */
+    private Map<String, List<String>> resolveCommunityAliases(Map<String, List<String>> wikiTitlesBySearchName) {
+        Map<String, List<String>> wikiTitlesByCanonicalName = new HashMap<>();
+        wikiTitlesBySearchName.values().stream().flatMap(List::stream).distinct().forEach(pageTitle ->
+            wikiTitlesByCanonicalName.computeIfAbsent(WarframeNameNormalizer.item(pageTitle), ignored -> new ArrayList<>())
+                .add(pageTitle));
+
+        Map<String, List<String>> wikiTitlesByAlias = new HashMap<>();
+        warframeCommunityCatalogService.aliasTargets().forEach((alias, targetNames) -> {
+            List<String> confirmedPageTitles = targetNames.stream().map(WarframeNameNormalizer::item)
+                .flatMap(targetName -> wikiTitlesBySearchName
+                    .getOrDefault(targetName, wikiTitlesByCanonicalName.getOrDefault(targetName, List.of())).stream())
+                .distinct().toList();
+            if (!confirmedPageTitles.isEmpty())
+                wikiTitlesByAlias.put(alias, confirmedPageTitles);
+        });
+        return wikiTitlesByAlias;
+    }
+
+    /**
+     * 给查询名和规范页名评分，同一页的多个称呼保留最高分。
+     *
+     * @param matchesByPageTitle 按规范跳转目标去重的候选
+     * @param wikiTitlesBySearchName 已核对的本地入口与页名
+     * @param nameScoring 当前使用的匹配方式
+     */
+    private static void collectPageMatches(Map<String, Match> matchesByPageTitle,
+        Map<String, List<String>> wikiTitlesBySearchName, ToDoubleFunction<String> nameScoring) {
+        wikiTitlesBySearchName.forEach((searchName, pageTitles) -> {
+            double aliasScore = mappingScore(nameScoring.applyAsDouble(searchName));
+            for (String pageTitle : pageTitles) {
+                if (!WarframeNameNormalizer.isReadableDisplayName(pageTitle)
+                    || NON_ARTICLE_TARGET.matcher(pageTitle.strip()).find())
+                    continue;
+                String confirmedTitle = pageTitle.strip();
+                double pageScore = Math.max(aliasScore,
+                    nameScoring.applyAsDouble(WarframeNameNormalizer.item(confirmedTitle)));
+                if (pageScore > 0)
+                    matchesByPageTitle.merge(normalizedPageTitle(confirmedTitle), new Match(confirmedTitle, pageScore),
+                        (left, right) -> MATCH_ORDER.compare(left, right) <= 0 ? left : right);
             }
         });
-        for (WarframeOfficialNameIndexDTO index : indexes) {
-            for (WarframeOfficialNameDTO row : index.items().values()) {
-                double rank = Math.max(score.applyAsDouble(WarframeNameNormalizer.item(row.officialName())),
-                    score.applyAsDouble(WarframeNameNormalizer.item(row.localizedName())));
-                if (rank > 0)
-                    add(matches, page(row), rank);
-            }
-        }
     }
 
-    private static double directScore(String input, String name) {
-        if (name.equals(input))
+    /**
+     * @param normalizedKeyword 规范化的查询词
+     * @param normalizedCandidateName 规范化的候选名称
+     * @return 全名、包含片段、拼写纠错或较长首段的匹配分数，未命中返回零
+     */
+    private static double nameScore(String normalizedKeyword, String normalizedCandidateName) {
+        if (normalizedCandidateName.equals(normalizedKeyword))
             return EXACT_NAME_SCORE;
-        if (input.length() >= MIN_FRAGMENT_LENGTH && name.contains(input))
-            return 2 + (double)input.length() / name.length();
-        return 0;
+        if (normalizedKeyword.length() >= MIN_FRAGMENT_LENGTH && normalizedCandidateName.contains(normalizedKeyword))
+            return FRAGMENT_SCORE_BASE + (double)normalizedKeyword.length() / normalizedCandidateName.length();
+        // 两字查询只做精确和包含匹配，避免一次编辑就把大量同字词放进候选。
+        if (normalizedKeyword.length() <= MIN_FRAGMENT_LENGTH || normalizedCandidateName.length() < MIN_FRAGMENT_LENGTH)
+            return 0;
+        double similarity = WarframeNameSimilarity.editScore(normalizedKeyword, normalizedCandidateName,
+            MAX_SPELLING_EDITS, MIN_FUZZY_SIMILARITY);
+        if (similarity > 0)
+            return SPELLING_SCORE_BASE + similarity;
+        double prefixCoverage = prefixScore(normalizedKeyword, normalizedCandidateName);
+        return prefixCoverage >= MIN_FUZZY_SIMILARITY ? prefixCoverage : 0;
     }
 
-    private static double fuzzyScore(String input, String name) {
-        if (name.length() < MIN_FRAGMENT_LENGTH)
-            return 0;
-        int distance = EDIT_DISTANCE.apply(input, name);
-        int length = Math.max(input.length(), name.length());
-        if (distance >= 0 && distance * 3 <= length)
-            return 1 + (1 - (double)distance / length);
+    /**
+     * @param normalizedKeyword 已满足最短长度的规范化查询词
+     * @param normalizedCandidateName 规范化的候选名称
+     * @return 查询词首段在候选中最长匹配的比例
+     */
+    private static double prefixScore(String normalizedKeyword, String normalizedCandidateName) {
         // 中文俗称没有词间空格，逐步缩短首段可从“暗影福马”回退到“暗影”。
         int longest = 0;
-        String prefix = input.substring(0, MIN_FRAGMENT_LENGTH);
-        for (int start = name.indexOf(prefix); start >= 0; start = name.indexOf(prefix, start + 1)) {
+        String prefix = normalizedKeyword.substring(0, MIN_FRAGMENT_LENGTH);
+        for (int start = normalizedCandidateName.indexOf(prefix); start >= 0;
+            start = normalizedCandidateName.indexOf(prefix, start + 1)) {
             int lengthAtStart = MIN_FRAGMENT_LENGTH;
-            while (lengthAtStart < input.length() && start + lengthAtStart < name.length()
-                && name.charAt(start + lengthAtStart) == input.charAt(lengthAtStart))
+            while (lengthAtStart < normalizedKeyword.length()
+                && start + lengthAtStart < normalizedCandidateName.length()
+                && normalizedCandidateName.charAt(start + lengthAtStart) == normalizedKeyword.charAt(lengthAtStart))
                 lengthAtStart++;
             longest = Math.max(longest, lengthAtStart);
         }
-        return (double)longest / input.length();
+        return (double)longest / normalizedKeyword.length();
     }
 
+    /**
+     * @param score 名称匹配分数
+     * @return 完全匹配的本地别名获得优先级，其余保留名称分数
+     */
     private static double mappingScore(double score) {
         return score == EXACT_NAME_SCORE ? EXACT_MAPPING_SCORE : score;
     }
 
-    private static WarframeWikiPageDTO page(WarframeOfficialNameDTO row) {
-        String pageName = CharSequenceUtil.firstNonBlank(row.wikiSlug(), row.officialName());
-        return new WarframeWikiPageDTO(CharSequenceUtil.firstNonBlank(row.localizedName(), pageName), pageName);
+    /**
+     * @param pageTitle Wiki 标题
+     * @return 忽略大小写及 MediaWiki 空格分隔符差异的页面键
+     */
+    private static String normalizedPageTitle(String pageTitle) {
+        return pageTitle.toLowerCase(Locale.ROOT).replace('_', ' ');
     }
 
-    private static void add(Map<String, Match> matches, WarframeWikiPageDTO page, double score) {
-        if (score <= 0 || !WarframeNameNormalizer.isReadableDisplayName(page.pageName()))
-            return;
-        Match candidate = new Match(page, score);
-        matches.merge(pageKey(page.pageName()), candidate,
-            (left, right) -> MATCH_ORDER.compare(left, right) <= 0 ? left : right);
-    }
-
-    private static String pageKey(String name) {
-        return name.strip().toLowerCase(Locale.ROOT).replace('_', ' ');
-    }
-
-    /** 一个页面保留参与排序的最高分。 */
-    private record Match(WarframeWikiPageDTO page, double score) {
+    /** 已确认页名及其匹配分数。 */
+    private record Match(String pageTitle, double score) {
     }
 }

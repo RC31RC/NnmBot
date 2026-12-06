@@ -24,7 +24,7 @@ public class WarframeOfficialDataChangePublisher {
     @Resource
     private WarframeOfficialFileRepository files;
     @Resource
-    private WarframeDatasetCache cache;
+    private WarframeDatasetCache warframeDatasetCache;
     @Resource
     private RdtMessageSendManager messages;
 
@@ -41,7 +41,7 @@ public class WarframeOfficialDataChangePublisher {
         afterCommitExecutor.executeOnce(WarframeDatasetCacheNames.official(domain), () -> {
             DatasetRevisionDTO change =
                 new DatasetRevisionDTO(WarframeDatasetCacheNames.official(domain), file.getDataRevision());
-            cache.observe(change.dataset(), change.revision());
+            warframeDatasetCache.observe(change.dataset(), change.revision());
             try {
                 messages.send(new WarframeOfficialDatasetInvalidationMessage(change));
             } catch (RuntimeException exception) {

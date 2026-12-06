@@ -74,13 +74,20 @@ public class WarframeReferenceResolverServiceImpl implements WarframeReferenceRe
                 result.put(query, unresolved(reference));
                 continue;
             }
-            WarframeWorldStateCodebookEntryDTO entry = codebooks.getOrDefault(query.type(), Map.of()).get(reference);
-            if (entry != null && entry.resolved()) {
-                result.put(query, new WarframeReferenceResolutionDTO(reference, entry.displayName(), entry.reference(),
-                    entry.source(), WarframeReferenceResolutionStatus.RESOLVED, List.of(entry.reference())));
-            } else if (entry != null && entry.status() == WarframeReferenceResolutionStatus.AMBIGUOUS) {
-                result.put(query, new WarframeReferenceResolutionDTO(reference, reference, reference, entry.source(),
-                    entry.status(), entry.candidates()));
+            WarframeWorldStateCodebookEntryDTO warframeWorldStateCodebookEntry =
+                codebooks.getOrDefault(query.type(), Map.of()).get(reference);
+            if (warframeWorldStateCodebookEntry != null && warframeWorldStateCodebookEntry.resolved()) {
+                result.put(query,
+                    new WarframeReferenceResolutionDTO(reference, warframeWorldStateCodebookEntry.displayName(),
+                        warframeWorldStateCodebookEntry.reference(), warframeWorldStateCodebookEntry.source(),
+                        WarframeReferenceResolutionStatus.RESOLVED,
+                        List.of(warframeWorldStateCodebookEntry.reference())));
+            } else if (warframeWorldStateCodebookEntry != null
+                && warframeWorldStateCodebookEntry.status() == WarframeReferenceResolutionStatus.AMBIGUOUS) {
+                result.put(query,
+                    new WarframeReferenceResolutionDTO(reference, reference, reference,
+                        warframeWorldStateCodebookEntry.source(), warframeWorldStateCodebookEntry.status(),
+                        warframeWorldStateCodebookEntry.candidates()));
             } else if (query.type() == WarframeReferenceType.ITEM || query.type() == WarframeReferenceType.MODIFIER) {
                 result.put(query, items.getOrDefault(reference, unresolved(reference)));
             } else {

@@ -16,6 +16,12 @@ public class BotScopeDiscoveryRouter {
     @Resource
     private ChannelProviderRegistry providers;
 
+    /**
+     * 返回发现。
+     *
+     * @param instance 实例
+     * @return 机器人作用域发现结果
+     */
     public BotScopeDiscoveryResult discover(BotChannelInstanceRecord instance) {
         if (!instance.platform().capabilities().contains(BotChannelCapability.GROUP_DISCOVERY)) {
             return BotScopeDiscoveryResult.unsupported("渠道未提供群组发现能力");
@@ -24,6 +30,13 @@ public class BotScopeDiscoveryRouter {
             .orElseGet(() -> BotScopeDiscoveryResult.unsupported("渠道未注册群组发现服务"));
     }
 
+    /**
+     * 返回查询成员集合。
+     *
+     * @param instance 实例
+     * @param scopeKey 作用域键
+     * @return 机器人成员查询结果
+     */
     public BotMemberQueryResult queryMembers(BotChannelInstanceRecord instance, String scopeKey) {
         return providers.groupMemberQuery(instance.platform()).map(provider -> provider.query(instance, scopeKey))
             .orElseGet(() -> new BotMemberQueryResult(List.of(), false));

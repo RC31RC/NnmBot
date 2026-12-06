@@ -28,4 +28,7 @@ public @interface BotPluginCommand {
     /** 命令匹配方式。 */
     MatchType matchType() default MatchType.EXACT;
 
+    /** 业务不写库，在命令积分事务之外执行。 */
+    boolean readOnly() default true;
+
 }

@@ -13,6 +13,12 @@ import java.util.List;
  */
 public record OcrTextResult(String text, List<String> lines) {
 
+    /**
+     * 初始化OCR文本结果持有的状态与依赖。
+     *
+     * @param text 文本
+     * @param lines {@code lines}
+     */
     public OcrTextResult {
         text = CharSequenceUtil.emptyIfNull(text);
         lines = CollUtil.isEmpty(lines) ? List.of() : List.copyOf(lines);

@@ -59,19 +59,21 @@ public class WarframeOfficialMaintenanceServiceImpl implements WarframeOfficialM
      * 显式保存当前业务记录。
      *
      * @param id 目标记录的本地主键。
-     * @param request 本次新增、修改或执行操作使用的已接收参数。
+     * @param warframeOfficialRecordSave 本次新增、修改或执行操作使用的已接收参数。
      * @return 游戏资料官方记录对象。
      */
     @Override
     @Transactional
-    public WarframeOfficialRecordDTO save(Long id, WarframeOfficialRecordSaveDTO request) {
-        BusinessAssert.isTrue(request != null && request.data() instanceof OfficialObjectDTO,
+    public WarframeOfficialRecordDTO save(Long id, WarframeOfficialRecordSaveDTO warframeOfficialRecordSave) {
+        BusinessAssert.isTrue(
+            warframeOfficialRecordSave != null && warframeOfficialRecordSave.data() instanceof OfficialObjectDTO,
             WarframeManagementErrorCode.DATASET_INVALID);
         OfficialRecord previous = id == null ? null : require(id);
         WarframeOfficialDataDomain domain =
-            id == null ? WarframeOfficialDataDomain.fromCode(request.domain()) : models.domain(previous.getClass());
+            id == null ? WarframeOfficialDataDomain.fromCode(warframeOfficialRecordSave.domain())
+                : models.domain(previous.getClass());
         BusinessAssert.isTrue(domain != WarframeOfficialDataDomain.OTHER, WarframeManagementErrorCode.DATASET_INVALID);
-        String group = CharSequenceUtil.trimToEmpty(request.group());
+        String group = CharSequenceUtil.trimToEmpty(warframeOfficialRecordSave.group());
         BusinessAssert.isTrue(
             CharSequenceUtil.isEmpty(group) || RECORD_GROUPS.getOrDefault(domain, Set.of()).contains(group),
             OfficialDataErrorCode.GROUP_INVALID);
@@ -83,7 +85,8 @@ public class WarframeOfficialMaintenanceServiceImpl implements WarframeOfficialM
             root = records.findById(domain, id).filter(OfficialRecord::isEnabled)
                 .orElseThrow(() -> new BusinessException(WarframeManagementErrorCode.ITEM_NOT_FOUND));
             if (root.getMaintenanceType() == MaintenanceType.OFFICIAL) {
-                root = convertRoot(id, request.confirmed(), request.replaceExisting());
+                root = convertRoot(id, warframeOfficialRecordSave.confirmed(),
+                    warframeOfficialRecordSave.replaceExisting());
             }
         } else {
             BusinessAssert.isTrue(domain != WarframeOfficialDataDomain.OTHER,
@@ -94,17 +97,17 @@ public class WarframeOfficialMaintenanceServiceImpl implements WarframeOfficialM
             root.setMaintenanceType(MaintenanceType.SELF_MAINTAINED);
             root.setEnabled(true);
         }
-        OfficialRecordDTO data = request.data();
-        BusinessAssert.isTrue(OfficialInputTypes.type(models.domain(root.getClass())).isInstance(data),
+        OfficialRecordDTO officialRecord = warframeOfficialRecordSave.data();
+        BusinessAssert.isTrue(OfficialInputTypes.type(models.domain(root.getClass())).isInstance(officialRecord),
             OfficialDataErrorCode.RECORD_MODEL_MISMATCH);
-        OfficialRecordHeaderDTO header = data.header();
+        OfficialRecordHeaderDTO header = officialRecord.header();
         root.setOfficialName(header.officialName());
         root.setLocalizedName(header.localizedName() == null ? header.officialName() : header.localizedName());
         root.setDescription(header.description());
         root.setParentName(header.parentName());
         root.setProductCategory(header.productCategory());
         root = records.saveAndFlush(root);
-        details.synchronize(List.of(root), Map.of(root.getId(), data), List.of());
+        details.synchronize(List.of(root), Map.of(root.getId(), officialRecord), List.of());
         dataChanges.publishAfterCommit(domain);
         return records.findDataById(domain, root.getId()).orElseThrow();
     }

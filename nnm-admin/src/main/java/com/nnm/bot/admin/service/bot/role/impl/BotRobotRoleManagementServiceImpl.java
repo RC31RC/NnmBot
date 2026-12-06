@@ -63,8 +63,13 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
     @Resource
     private CommandRegistryInvalidator commandInvalidator;
     @Resource
-    private DistributedLockManager lockManager;
+    private DistributedLockManager distributedLockManager;
 
+    /**
+     * list机器人能力角色管理。
+     *
+     * @return 匹配到的机器人能力角色DTO列表
+     */
     @Override
     public List<BotRobotRoleDTO> list() {
         List<BotRobotRole> roles =
@@ -91,18 +96,30 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
             commandsByRole.getOrDefault(role.getId(), List.of()), instances, commands)).toList();
     }
 
+    /**
+     * 创建机器人能力角色管理。
+     *
+     * @param botRobotRoleSave 机器人能力角色保存
+     * @return 创建
+     */
     @Override
     @Transactional
-    public long create(BotRobotRoleSaveDTO request) {
+    public long create(BotRobotRoleSaveDTO botRobotRoleSave) {
         BotRobotRole role = new BotRobotRole();
-        apply(role, request);
+        apply(role, botRobotRoleSave);
         role = roleRepository.save(role);
-        saveInstanceBindings(role, request.botInstanceIds());
-        saveCommandBindings(role, request.commandCodes());
+        saveInstanceBindings(role, botRobotRoleSave.botInstanceIds());
+        saveCommandBindings(role, botRobotRoleSave.commandCodes());
         commandInvalidator.invalidateAfterCommit();
         return role.getId();
     }
 
+    /**
+     * 更新机器人能力角色管理。
+     *
+     * @param id 目标机器人能力角色管理的标识
+     * @param request 业务输入中的机器人能力角色保存
+     */
     @Override
     @Transactional
     public void update(long id, BotRobotRoleSaveDTO request) {
@@ -115,12 +132,18 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
         commandInvalidator.invalidateAfterCommit();
     }
 
+    /**
+     * 分配实例角色集合。
+     *
+     * @param instanceId 实例标识
+     * @param roleIds 角色标识集合
+     */
     @Override
     @Transactional
     @RdtLock
     public void assignInstanceRoles(long instanceId, List<Long> roleIds) {
         // 使用 RDT 锁保护同一实例的角色全集，数据库只负责普通查询和唯一约束。
-        lockManager.lock(LockKey.forOperation(BotRobotRoleManagementServiceImpl.class,
+        distributedLockManager.lock(LockKey.forOperation(BotRobotRoleManagementServiceImpl.class,
             BotRobotRoleLockPurpose.INSTANCE_ROLES.key(), instanceId));
         instanceRepository.findById(instanceId)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.INSTANCE_NOT_FOUND));
@@ -155,6 +178,11 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
             commandInvalidator.invalidateAfterCommit();
     }
 
+    /**
+     * 删除机器人能力角色管理。
+     *
+     * @param id 目标机器人能力角色管理的标识
+     */
     @Override
     @Transactional
     public void delete(long id) {
@@ -169,6 +197,12 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
         commandInvalidator.invalidateAfterCommit();
     }
 
+    /**
+     * 保存实例绑定集合。
+     *
+     * @param role 角色
+     * @param botInstanceIds 机器人实例标识集合
+     */
     private void saveInstanceBindings(BotRobotRole role, List<Long> botInstanceIds) {
         List<Long> ids = CollUtil.isEmpty(botInstanceIds) ? List.of() : botInstanceIds;
         Set<Long> targetInstanceIds = new HashSet<>(ids);
@@ -199,6 +233,16 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
         }
     }
 
+    /**
+     * 将当前数据转换为条目。
+     *
+     * @param role 角色
+     * @param instanceBindings 实例绑定集合
+     * @param commandBindings 命令绑定集合
+     * @param instances 实例集合
+     * @param commands 命令
+     * @return 机器人能力角色
+     */
     private BotRobotRoleDTO toItem(BotRobotRole role, List<BotRobotRoleInstance> instanceBindings,
         List<BotCommandRobotRole> commandBindings, Map<Long, BotChannelInstance> instances,
         Map<Long, BotCommand> commands) {
@@ -216,17 +260,35 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
             role.getCreatedAt(), role.getUpdatedAt());
     }
 
+    /**
+     * 返回角色。
+     *
+     * @param id 目标机器人能力角色管理的标识
+     * @return 机器人能力角色
+     */
     private BotRobotRole role(long id) {
         return roleRepository.findById(id)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.ROBOT_ROLE_NOT_FOUND));
     }
 
+    /**
+     * 应用机器人能力角色管理。
+     *
+     * @param role 角色
+     * @param request 业务输入中的机器人能力角色保存
+     */
     private void apply(BotRobotRole role, BotRobotRoleSaveDTO request) {
         role.setName(CharSequenceUtil.trim(request.name()));
         role.setDescription(trimToNull(request.description()));
         role.setEnabled(BooleanUtil.isTrue(request.enabled()));
     }
 
+    /**
+     * 保存命令绑定集合。
+     *
+     * @param role 角色
+     * @param commandCodes 命令编码集合
+     */
     private void saveCommandBindings(BotRobotRole role, List<String> commandCodes) {
         Set<String> codeSet = new HashSet<>(SystemCommandCodes.CAPABILITY_EXEMPT);
         if (!CollUtil.isEmpty(commandCodes)) {
@@ -264,17 +326,29 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
             commandBindingRepository.saveAll(added);
     }
 
+    /**
+     * 创建默认命令。
+     *
+     * @param descriptor 描述符
+     * @return 机器人命令
+     */
     private BotCommand createDefaultCommand(CommandDescriptor descriptor) {
-        BotCommand command = new BotCommand();
-        command.setCode(descriptor.code());
-        command.setName(descriptor.name());
-        command.setGameCode("system");
-        command.setDescription(descriptor.description());
-        command.setEnabled(true);
-        command.setCooldownSeconds(0);
-        return commandRepository.save(command);
+        BotCommand botCommand = new BotCommand();
+        botCommand.setCode(descriptor.code());
+        botCommand.setName(descriptor.name());
+        botCommand.setGameCode("system");
+        botCommand.setDescription(descriptor.description());
+        botCommand.setEnabled(true);
+        botCommand.setCooldownSeconds(0);
+        return commandRepository.save(botCommand);
     }
 
+    /**
+     * 去除边界空白到空值。
+     *
+     * @param value 本次操作接收的值
+     * @return 将空白值修剪并归一为空值文本
+     */
     private String trimToNull(String value) {
         return CharSequenceUtil.isBlank(value) ? null : CharSequenceUtil.trim(value);
     }

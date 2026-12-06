@@ -9,12 +9,24 @@ import java.util.List;
 
 /** ACCEPTED 只表示平台接受，不表示用户已经阅读。 */
 public record DeliveryReport(List<Item> items, List<ActionItem> actions, List<String> cleanupFailures) {
+    /**
+     * 初始化投递结果持有的状态与依赖。
+     *
+     * @param items 条目集合
+     * @param actions 交互集合
+     * @param cleanupFailures 清理失败记录
+     */
     public DeliveryReport {
         items = List.copyOf(items);
         actions = List.copyOf(actions);
         cleanupFailures = List.copyOf(cleanupFailures);
     }
 
+    /**
+     * 提供处理结果。
+     *
+     * @return 处理结果
+     */
     public Outcome outcome() {
         if (items.isEmpty())
             return Outcome.SILENT;
@@ -26,6 +38,11 @@ public record DeliveryReport(List<Item> items, List<ActionItem> actions, List<St
         return accepted == 0 ? Outcome.FAILED : Outcome.PARTIAL;
     }
 
+    /**
+     * 检查{@code definitelyUnsent}是否满足条件。
+     *
+     * @return 检查通过时返回 true
+     */
     public boolean definitelyUnsent() {
         return !items.isEmpty() && items.stream()
             .allMatch(item -> item.status() == DeliveryStatus.REJECTED || item.status() == DeliveryStatus.NOT_SENT);
@@ -39,6 +56,14 @@ public record DeliveryReport(List<Item> items, List<ActionItem> actions, List<St
         DeliveryStatus status, String reason) {
     }
 
+    /**
+     * 使用给定数据构造投递结果。
+     *
+     * @param items 条目集合
+     * @param plans 计划集合
+     * @param cleanupFailures 清理失败记录
+     * @return 投递结果
+     */
     public static DeliveryReport from(List<Item> items, List<ResponsePlan> plans, List<String> cleanupFailures) {
         List<ActionItem> actions = plans.stream().flatMap(plan -> plan.actions().stream().map(action -> {
             Item delivery = items.stream()

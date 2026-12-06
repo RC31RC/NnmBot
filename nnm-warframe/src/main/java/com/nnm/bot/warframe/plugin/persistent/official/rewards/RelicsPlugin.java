@@ -18,7 +18,7 @@ public final class RelicsPlugin extends AbstractRelicPlugin {
      * @return 命令处理结果，包含文本、展示对象或明确的输入错误。
      */
     @Override
-    public CommandResult handle(CommandInvocation invocation, Void prepared, WarframeRelicCommandDTO parsed) {
+    public CommandResult handle(CommandInvocation invocation, WarframeRelicCommandDTO parsed) {
         return relics(parsed);
     }
 }

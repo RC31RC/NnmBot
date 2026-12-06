@@ -9,24 +9,44 @@ import java.util.List;
 public sealed interface BotMessagePart {
 
     record Text(String content) implements BotMessagePart {
+        /**
+         * 初始化文本持有的状态与依赖。
+         *
+         * @param content 内容
+         */
         public Text {
             Objects.requireNonNull(content, "content");
         }
     }
 
     record Image(BotFile resource) implements BotMessagePart {
+        /**
+         * 初始化图像持有的状态与依赖。
+         *
+         * @param resource 资源
+         */
         public Image {
             Objects.requireNonNull(resource, "resource");
         }
     }
 
     record File(BotFile resource) implements BotMessagePart {
+        /**
+         * 初始化文件持有的状态与依赖。
+         *
+         * @param resource 资源
+         */
         public File {
             Objects.requireNonNull(resource, "resource");
         }
     }
 
     record Keyboard(List<Button> buttons) implements BotMessagePart {
+        /**
+         * 初始化键盘持有的状态与依赖。
+         *
+         * @param buttons 按钮
+         */
         public Keyboard {
             buttons = List.copyOf(buttons);
             if (buttons.isEmpty() || buttons.size() > 25)
@@ -35,6 +55,14 @@ public sealed interface BotMessagePart {
     }
 
     record Button(String label, String value, boolean link, int row) {
+        /**
+         * 初始化按钮持有的状态与依赖。
+         *
+         * @param label 标签
+         * @param value 本次操作接收的值
+         * @param link 链接
+         * @param row 数据行
+         */
         public Button {
             Objects.requireNonNull(label, "label");
             Objects.requireNonNull(value, "value");
@@ -47,6 +75,12 @@ public sealed interface BotMessagePart {
     }
 
     record Markdown(BotMarkdownMessage message, String plainText) implements BotMessagePart {
+        /**
+         * 初始化Markdown持有的状态与依赖。
+         *
+         * @param message 消息
+         * @param plainText 纯文本文本
+         */
         public Markdown {
             Objects.requireNonNull(message, "message");
             if (plainText == null)

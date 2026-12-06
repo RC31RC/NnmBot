@@ -35,6 +35,12 @@ public class PointAccountServiceImpl implements PointAccountService {
     @Resource
     private CanonicalMemberResolver canonicalMembers;
 
+    /**
+     * 返回{@code earn}。
+     *
+     * @param operation 操作
+     * @return 积分变化结果
+     */
     @Override
     @Transactional
     public PointChangeResultDTO earn(PointOperationDTO operation) {
@@ -53,6 +59,12 @@ public class PointAccountServiceImpl implements PointAccountService {
         return PointChangeResultDTO.applied(snapshot(member), transaction.getId());
     }
 
+    /**
+     * 返回{@code spend}。
+     *
+     * @param operation 操作
+     * @return 积分变化结果
+     */
     @Override
     @Transactional
     public PointChangeResultDTO spend(PointOperationDTO operation) {
@@ -74,6 +86,16 @@ public class PointAccountServiceImpl implements PointAccountService {
         return PointChangeResultDTO.applied(snapshot(member), transaction.getId());
     }
 
+    /**
+     * 返回{@code adjust}。
+     *
+     * @param groupId 群组标识
+     * @param memberId 群成员标识
+     * @param targetPoints 目标积分
+     * @param idempotencyKey 幂等键
+     * @param description 说明
+     * @return 积分变化结果
+     */
     @Override
     @Transactional
     public PointChangeResultDTO adjust(long groupId, long memberId, long targetPoints, String idempotencyKey,
@@ -104,6 +126,13 @@ public class PointAccountServiceImpl implements PointAccountService {
         return PointChangeResultDTO.applied(snapshot(member), transaction.getId());
     }
 
+    /**
+     * 返回余额。
+     *
+     * @param groupId 群组标识
+     * @param memberId 群成员标识
+     * @return 匹配到的结果，找不到时为空
+     */
     @Override
     public Optional<PointBalanceDTO> balance(long groupId, long memberId) {
         memberId = canonicalMemberId(groupId, memberId);
@@ -111,12 +140,25 @@ public class PointAccountServiceImpl implements PointAccountService {
             .map(this::snapshot);
     }
 
+    /**
+     * 按幂等键检查是否存在积分账号。
+     *
+     * @param idempotencyKey 幂等键
+     * @return 检查通过时返回 true
+     */
     @Override
     public boolean existsByIdempotencyKey(String idempotencyKey) {
         return CharSequenceUtil.isNotBlank(idempotencyKey)
             && transactionRepository.existsByIdempotencyKey(idempotencyKey);
     }
 
+    /**
+     * 返回{@code locked}成员。
+     *
+     * @param groupId 群组标识
+     * @param memberId 群成员标识
+     * @return 机器人业务群成员
+     */
     private BotGroupMember lockedMember(long groupId, long memberId) {
         long canonical = canonicalMemberId(groupId, memberId);
         for (int attempt = 0; attempt < CanonicalMemberResolver.MAX_RESOLUTION_DEPTH; attempt++) {
@@ -137,10 +179,25 @@ public class PointAccountServiceImpl implements PointAccountService {
         throw new SystemException(PointErrorCode.LEDGER_INCONSISTENT, "积分账户合并链持续变化");
     }
 
+    /**
+     * 查找渠道成员对应的统一积分账户成员标识。
+     *
+     * @param groupId 群组标识
+     * @param memberId 群成员标识
+     * @return 规范群成员标识
+     */
     private long canonicalMemberId(long groupId, long memberId) {
         return canonicalMembers.resolve(groupId, memberId);
     }
 
+    /**
+     * 保存事务。
+     *
+     * @param operation 操作
+     * @param member 成员
+     * @param amount 数量
+     * @return 机器人业务群积分事务
+     */
     private BotGroupPointTransaction saveTransaction(PointOperationDTO operation, BotGroupMember member, long amount) {
         BotGroupPointTransaction transaction = new BotGroupPointTransaction();
         transaction.setGroupId(operation.groupId());
@@ -155,10 +212,22 @@ public class PointAccountServiceImpl implements PointAccountService {
         return transactionRepository.save(transaction);
     }
 
+    /**
+     * 返回快照。
+     *
+     * @param member 成员
+     * @return 积分余额
+     */
     private PointBalanceDTO snapshot(BotGroupMember member) {
         return new PointBalanceDTO(member.getPoints(), member.getTotalEarned(), member.getTotalSpent());
     }
 
+    /**
+     * 校验必需的文本。
+     *
+     * @param value 接受本次校验或规范化的值
+     * @return 必需文本文本
+     */
     private String requireText(String value) {
         if (CharSequenceUtil.isBlank(value)) {
             throw new BusinessException(PointErrorCode.IDEMPOTENCY_KEY_REQUIRED);
@@ -166,6 +235,13 @@ public class PointAccountServiceImpl implements PointAccountService {
         return CharSequenceUtil.trim(value);
     }
 
+    /**
+     * 返回{@code repeated}。
+     *
+     * @param idempotencyKey 幂等键
+     * @param member 成员
+     * @return 积分变化结果
+     */
     private PointChangeResultDTO repeated(String idempotencyKey, BotGroupMember member) {
         BotGroupPointTransaction transaction = transactionRepository.findByIdempotencyKey(idempotencyKey)
             .orElseThrow(() -> new SystemException(PointErrorCode.LEDGER_INCONSISTENT, "幂等流水不存在"));

@@ -27,9 +27,9 @@ import java.util.concurrent.TimeUnit;
 public class WarframeOfficialSnapshotDownloader {
 
     @Resource
-    private WarframeOfficialSourceClient client;
+    private WarframeOfficialSourceClient warframeOfficialSourceClient;
     @Resource
-    private WarframeOfficialImportProperties properties;
+    private WarframeOfficialImportProperties warframeOfficialImportProperties;
 
     /**
      * 下载指定外部数据并执行协议边界检查。
@@ -45,39 +45,40 @@ public class WarframeOfficialSnapshotDownloader {
         TaskProgressReporter progress = reporter == null ? TaskProgressReporter.noop() : reporter;
         progress.report(ImportStage.RESOLVING_VERSION.name(), "正在确认数据源固定 tag");
         long versionStarted = System.nanoTime();
-        WarframeOfficialVersionDTO version = client.resolve(ref);
+        WarframeOfficialVersionDTO version = warframeOfficialSourceClient.resolve(ref);
         log.info("官方数据版本确认完成: elapsedMs={}", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - versionStarted));
-        Files.createDirectories(properties.getStagingDirectory());
-        Path directory = Files.createTempDirectory(properties.getStagingDirectory(), "snapshot-");
-        WarframeOfficialSnapshotDTO snapshot = new WarframeOfficialSnapshotDTO(version, null, directory);
+        Files.createDirectories(warframeOfficialImportProperties.getStagingDirectory());
+        Path directory = Files.createTempDirectory(warframeOfficialImportProperties.getStagingDirectory(), "snapshot-");
+        WarframeOfficialSnapshotDTO warframeOfficialSnapshot =
+            new WarframeOfficialSnapshotDTO(version, null, directory);
         Set<URI> failedSources = new HashSet<>();
         long started = System.nanoTime();
         try {
             WarframeOfficialManifest manifest =
-                client.manifest(version, directory.resolve("manifest.json.gz"), failedSources);
-            snapshot = new WarframeOfficialSnapshotDTO(version, manifest, directory);
+                warframeOfficialSourceClient.manifest(version, directory.resolve("manifest.json.gz"), failedSources);
+            warframeOfficialSnapshot = new WarframeOfficialSnapshotDTO(version, manifest, directory);
             int current = 0;
             int total = paths.size();
-            for (FileEntry entry : manifest.files()) {
-                if (!paths.contains(entry.path()))
+            for (FileEntry fileEntry : manifest.files()) {
+                if (!paths.contains(fileEntry.path()))
                     continue;
-                Path target = directory.resolve(entry.path());
+                Path target = directory.resolve(fileEntry.path());
                 Files.createDirectories(target.getParent());
-                progress.report(ImportStage.DOWNLOADING_DATASET.name(), "正在下载并校验 " + entry.path(), current, total);
+                progress.report(ImportStage.DOWNLOADING_DATASET.name(), "正在下载并校验 " + fileEntry.path(), current, total);
                 long fileStarted = System.nanoTime();
-                client.download(version, entry, target, failedSources);
-                log.info("官方压缩文件下载校验完成: path={}, elapsedMs={}", entry.path(),
+                warframeOfficialSourceClient.download(version, fileEntry, target, failedSources);
+                log.info("官方压缩文件下载校验完成: path={}, elapsedMs={}", fileEntry.path(),
                     TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - fileStarted));
-                progress.report(ImportStage.VERIFYING_DATASET.name(), "已完成 " + entry.path(), ++current, total);
+                progress.report(ImportStage.VERIFYING_DATASET.name(), "已完成 " + fileEntry.path(), ++current, total);
             }
             BusinessAssert.equals(current, total, OfficialSourceErrorCode.MANIFEST_FILE_MISSING);
             log.info("官方快照下载校验完成: files={}, elapsedMs={}", current,
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
-            return snapshot;
+            return warframeOfficialSnapshot;
         } catch (IOException | RuntimeException | Error failure) {
             log.warn("官方快照下载校验失败: elapsedMs={}", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), failure);
             try {
-                snapshot.close();
+                warframeOfficialSnapshot.close();
             } catch (IOException cleanupFailure) {
                 failure.addSuppressed(cleanupFailure);
             }

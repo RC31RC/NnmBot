@@ -29,12 +29,17 @@ public class BotChannelRuntimeManager {
     @Resource
     private BotChannelInstanceProvider instanceProvider;
     @Resource
-    private BotChannelRegistry registry;
+    private BotChannelRegistry botChannelRegistry;
     @Resource
     private List<BotChannelConnector> connectors;
     @Resource
     private ObjectProvider<ClusterBotRuntime> cluster;
 
+    /**
+     * 启动机器人渠道运行时管理器。
+     *
+     * @param instanceId 实例标识
+     */
     public void start(String instanceId) {
         BotChannelInstanceRecord record = this.find(instanceId);
         if (!record.enabled()) {
@@ -43,6 +48,11 @@ public class BotChannelRuntimeManager {
         cluster.getObject().request(instanceId, true);
     }
 
+    /**
+     * 启动本地。
+     *
+     * @param instanceId 实例标识
+     */
     void startLocal(String instanceId) {
         lifecycleLock.lock();
         try {
@@ -52,6 +62,12 @@ public class BotChannelRuntimeManager {
         }
     }
 
+    /**
+     * 启动本地。
+     *
+     * @param instanceId 实例标识
+     * @param authorizedKey {@code authorized}键
+     */
     void startLocal(String instanceId, BotChannelKey authorizedKey) {
         lifecycleLock.lock();
         try {
@@ -69,7 +85,7 @@ public class BotChannelRuntimeManager {
                 BusinessAssert.isTrue(coordinator.isLocalOwner(key), BotChannelErrorCode.LOCAL_OWNER_LEASE_EXPIRED);
             }
             this.removeRuntime(record.instanceId());
-            this.registry.register(record.instanceId(), key, this.capabilities(record.platform()), true);
+            this.botChannelRegistry.register(record.instanceId(), key, this.capabilities(record.platform()), true);
             try {
                 connector(record.platform()).startInstance(record);
             } catch (RuntimeException exception) {
@@ -80,7 +96,7 @@ public class BotChannelRuntimeManager {
                 } catch (RuntimeException cleanupException) {
                     exception.addSuppressed(cleanupException);
                 }
-                this.registry.startFailed(key, exception);
+                this.botChannelRegistry.startFailed(key, exception);
                 throw new BusinessException(BotChannelErrorCode.INSTANCE_START_FAILED, exception);
             }
         } finally {
@@ -88,36 +104,62 @@ public class BotChannelRuntimeManager {
         }
     }
 
+    /**
+     * 停止机器人渠道运行时管理器。
+     *
+     * @param instanceId 实例标识
+     */
     public void stop(String instanceId) {
         BotChannelInstanceRecord record = this.find(instanceId);
-        this.registry.stopping(new BotChannelKey(record.platform(), record.botAccountId()));
+        this.botChannelRegistry.stopping(new BotChannelKey(record.platform(), record.botAccountId()));
         cluster.getObject().request(instanceId, false);
     }
 
+    /**
+     * 停止本地。
+     *
+     * @param instanceId 实例标识
+     */
     void stopLocal(String instanceId) {
         lifecycleLock.lock();
         try {
             this.connectors.forEach(connector -> connector.stopInstance(instanceId));
-            this.registry.stopped(instanceId);
+            this.botChannelRegistry.stopped(instanceId);
         } finally {
             lifecycleLock.unlock();
         }
     }
 
+    /**
+     * 处理{@code remove}相关状态。
+     *
+     * @param instanceId 实例标识
+     */
     public void remove(String instanceId) {
         cluster.getObject().request(instanceId, false);
     }
 
+    /**
+     * 移除运行时。
+     *
+     * @param instanceId 实例标识
+     */
     void removeRuntime(String instanceId) {
         lifecycleLock.lock();
         try {
             this.connectors.forEach(connector -> connector.stopInstance(instanceId));
-            this.registry.unregister(instanceId);
+            this.botChannelRegistry.unregister(instanceId);
         } finally {
             lifecycleLock.unlock();
         }
     }
 
+    /**
+     * 查找机器人渠道实例记录。
+     *
+     * @param instanceId 实例标识
+     * @return 机器人渠道实例记录
+     */
     private BotChannelInstanceRecord find(String instanceId) {
         if (CharSequenceUtil.isBlank(instanceId)) {
             throw new BusinessException(BotChannelErrorCode.INSTANCE_ID_REQUIRED);
@@ -128,10 +170,22 @@ public class BotChannelRuntimeManager {
             .orElseThrow(() -> new BusinessException(BotChannelErrorCode.INSTANCE_NOT_FOUND));
     }
 
+    /**
+     * 提供渠道声明的能力集合。
+     *
+     * @param platform 平台
+     * @return 渠道声明的能力集合
+     */
     private Set<BotChannelCapability> capabilities(BotPlatform platform) {
         return platform.capabilities();
     }
 
+    /**
+     * 返回{@code connector}。
+     *
+     * @param platform 平台
+     * @return 机器人渠道{@code Connector}
+     */
     private BotChannelConnector connector(BotPlatform platform) {
         List<BotChannelConnector> matches =
             connectors.stream().filter(connector -> connector.platform() == platform).toList();

@@ -1,6 +1,7 @@
 package com.nnm.bot.core.plugin.response;
 
 import com.nnm.bot.core.messaging.render.BotImageRenderer;
+import com.nnm.bot.core.messaging.render.RenderedCommandImage;
 import com.nnm.bot.core.plugin.api.CommandTemplateDTO;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 
@@ -16,6 +17,15 @@ import java.util.Optional;
  */
 public interface CommandImageCache {
 
-    Optional<byte[]> renderIfSupported(RuntimeCommand command, CommandTemplateDTO template, Map<String, Object> data,
-        BotImageRenderer renderer);
+    /**
+     * 渲染{@code If}支持的。
+     *
+     * @param command 命令
+     * @param template 模板
+     * @param data 数据
+     * @param renderer 渲染器
+     * @return 匹配到的结果，找不到时为空
+     */
+    Optional<RenderedCommandImage> renderIfSupported(RuntimeCommand command, CommandTemplateDTO template,
+        Map<String, Object> data, BotImageRenderer renderer);
 }

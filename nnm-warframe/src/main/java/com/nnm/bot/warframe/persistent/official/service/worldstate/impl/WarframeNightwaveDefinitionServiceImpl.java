@@ -25,7 +25,7 @@ public class WarframeNightwaveDefinitionServiceImpl implements WarframeNightwave
     private WarframeOfficialSelectionService selection;
 
     @Resource
-    private WarframeOfficialRecordReadService catalog;
+    private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
 
     /**
      * 按查询条件筛选午夜电波静态定义并返回分页结果。
@@ -37,20 +37,24 @@ public class WarframeNightwaveDefinitionServiceImpl implements WarframeNightwave
      */
     @Override
     public WarframeNightwaveDefinitionVO query(String keyword, NightwaveSection section, int page) {
-        String season = catalog.record(WarframeOfficialDataDomain.NIGHTWAVE, METADATA_BKEY)
+        String season = warframeOfficialRecordReadService.record(WarframeOfficialDataDomain.NIGHTWAVE, METADATA_BKEY)
             .map(root -> first(((OfficialNightwaveDTO)root.data()).getAffiliationTag())).orElse("");
         List<EntryVO> result = new ArrayList<>();
-        for (WarframeOfficialRecordReadDTO root : catalog.records(WarframeOfficialDataDomain.NIGHTWAVE)) {
+        for (WarframeOfficialRecordReadDTO root : warframeOfficialRecordReadService
+            .records(WarframeOfficialDataDomain.NIGHTWAVE)) {
             String prefix = section == NightwaveSection.CHALLENGES ? "challenges/" : "rewards/";
             if (!root.bkey().startsWith(prefix) || !selection.matches(root, keyword))
                 continue;
-            OfficialNightwaveDTO value = (OfficialNightwaveDTO)root.data();
+            OfficialNightwaveDTO officialNightwave = (OfficialNightwaveDTO)root.data();
             result.add(new EntryVO(root.databaseId(), root.bkey(), null, season, OFFICIAL_SOURCE_CODE,
                 OFFICIAL_SOURCE_CODE, "ROOT_SELECTED", root.bkey(), null, name(root),
-                first(value.getDescriptionZh(), value.getDescriptionEn(), value.getDescription()),
-                first(value.getIcon()), first(value.getIconUrl()), count(value.getRequired()),
-                count(value.getStanding()), count(value.getItemCount()),
-                first(value.getTipZh(), value.getTipEn(), value.getTip()), first(value.getTipIcon()), ""));
+                first(officialNightwave.getDescriptionZh(), officialNightwave.getDescriptionEn(),
+                    officialNightwave.getDescription()),
+                first(officialNightwave.getIcon()), first(officialNightwave.getIconUrl()),
+                count(officialNightwave.getRequired()), count(officialNightwave.getStanding()),
+                count(officialNightwave.getItemCount()),
+                first(officialNightwave.getTipZh(), officialNightwave.getTipEn(), officialNightwave.getTip()),
+                first(officialNightwave.getTipIcon()), ""));
         }
         return WarframeNightwaveDefinitionVO.page(keyword, section,
             CharSequenceUtil.isBlank(season) ? List.of() : List.of(season), result, page);

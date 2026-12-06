@@ -28,22 +28,30 @@ public class OneBotScopeDiscoveryMessageConsumer implements RdtMessageConsumer<O
     @Resource
     private OneBotScopeDiscoveryResponseStore responses;
 
+    /**
+     * 接收OneBot作用域发现事件并交给对应的业务处理。
+     *
+     * @param message 消息
+     */
     @Override
     public void consume(OneBotScopeDiscoveryMessage message) {
-        OneBotScopeDiscoveryDTO request = message.payload();
-        if (request == null || request.expiresAt() == null || Instant.now().isAfter(request.expiresAt())) {
+        OneBotScopeDiscoveryDTO oneBotScopeDiscovery = message.payload();
+        if (oneBotScopeDiscovery == null || oneBotScopeDiscovery.expiresAt() == null
+            || Instant.now().isAfter(oneBotScopeDiscovery.expiresAt())) {
             return;
         }
-        BotPlatform platform = request.platform() == null ? BotPlatform.ONEBOT : request.platform();
-        BotChannelKey key = new BotChannelKey(platform, request.accountId());
+        BotPlatform platform =
+            oneBotScopeDiscovery.platform() == null ? BotPlatform.ONEBOT : oneBotScopeDiscovery.platform();
+        BotChannelKey key = new BotChannelKey(platform, oneBotScopeDiscovery.accountId());
         if (!runtime.isLocalOwner(key)) {
             return;
         }
-        BotLocalScopeDiscoveryProvider provider =
+        BotLocalScopeDiscoveryProvider botLocalScopeDiscoveryProvider =
             providers.stream().filter(item -> item.platform() == platform).findFirst().orElse(null);
-        if (provider == null)
+        if (botLocalScopeDiscoveryProvider == null)
             return;
-        BotScopeDiscoveryResult result = provider.discoverLocal(request.accountId());
-        responses.save(request.requestId(), result);
+        BotScopeDiscoveryResult botScopeDiscoveryResult =
+            botLocalScopeDiscoveryProvider.discoverLocal(oneBotScopeDiscovery.accountId());
+        responses.save(oneBotScopeDiscovery.requestId(), botScopeDiscoveryResult);
     }
 }

@@ -14,6 +14,16 @@ import java.util.Objects;
 public record CommandExecutionConfigurationDTO(boolean enabled, List<CommandTrigger> triggers,
     String permissionOverride, long cooldownSeconds, boolean mentionInvoker, CommandPolicyDTO policy) {
 
+    /**
+     * 构造命令执行配置DTO，校验其输入约束。
+     *
+     * @param enabled 启用
+     * @param triggers 触发词集合
+     * @param permissionOverride 权限覆盖
+     * @param cooldownSeconds 冷却秒数
+     * @param mentionInvoker 提及{@code Invoker}
+     * @param policy 策略
+     */
     public CommandExecutionConfigurationDTO {
         triggers = immutableTriggers(triggers);
         permissionOverride = CharSequenceUtil.trim(CharSequenceUtil.blankToDefault(permissionOverride, ""));
@@ -21,14 +31,30 @@ public record CommandExecutionConfigurationDTO(boolean enabled, List<CommandTrig
         Objects.requireNonNull(policy, "命令策略不能为空");
     }
 
+    /**
+     * 创建采用默认值的命令执行配置DTO。
+     *
+     * @return 命令执行配置
+     */
     public static CommandExecutionConfigurationDTO defaults() {
         return new CommandExecutionConfigurationDTO(true, List.of(), "", 0, false, CommandPolicyDTO.UNCONFIGURED);
     }
 
+    /**
+     * 返回停用时的默认配置。
+     *
+     * @return 命令执行配置
+     */
     public static CommandExecutionConfigurationDTO disabledDefaults() {
         return new CommandExecutionConfigurationDTO(false, List.of(), "", 0, false, CommandPolicyDTO.UNCONFIGURED);
     }
 
+    /**
+     * 返回符合当前条件的不可变触发词集合。
+     *
+     * @param source 来源
+     * @return 匹配到的命令触发词列表
+     */
     private static List<CommandTrigger> immutableTriggers(List<CommandTrigger> source) {
         if (CollUtil.isEmpty(source))
             return List.of();

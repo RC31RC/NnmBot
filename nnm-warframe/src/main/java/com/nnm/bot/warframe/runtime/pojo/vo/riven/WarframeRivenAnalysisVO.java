@@ -14,6 +14,8 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenA
  * @param weaponCandidates 名称歧义候选
  * @param weaponConfirmed 是否已命中明确武器记录
  * @param rank 卡片升级等级，与段位需求独立
+ * @param rankInferred 是否由多条观测词条唯一推断出等级
+ * @param rankCandidates 区间重叠时仍符合全部词条的等级
  * @param masteryRank 紫卡使用段位需求，缺失时为 null
  * @param attributes 已识别属性及 OCR 数值
  * @param negativeAny 是否包含任意负面的筛选条件
@@ -24,7 +26,8 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenA
  * @param insights 兼容武器、配方及外部参考
  */
 public record WarframeRivenAnalysisVO(String rawText, List<String> rawLines, String weaponName, String weaponType,
-    List<String> weaponCandidates, boolean weaponConfirmed, Integer rank, Integer masteryRank,
+    List<String> weaponCandidates, boolean weaponConfirmed, Integer rank, boolean rankInferred,
+    List<Integer> rankCandidates, Integer masteryRank,
     List<AttributeVO> attributes, boolean negativeAny, List<TrendVO> trends, List<LineAnalysisVO> lineAnalyses,
     List<String> missingFields, List<ReferenceRangeVO> referenceRanges, WarframeRivenInsightsVO insights) {
 
@@ -37,7 +40,9 @@ public record WarframeRivenAnalysisVO(String rawText, List<String> rawLines, Str
      * @param weaponType 武器类型。
      * @param weaponCandidates 武器候选集合。
      * @param weaponConfirmed 武器已确认。
-     * @param rank 等级。
+     * @param rank 已读取或推断的强化等级
+     * @param rankInferred 是否由多条观测共同推断
+     * @param rankCandidates 尚不能区分的等级候选
      * @param masteryRank 段位等级。
      * @param attributes 属性集合。
      * @param negativeAny 负面任意。
@@ -53,6 +58,7 @@ public record WarframeRivenAnalysisVO(String rawText, List<String> rawLines, Str
         weaponName = weaponName == null ? "" : weaponName;
         weaponType = weaponType == null ? "" : weaponType;
         weaponCandidates = weaponCandidates == null ? List.of() : List.copyOf(weaponCandidates);
+        rankCandidates = rankCandidates == null ? List.of() : List.copyOf(rankCandidates);
         attributes = attributes == null ? List.of() : List.copyOf(attributes);
         trends = trends == null ? List.of() : List.copyOf(trends);
         lineAnalyses = lineAnalyses == null ? List.of() : List.copyOf(lineAnalyses);
@@ -152,8 +158,9 @@ public record WarframeRivenAnalysisVO(String rawText, List<String> rawLines, Str
      * @param code 对应的单一正式属性编码
      * @param displayName 属性显示名
      * @param units 已采纳定义的单位
-     * @param lower 数学意义的下限，未知为 null
-     * @param upper 数学意义的上限，未知为 null
+     * @param maxRankValue 按当前等级折算出的满级词条值
+     * @param lower 满级区间数学意义的下限，未知为 null
+     * @param upper 满级区间数学意义的上限，未知为 null
      * @param deviationPercent 相对区间中值的幅度偏差，不是品质等级
      * @param status IN_RANGE / OUT_OF_RANGE / UNAVAILABLE，仅与本参考区间比较
      * @param reason 未计算原因编码
@@ -162,7 +169,8 @@ public record WarframeRivenAnalysisVO(String rawText, List<String> rawLines, Str
      * @param weaponSource 武器类别所取完整记录的来源码
      * @param baselineSource 属性基准的来源码
      */
-    public record ReferenceRangeVO(String code, String displayName, String units, Double lower, Double upper,
+    public record ReferenceRangeVO(String code, String displayName, String units, Double maxRankValue,
+        Double lower, Double upper,
         Double deviationPercent, ReferenceRangeStatus status, String reason, String ruleVersion, String weaponKey,
         String weaponSource, String baselineSource, Double rollPosition, String grade) {
     }

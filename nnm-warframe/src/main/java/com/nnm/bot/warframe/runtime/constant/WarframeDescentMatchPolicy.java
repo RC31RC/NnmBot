@@ -11,5 +11,6 @@ public final class WarframeDescentMatchPolicy {
     public static final int MIN_TOKEN_LENGTH = 4;
     public static final int SCORE_SCALE = 1000;
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeDescentMatchPolicy() {}
 }

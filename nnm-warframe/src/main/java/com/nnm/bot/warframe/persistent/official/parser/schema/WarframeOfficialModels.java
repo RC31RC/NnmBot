@@ -21,7 +21,7 @@ import java.util.stream.Collectors;
 @Component
 public class WarframeOfficialModels {
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
 
     private Map<String, RowModel> tables;
     private Map<String, RowModel> roots;
@@ -36,8 +36,8 @@ public class WarframeOfficialModels {
     @PostConstruct
     void initialize() throws IOException, ReflectiveOperationException {
         Contract contract;
-        try (InputStream input = new ClassPathResource("warframe/official-models.json").getInputStream()) {
-            contract = objectMapper.readValue(input, Contract.class);
+        try (InputStream inputStream = new ClassPathResource("warframe/official-models.json").getInputStream()) {
+            contract = jsonObjectMapper.readValue(inputStream, Contract.class);
         }
         Map<String, RowModel> models = new LinkedHashMap<>();
         for (Model definition : contract.models()) {
@@ -73,7 +73,8 @@ public class WarframeOfficialModels {
      * @param json 待绑定的 JSON 文本。
      */
     public void validate(String domain, String json) {
-        WarframeOfficialInputParser.parseCompleteJson(objectMapper, WarframeOfficialDataDomain.fromCode(domain), json);
+        WarframeOfficialInputParser.parseCompleteJson(jsonObjectMapper, WarframeOfficialDataDomain.fromCode(domain),
+            json);
     }
 
     /**
@@ -148,13 +149,13 @@ public class WarframeOfficialModels {
         /**
          * 读取指定字段或键对应的数据。
          *
-         * @param row 当前数据行。
+         * @param officialRow 当前数据行。
          * @param property 属性。
          * @return 按当前字段合同转换的值，保留允许的缺省状态。
          */
-        public Object get(OfficialRow row, String property) {
+        public Object get(OfficialRow officialRow, String property) {
             try {
-                return fields.get(property).get(row);
+                return fields.get(property).get(officialRow);
             } catch (IllegalAccessException exception) {
                 throw new IllegalStateException("Cannot read official model field: " + property, exception);
             }

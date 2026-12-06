@@ -16,6 +16,14 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 public record MessageReadProperties(@DefaultValue("30m") Duration retention, @DefaultValue("4096") int capacity,
     @DefaultValue("8") int maxAttachments, @DefaultValue("8192") int maxMetadataCharacters) {
 
+    /**
+     * 初始化消息读取持有的状态与依赖。
+     *
+     * @param retention 本次操作使用的保留期
+     * @param capacity 容量
+     * @param maxAttachments 最大附件
+     * @param maxMetadataCharacters 最大元数据字符
+     */
     public MessageReadProperties {
         if (retention == null || retention.isNegative() || retention.toMillis() < 1 || capacity < 1
             || maxAttachments < 1 || maxMetadataCharacters < 1) {

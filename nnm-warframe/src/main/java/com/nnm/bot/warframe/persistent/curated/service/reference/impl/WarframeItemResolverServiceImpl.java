@@ -3,10 +3,14 @@ package com.nnm.bot.warframe.persistent.curated.service.reference.impl;
 import cn.hutool.core.text.CharSequenceUtil;
 
 import cn.hutool.core.collection.CollUtil;
+import com.nnm.bot.warframe.constant.WarframeDatasetCacheNames;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityDataset;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeItemMatchSource;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO.AliasDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemResolutionDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeMarketSearchTermDTO;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeItemResolverService;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
@@ -15,6 +19,8 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficial
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameIndexDTO;
 import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
 import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
+import com.nnm.bot.warframe.normalization.WarframeNameSimilarity;
+import com.nnm.bot.warframe.runtime.cache.dataset.WarframeDatasetCache;
 import jakarta.annotation.Resource;
 import java.util.AbstractMap;
 import java.util.AbstractSet;
@@ -34,7 +40,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.apache.commons.text.similarity.LevenshteinDistance;
 import org.springframework.stereotype.Service;
 
 /**
@@ -47,10 +52,12 @@ import org.springframework.stereotype.Service;
 @Service
 public class WarframeItemResolverServiceImpl implements WarframeItemResolverService {
 
-    /** 只用于候选纠错，不参与精确身份确认。 */
-    private static final LevenshteinDistance LEVENSHTEIN = new LevenshteinDistance();
     /** 与最佳匹配的分差在此范围内时保留歧义。 */
     private static final double FUZZY_AMBIGUITY_MARGIN = 0.04D;
+    private static final String ALIAS_REPLACEMENT_VIEW = "alias-replacements";
+    private static final Pattern PRIME_SUFFIX = Pattern.compile("(?i)(?:\\s+prime|(?<=[^a-z])p)$");
+    private static final Pattern INFIX_PRIME = Pattern.compile("(?i)(?<=\\p{IsHan})p(?=\\p{IsHan})");
+    private static final Pattern NORMALIZED_PRIME_SUFFIX = Pattern.compile("(?:prime|(?<=\\p{IsHan})p)$");
 
     /** 已采纳的官方静态目录。 */
     @Resource
@@ -58,6 +65,9 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
     /** 已采纳的人工别名与术语白名单。 */
     @Resource
     private WarframeCommunityCatalogService communityCatalogService;
+    /** 缓存社区目录对应的已编译替换规则。 */
+    @Resource
+    private WarframeDatasetCache datasetCache;
 
     /**
      * 通用物品搜索允许中文简称和高置信纠错；不代表 OCR 已确认原文身份。
@@ -111,12 +121,12 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
         String raw = CharSequenceUtil.trim(input);
         if (raw.startsWith("/")) {
             return resolveKeys(index, index.names().getOrDefault(normalized, List.of()).stream()
-                .filter(key -> raw.equals(index.items().get(key).bkey())).toList());
+                .filter(key -> raw.equals(index.items().get(key).bkey())).toList(), WarframeItemMatchSource.INPUT);
         }
-        WarframeItemResolutionDTO aliases = resolveKeys(index, index.aliases().get(normalized));
+        WarframeItemResolutionDTO aliases = resolveKeys(index, index.aliases().get(normalized), WarframeItemMatchSource.ALIAS);
         if (aliases.found() || aliases.ambiguous())
             return aliases;
-        return resolveKeys(index, index.names().get(normalized));
+        return resolveKeys(index, index.names().get(normalized), WarframeItemMatchSource.INPUT);
     }
 
     /**
@@ -129,113 +139,130 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
      * @param input 待解析或校验的输入。
      * @return 按当前条件筛选或转换后的数据集合。
      */
-    public List<String> marketSearchTerms(String input) {
-        String raw = CharSequenceUtil.trim(CharSequenceUtil.nullToEmpty(input));
-        if (CharSequenceUtil.isBlank(raw)) {
+    public List<WarframeMarketSearchTermDTO> marketSearchTerms(String input) {
+        String raw = CharSequenceUtil.trimToEmpty(input);
+        if (CharSequenceUtil.isBlank(raw))
             return List.of();
+
+        Set<WarframeMarketSearchTermDTO> terms = new LinkedHashSet<>();
+        terms.add(new WarframeMarketSearchTermDTO(raw, WarframeItemMatchSource.INPUT));
+        Map<String, List<String>> aliases = communityCatalogService.aliasTargets();
+        aliases.getOrDefault(WarframeNameNormalizer.item(raw), List.of())
+            .forEach(aliasTarget -> addMarketTerm(terms, aliasTarget, WarframeItemMatchSource.ALIAS));
+        List<AliasReplacement> replacements = aliasReplacements();
+        addResolvedMarketTerms(terms, raw, replacements);
+        String base = PRIME_SUFFIX.matcher(raw).replaceFirst("").strip();
+        if (!base.equals(raw) && !base.isBlank()) {
+            String key = WarframeNameNormalizer.item(base);
+            Set<WarframeMarketSearchTermDTO> bases = new LinkedHashSet<>();
+            aliases.getOrDefault(key, List.of())
+                .forEach(aliasTarget -> addMarketTerm(bases, aliasTarget, WarframeItemMatchSource.ALIAS));
+            if (bases.isEmpty() && WarframeNameNormalizer.hasChinese(key)) {
+                aliases.entrySet().stream()
+                    .filter(entry -> entry.getKey().startsWith(key)
+                        && !NORMALIZED_PRIME_SUFFIX.matcher(entry.getKey()).find())
+                    .flatMap(entry -> entry.getValue().stream())
+                    .filter(name -> !WarframeNameNormalizer.item(name).endsWith("prime"))
+                    .forEach(aliasTarget -> addMarketTerm(bases, aliasTarget, WarframeItemMatchSource.FRAGMENT));
+            }
+            addResolvedMarketTerms(bases, base, replacements);
+            terms.add(new WarframeMarketSearchTermDTO(base + " Prime", WarframeItemMatchSource.INPUT));
+            terms.add(new WarframeMarketSearchTermDTO("Primed " + base, WarframeItemMatchSource.INPUT));
+            for (WarframeMarketSearchTermDTO baseTerm : bases) {
+                terms.add(new WarframeMarketSearchTermDTO(baseTerm.text() + " Prime", baseTerm.source()));
+                terms.add(new WarframeMarketSearchTermDTO("Primed " + baseTerm.text(), baseTerm.source()));
+            }
         }
-        LinkedHashMap<String, Boolean> terms = new LinkedHashMap<>();
-        addSearchTerm(terms, raw);
-        addResolvedTerms(terms, raw);
-        // P 是版本后缀，不是物品名的一部分；只展开词尾，保留原输入的精确命中机会。
-        if (raw.matches("(?i).+[^a-z]p$")) {
-            String base = CharSequenceUtil.trim(raw.substring(0, raw.length() - 1));
-            LinkedHashMap<String, Boolean> bases = new LinkedHashMap<>();
-            addResolvedTerms(bases, base);
-            addSearchTerm(terms, base + " Prime");
-            addSearchTerm(terms, "Primed " + base);
-            bases.keySet().forEach(value -> {
-                addSearchTerm(terms, value + " Prime");
-                // 战甲/武器使用 “X Prime”，Prime Mod 的 WM 英文名使用 “Primed X”。
-                addSearchTerm(terms, "Primed " + value);
-            });
-        }
-        boolean setRequested = raw.matches("(?s).+(?:一套|套装)$");
-        if (setRequested) {
-            String base = CharSequenceUtil.trim(raw.replaceFirst("(?:一套|套装)$", ""));
-            addSearchTerm(terms, base);
-            addResolvedTerms(terms, base);
-        }
-        Set<String> queries = terms.keySet().stream().map(WarframeItemResolverServiceImpl::marketName)
-            .filter(value -> value.length() >= 2).collect(Collectors.toSet());
-        List<MarketName> matches = marketNames().filter(item -> !setRequested || item.slug().endsWith("_set"))
-            .filter(item -> item.names().stream().map(WarframeItemResolverServiceImpl::marketName)
-                .anyMatch(name -> queries.stream().anyMatch(query -> name.startsWith(query))))
-            .toList();
-        if (matches.size() == 1) {
-            addSearchTerm(terms, matches.getFirst().slug());
-            matches.getFirst().names().forEach(name -> addSearchTerm(terms, name));
-        }
-        return List.copyOf(terms.keySet());
+        return List.copyOf(terms);
     }
 
     /**
-     * 将已确定的物品名称转换为市场匹配使用的名称形式。
+     * 展开复合别名并保留官方物品解析的匹配阶段。
      *
-     * @param value 待校验或规范化的文本。
-     * @return 用于匹配市场目录的名称。
+     * @param terms 已收集的市场候选词
+     * @param input 原查询或拆掉 Prime 后缀后的名称
+     * @param replacements 当前目录中的别名替换规则
      */
-    private static String marketName(String value) {
-        return WarframeNameNormalizer.item(value).replace("prime", "").replaceAll("[\\s_]+", "");
-    }
-
-    /**
-     * 展开唯一黑话目标并保留中英文名称，原输入由调用者另行保留。
-     *
-     * @param terms 术语。
-     * @param input 待解析或校验的输入。
-     */
-    private void addResolvedTerms(Map<String, Boolean> terms, String input) {
-        String expanded = replaceAliases(input.replaceAll("(?i)(?<=\\p{IsHan})p(?=\\p{IsHan})", " Prime "));
-        addSearchTerm(terms, expanded);
+    private void addResolvedMarketTerms(Set<WarframeMarketSearchTermDTO> terms, String input,
+        List<AliasReplacement> replacements) {
+        String expanded = replaceAliases(input, replacements);
+        WarframeItemMatchSource expansionSource = input.equals(expanded) ? WarframeItemMatchSource.INPUT
+            : WarframeItemMatchSource.ALIAS;
+        addMarketTerm(terms, expanded, expansionSource);
         WarframeItemResolutionDTO resolution = resolve(expanded);
         if (resolution.found()) {
-            addSearchTerm(terms, resolution.item().getOfficialName());
-            addSearchTerm(terms, resolution.item().getLocalizedName());
+            WarframeItemMatchSource source = resolution.source() == WarframeItemMatchSource.INPUT ? expansionSource
+                : resolution.source();
+            addMarketTerm(terms, resolution.item().getOfficialName(), source);
+            addMarketTerm(terms, resolution.item().getLocalizedName(), source);
         }
     }
 
     /**
-     * 结合官方紫卡武器定义及别名生成拍卖武器查询候选词。
+     * 收录非空名称，同一个名称可以保留多条命中依据。
      *
-     * @param input 待解析或校验的输入。
-     * @return 按当前条件筛选或转换后的数据集合。
+     * @param terms 已收集的市场候选词
+     * @param text 候选名称
+     * @param source 命中来源
      */
-    public List<String> auctionWeaponSearchTerms(String input) {
-        String raw = CharSequenceUtil.trim(CharSequenceUtil.nullToEmpty(input));
-        LinkedHashMap<String, Boolean> terms = new LinkedHashMap<>();
-        addExactAuctionTerms(terms, raw);
-        String base = CharSequenceUtil.trim(raw.replaceFirst("(?i)(?:\\s+prime|(?<=[^a-z])p)$", ""));
-        if (!base.equals(raw) && CharSequenceUtil.isNotBlank(base)) {
-            LinkedHashMap<String, Boolean> bases = new LinkedHashMap<>();
-            addExactAuctionTerms(bases, base);
-            bases.keySet().forEach(value -> addSearchTerm(terms, value + " Prime"));
-        }
-        return List.copyOf(terms.keySet());
+    private static void addMarketTerm(Set<WarframeMarketSearchTermDTO> terms, String text, WarframeItemMatchSource source) {
+        if (CharSequenceUtil.isNotBlank(text))
+            terms.add(new WarframeMarketSearchTermDTO(text.trim(), source));
     }
 
-    /**
-     * 拍卖查询仅展开精确名称与已采纳别名，不做子串或拼写纠错。
-     *
-     * @param terms 术语。
-     * @param input 待解析或校验的输入。
-     */
-    private void addExactAuctionTerms(Map<String, Boolean> terms, String input) {
-        addSearchTerm(terms, input);
-        String expanded = replaceAliases(input.replaceAll("(?i)(?<=\\p{IsHan})p(?=\\p{IsHan})", " Prime "));
-        addSearchTerm(terms, expanded);
+    /** {@inheritDoc} */
+    @Override
+    public List<WarframeMarketSearchTermDTO> exactMarketSearchTerms(String input) {
+        String raw = CharSequenceUtil.trimToEmpty(input);
+        List<AliasReplacement> replacements = aliasReplacements();
         SearchIndex index = searchIndex();
-        for (String term : List.of(input, expanded)) {
-            Set<String> keys =
-                new LinkedHashSet<>(index.names().getOrDefault(WarframeNameNormalizer.item(term), List.of()));
-            keys.addAll(index.aliases().getOrDefault(WarframeNameNormalizer.item(term), List.of()));
-            for (String key : keys) {
+        Set<WarframeMarketSearchTermDTO> terms = new LinkedHashSet<>();
+        addExactMarketTerms(terms, raw, replacements, index);
+        String base = CharSequenceUtil.trim(PRIME_SUFFIX.matcher(raw).replaceFirst(""));
+        if (!base.equals(raw) && CharSequenceUtil.isNotBlank(base)) {
+            Set<WarframeMarketSearchTermDTO> bases = new LinkedHashSet<>();
+            addExactMarketTerms(bases, base, replacements, index);
+            for (WarframeMarketSearchTermDTO baseTerm : bases)
+                addMarketTerm(terms, baseTerm.text() + " Prime", baseTerm.source());
+        }
+        return List.copyOf(terms);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public List<String> auctionWeaponSearchTerms(String input) {
+        return exactMarketSearchTerms(input).stream().map(WarframeMarketSearchTermDTO::text).distinct().toList();
+    }
+
+    /**
+     * 收录原查询、完整名称的其他译名及已采纳别名，并标明是否经过别名展开。
+     *
+     * @param terms 已收集的候选词
+     * @param input 待展开的查询
+     * @param replacements 本次使用的社区别名规则
+     * @param index 本次使用的只读名称索引
+     */
+    private static void addExactMarketTerms(Set<WarframeMarketSearchTermDTO> terms, String input,
+        List<AliasReplacement> replacements, SearchIndex index) {
+        addMarketTerm(terms, input, WarframeItemMatchSource.INPUT);
+        String expanded = replaceAliases(input, replacements);
+        addMarketTerm(terms, expanded, input.equals(expanded) ? WarframeItemMatchSource.INPUT
+            : WarframeItemMatchSource.ALIAS);
+        String normalizedInput = WarframeNameNormalizer.item(input);
+        for (String name : Stream.of(input, expanded).map(WarframeNameNormalizer::item).distinct().toList()) {
+            Map<String, WarframeItemMatchSource> keysBySource = new LinkedHashMap<>();
+            WarframeItemMatchSource inputSource = normalizedInput.equals(name) ? WarframeItemMatchSource.INPUT
+                : WarframeItemMatchSource.ALIAS;
+            index.names().getOrDefault(name, List.of()).forEach(key -> keysBySource.putIfAbsent(key, inputSource));
+            index.aliases().getOrDefault(name, List.of())
+                .forEach(key -> keysBySource.putIfAbsent(key, WarframeItemMatchSource.ALIAS));
+            keysBySource.forEach((key, source) -> {
                 WarframeOfficialNameDTO item = index.items().get(key);
                 if (item != null) {
-                    addSearchTerm(terms, item.officialName());
-                    addSearchTerm(terms, item.localizedName());
+                    addMarketTerm(terms, item.officialName(), source);
+                    addMarketTerm(terms, item.localizedName(), source);
                 }
-            }
+            });
         }
     }
 
@@ -324,17 +351,6 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
     }
 
     /**
-     * 为市场独立数据集生成本次请求的名称入口。
-     *
-     * @return 市场轻量名称列表，不读取市场详情树。
-     */
-    private Stream<MarketName> marketNames() {
-        return officialLookup.nameIndex(WarframeOfficialDataDomain.MARKET_ITEM).items().values().stream()
-            .map(row -> new MarketName(CharSequenceUtil.blankToDefault(row.marketSlug(), row.bkey()), Stream
-                .of(row.officialName(), row.localizedName()).filter(CharSequenceUtil::isNotBlank).distinct().toList()));
-    }
-
-    /**
      * 将多个独立索引呈现为只读视图，不另外存储一份合并后的数据。
      *
      * @param keys 入口键的惰性遍历器。
@@ -390,14 +406,25 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
     /**
      * 多目标黑话不替换；最长的唯一别名优先，避免截断复合名称。
      *
-     * @param input 待解析或校验的输入。
-     * @return 替换别名对应的文本。
+     * @return 当前社区快照对应的预编译规则。
      */
-    private String replaceAliases(String input) {
-        String result = input;
-        List<AliasDTO> aliases = communityCatalogService.aliases().stream().map(WarframeCommunityRecordDTO::details)
-            .filter(alias -> CharSequenceUtil.isNotBlank(alias.aliasName())
-                && CharSequenceUtil.isNotBlank(alias.targetName()))
+    private List<AliasReplacement> aliasReplacements() {
+        List<WarframeCommunityRecordDTO<AliasDTO>> source = communityCatalogService.aliases();
+        if (source.isEmpty())
+            return List.of();
+        return datasetCache.project(WarframeDatasetCacheNames.community(WarframeCommunityDataset.ALIAS),
+            ALIAS_REPLACEMENT_VIEW, source, () -> compileAliases(source));
+    }
+
+    /**
+     * 编译别名集合。
+     *
+     * @param source 来源
+     * @return 匹配到的别名{@code Replacement}列表
+     */
+    private static List<AliasReplacement> compileAliases(List<WarframeCommunityRecordDTO<AliasDTO>> source) {
+        List<AliasDTO> aliases = source.stream().map(WarframeCommunityRecordDTO::details).filter(
+            alias -> CharSequenceUtil.isNotBlank(alias.aliasName()) && CharSequenceUtil.isNotBlank(alias.targetName()))
             .sorted(Comparator.comparingInt((AliasDTO alias) -> alias.aliasName().length()).reversed()).toList();
         Map<String, Set<String>> targets = new LinkedHashMap<>();
         for (AliasDTO alias : aliases) {
@@ -405,40 +432,41 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
                 .add(WarframeNameNormalizer.item(alias.targetName()));
         }
         // 逐个替换必须保持最长别名优先，避免短别名截断复合黑话。
-        for (AliasDTO alias : aliases) {
-            if (targets.get(WarframeNameNormalizer.item(alias.aliasName())).size() != 1) {
-                continue;
-            }
-            result = replaceIgnoreCase(result, alias.aliasName(), alias.targetName());
-        }
-        return result;
+        return aliases.stream().filter(alias -> targets.get(WarframeNameNormalizer.item(alias.aliasName())).size() == 1)
+            .map(WarframeItemResolverServiceImpl::compileAlias).toList();
     }
 
     /**
      * 按完整空白词边界替换，源与目标都作字面文本处理。
      *
-     * @param value 待校验或规范化的文本。
-     * @param source 当前数据来源标识。
-     * @param target 本次操作的目标对象或路径。
-     * @return 替换忽略大小写对应的文本。
+     * @param alias 人工维护的来源名称和目标名称。
+     * @return 可跨调用复用的字面文本替换。
      */
-    private static String replaceIgnoreCase(String value, String source, String target) {
+    private static AliasReplacement compileAlias(AliasDTO alias) {
+        String source = alias.aliasName();
         boolean chinese =
             source.codePoints().anyMatch(code -> Character.UnicodeScript.of(code) == Character.UnicodeScript.HAN);
         String pattern = chinese ? Pattern.quote(source) : "(?<!\\S)" + Pattern.quote(source) + "(?!\\S)";
-        return value.replaceAll("(?i)" + pattern, Matcher.quoteReplacement(target));
+        return new AliasReplacement(Pattern.compile(pattern, Pattern.CASE_INSENSITIVE),
+            Matcher.quoteReplacement(alias.targetName()));
     }
 
     /**
-     * 保留第一次出现的搜索顺序，跳过缺失文本。
+     * 替换别名集合。
      *
-     * @param terms 术语。
-     * @param value 待校验或规范化的文本。
+     * @param input 输入
+     * @param replacements {@code replacements}
+     * @return {@code replace}别名集合文本
      */
-    private static void addSearchTerm(Map<String, Boolean> terms, String value) {
-        if (CharSequenceUtil.isNotBlank(value)) {
-            terms.putIfAbsent(CharSequenceUtil.trim(value), Boolean.TRUE);
-        }
+    private static String replaceAliases(String input, List<AliasReplacement> replacements) {
+        String result = INFIX_PRIME.matcher(input).replaceAll(" Prime ");
+        for (AliasReplacement replacement : replacements)
+            result = replacement.pattern().matcher(result).replaceAll(replacement.target());
+        return result;
+    }
+
+    /** 单一可确定目标的社区文本替换。 */
+    private record AliasReplacement(Pattern pattern, String target) {
     }
 
     /**
@@ -453,7 +481,7 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
             .filter(entry -> CharSequenceUtil.isNotBlank(entry.getValue().localizedName()))
             .filter(entry -> WarframeNameNormalizer.item(entry.getValue().localizedName()).contains(normalizedInput))
             .map(Map.Entry::getKey).toList();
-        return resolveKeys(index, candidates);
+        return resolveKeys(index, candidates, WarframeItemMatchSource.FRAGMENT);
     }
 
     /**
@@ -464,14 +492,13 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
      * @return 游戏资料物品解析状态对象。
      */
     private WarframeItemResolutionDTO fuzzyResolve(SearchIndex index, String input) {
-        FuzzyThreshold threshold = FuzzyThreshold.forInput(input);
-        if (threshold == null) {
+        if (input.codePointCount(0, input.length()) <= 2) {
             return WarframeItemResolutionDTO.notFound();
         }
 
         Map<String, Double> scores = new LinkedHashMap<>();
-        collectFuzzyScores(index.names(), input, threshold, scores);
-        collectFuzzyScores(index.aliases(), input, threshold, scores);
+        collectFuzzyScores(index.names(), input, scores);
+        collectFuzzyScores(index.aliases(), input, scores);
         if (CollUtil.isEmpty(scores)) {
             return WarframeItemResolutionDTO.notFound();
         }
@@ -481,7 +508,7 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
             scores.entrySet().stream().filter(entry -> bestScore - entry.getValue() <= FUZZY_AMBIGUITY_MARGIN)
                 .sorted(Map.Entry.<String, Double>comparingByValue().reversed().thenComparing(Map.Entry::getKey))
                 .map(Map.Entry::getKey).toList();
-        return resolveKeys(index, candidateKeys);
+        return resolveKeys(index, candidateKeys, WarframeItemMatchSource.TYPO);
     }
 
     /**
@@ -489,17 +516,13 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
      *
      * @param terms 术语集合。
      * @param input 待解析或校验的输入。
-     * @param threshold 阈值。
      * @param scores 评分。
      */
-    private static void collectFuzzyScores(Map<String, List<String>> terms, String input, FuzzyThreshold threshold,
-        Map<String, Double> scores) {
+    private static void collectFuzzyScores(Map<String, List<String>> terms, String input, Map<String, Double> scores) {
         for (Entry<String, List<String>> entry : terms.entrySet()) {
             String candidate = entry.getKey();
-            int distance = LEVENSHTEIN.apply(input, candidate);
-            int longest = Math.max(input.length(), candidate.length());
-            double score = longest == 0 ? 1D : 1D - ((double)distance / longest);
-            if (distance > threshold.maxDistance() || score < threshold.minScore()) {
+            double score = WarframeNameSimilarity.typoScore(input, candidate);
+            if (score == 0) {
                 continue;
             }
             for (String key : entry.getValue()) {
@@ -512,10 +535,12 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
      * 将索引身份投影为完整候选，并在来源选择后保留同名歧义。
      *
      * @param index 本次解析或查找使用的业务索引；按已经确认的业务身份组织。
-     * @param keys 待处理的查找键集合。
-     * @return 游戏资料物品解析状态对象。
+     * @param keys 待处理的查找键集合
+     * @param source 产生这些候选键的匹配阶段
+     * @return 游戏资料物品解析状态对象
      */
-    private static WarframeItemResolutionDTO resolveKeys(SearchIndex index, List<String> keys) {
+    private static WarframeItemResolutionDTO resolveKeys(SearchIndex index, List<String> keys,
+        WarframeItemMatchSource source) {
         if (CollUtil.isEmpty(keys)) {
             return WarframeItemResolutionDTO.notFound();
         }
@@ -523,10 +548,10 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
             .map(WarframeItemResolverServiceImpl::toItem).sorted(itemComparator()).toList();
         List<WarframeItemDTO> prioritized = prioritize(matches);
         if (prioritized.size() == 1) {
-            return WarframeItemResolutionDTO.resolved(prioritized.getFirst());
+            return WarframeItemResolutionDTO.resolved(prioritized.getFirst(), source);
         }
         return CollUtil.isEmpty(prioritized) ? WarframeItemResolutionDTO.notFound()
-            : WarframeItemResolutionDTO.ambiguous(prioritized);
+            : WarframeItemResolutionDTO.ambiguous(prioritized, source);
     }
 
     /**
@@ -546,7 +571,8 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
      */
     private static Comparator<WarframeItemDTO> itemComparator() {
         return Comparator
-            .comparing((WarframeItemDTO item) -> CharSequenceUtil.blankToDefault(item.getLocalizedName(), ""))
+            .comparing(
+                (WarframeItemDTO warframeItem) -> CharSequenceUtil.blankToDefault(warframeItem.getLocalizedName(), ""))
             .thenComparing(item -> CharSequenceUtil.blankToDefault(item.getOfficialName(), ""))
             .thenComparing(item -> CharSequenceUtil.blankToDefault(item.getSourceKey(), ""));
     }
@@ -571,39 +597,8 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
         return item;
     }
 
-    /** 市场名称仅在当前请求中筛选，不持有详情树。 */
-    private record MarketName(String slug, List<String> names) {
-    }
-
     /** 本次查询的来源隔离索引视图，不另外复制或缓存合并目录。 */
     private record SearchIndex(Map<String, WarframeOfficialNameDTO> items, Map<String, List<String>> names,
         Map<String, List<String>> aliases) {
-    }
-
-    /**
-     * @param maxDistance 当前输入长度允许的最大编辑距离
-     * @param minScore 必须同时满足的归一化相似度下限
-     */
-    private record FuzzyThreshold(int maxDistance, double minScore) {
-
-        /**
-         * 过短输入不纠错，长名称才允许更大的编辑距离。
-         *
-         * @param input 待解析或校验的输入。
-         * @return 模糊匹配阈值对象。
-         */
-        private static FuzzyThreshold forInput(String input) {
-            int length = input.codePointCount(0, input.length());
-            if (length <= 2) {
-                return null;
-            }
-            if (length <= 4) {
-                return new FuzzyThreshold(1, 0.70D);
-            }
-            if (length <= 8) {
-                return new FuzzyThreshold(2, 0.72D);
-            }
-            return new FuzzyThreshold(3, 0.75D);
-        }
     }
 }

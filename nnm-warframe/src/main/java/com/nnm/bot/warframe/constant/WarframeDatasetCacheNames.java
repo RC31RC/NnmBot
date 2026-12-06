@@ -12,6 +12,7 @@ public final class WarframeDatasetCacheNames {
     public static final String CATALOG = "catalog";
     public static final String IMAGES = "images";
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeDatasetCacheNames() {}
 
     /**

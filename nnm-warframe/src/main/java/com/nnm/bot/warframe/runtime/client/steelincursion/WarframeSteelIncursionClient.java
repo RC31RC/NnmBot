@@ -13,12 +13,12 @@ public class WarframeSteelIncursionClient {
     @Resource
     private WarframeSteelIncursionHttpExchange httpExchange;
     @Resource
-    private WarframeSteelIncursionProperties properties;
+    private WarframeSteelIncursionProperties warframeSteelIncursionProperties;
 
     /** @return 有界读取的 UTF-8 文本响应。 */
     public String fetch() {
-        String body = httpClient.executeGetOrThrow(properties.requestUrl().toString(),
-            () -> httpExchange.fetch("identity", properties.getUrl())).body();
+        String body = httpClient.executeGetOrThrow(warframeSteelIncursionProperties.requestUrl().toString(),
+            () -> httpExchange.fetch("identity", warframeSteelIncursionProperties.getUrl())).body();
         return body == null ? "" : body;
     }
 }

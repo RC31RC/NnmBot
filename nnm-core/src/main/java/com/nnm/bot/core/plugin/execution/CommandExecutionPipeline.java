@@ -37,7 +37,7 @@ public class CommandExecutionPipeline {
     private ObjectProvider<CommandAccessPolicy> accessPolicyProvider;
     /** 准备完成后按稳定命令码复核最新配置，禁用或移除立即生效。 */
     @Resource
-    private CommandRegistry registry;
+    private CommandRegistry commandRegistry;
     /** 冷却只在准入时消耗一次，事务内复核不再次申请。 */
     @Resource
     private CommandCooldownGuard cooldownGuard;
@@ -57,8 +57,8 @@ public class CommandExecutionPipeline {
     public boolean admit(CommandMatch match) {
         if (!claimAllowed(match))
             return false;
-        BotMessageContext context = match.invocation().context();
-        if (!cooldownGuard.tryAcquire(context, match.command().descriptor(),
+        BotMessageContext botMessageContext = match.invocation().context();
+        if (!cooldownGuard.tryAcquire(botMessageContext, match.command().descriptor(),
             match.command().configuration().cooldownSeconds())) {
             skipped(match, "命令仍在冷却时间内");
             return false;
@@ -76,6 +76,12 @@ public class CommandExecutionPipeline {
         return claimAllowed(match);
     }
 
+    /**
+     * 在访问策略通过后尝试认领本次命令收据。
+     *
+     * @param match 匹配结果
+     * @return 检查通过时返回 true
+     */
     private boolean claimAllowed(CommandMatch match) {
         if (!allowed(match, false))
             return false;
@@ -88,14 +94,14 @@ public class CommandExecutionPipeline {
     }
 
     /**
-     * 有准备任务时先读取积分可用性，避免必然失败的调用启动下载或计算。
+     * 在准备或只读查询前检查积分，避免必然失败的调用执行耗时操作。
      *
      * @param match 已通过命令准入的上下文
      */
-    public void checkPreparation(CommandMatch match) {
-        RuntimeCommand command = match.command();
-        costGuard.checkPreparation(match.invocation().context(), command.descriptor(),
-            command.configuration().policy().cost());
+    public void checkCostAvailability(CommandMatch match) {
+        RuntimeCommand runtimeCommand = match.command();
+        costGuard.checkCostAvailability(match.invocation().context(), runtimeCommand.descriptor(),
+            runtimeCommand.configuration().policy().cost());
     }
 
     /**
@@ -107,39 +113,113 @@ public class CommandExecutionPipeline {
      */
     @RdtLock
     @Transactional(rollbackFor = Exception.class)
-    public CommandExecutionOutcome execute(PreparedCommand<?, ?> prepared, ResourceScope resources) {
+    public CommandExecutionOutcome execute(PreparedCommand<?> prepared, ResourceScope resources) {
+        CommandMatch match = currentMatch(prepared);
+        if (match == null)
+            return null;
+        CommandCostReservationDTO reservation = reserve(match);
+        CommandResult commandResult = prepared.execute();
+        if (commandResult != null)
+            resources.addAll(commandResult.resources());
+        requireSuccess(commandResult);
+        return settle(match, reservation, commandResult, resources);
+    }
+
+    /**
+     * 只读业务运行前复核命令配置及可用积分。余额和幂等性在结算时再次校验。
+     *
+     * @param prepared 本次命令和已补齐的输入
+     * @return 是否可以开始只读处理
+     */
+    public boolean admitReadOnlyExecution(PreparedCommand<?> prepared) {
+        CommandMatch match = currentMatch(prepared);
+        if (match == null)
+            return false;
+        checkCostAvailability(match);
+        return true;
+    }
+
+    /**
+     * 只读命令已成功执行，使用短事务原子处理扣费和奖励。
+     *
+     * @param prepared 本次命令和已补齐的输入
+     * @param result 事务外完成的只读结果
+     * @param resources 调用入口拥有的资源
+     * @return 当前配置允许时返回可投递结果
+     */
+    @RdtLock
+    @Transactional(rollbackFor = Exception.class)
+    public CommandExecutionOutcome settleReadOnly(PreparedCommand<?> prepared, CommandResult result,
+        ResourceScope resources) {
+        requireSuccess(result);
+        CommandMatch match = currentMatch(prepared);
+        return match == null ? null : settle(match, reserve(match), result, resources);
+    }
+
+    /**
+     * 按准备阶段获得的信息校对本次执行的命令匹配。
+     *
+     * @param prepared 预处理完成的
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
+    private CommandMatch currentMatch(PreparedCommand<?> prepared) {
         CommandMatch initial = prepared.match();
-        RuntimeCommand latest = registry.command(initial.invocation().commandCode()).orElse(null);
+        RuntimeCommand latest = commandRegistry.command(initial.invocation().commandCode()).orElse(null);
         if (latest == null || latest.plugin() != prepared.plugin()) {
-            skipped(initial, "准备完成后发现命令配置已变更");
+            skipped(initial, "执行期间命令配置已变更");
             return null;
         }
         CommandMatch match = new CommandMatch(latest, initial.invocation());
-        // 准备可能耗时；只复核条件，不再次认领或消耗冷却。
-        if (!allowed(match, prepared.taskExecuted()))
-            return null;
-        BotMessageContext context = match.invocation().context();
-        CommandDescriptor descriptor = match.command().descriptor();
-        CommandCostReservationDTO reservation =
-            costGuard.reserve(context, descriptor, latest.configuration().policy().cost());
+        return allowed(match, true) ? match : null;
+    }
+
+    /**
+     * 为已获准执行的命令取得积分结算需要的预留信息。
+     *
+     * @param match 匹配结果
+     * @return 命令消耗积分预留
+     */
+    private CommandCostReservationDTO reserve(CommandMatch match) {
+        RuntimeCommand command = match.command();
+        CommandCostReservationDTO reservation = costGuard.reserve(match.invocation().context(), command.descriptor(),
+            command.configuration().policy().cost());
         if (reservation == null || !reservation.allowed()) {
             String message = reservation == null ? null : reservation.message();
             skipped(match, CharSequenceUtil.blankToDefault(message, "积分预扣未通过"));
             throw new CommandRejectedException(
-                message == null || CharSequenceUtil.isBlank(message) ? null : CommandResult.rejected(message));
+                CharSequenceUtil.isBlank(message) ? null : CommandResult.rejected(message));
         }
-        CommandResult result = prepared.execute();
-        if (result != null)
-            resources.addAll(result.resources());
+        return reservation;
+    }
+
+    /**
+     * 检查处理结果是否允许进入成功结算流程。
+     *
+     * @param result 当前操作使用的命令结果
+     */
+    private static void requireSuccess(CommandResult result) {
         if (result == null || !result.successful())
             throw new CommandRejectedException(result);
-        result = costGuard.commit(context, descriptor, reservation, result);
-        if (result != null)
-            resources.addAll(result.resources());
-        if (result == null || !result.successful()) {
+    }
+
+    /**
+     * 按命令结果完成积分等业务状态的结算。
+     *
+     * @param match 匹配结果
+     * @param reservation 预留
+     * @param result 当前操作使用的命令结果
+     * @param resources 资源集合
+     * @return 命令执行结果
+     */
+    private CommandExecutionOutcome settle(CommandMatch match, CommandCostReservationDTO reservation,
+        CommandResult result, ResourceScope resources) {
+        CommandResult settled =
+            costGuard.commit(match.invocation().context(), match.command().descriptor(), reservation, result);
+        if (settled != null)
+            resources.addAll(settled.resources());
+        if (settled == null || !settled.successful())
             throw new SystemException(CommandErrorCode.SETTLEMENT_INCONSISTENT, "积分结算必须返回成功的命令结果");
-        }
-        return new CommandExecutionOutcome(latest, result);
+        return new CommandExecutionOutcome(match.command(), settled);
     }
 
     /** 检查当前实例和用户是否仍允许执行；不申请锁、扣费、认领或消耗冷却。 */
@@ -158,8 +238,8 @@ public class CommandExecutionPipeline {
             skipped(match, "群组绑定或跨平台身份校验未通过");
             return false;
         }
-        CommandAccessPolicy policy = accessPolicyProvider.getIfAvailable();
-        if (policy == null) {
+        CommandAccessPolicy commandAccessPolicy = accessPolicyProvider.getIfAvailable();
+        if (commandAccessPolicy == null) {
             boolean allowed = SystemCommandCodes.CAPABILITY_EXEMPT
                 .contains(command.descriptor().code().strip().toLowerCase(Locale.ROOT));
             if (!allowed)
@@ -167,7 +247,7 @@ public class CommandExecutionPipeline {
             return allowed;
         }
         CommandAccessDecision decision =
-            policy.check(match.invocation().context(), command.descriptor(), configuration);
+            commandAccessPolicy.check(match.invocation().context(), command.descriptor(), configuration);
         if (!decision.allowed()) {
             if (decision.error() != null) {
                 throw new BusinessException(decision.error());
@@ -177,6 +257,12 @@ public class CommandExecutionPipeline {
         return decision.allowed();
     }
 
+    /**
+     * 处理{@code skipped}相关状态。
+     *
+     * @param match 匹配结果
+     * @param reason 原因
+     */
     private void skipped(CommandMatch match, String reason) {
         log.info("命令未执行 trace={} 命令={} 原因={}", match.invocation().context().traceId(), match.invocation().commandCode(),
             HttpDiagnostics.safeFailureMessage(reason, null));

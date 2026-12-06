@@ -17,13 +17,13 @@ public class OfficialItemRelationMapper {
     /**
      * 仅处理拥有该关系字段的具体官方模型。
      *
-     * @param row 当前数据行。
+     * @param warframeOfficialRecordRead 当前数据行。
      * @return 组件或材料的展示条目组成的列表。
      */
-    public List<ComponentVO> components(WarframeOfficialRecordReadDTO row) {
+    public List<ComponentVO> components(WarframeOfficialRecordReadDTO warframeOfficialRecordRead) {
         List<ComponentVO> result = new ArrayList<>();
-        switch (row.data()) {
-            case OfficialBundleDTO value -> components(row, value, 0, result);
+        switch (warframeOfficialRecordRead.data()) {
+            case OfficialBundleDTO value -> components(warframeOfficialRecordRead, value, 0, result);
             default -> {
             }
         }
@@ -34,13 +34,13 @@ public class OfficialItemRelationMapper {
      * OfficialBundleDTO 的固定关系字段。
      *
      * @param row 当前数据行。
-     * @param value 待处理的字段值。
+     * @param officialBundle 待处理的字段值。
      * @param depth 深度。
      * @param result 当前正在组装的业务结果。
      */
-    private void components(WarframeOfficialRecordReadDTO row, OfficialBundleDTO value, int depth,
+    private void components(WarframeOfficialRecordReadDTO row, OfficialBundleDTO officialBundle, int depth,
         List<ComponentVO> result) {
-        for (ComponentsDTO item : values(value.getComponents())) {
+        for (ComponentsDTO item : values(officialBundle.getComponents())) {
             result.add(new ComponentVO(row.bkey(), name(row), row.domainCode(), "", "", null, depth, "", "",
                 OFFICIAL_SOURCE_CODE, "ROOT_SELECTED"));
         }

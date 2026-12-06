@@ -31,10 +31,7 @@ public class WarframeCacheConfiguration {
         SpringCache2kCacheManager cacheManager = new SpringCache2kCacheManager(managerName)
             .defaultSetup(builder -> builder.permitNullValues(false).disableStatistics(false))
             .addCaches(builder -> region(builder, WarframeCacheNames.METADATA, properties.getMetadata()),
-                builder -> region(builder, WarframeCacheNames.MARKET_ORDERS, properties.getMarketOrders()),
-                builder -> region(builder, WarframeCacheNames.MARKET_AUCTIONS, properties.getMarketAuctions()),
                 builder -> region(builder, WarframeCacheNames.MARKET_STATISTICS, properties.getMarketStatistics()),
-                builder -> region(builder, WarframeCacheNames.RIVEN_DPS, properties.getRivenDps()),
                 builder -> region(builder, WarframeCacheNames.RIVEN_WEEKLY, properties.getRivenWeekly()),
                 builder -> region(builder, WarframeCacheNames.WORLD_STATE_IMAGES, properties.getWorldStateImages()));
         for (WarframeOfficialDataDomain domain : WarframeOfficialDataDomain.values()) {
@@ -65,12 +62,12 @@ public class WarframeCacheConfiguration {
      *
      * @param builder 构建器。
      * @param name 当前业务对象的名称。
-     * @param properties 当前业务配置。
+     * @param cacheRegion 当前业务配置。
      * @return 缓存键构建器对象。
      */
-    private Cache2kBuilder<?, ?> region(Cache2kBuilder<?, ?> builder, String name, CacheRegion properties) {
-        Cache2kBuilder<?, ?> configured = builder.name(name).entryCapacity(properties.getCapacity());
-        return properties.getExpireAfterWrite() == null ? configured.eternal(true)
-            : configured.expireAfterWrite(properties.getExpireAfterWrite());
+    private Cache2kBuilder<?, ?> region(Cache2kBuilder<?, ?> builder, String name, CacheRegion cacheRegion) {
+        Cache2kBuilder<?, ?> configured = builder.name(name).entryCapacity(cacheRegion.getCapacity());
+        return cacheRegion.getExpireAfterWrite() == null ? configured.eternal(true)
+            : configured.expireAfterWrite(cacheRegion.getExpireAfterWrite());
     }
 }

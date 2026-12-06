@@ -46,7 +46,7 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
     private BotGroupMemberIdentityResolver memberIdentities;
     /** 从群组拓扑中查找当前生效的 OneBot 绑定。 */
     @Resource
-    private BotTopologyStore topology;
+    private BotTopologyStore botTopologyStore;
     /** 选取可读取群成员的 OneBot 渠道。 */
     @Resource
     private BotChannelTargetSelector targets;
@@ -60,9 +60,10 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
     @Resource
     private TransactionTemplate transactions;
 
+    /** 刷新{@code Connected}OneBot群组集合。 */
     @Override
     public void refreshConnectedOneBotGroups() {
-        Map<Long, List<BotChannelTarget>> connected = targets.candidates(topology.snapshot().groups().keySet());
+        Map<Long, List<BotChannelTarget>> connected = targets.candidates(botTopologyStore.snapshot().groups().keySet());
         if (connected.values().stream().flatMap(List::stream)
             .noneMatch(target -> target.instance().platform() == BotPlatform.ONEBOT)) {
             return;
@@ -74,23 +75,32 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
             .ifPresent(target -> refreshGroup(groupId, target, records.get(target.instance().instanceId()))));
     }
 
-    private void refreshGroup(long groupId, BotChannelTarget target, BotChannelInstanceRecord record) {
+    /**
+     * 刷新组。
+     *
+     * @param groupId 群组标识
+     * @param botChannelTarget 机器人渠道目标
+     * @param record 记录
+     */
+    private void refreshGroup(long groupId, BotChannelTarget botChannelTarget, BotChannelInstanceRecord record) {
         if (record == null || !record.enabled()) {
             return;
         }
-        String scope = target.binding().getScopeKey();
+        String scope = botChannelTarget.binding().getScopeKey();
         try {
-            BotMemberQueryResult result = discovery.queryMembers(record, scope);
-            if ((result.complete() || !result.members().isEmpty())
-                && targets.isGroupTargetAvailable(groupId, target.key(), scope)) {
+            BotMemberQueryResult botMemberQueryResult = discovery.queryMembers(record, scope);
+            if ((botMemberQueryResult.complete() || !botMemberQueryResult.members().isEmpty())
+                && targets.isGroupTargetAvailable(groupId, botChannelTarget.key(), scope)) {
                 // 外部查询在事务外，单群成员变更在同一个短事务内提交。
                 transactions.executeWithoutResult(status -> {
                     BotGroup group = memberIdentities.lockForIdentityWrite(groupId);
                     if (group.isEnabled() && scope.equals(group.getOneBotGroupId())
-                        && bindings.findByGroup_IdAndBotInstanceId(groupId, target.binding().getBotInstanceId())
-                            .filter(binding -> binding.isEnabled() && binding.getId().equals(target.binding().getId()))
+                        && bindings
+                            .findByGroup_IdAndBotInstanceId(groupId, botChannelTarget.binding().getBotInstanceId())
+                            .filter(binding -> binding.isEnabled()
+                                && binding.getId().equals(botChannelTarget.binding().getId()))
                             .isPresent()) {
-                        reconcile(groupId, result.members(), result.complete());
+                        reconcile(groupId, botMemberQueryResult.members(), botMemberQueryResult.complete());
                     }
                 });
             }
@@ -99,6 +109,13 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
         }
     }
 
+    /**
+     * 同步渠道群成员快照，更新本地成员关系。
+     *
+     * @param groupId 群组标识
+     * @param discoveredMembers {@code discovered}成员集合
+     * @param membersComplete 成员集合完成
+     */
     @Override
     @Transactional
     public void synchronize(long groupId, List<BotDiscoveredMember> discoveredMembers, boolean membersComplete) {
@@ -106,6 +123,13 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
         reconcile(groupId, discoveredMembers, membersComplete);
     }
 
+    /**
+     * 处理{@code reconcile}相关状态。
+     *
+     * @param groupId 群组标识
+     * @param discoveredMembers {@code discovered}成员集合
+     * @param membersComplete 成员集合完成
+     */
     private void reconcile(long groupId, List<BotDiscoveredMember> discoveredMembers, boolean membersComplete) {
         Set<String> discoveredIds = new HashSet<>();
         discoveredMembers.forEach(discovered -> {
@@ -121,6 +145,12 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
         }
     }
 
+    /**
+     * 处理成员已加入相关状态。
+     *
+     * @param groupId 群组标识
+     * @param qqId QQ标识
+     */
     @Override
     @Transactional
     public void memberJoined(long groupId, String qqId) {
@@ -128,6 +158,13 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
         findOrCreate(groupId, qqId).setEnabled(true);
     }
 
+    /**
+     * 查找或创建。
+     *
+     * @param groupId 群组标识
+     * @param qqId QQ标识
+     * @return 机器人业务群成员
+     */
     private BotGroupMember findOrCreate(long groupId, String qqId) {
         return memberRepository.findByGroupIdAndQqId(groupId, qqId).orElseGet(() -> {
             BotGroupMember member = new BotGroupMember();
@@ -137,6 +174,12 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
         });
     }
 
+    /**
+     * 处理{@code remove}相关状态。
+     *
+     * @param groupId 群组标识
+     * @param platformUserId 平台用户标识
+     */
     @Override
     @Transactional
     public void remove(long groupId, String platformUserId) {
@@ -144,6 +187,12 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
         memberRepository.findByGroupIdAndQqId(groupId, platformUserId).ifPresent(member -> member.setEnabled(false));
     }
 
+    /**
+     * 移除{@code Missing}OneBot成员集合。
+     *
+     * @param groupId 群组标识
+     * @param discoveredIds {@code discovered}标识集合
+     */
     private void removeMissingOneBotMembers(long groupId, Set<String> discoveredIds) {
         memberRepository.findAllByGroupIdOrderByIdAsc(groupId).stream()
             .filter(member -> member.getQqId() != null && !discoveredIds.contains(member.getQqId()))

@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 
 /** 同一业务域的稳定枚举；持久化值与 API 枚举字符串保持不变。 */
 public final class CommandDeliveryConstants {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private CommandDeliveryConstants() {}
 
     public enum DeliveryStatus {
@@ -31,6 +32,11 @@ public final class CommandDeliveryConstants {
     public enum Presentation {
         NATIVE, COMMAND_TEXT, TEXT_FALLBACK, OMITTED_DISABLED, OMITTED_INFEASIBLE;
 
+        /**
+         * 检查{@code uses}文本是否满足条件。
+         *
+         * @return 检查通过时返回 true
+         */
         public boolean usesText() {
             return this == COMMAND_TEXT || this == TEXT_FALLBACK;
         }

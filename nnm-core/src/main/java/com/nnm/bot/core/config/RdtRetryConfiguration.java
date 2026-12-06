@@ -9,6 +9,11 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 public class RdtRetryConfiguration {
 
+    /**
+     * 返回RDT重试{@code Classifier}。
+     *
+     * @return 重试{@code Classifier}
+     */
     @Bean
     public RetryClassifier rdtRetryClassifier() {
         // 不递归检查 cause，避免业务拒绝因底层原因被误判为可重试。

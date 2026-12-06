@@ -14,21 +14,23 @@ public class OfficialBountyStageDeserializer extends JsonDeserializer<OfficialBo
     /**
      * 对象自动绑定具体奖励池，数组仅绑定字符串引用。
      *
-     * @param parser 已定位到当前输入值的流式解析器。
-     * @param context Jackson 当前反序列化上下文，用于报告协议字段错误。
+     * @param jsonParser 已定位到当前输入值的流式解析器。
+     * @param deserializationContext Jackson 当前反序列化上下文，用于报告协议字段错误。
      * @return 官方赏金阶段对象。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
     @Override
-    public OfficialBountyStageDTO deserialize(JsonParser parser, DeserializationContext context) throws IOException {
-        if (parser.currentToken() == JsonToken.START_OBJECT) {
-            return new OfficialBountyStageDTO(context.readValue(parser, OfficialBountyDTO.RewardPoolDTO.class), null);
+    public OfficialBountyStageDTO deserialize(JsonParser jsonParser, DeserializationContext deserializationContext)
+        throws IOException {
+        if (jsonParser.currentToken() == JsonToken.START_OBJECT) {
+            return new OfficialBountyStageDTO(
+                deserializationContext.readValue(jsonParser, OfficialBountyDTO.RewardPoolDTO.class), null);
         }
-        if (parser.currentToken() == JsonToken.START_ARRAY) {
-            List<String> references =
-                context.readValue(parser, context.getTypeFactory().constructCollectionType(List.class, String.class));
+        if (jsonParser.currentToken() == JsonToken.START_ARRAY) {
+            List<String> references = deserializationContext.readValue(jsonParser,
+                deserializationContext.getTypeFactory().constructCollectionType(List.class, String.class));
             return new OfficialBountyStageDTO(null, references);
         }
-        return context.reportInputMismatch(OfficialBountyStageDTO.class, "赏金阶段必须是奖励池对象或字符串引用数组");
+        return deserializationContext.reportInputMismatch(OfficialBountyStageDTO.class, "赏金阶段必须是奖励池对象或字符串引用数组");
     }
 }

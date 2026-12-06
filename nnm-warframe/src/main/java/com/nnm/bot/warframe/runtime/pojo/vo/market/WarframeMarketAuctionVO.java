@@ -16,25 +16,27 @@ import java.util.function.Function;
 /** 拍卖命令只展示报价、玩家和武器规格，不重复返回目录标识及完整接口对象。 */
 @JsonInclude(JsonInclude.Include.NON_EMPTY)
 public record WarframeMarketAuctionVO(@JsonPropertyDescription("武器") String weapon,
-    @JsonPropertyDescription("分页") String pagination, @JsonPropertyDescription("筛选") String filter,
-    @JsonPropertyDescription("拍卖") List<AuctionVO> auctions, @JsonPropertyDescription("提示") String notice) {
+    @JsonPropertyDescription("武器图标") String iconUrl, @JsonPropertyDescription("分页") String pagination,
+    @JsonPropertyDescription("筛选") String filter, @JsonPropertyDescription("拍卖") List<AuctionVO> auctions,
+    @JsonPropertyDescription("提示") String notice) {
 
     /**
      * 将输入对象转换为当前业务数据对象。
      *
-     * @param result 当前正在组装的业务结果。
+     * @param warframeMarketAuctionPage 当前正在组装的业务结果。
+     * @param iconUrl 已确认武器的图标地址，可为空。
      * @param attributeName 属性名称。
      * @return 市场拍卖查询的分页展示结果。
      */
-    public static WarframeMarketAuctionVO from(WarframeMarketAuctionPageDTO result,
+    public static WarframeMarketAuctionVO from(WarframeMarketAuctionPageDTO warframeMarketAuctionPage, String iconUrl,
         Function<String, String> attributeName) {
-        PageResult<WarframeMarketAuctionEntryDTO> page = result.auctions();
+        PageResult<WarframeMarketAuctionEntryDTO> page = warframeMarketAuctionPage.auctions();
         List<String> filters = new ArrayList<>();
-        result.positiveStats().forEach(stat -> filters.add("正面 " + attributeName.apply(stat)));
-        result.negativeStats().forEach(stat -> filters.add("负面 " + attributeName.apply(stat)));
-        if (result.requireNegative())
+        warframeMarketAuctionPage.positiveStats().forEach(stat -> filters.add("正面 " + attributeName.apply(stat)));
+        warframeMarketAuctionPage.negativeStats().forEach(stat -> filters.add("负面 " + attributeName.apply(stat)));
+        if (warframeMarketAuctionPage.requireNegative())
             filters.add("必须有负面词条");
-        return new WarframeMarketAuctionVO(result.weapon(),
+        return new WarframeMarketAuctionVO(warframeMarketAuctionPage.weapon(), iconUrl,
             page.current() + "/" + Math.max(1, (int)Math.ceil((double)page.total() / Math.max(1, page.size())))
                 + " 页，共 " + page.total() + " 单",
             String.join("，", filters),
@@ -58,31 +60,31 @@ public record WarframeMarketAuctionVO(@JsonPropertyDescription("武器") String 
          * @return 单个市场拍卖的展示内容。
          */
         private static AuctionVO from(WarframeMarketAuctionEntryDTO auction, Function<String, String> attributeName) {
-            AuctionItemDTO item = auction.item();
+            AuctionItemDTO auctionItem = auction.item();
             List<String> specs = new ArrayList<>();
             List<String> stats = new ArrayList<>();
-            if (item != null) {
-                if (item.modRank() != null)
-                    specs.add("等级 " + item.modRank());
-                if (item.reRolls() != null)
-                    specs.add("洗练 " + item.reRolls());
-                if (item.masteryLevel() != null)
-                    specs.add("段位 " + item.masteryLevel());
-                if (CharSequenceUtil.isNotBlank(item.polarity()))
-                    specs.add("极性 " + item.polarity());
-                if (CharSequenceUtil.isNotBlank(item.element()))
-                    specs.add("元素 " + item.element());
-                if (item.damage() != null)
-                    specs.add("加成 " + item.damage() + "%");
-                if (item.havingEphemera() != null)
-                    specs.add(item.havingEphemera() ? "有幻纹" : "无幻纹");
-                if (CharSequenceUtil.isNotBlank(item.quirk()))
-                    specs.add("怪癖 " + item.quirk());
-                item.attributes().forEach(attribute -> stats.add((attribute.positive() ? "正面 " : "负面 ")
+            if (auctionItem != null) {
+                if (auctionItem.modRank() != null)
+                    specs.add("等级 " + auctionItem.modRank());
+                if (auctionItem.reRolls() != null)
+                    specs.add("洗练 " + auctionItem.reRolls());
+                if (auctionItem.masteryLevel() != null)
+                    specs.add("段位 " + auctionItem.masteryLevel());
+                if (CharSequenceUtil.isNotBlank(auctionItem.polarity()))
+                    specs.add("极性 " + auctionItem.polarity());
+                if (CharSequenceUtil.isNotBlank(auctionItem.element()))
+                    specs.add("元素 " + auctionItem.element());
+                if (auctionItem.damage() != null)
+                    specs.add("加成 " + auctionItem.damage() + "%");
+                if (auctionItem.havingEphemera() != null)
+                    specs.add(auctionItem.havingEphemera() ? "有幻纹" : "无幻纹");
+                if (CharSequenceUtil.isNotBlank(auctionItem.quirk()))
+                    specs.add("怪癖 " + auctionItem.quirk());
+                auctionItem.attributes().forEach(attribute -> stats.add((attribute.positive() ? "正面 " : "负面 ")
                     + attributeName.apply(attribute.urlName()) + " " + attribute.value()));
             }
             return new AuctionVO(auction.userName(), auction.statusText(), price(auction.startingPrice()),
-                price(auction.buyoutPrice()), price(auction.topBid()), item == null ? null : item.name(),
+                price(auction.buyoutPrice()), price(auction.topBid()), auctionItem == null ? null : auctionItem.name(),
                 String.join("，", specs), stats);
         }
 

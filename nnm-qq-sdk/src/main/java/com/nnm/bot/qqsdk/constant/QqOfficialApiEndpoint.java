@@ -69,15 +69,31 @@ public enum QqOfficialApiEndpoint {
     private final QqOfficialHttpMethod method;
     private final String pathTemplate;
 
+    /**
+     * 初始化QQ 官方API端点持有的状态与依赖。
+     *
+     * @param method 方法
+     * @param pathTemplate 路径模板
+     */
     QqOfficialApiEndpoint(QqOfficialHttpMethod method, String pathTemplate) {
         this.method = method;
         this.pathTemplate = pathTemplate;
     }
 
+    /**
+     * 返回方法。
+     *
+     * @return QQ 官方HTTP方法
+     */
     public QqOfficialHttpMethod method() {
         return method;
     }
 
+    /**
+     * 返回用于展开路径参数的 QQ 接口模板。
+     *
+     * @return 路径模板文本
+     */
     public String pathTemplate() {
         return pathTemplate;
     }

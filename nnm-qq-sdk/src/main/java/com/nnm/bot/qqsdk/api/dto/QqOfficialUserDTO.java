@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.annotation.JsonNaming;
 
 /** 当前机器人和单聊用户的资料协议。 */
 public final class QqOfficialUserDTO {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private QqOfficialUserDTO() {}
 
     /** 机器人自身的频道身份。 */

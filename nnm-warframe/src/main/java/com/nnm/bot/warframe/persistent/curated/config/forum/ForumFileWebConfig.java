@@ -14,7 +14,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class ForumFileWebConfig implements WebMvcConfigurer {
 
     @Resource
-    private ForumStorageProperties properties;
+    private ForumStorageProperties forumStorageProperties;
     @Resource
     private ForumFileService fileService;
 
@@ -26,12 +26,12 @@ public class ForumFileWebConfig implements WebMvcConfigurer {
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
         // 临时附件不能缓存解析结果，否则删除或转正后仍可能通过旧引用读取。
-        registry.addResourceHandler(properties.getPublicPath() + "/**")
+        registry.addResourceHandler(forumStorageProperties.getPublicPath() + "/**")
             .setCacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable())
             .setUseLastModified(false).resourceChain(false)
             .addResolver(new ForumFileResourceResolver(fileService, false));
-        registry.addResourceHandler(properties.getTemporaryPublicPath() + "/**").setCacheControl(CacheControl.noStore())
-            .setUseLastModified(false).resourceChain(false)
+        registry.addResourceHandler(forumStorageProperties.getTemporaryPublicPath() + "/**")
+            .setCacheControl(CacheControl.noStore()).setUseLastModified(false).resourceChain(false)
             .addResolver(new ForumFileResourceResolver(fileService, true));
     }
 }

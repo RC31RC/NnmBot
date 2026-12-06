@@ -31,6 +31,14 @@ public final class BoundedTaskExecutor implements AutoCloseable {
     private final Set<Task<?>> tasks = new HashSet<>();
     private boolean closed;
 
+    /**
+     * 初始化有界任务执行器持有的状态与依赖。
+     *
+     * @param executor 执行器
+     * @param maxInFlight 最大在集合中{@code Flight}
+     * @param maxQueueWait 本次操作使用的最大队列{@code Wait}
+     * @param resultTimeout 本次操作使用的结果超时
+     */
     public BoundedTaskExecutor(AsyncTaskExecutor executor, int maxInFlight, Duration maxQueueWait,
         Duration resultTimeout) {
         this.executor = Objects.requireNonNull(executor, "executor must not be null");
@@ -146,10 +154,16 @@ public final class BoundedTaskExecutor implements AutoCloseable {
         private boolean running;
         private boolean terminated;
 
+        /**
+         * 初始化有界任务执行器任务持有的状态与依赖。
+         *
+         * @param action 由当前流程调用的业务回调
+         */
         private Task(Supplier<T> action) {
             this.action = action;
         }
 
+        /** 执行已获得容量许可的任务，并在退出时释放在途名额。 */
         @Override
         public void run() {
             Supplier<T> work;
@@ -185,6 +199,11 @@ public final class BoundedTaskExecutor implements AutoCloseable {
             }
         }
 
+        /**
+         * 取消尚未开始的任务或中断正在运行的线程，并释放对应的在途名额。
+         *
+         * @param failure 触发本次处理的异常或失败原因
+         */
         private void cancel(Throwable failure) {
             tasksLock.lock();
             try {

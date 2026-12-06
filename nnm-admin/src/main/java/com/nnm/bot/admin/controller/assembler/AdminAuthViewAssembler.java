@@ -7,19 +7,32 @@ import com.nnm.bot.admin.pojo.vo.auth.UserInfoVO;
 
 /** 在 HTTP 展示边界转换数据，保持服务传输合同独立。 */
 public final class AdminAuthViewAssembler {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private AdminAuthViewAssembler() {}
 
-    public static LoginTokenVO toLoginTokenVO(LoginTokenDTO value) {
-        if (value == null)
+    /**
+     * 将当前数据转换为登录令牌VO。
+     *
+     * @param loginToken 登录令牌
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
+    public static LoginTokenVO toLoginTokenVO(LoginTokenDTO loginToken) {
+        if (loginToken == null)
             return null;
-        return new LoginTokenVO(value.token(), value.expiresInSeconds());
+        return new LoginTokenVO(loginToken.token(), loginToken.expiresInSeconds());
     }
 
-    public static UserInfoVO toUserInfoVO(UserInfoDTO value) {
-        if (value == null)
+    /**
+     * 将当前数据转换为用户信息VO。
+     *
+     * @param userInfo 用户信息
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
+    public static UserInfoVO toUserInfoVO(UserInfoDTO userInfo) {
+        if (userInfo == null)
             return null;
-        return new UserInfoVO(value.buttons(), value.roles(), value.userId(), value.userName(), value.email(),
-            value.avatar());
+        return new UserInfoVO(userInfo.buttons(), userInfo.roles(), userInfo.userId(), userInfo.userName(),
+            userInfo.email(), userInfo.avatar());
     }
 
 }

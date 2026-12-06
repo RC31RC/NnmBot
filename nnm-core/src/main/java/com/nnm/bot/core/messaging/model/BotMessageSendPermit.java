@@ -23,17 +23,25 @@ public interface BotMessageSendPermit extends AutoCloseable {
      */
     static BotMessageSendPermit unrestricted() {
         return new BotMessageSendPermit() {
+            /**
+             * 返回当前回复在平台提交顺序中的消息序号。
+             *
+             * @return 消息序号
+             */
             @Override
             public Integer messageSequence() {
                 return null;
             }
 
+            /** 在发送前检查本次操作仍满足平台的发送条件。 */
             @Override
             public void beforeSend() {}
 
+            /** 机器人消息发送许可在此实现中无需执行额外操作。 */
             @Override
             public void rejected() {}
 
+            /** 机器人消息发送许可在此实现中无需执行额外操作。 */
             @Override
             public void close() {}
         };

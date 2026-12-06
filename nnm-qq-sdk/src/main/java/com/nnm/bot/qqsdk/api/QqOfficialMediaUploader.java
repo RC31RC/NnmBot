@@ -139,6 +139,13 @@ public final class QqOfficialMediaUploader {
         return uploaded;
     }
 
+    /**
+     * 按平台返回的分片规格计算各片的字节区间。
+     *
+     * @param prepared 预处理完成的
+     * @param size 本次处理的数据规模
+     * @return 匹配到的上传分片列表
+     */
     private List<UploadPart> planParts(QqOfficialApiResponseDTO.FilePrepareDTO prepared, long size) {
         if (prepared == null || (prepared.uploadId() == null || prepared.uploadId().isBlank())
             || (prepared.parts() == null || prepared.parts().isEmpty()) || prepared.blockSize() == null
@@ -172,6 +179,15 @@ public final class QqOfficialMediaUploader {
         return plan;
     }
 
+    /**
+     * 传输批次。
+     *
+     * @param confirmation 确认
+     * @param target 目标
+     * @param file 文件
+     * @param uploadId 上传标识
+     * @param batch 批次
+     */
     private void transferBatch(QqOfficialApiEndpoint confirmation, Map<String, String> target,
         QqOfficialUploadFile file, String uploadId, List<UploadPart> batch) {
         List<CompletableFuture<Void>> pending = new ArrayList<>(batch.size());
@@ -196,6 +212,15 @@ public final class QqOfficialMediaUploader {
         }
     }
 
+    /**
+     * 传输部分。
+     *
+     * @param confirmation 确认
+     * @param target 目标
+     * @param file 文件
+     * @param uploadId 上传标识
+     * @param part 部分
+     */
     private void transferPart(QqOfficialApiEndpoint confirmation, Map<String, String> target, QqOfficialUploadFile file,
         String uploadId, UploadPart part) {
         requireOwnership();
@@ -217,21 +242,39 @@ public final class QqOfficialMediaUploader {
             Long.toString(part.length()), hex(md5.digest())), QqOfficialApiResponseDTO.FileUploadDTO.class);
     }
 
+    /**
+     * 打开部分。
+     *
+     * @param file 文件
+     * @param part 部分
+     * @param digest 摘要
+     * @return 供调用方继续使用并关闭的流
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private InputStream openPart(QqOfficialUploadFile file, UploadPart part, MessageDigest digest) throws IOException {
-        InputStream input = file.openStream();
+        InputStream inputStream = file.openStream();
         try {
-            input.skipNBytes(part.offset());
+            inputStream.skipNBytes(part.offset());
         } catch (IOException failure) {
             try {
-                input.close();
+                inputStream.close();
             } catch (IOException cleanup) {
                 failure.addSuppressed(cleanup);
             }
             throw failure;
         }
-        return new FilterInputStream(input) {
+        return new FilterInputStream(inputStream) {
             private long remaining = part.length();
 
+            /**
+             * 读取QQ 官方媒体上传器。
+             *
+             * @param buffer 缓冲区
+             * @param offset 开始读取的偏移量
+             * @param length 待处理数据的长度
+             * @return 读取
+             * @throws IOException 发生读取、写入或传输错误
+             */
             @Override
             public int read(byte[] buffer, int offset, int length) throws IOException {
                 Objects.checkFromIndexSize(offset, length, buffer.length);
@@ -247,6 +290,12 @@ public final class QqOfficialMediaUploader {
                 return read;
             }
 
+            /**
+             * 读取QQ 官方媒体上传器。
+             *
+             * @return 读取
+             * @throws IOException 发生读取、写入或传输错误
+             */
             @Override
             public int read() throws IOException {
                 if (remaining == 0)
@@ -261,6 +310,11 @@ public final class QqOfficialMediaUploader {
         };
     }
 
+    /**
+     * 等待本次文件 API 请求可用的限流名额。
+     *
+     * @param nextSlot 下一个槽位
+     */
     private void awaitFileApiSlot(AtomicLong nextSlot) {
         long now = System.nanoTime();
         long slot = nextSlot.getAndUpdate(previous -> Math.max(now, previous) + FILE_API_INTERVAL_NANOS);
@@ -278,6 +332,14 @@ public final class QqOfficialMediaUploader {
     private record UploadPart(int index, String url, long offset, long length) {
     }
 
+    /**
+     * 读取文件大小与摘要，形成 QQ 预上传所需的元数据。
+     *
+     * @param file 文件
+     * @param expectedSize 预期大小
+     * @return 文件元数据
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private FileMetadata inspectFile(QqOfficialUploadFile file, long expectedSize) throws IOException {
         MessageDigest md5 = newDigest("MD5");
         MessageDigest sha1 = newDigest("SHA-1");
@@ -310,6 +372,12 @@ public final class QqOfficialMediaUploader {
         return new FileMetadata(actualSize, hex(md5.digest()), hex(sha1.digest()), hex(md5First10m.digest()));
     }
 
+    /**
+     * 返回{@code new}摘要。
+     *
+     * @param algorithm {@code algorithm}
+     * @return 消息摘要
+     */
     private static MessageDigest newDigest(String algorithm) {
         try {
             return MessageDigest.getInstance(algorithm);
@@ -318,10 +386,25 @@ public final class QqOfficialMediaUploader {
         }
     }
 
+    /**
+     * 返回{@code hex}。
+     *
+     * @param bytes 字节
+     * @return {@code hex}文本
+     */
     private static String hex(byte[] bytes) {
         return HexFormat.of().formatHex(bytes);
     }
 
+    /**
+     * 返回{@code post}。
+     *
+     * @param endpoint 端点
+     * @param target 目标
+     * @param body 正文
+     * @param responseType 响应类型
+     * @return T
+     */
     private <T> T post(QqOfficialApiEndpoint endpoint, Map<String, ?> target, Object body, Class<T> responseType) {
         requireOwnership();
         Supplier<T> request = api.prepare(endpoint, target, Map.of(), body, responseType);
@@ -329,6 +412,7 @@ public final class QqOfficialMediaUploader {
         return request.get();
     }
 
+    /** 检查当前调用者仍持有上传操作权限。 */
     private void requireOwnership() {
         if (!ownership.getAsBoolean()) {
             throw new QqOfficialException(QqOfficialErrorCode.CONNECTION_LEASE_EXPIRED);

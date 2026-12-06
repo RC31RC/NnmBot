@@ -2,6 +2,7 @@ package com.nnm.bot.warframe.runtime.config.riven;
 
 import jakarta.annotation.PostConstruct;
 import java.net.URI;
+import java.time.Duration;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -19,6 +20,10 @@ public class WarframeRivenDpsProperties {
     private String ruler = "standard_single_target";
     /** 同场景内的对比模式为基础形态。 */
     private String mode = "base";
+    /** 单次读取预算，默认 6 秒。 */
+    private Duration readTimeout = Duration.ofSeconds(6);
+    /** 集群每分钟最多发送十二个后台请求。 */
+    private int requestsPerMinute = 12;
     /** 单次读取上限，默认 2 MiB。 */
     private int maxResponseBytes = 2 * 1024 * 1024;
 
@@ -29,7 +34,8 @@ public class WarframeRivenDpsProperties {
             || baseUrl.getFragment() != null
             || !("https".equalsIgnoreCase(baseUrl.getScheme()) || "http".equalsIgnoreCase(baseUrl.getScheme()))
             || ruler == null || !ruler.matches("[a-z0-9_]+") || mode == null || !mode.matches("[a-z0-9_]+")
-            || maxResponseBytes < 1024 || maxResponseBytes > 4 * 1024 * 1024) {
+            || readTimeout == null || readTimeout.isNegative() || readTimeout.isZero() || requestsPerMinute < 1
+            || requestsPerMinute > 30 || maxResponseBytes < 1024 || maxResponseBytes > 4 * 1024 * 1024) {
             throw new IllegalArgumentException("Invalid warframe.pull.riven-dps configuration");
         }
     }

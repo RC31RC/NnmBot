@@ -13,6 +13,13 @@ public class CanonicalMemberResolver {
     @Resource
     private BotGroupMemberMergeRepository merges;
 
+    /**
+     * 解析规范成员解析器。
+     *
+     * @param groupId 群组标识
+     * @param memberId 群成员标识
+     * @return {@code resolve}
+     */
     public long resolve(long groupId, long memberId) {
         long current = memberId;
         for (int depth = 0; depth < MAX_RESOLUTION_DEPTH; depth++) {

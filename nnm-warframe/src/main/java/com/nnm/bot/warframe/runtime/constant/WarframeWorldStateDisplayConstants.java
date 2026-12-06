@@ -14,6 +14,7 @@ public final class WarframeWorldStateDisplayConstants {
     /** 仅保留玩家社区活动与传家宝商城分类，身份以官方分类代码为准。 */
     public static final Set<String> MARKET_CATEGORY_CODES = Set.of("COMMUNITY", "HEIRLOOM");
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeWorldStateDisplayConstants() {}
 
     private static final String CREDIT_CACHE_PREFIX = "/Lotus/Types/PickUps/Credits/";
@@ -127,6 +128,11 @@ public final class WarframeWorldStateDisplayConstants {
 
         private final String code;
 
+        /**
+         * 初始化{@code Calendar}事件持有的状态与依赖。
+         *
+         * @param code 协议或业务定义中的编码
+         */
         CalendarEvent(String code) {
             this.code = code;
         }

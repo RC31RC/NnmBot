@@ -24,7 +24,7 @@ public class BotChannelStatusController {
 
     /** 共享状态采集与连接发送。 */
     @Resource
-    private BotChannelStatusBroadcaster broadcaster;
+    private BotChannelStatusBroadcaster botChannelStatusBroadcaster;
 
     /**
      * 打开机器人状态流。
@@ -50,7 +50,7 @@ public class BotChannelStatusController {
         emitter.onError(ignored -> cleanup.run());
 
         try {
-            Subscription registered = broadcaster.subscribe(snapshot -> {
+            Subscription registered = botChannelStatusBroadcaster.subscribe(snapshot -> {
                 BotChannelStatusVO event = new BotChannelStatusVO(snapshot.instanceId(), snapshot.key().platform(),
                     snapshot.key().botAccountId(), snapshot.status(), snapshot.statusChangedAt(), snapshot.lastError());
                 send(emitter, closed, "status", event);
@@ -71,6 +71,14 @@ public class BotChannelStatusController {
         return emitter;
     }
 
+    /**
+     * 发送机器人渠道状态。
+     *
+     * @param emitter {@code emitter}
+     * @param closed {@code closed}
+     * @param name 目标机器人渠道状态的名称
+     * @param data 数据
+     */
     private void send(SseEmitter emitter, AtomicBoolean closed, String name, Object data) {
         if (!closed.get()) {
             try {

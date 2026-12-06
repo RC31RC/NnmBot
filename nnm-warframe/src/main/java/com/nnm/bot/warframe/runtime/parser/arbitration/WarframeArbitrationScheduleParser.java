@@ -32,9 +32,9 @@ import java.util.Map.Entry;
 public class WarframeArbitrationScheduleParser {
 
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
     @Resource
-    private WarframeArbitrationSourceProperties properties;
+    private WarframeArbitrationSourceProperties warframeArbitrationSourceProperties;
     @Resource
     private WarframeWorldStateCodebookService codebook;
     @Resource
@@ -48,7 +48,7 @@ public class WarframeArbitrationScheduleParser {
      */
     @PostConstruct
     void initialize() {
-        inputMapper = WarframeInputBinding.strictMapper(objectMapper);
+        inputMapper = WarframeInputBinding.strictMapper(jsonObjectMapper);
     }
 
     /**
@@ -82,27 +82,28 @@ public class WarframeArbitrationScheduleParser {
             Set<String> ids = new HashSet<>();
             Set<Instant> activations = new HashSet<>();
             Instant windowStart = windowStart();
-            Instant windowEnd = windowStart.plus(properties.getDataWindow());
-            for (EntryRawData row : rows) {
-                if (ObjUtil.isNull(row))
+            Instant windowEnd = windowStart.plus(warframeArbitrationSourceProperties.getDataWindow());
+            for (EntryRawData entryRawData : rows) {
+                if (ObjUtil.isNull(entryRawData))
                     throw new IllegalArgumentException("仲裁排期包含空记录");
-                Instant activation = instant(row.getActivation(), "activation");
+                Instant activation = instant(entryRawData.getActivation(), "activation");
                 if (activation.isBefore(windowStart) || !activation.isBefore(windowEnd))
                     continue;
-                Instant expiry = instant(row.getExpiry(), "expiry");
+                Instant expiry = instant(entryRawData.getExpiry(), "expiry");
                 if (!Duration.between(activation, expiry).equals(Duration.ofHours(1)))
                     throw new IllegalArgumentException("Invalid arbitration interval at " + activation);
-                String id = required(row.getId(), "id", 100);
+                String id = required(entryRawData.getId(), "id", 100);
                 if (!ids.add(id) || !activations.add(activation))
                     throw new IllegalArgumentException("Invalid or duplicate arbitration interval: " + id);
-                String node = display(row.getNodeZh(), row.getNode(), "node", 200);
-                String mission = display(row.getMissionTypeZh(), row.getMissionType(), "missionType", 100);
-                String enemy = display(row.getFactionZh(), row.getFaction(), "faction", 100);
-                String planet = display(row.getPlanetZh(), row.getPlanet(), "planet", 100);
-                Map<String, Object> bounds = row.getBounds();
+                String node = display(entryRawData.getNodeZh(), entryRawData.getNode(), "node", 200);
+                String mission =
+                    display(entryRawData.getMissionTypeZh(), entryRawData.getMissionType(), "missionType", 100);
+                String enemy = display(entryRawData.getFactionZh(), entryRawData.getFaction(), "faction", 100);
+                String planet = display(entryRawData.getPlanetZh(), entryRawData.getPlanet(), "planet", 100);
+                Map<String, Object> bounds = entryRawData.getBounds();
                 entries.add(new ArbitrationScheduleEntryDTO(id, activation, expiry, node, mission, enemy, planet,
-                    bounds == null ? "{}" : objectMapper.writeValueAsString(bounds), null, null, null));
-                if (entries.size() > properties.getMaxRecords())
+                    bounds == null ? "{}" : jsonObjectMapper.writeValueAsString(bounds), null, null, null));
+                if (entries.size() > warframeArbitrationSourceProperties.getMaxRecords())
                     throw new IllegalArgumentException("仲裁排期窗口超过记录数上限");
             }
             return entries.stream().sorted(Comparator.comparing(ArbitrationScheduleEntryDTO::activation)).toList();
@@ -120,7 +121,7 @@ public class WarframeArbitrationScheduleParser {
     private List<ArbitrationScheduleEntryDTO> parseText(String body) {
         TreeMap<Instant, String> rows = new TreeMap<>();
         Instant windowStart = windowStart();
-        Instant windowEnd = windowStart.plus(properties.getDataWindow());
+        Instant windowEnd = windowStart.plus(warframeArbitrationSourceProperties.getDataWindow());
         int lineNumber = 0;
         for (String rawLine : body.split("\\R", -1)) {
             lineNumber++;
@@ -139,7 +140,7 @@ public class WarframeArbitrationScheduleParser {
                 if (activation.isBefore(windowStart) || !activation.isBefore(windowEnd))
                     continue;
                 if (rows.putIfAbsent(activation, CharSequenceUtil.trim(columns[1])) != null
-                    || rows.size() > properties.getMaxRecords())
+                    || rows.size() > warframeArbitrationSourceProperties.getMaxRecords())
                     throw new IllegalArgumentException("Invalid or duplicate arbitration time at line " + lineNumber);
             } catch (NumberFormatException exception) {
                 throw new IllegalArgumentException("Invalid arbitration timestamp at line " + lineNumber, exception);

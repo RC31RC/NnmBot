@@ -2,11 +2,13 @@ package com.nnm.bot.common.http;
 
 import com.nnm.bot.common.config.http.HttpClientProperties;
 import java.net.URI;
+import java.time.Duration;
 import java.util.Objects;
 
 import jakarta.annotation.Resource;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.support.RestClientAdapter;
@@ -25,15 +27,18 @@ public class NnmRestClientFactory {
     /** 为声明式接口沿用应用级 TLS、代理与连接策略。 */
     @Resource
     private ClientHttpRequestFactory requestFactory;
+    /** 复用连接池，为需要更短读取预算的可选来源配置请求工厂。 */
+    @Resource(name = "nnmRawHttpClient")
+    private java.net.http.HttpClient rawClient;
     /** 配置未指定来源级限制时的默认 HTTP 响应上限。 */
     @Resource
-    private HttpClientProperties properties;
+    private HttpClientProperties httpClientProperties;
 
     /**
      * 创建一个使用指定根地址的 {@code @HttpExchange} 代理。 错误响应被保留为 {@code ResponseEntity}，由上层统一转换为 {@link HttpClient.HttpResult}。
      */
     public <T> T createClient(URI baseUrl, Class<T> serviceType) {
-        return createClient(baseUrl, serviceType, properties.getMaxResponseBodyBytes());
+        return createClient(baseUrl, serviceType, httpClientProperties.getMaxResponseBodyBytes());
     }
 
     /**
@@ -45,6 +50,35 @@ public class NnmRestClientFactory {
      * @return 可调用的声明式接口代理。
      */
     public <T> T createClient(URI baseUrl, Class<T> serviceType, long maxResponseBodyBytes) {
+        return createClient(baseUrl, serviceType, maxResponseBodyBytes, requestFactory);
+    }
+
+    /**
+     * 为可选来源使用独立的读取超时，避免按全局预算阻塞业务回复。
+     *
+     * @param baseUrl 接口根地址
+     * @param serviceType 声明式接口类型
+     * @param maxResponseBodyBytes 响应读取上限
+     * @param readTimeout 单次响应读取预算
+     * @return 共享底层 HTTP 连接的代理
+     */
+    public <T> T createClient(URI baseUrl, Class<T> serviceType, long maxResponseBodyBytes, Duration readTimeout) {
+        JdkClientHttpRequestFactory jdkClientHttpRequestFactory = new JdkClientHttpRequestFactory(rawClient);
+        jdkClientHttpRequestFactory.setReadTimeout(readTimeout);
+        return createClient(baseUrl, serviceType, maxResponseBodyBytes, jdkClientHttpRequestFactory);
+    }
+
+    /**
+     * 创建客户端。
+     *
+     * @param baseUrl 基础 URL
+     * @param serviceType 服务类型
+     * @param maxResponseBodyBytes 最大响应体字节
+     * @param clientHttpRequestFactory 客户端HTTP请求工厂
+     * @return T
+     */
+    private <T> T createClient(URI baseUrl, Class<T> serviceType, long maxResponseBodyBytes,
+        ClientHttpRequestFactory clientHttpRequestFactory) {
         Objects.requireNonNull(baseUrl, "baseUrl must not be null");
         Objects.requireNonNull(serviceType, "serviceType must not be null");
         validateBaseUrl(baseUrl);
@@ -52,8 +86,8 @@ public class NnmRestClientFactory {
             throw new IllegalArgumentException("maxResponseBodyBytes must be positive");
         }
 
-        RestClient restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory)
-            .requestInterceptor(new ResponseSizeLimitInterceptor(properties, maxResponseBodyBytes))
+        RestClient restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(clientHttpRequestFactory)
+            .requestInterceptor(new ResponseSizeLimitInterceptor(httpClientProperties, maxResponseBodyBytes))
             .defaultStatusHandler(HttpStatusCode::isError, (request, response) -> {
                 // 声明式结果型客户端必须保留 4xx/5xx 状态，不能提前抛异常。
             }).build();
@@ -61,6 +95,11 @@ public class NnmRestClientFactory {
             .createClient(serviceType);
     }
 
+    /**
+     * 校验基础 URL。
+     *
+     * @param baseUrl 基础 URL
+     */
     private static void validateBaseUrl(URI baseUrl) {
         if (!baseUrl.isAbsolute() || baseUrl.getHost() == null
             || (!"http".equalsIgnoreCase(baseUrl.getScheme()) && !"https".equalsIgnoreCase(baseUrl.getScheme()))) {

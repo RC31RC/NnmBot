@@ -54,7 +54,7 @@ public class WarframeOfficialSnapshotParser {
     private static final int MAX_RECORD_KEY_LENGTH = 500;
     public static final int CONTRACT_VERSION = 10;
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
 
     /**
      * 列出当前官方文件适配器已经登记的业务领域代码。
@@ -99,10 +99,11 @@ public class WarframeOfficialSnapshotParser {
      */
     public List<OfficialFileDigestDTO> parseFileDigests(WarframeOfficialManifest manifest) {
         Map<String, FileEntry> entries = new LinkedHashMap<>();
-        for (FileEntry entry : manifest.files()) {
-            check(WarframeOfficialDataDomain.fromPath(entry.path()) != null,
+        for (FileEntry fileEntry : manifest.files()) {
+            check(WarframeOfficialDataDomain.fromPath(fileEntry.path()) != null,
                 OfficialSnapshotErrorCode.FILE_UNREGISTERED);
-            check(entries.putIfAbsent(entry.path(), entry) == null, OfficialSnapshotErrorCode.FILE_PATH_DUPLICATE);
+            check(entries.putIfAbsent(fileEntry.path(), fileEntry) == null,
+                OfficialSnapshotErrorCode.FILE_PATH_DUPLICATE);
         }
         check(entries.keySet().equals(Set.copyOf(supportedPaths())),
             OfficialSnapshotErrorCode.MANIFEST_FILE_SET_MISMATCH);
@@ -153,8 +154,8 @@ public class WarframeOfficialSnapshotParser {
         for (WarframeOfficialDataDomain domain : domains()) {
             if (!paths.contains(domain.productPath()))
                 continue;
-            try (InputStream input = Files.newInputStream(directory.resolve(domain.productPath()))) {
-                forEachRecord(input, domain, consumer);
+            try (InputStream inputStream = Files.newInputStream(directory.resolve(domain.productPath()))) {
+                forEachRecord(inputStream, domain, consumer);
             }
         }
     }
@@ -170,29 +171,29 @@ public class WarframeOfficialSnapshotParser {
     public void forEachRecord(InputStream input, WarframeOfficialDataDomain domain,
         Consumer<OfficialImportRecordDTO> consumer) throws IOException {
         RecordSink records = new RecordSink(consumer);
-        try (JsonParser parser = objectMapper.getFactory().createParser(new GZIPInputStream(input))) {
-            JsonToken token = parser.nextToken();
+        try (JsonParser jsonParser = jsonObjectMapper.getFactory().createParser(new GZIPInputStream(input))) {
+            JsonToken token = jsonParser.nextToken();
             if (domain.name().startsWith("USAGE_")) {
-                array(parser, records, domain, "");
+                array(jsonParser, records, domain, "");
             } else if (Set.of(WarframeOfficialDataDomain.REGION, WarframeOfficialDataDomain.RELIC,
                 WarframeOfficialDataDomain.RIVEN_WEAPON, WarframeOfficialDataDomain.NIGHTWAVE,
                 WarframeOfficialDataDomain.BOUNTY, WarframeOfficialDataDomain.DROP_TABLE,
                 WarframeOfficialDataDomain.ACTIVITY).contains(domain)) {
-                wrapped(parser, records, domain);
+                wrapped(jsonParser, records, domain);
             } else if (Set.of(WarframeOfficialDataDomain.DOJO_RECIPE, WarframeOfficialDataDomain.ENEMY,
                 WarframeOfficialDataDomain.CODEX).contains(domain)) {
                 check(token == JsonToken.START_OBJECT, OfficialSnapshotErrorCode.GROUP_ROOT_INVALID);
-                while (parser.nextToken() != JsonToken.END_OBJECT) {
-                    String group = parser.currentName();
-                    parser.nextToken();
-                    dictionary(parser, records, domain, group);
+                while (jsonParser.nextToken() != JsonToken.END_OBJECT) {
+                    String group = jsonParser.currentName();
+                    jsonParser.nextToken();
+                    dictionary(jsonParser, records, domain, group);
                 }
             } else if (token == JsonToken.START_ARRAY) {
-                array(parser, records, domain, "");
+                array(jsonParser, records, domain, "");
             } else {
-                dictionary(parser, records, domain, "");
+                dictionary(jsonParser, records, domain, "");
             }
-            check(parser.nextToken() == null, OfficialSnapshotErrorCode.FILE_TRAILING_JSON);
+            check(jsonParser.nextToken() == null, OfficialSnapshotErrorCode.FILE_TRAILING_JSON);
         }
     }
 
@@ -216,19 +217,19 @@ public class WarframeOfficialSnapshotParser {
                     if ("systems".equals(field))
                         systems(parser, records, domain, (OfficialRegionDTO)metadata);
                     else
-                        OfficialObjectFields.read(objectMapper, parser, metadata, field);
+                        OfficialObjectFields.read(jsonObjectMapper, parser, metadata, field);
                 }
                 case RELIC -> {
                     if ("relics".equals(field))
                         array(parser, records, domain, "");
                     else
-                        OfficialObjectFields.read(objectMapper, parser, metadata, field);
+                        OfficialObjectFields.read(jsonObjectMapper, parser, metadata, field);
                 }
                 case RIVEN_WEAPON -> {
                     if ("weapons".equals(field))
                         array(parser, records, domain, "");
                     else
-                        OfficialObjectFields.read(objectMapper, parser, metadata, field);
+                        OfficialObjectFields.read(jsonObjectMapper, parser, metadata, field);
                 }
                 case NIGHTWAVE -> {
                     if ("challenges".equals(field))
@@ -236,19 +237,19 @@ public class WarframeOfficialSnapshotParser {
                     else if ("rewards".equals(field))
                         nightwaveRewards(parser, records, domain);
                     else
-                        OfficialObjectFields.read(objectMapper, parser, metadata, field);
+                        OfficialObjectFields.read(jsonObjectMapper, parser, metadata, field);
                 }
                 case BOUNTY -> {
                     if ("definitions".equals(field) || "rewardPools".equals(field))
                         dictionary(parser, records, domain, field);
                     else
-                        OfficialObjectFields.read(objectMapper, parser, metadata, field);
+                        OfficialObjectFields.read(jsonObjectMapper, parser, metadata, field);
                 }
                 case DROP_TABLE -> {
                     if ("contexts".equals(field) || "regionResources".equals(field))
                         array(parser, records, domain, field);
                     else
-                        OfficialObjectFields.read(objectMapper, parser, metadata, field);
+                        OfficialObjectFields.read(jsonObjectMapper, parser, metadata, field);
                 }
                 case ACTIVITY -> {
                     if ("conquests__missionVariants".equals(field)) {
@@ -260,7 +261,7 @@ public class WarframeOfficialSnapshotParser {
                     } else if (field.startsWith("conquests__") || field.startsWith("descents__")) {
                         dictionary(parser, records, domain, field.replace("__", "/"));
                     } else
-                        OfficialObjectFields.read(objectMapper, parser, metadata, field);
+                        OfficialObjectFields.read(jsonObjectMapper, parser, metadata, field);
                 }
                 default -> throw new IllegalArgumentException("未定义包装文件：" + domain);
             }
@@ -290,7 +291,7 @@ public class WarframeOfficialSnapshotParser {
                 if ("nodes".equals(field))
                     array(parser, records, domain, "");
                 else
-                    OfficialObjectFields.read(objectMapper, parser, system, field);
+                    OfficialObjectFields.read(jsonObjectMapper, parser, system, field);
             }
             systems.add(system);
         }
@@ -311,17 +312,18 @@ public class WarframeOfficialSnapshotParser {
         check(parser.currentToken() == JsonToken.START_ARRAY, OfficialSnapshotErrorCode.RECORD_ARRAY_REQUIRED);
         while (parser.nextToken() != JsonToken.END_ARRAY) {
             check(parser.currentToken() == JsonToken.START_OBJECT, OfficialSnapshotErrorCode.RECORD_OBJECT_REQUIRED);
-            OfficialRecordDTO value = WarframeOfficialInputParser.parseCurrentValue(objectMapper, domain, parser);
-            String key = value.stableKey();
+            OfficialRecordDTO officialRecord =
+                WarframeOfficialInputParser.parseCurrentValue(jsonObjectMapper, domain, parser);
+            String key = officialRecord.stableKey();
             if (domain.name().startsWith("USAGE_"))
-                key = usageKey(value);
+                key = usageKey(officialRecord);
             if (domain == WarframeOfficialDataDomain.DROP_TABLE && "regionResources".equals(group)) {
-                key = ((OfficialDropTableDTO)value).getSystemIndex().toBigIntegerExact().toString();
+                key = ((OfficialDropTableDTO)officialRecord).getSystemIndex().toBigIntegerExact().toString();
             }
             if (domain == WarframeOfficialDataDomain.RIVEN_WEAPON)
-                validateListings((OfficialRivenWeaponDTO)value);
+                validateListings((OfficialRivenWeaponDTO)officialRecord);
             check(CharSequenceUtil.isNotBlank(key), OfficialSnapshotErrorCode.RECORD_KEY_MISSING);
-            add(records, domain, CharSequenceUtil.isEmpty(group) ? key : group + "/" + key, value);
+            add(records, domain, CharSequenceUtil.isEmpty(group) ? key : group + "/" + key, officialRecord);
         }
     }
 
@@ -333,14 +335,14 @@ public class WarframeOfficialSnapshotParser {
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
     private String usageKey(OfficialRecordDTO value) throws IOException {
-        OfficialObjectDTO row = (OfficialObjectDTO)value;
+        OfficialObjectDTO officialObject = (OfficialObjectDTO)value;
         List<Object> keys = new ArrayList<>();
         for (String field : List.of("year", "platform", "category", "item", "rank")) {
-            Object item = OfficialObjectFields.get(row, field);
+            Object item = OfficialObjectFields.get(officialObject, field);
             check(item != null, OfficialSnapshotErrorCode.USAGE_ID_MISSING);
             keys.add(item);
         }
-        return objectMapper.writeValueAsString(keys);
+        return jsonObjectMapper.writeValueAsString(keys);
     }
 
     /**
@@ -364,22 +366,23 @@ public class WarframeOfficialSnapshotParser {
             if (domain == WarframeOfficialDataDomain.BOUNTY && parser.currentToken() == JsonToken.START_ARRAY) {
                 OfficialBountyDTO pool = new OfficialBountyDTO();
                 pool.setPoolKey(key);
-                pool.setStages(objectMapper.readerForListOf(OfficialBountyStageDTO.class).readValue(parser));
+                pool.setStages(jsonObjectMapper.readerForListOf(OfficialBountyStageDTO.class).readValue(parser));
                 value = pool;
             } else if (domain == WarframeOfficialDataDomain.ENEMY && "droptables".equals(group)) {
                 OfficialEnemyDTO dropTable = new OfficialEnemyDTO();
                 dropTable.setPoolKey(key);
-                dropTable.setStages(objectMapper.readerForListOf(OfficialEnemyDTO.StagesDTO.class).readValue(parser));
+                dropTable
+                    .setStages(jsonObjectMapper.readerForListOf(OfficialEnemyDTO.StagesDTO.class).readValue(parser));
                 value = dropTable;
             } else if (domain == WarframeOfficialDataDomain.REWARD_POOL
                 && parser.currentToken() == JsonToken.START_ARRAY) {
                 OfficialRewardPoolDTO pool = new OfficialRewardPoolDTO();
                 pool.setPoolKey(key);
-                pool.setStages(objectMapper.readValue(parser,
+                pool.setStages(jsonObjectMapper.readValue(parser,
                     new TypeReference<List<List<OfficialRewardPoolDTO.StagesDTO>>>() {}));
                 value = pool;
             } else {
-                value = WarframeOfficialInputParser.parseCurrentValue(objectMapper, domain, parser);
+                value = WarframeOfficialInputParser.parseCurrentValue(jsonObjectMapper, domain, parser);
             }
             if (CharSequenceUtil.isEmpty(group) && key.startsWith("/") && value.stableKey() != null) {
                 check(key.equals(value.stableKey()), OfficialSnapshotErrorCode.DICTIONARY_KEY_MISMATCH);
@@ -402,14 +405,14 @@ public class WarframeOfficialSnapshotParser {
         Map<String, OfficialNightwaveDTO> rewards = new LinkedHashMap<>();
         while (parser.nextToken() != JsonToken.END_ARRAY) {
             OfficialNightwaveDTO reward =
-                (OfficialNightwaveDTO)WarframeOfficialInputParser.parseCurrentValue(objectMapper, domain, parser);
+                (OfficialNightwaveDTO)WarframeOfficialInputParser.parseCurrentValue(jsonObjectMapper, domain, parser);
             check(reward.stableKey() != null, OfficialSnapshotErrorCode.NIGHTWAVE_REWARD_KEY_MISSING);
             String key = "rewards/" + reward.stableKey() + "/"
                 + (reward.getItemCount() == null ? "unit" : reward.getItemCount().stripTrailingZeros().toPlainString());
             OfficialNightwaveDTO before = rewards.putIfAbsent(key, reward);
             check(
                 before == null
-                    || objectMapper.writeValueAsString(before).equals(objectMapper.writeValueAsString(reward)),
+                    || jsonObjectMapper.writeValueAsString(before).equals(jsonObjectMapper.writeValueAsString(reward)),
                 OfficialSnapshotErrorCode.NIGHTWAVE_REWARD_KEY_DUPLICATE);
         }
         for (Entry<String, OfficialNightwaveDTO> entry : rewards.entrySet())
@@ -419,12 +422,12 @@ public class WarframeOfficialSnapshotParser {
     /**
      * 同一裂罅武器下商品 ID 必须存在且唯一。
      *
-     * @param value 待处理的字段值。
+     * @param officialRivenWeapon 待处理的字段值。
      */
-    private void validateListings(OfficialRivenWeaponDTO value) {
-        check(value.getMarketListings() != null, OfficialApprovalErrorCode.RIVEN_LISTINGS_MISSING);
+    private void validateListings(OfficialRivenWeaponDTO officialRivenWeapon) {
+        check(officialRivenWeapon.getMarketListings() != null, OfficialApprovalErrorCode.RIVEN_LISTINGS_MISSING);
         Set<String> ids = new HashSet<>();
-        for (MarketListingsDTO listing : value.getMarketListings()) {
+        for (MarketListingsDTO listing : officialRivenWeapon.getMarketListings()) {
             check(CharSequenceUtil.isNotBlank(listing.getId()) && ids.add(listing.getId()),
                 OfficialApprovalErrorCode.RIVEN_LISTING_ID_INVALID);
         }
@@ -458,7 +461,7 @@ public class WarframeOfficialSnapshotParser {
         check(CharSequenceUtil.isNotBlank(key) && key.length() <= MAX_RECORD_KEY_LENGTH,
             OfficialSnapshotErrorCode.RECORD_KEY_TOO_LONG);
         OfficialRecordHeaderDTO header = value.header();
-        String json = objectMapper.writeValueAsString(value);
+        String json = jsonObjectMapper.writeValueAsString(value);
         OfficialImportRecordDTO record = new OfficialImportRecordDTO(domain.productPath(), domain, key,
             header.officialName(), header.localizedName(), header.parentName(), header.productCategory(),
             header.description(), json, json);

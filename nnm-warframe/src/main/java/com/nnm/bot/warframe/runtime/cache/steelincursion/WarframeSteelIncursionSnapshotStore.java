@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class WarframeSteelIncursionSnapshotStore {
     @Resource
-    private WarframeSteelIncursionProperties properties;
+    private WarframeSteelIncursionProperties warframeSteelIncursionProperties;
     private final AtomicReference<Snapshot> current = new AtomicReference<>(new Snapshot(List.of(), null));
 
     /** @return 当前不可变钢铁侵袭快照。 */
@@ -22,12 +22,18 @@ public class WarframeSteelIncursionSnapshotStore {
 
     /** @param entries 解析后的每日任务。 @param fetchedAt 本次成功采集时间。 */
     public void replace(List<SteelIncursionEntryDTO> entries, Instant fetchedAt) {
-        if (entries == null || entries.size() > properties.getDataWindow().toDays() * 6L)
+        if (entries == null || entries.size() > warframeSteelIncursionProperties.getDataWindow().toDays() * 6L)
             throw new IllegalArgumentException("Invalid steel incursion snapshot size");
         current.set(new Snapshot(entries, fetchedAt));
     }
 
     public record Snapshot(List<SteelIncursionEntryDTO> entries, Instant fetchedAt) {
+        /**
+         * 构造快照并初始化随结果传递的数据。
+         *
+         * @param entries {@code entries}
+         * @param fetchedAt 本次操作使用的{@code fetched}时间
+         */
         public Snapshot {
             entries = List.copyOf(entries);
         }

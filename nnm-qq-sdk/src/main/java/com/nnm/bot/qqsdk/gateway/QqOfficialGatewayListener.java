@@ -1,5 +1,6 @@
 package com.nnm.bot.qqsdk.gateway;
 
+import com.nnm.bot.qqsdk.gateway.dto.QqOfficialGatewayFrameDTO;
 import java.util.function.BooleanSupplier;
 
 /** 接收 Gateway 状态与分发事件。事件回调运行于 SDK 入站执行器。 */
@@ -8,13 +9,12 @@ public interface QqOfficialGatewayListener {
     /**
      * 接收一次平台事件。异步处理开始前可检查原连接是否仍有效。
      *
-     * @param eventType QQ 事件名称，保留新出现的事件名
-     * @param data 事件载荷，可由 Gateway Codec 绑定为 DTO
+     * @param frame QQ 事件帧，包含被动回复所需的外层事件 ID 及可绑定为 DTO 的载荷
      * @param receivedAt 当前 JVM 接收时间，单位为毫秒
      * @param connectionValid 原会话与租约检查
      * @throws Exception 调用方无法解析或接纳该事件时
      */
-    void onDispatch(String eventType, Object data, long receivedAt, BooleanSupplier connectionValid) throws Exception;
+    void onDispatch(QqOfficialGatewayFrameDTO frame, long receivedAt, BooleanSupplier connectionValid) throws Exception;
 
     /**
      * 入站执行器满载时报告当前事件未被接纳，会话继续运行。

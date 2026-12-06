@@ -9,10 +9,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class BotRuntimeReconciliationTask {
     @Resource
-    private ClusterBotRuntime runtime;
+    private ClusterBotRuntime clusterBotRuntime;
 
-    @Scheduled(fixedDelayString = "10s")
-    public void execute() {
-        runtime.reconcile();
+    /** 接管当前实例应持有的机器人，并归还已改派的连接。 */
+    @Scheduled(initialDelayString = "10s", fixedDelayString = "10s")
+    public void reconcileBotRuntime() {
+        clusterBotRuntime.reconcile();
     }
 }

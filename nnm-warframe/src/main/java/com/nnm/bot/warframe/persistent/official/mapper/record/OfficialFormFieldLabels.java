@@ -12,6 +12,7 @@ import java.util.Map;
 public final class OfficialFormFieldLabels {
     private static final Map<String, Map<String, String>> LABELS = readLabels();
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private OfficialFormFieldLabels() {}
 
     /**
@@ -34,11 +35,11 @@ public final class OfficialFormFieldLabels {
      * @return 按领域及路径索引的已建模字段释义。
      */
     private static Map<String, Map<String, String>> readLabels() {
-        try (InputStream input =
+        try (InputStream inputStream =
             OfficialFormFieldLabels.class.getResourceAsStream("/warframe/official-form-labels.json")) {
-            if (input == null)
+            if (inputStream == null)
                 throw new SystemException(OfficialFormErrorCode.LABELS_UNAVAILABLE, "缺少官方表单字段释义资源");
-            return new ObjectMapper().readValue(input, new TypeReference<>() {});
+            return new ObjectMapper().readValue(inputStream, new TypeReference<>() {});
         } catch (IOException exception) {
             throw new SystemException(OfficialFormErrorCode.LABELS_UNAVAILABLE, "无法读取官方表单字段释义", exception);
         }

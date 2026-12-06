@@ -27,7 +27,7 @@ public class WarframeRivenDpsClient {
     private WarframeRivenDpsHttpExchange exchange;
     /** 复用应用的类型化 JSON 绑定。 */
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
 
     /**
      * 读取可公开查询的 WFSim 工具结果。
@@ -47,23 +47,30 @@ public class WarframeRivenDpsClient {
                 body = body.lines().filter(line -> line.startsWith("data:"))
                     .map(line -> line.substring("data:".length()).stripLeading()).collect(Collectors.joining("\n"));
             }
-            RivenDpsMcpResponseRawData envelope = objectMapper.readValue(body, RivenDpsMcpResponseRawData.class);
-            ResultRawData result = envelope == null ? null : envelope.result();
-            if (result == null || result.isError())
+            RivenDpsMcpResponseRawData envelope = jsonObjectMapper.readValue(body, RivenDpsMcpResponseRawData.class);
+            ResultRawData resultRawData = envelope == null ? null : envelope.result();
+            if (resultRawData == null || resultRawData.isError())
                 return Optional.empty();
-            if (result.structuredContent() != null)
-                return Optional.of(result.structuredContent());
-            return readTextPayload(result);
+            if (resultRawData.structuredContent() != null)
+                return Optional.of(resultRawData.structuredContent());
+            return readTextPayload(resultRawData);
         } catch (RestClientException | JsonProcessingException failure) {
             log.debug("WFSim read failed, tool={}, cause={}", tool, failure.getClass().getSimpleName());
             return Optional.empty();
         }
     }
 
+    /**
+     * 读取文本载荷。
+     *
+     * @param result 当前操作使用的结果原始数据
+     * @return 匹配到的结果，找不到时为空
+     * @throws JsonProcessingException JSON 解析或编码失败
+     */
     private Optional<PayloadRawData> readTextPayload(ResultRawData result) throws JsonProcessingException {
         for (ContentRawData content : CollUtil.emptyIfNull(result.content())) {
             if (content != null && content.text() != null && content.text().stripLeading().startsWith("{"))
-                return Optional.of(objectMapper.readValue(content.text(), PayloadRawData.class));
+                return Optional.of(jsonObjectMapper.readValue(content.text(), PayloadRawData.class));
         }
         return Optional.empty();
     }

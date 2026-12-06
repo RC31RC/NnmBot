@@ -2,6 +2,7 @@ package com.nnm.bot.warframe.runtime.constant;
 
 /** bounty-cycle 动态补充协议支持的集团与对应管理分区。 */
 public final class WarframeBountyCycleConstants {
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeBountyCycleConstants() {}
 
     /** oracle 当前提供任务明细的集团，不把其他集团伪装成已补充。 */
@@ -13,6 +14,13 @@ public final class WarframeBountyCycleConstants {
         private final String sectionKey;
         private final String title;
 
+        /**
+         * 初始化集团持有的状态与依赖。
+         *
+         * @param code 协议或业务定义中的编码
+         * @param sectionKey 分区键
+         * @param title 标题
+         */
         Syndicate(String code, String sectionKey, String title) {
             this.code = code;
             this.sectionKey = sectionKey;
@@ -36,9 +44,9 @@ public final class WarframeBountyCycleConstants {
 
         /** @param sectionKey 管理端分区键；@return 对应集团或空。 */
         public static Syndicate fromSectionKey(String sectionKey) {
-            for (Syndicate value : values())
-                if (value.sectionKey.equals(sectionKey))
-                    return value;
+            for (Syndicate syndicate : values())
+                if (syndicate.sectionKey.equals(sectionKey))
+                    return syndicate;
             return null;
         }
 

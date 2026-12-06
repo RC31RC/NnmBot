@@ -21,7 +21,7 @@ public class GroupNotificationResultStore {
     private SharedStateStore states;
     /** 提供通知结果保留时长。 */
     @Resource
-    private BotNotificationProperties properties;
+    private BotNotificationProperties botNotificationProperties;
 
     /**
      * 查询单个通知结果。
@@ -51,12 +51,18 @@ public class GroupNotificationResultStore {
      * 按配置的保留时长保存通知结果。
      *
      * @param id 通知任务标识
-     * @param result 通知结果快照
+     * @param groupNotificationResult 通知结果快照
      */
-    public void save(UUID id, GroupNotificationResult result) {
-        states.put(key(id), result, properties.retention());
+    public void save(UUID id, GroupNotificationResult groupNotificationResult) {
+        states.put(key(id), groupNotificationResult, botNotificationProperties.retention());
     }
 
+    /**
+     * 提供对象在相应命名空间下的键。
+     *
+     * @param id 当前业务对象的唯一标识
+     * @return 对象在相应命名空间下的键
+     */
     private String key(UUID id) {
         return "group-notification-result:" + id;
     }

@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 /** 四种仲裁排期视图共用命令处理、数据来源与展示合同。 */
-public abstract class AbstractArbitrationCommandPlugin extends BotPlugin<Void, Void> {
+public abstract class AbstractArbitrationCommandPlugin extends BotPlugin<Void> {
 
     private final QueryType query;
     @Resource
@@ -37,11 +37,10 @@ public abstract class AbstractArbitrationCommandPlugin extends BotPlugin<Void, V
      * 根据命令参数调用业务服务并组装命令结果。
      *
      * @param invocation 命令执行上下文，包含用户、作用域和已匹配参数。
-     * @param prepared 普通命令无需前置输入，固定为 null。
      * @return 命令处理结果，包含文本、展示对象或明确的输入错误。
      */
     @Override
-    public CommandResult handle(CommandInvocation invocation, Void prepared, Void parsed) {
+    public CommandResult handle(CommandInvocation invocation, Void parsed) {
         return view();
     }
 
@@ -51,14 +50,14 @@ public abstract class AbstractArbitrationCommandPlugin extends BotPlugin<Void, V
      * @return 仲裁排期的展示结果。
      */
     public CommandResult view() {
-        ArbitrationScheduleDTO result = arbitrationService.query(query);
+        ArbitrationScheduleDTO arbitrationSchedule = arbitrationService.query(query);
         String title = switch (query) {
             case CURRENT -> "仲裁";
             case TODAY -> "今日仲裁";
             case EFFICIENT -> "高效仲裁";
             case UPCOMING -> "仲裁表";
         };
-        List<Map<String, Object>> rows = result.entries().stream().map(entry -> {
+        List<Map<String, Object>> rows = arbitrationSchedule.entries().stream().map(entry -> {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("node", entry.node());
             row.put("nodeReference", entry.nodeReference());
@@ -72,11 +71,11 @@ public abstract class AbstractArbitrationCommandPlugin extends BotPlugin<Void, V
             row.put("expiry", WarframeTimeDisplay.format(entry.expiry()));
             return row;
         }).toList();
-        String fetchedAt = WarframeTimeDisplay.format(result.fetchedAt());
-        String notice = result.notice() + (fetchedAt.isEmpty() ? "" : " 数据存档：" + fetchedAt + "。");
-        WarframeWorldStateCommandVO output = projectionEnricher
+        String fetchedAt = WarframeTimeDisplay.format(arbitrationSchedule.fetchedAt());
+        String notice = arbitrationSchedule.notice() + (fetchedAt.isEmpty() ? "" : " 数据存档：" + fetchedAt + "。");
+        WarframeWorldStateCommandVO warframeWorldStateCommand = projectionEnricher
             .enrich(new WarframeWorldStateCommandVO(title, Map.of("items", rows, "notice", notice)), "arbitration");
-        return CommandResult.html(title,
-            WarframeWorldStateDisplayMapper.from("arbitration", output.data(), output.unresolvedReferences()));
+        return CommandResult.html(WarframeWorldStateDisplayMapper.from("arbitration", warframeWorldStateCommand.data(),
+            warframeWorldStateCommand.unresolvedReferences()));
     }
 }

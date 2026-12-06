@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
 public class WarframeGroupMemberMergeHandlerImpl implements BotGroupMemberMergeHandler {
 
     @Resource
-    private WarframeGroupWatchRuleRepository repository;
+    private WarframeGroupWatchRuleRepository warframeGroupWatchRuleRepository;
 
     /**
      * 合并相同业务引用的解析结果，保留明确的身份和来源。
@@ -23,22 +23,25 @@ public class WarframeGroupMemberMergeHandlerImpl implements BotGroupMemberMergeH
      */
     @Override
     public void mergeReferences(long groupId, long sourceMemberId, long targetMemberId) {
-        for (WarframeGroupWatchRule source : repository.findAllByGroupIdAndMemberId(groupId, sourceMemberId)) {
+        for (WarframeGroupWatchRule warframeGroupWatchRule : warframeGroupWatchRuleRepository
+            .findAllByGroupIdAndMemberId(groupId, sourceMemberId)) {
             WarframeGroupWatchRule target =
-                repository.findFirstByGroupIdAndMemberIdAndWatchTypeAndWatchKeyAndWatchValue(groupId, targetMemberId,
-                    source.getWatchType(), source.getWatchKey(), source.getWatchValue()).orElse(null);
+                warframeGroupWatchRuleRepository.findFirstByGroupIdAndMemberIdAndWatchTypeAndWatchKeyAndWatchValue(
+                    groupId, targetMemberId, warframeGroupWatchRule.getWatchType(),
+                    warframeGroupWatchRule.getWatchKey(), warframeGroupWatchRule.getWatchValue()).orElse(null);
             if (target == null) {
-                source.setMemberId(targetMemberId);
-                repository.save(source);
+                warframeGroupWatchRule.setMemberId(targetMemberId);
+                warframeGroupWatchRuleRepository.save(warframeGroupWatchRule);
                 continue;
             }
-            target.setEnabled(target.isEnabled() || source.isEnabled());
-            target.setNotifyEnabled(target.isNotifyEnabled() || source.isNotifyEnabled());
-            if (target.getCreatedAt() == null || isAfter(target.getCreatedAt(), source.getCreatedAt())) {
-                target.setCreatedAt(source.getCreatedAt());
+            target.setEnabled(target.isEnabled() || warframeGroupWatchRule.isEnabled());
+            target.setNotifyEnabled(target.isNotifyEnabled() || warframeGroupWatchRule.isNotifyEnabled());
+            if (target.getCreatedAt() == null
+                || isAfter(target.getCreatedAt(), warframeGroupWatchRule.getCreatedAt())) {
+                target.setCreatedAt(warframeGroupWatchRule.getCreatedAt());
             }
-            repository.save(target);
-            repository.delete(source);
+            warframeGroupWatchRuleRepository.save(target);
+            warframeGroupWatchRuleRepository.delete(warframeGroupWatchRule);
         }
     }
 

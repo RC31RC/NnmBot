@@ -39,14 +39,14 @@ public class ExecutorConfig {
     /** 整包章节下载独立限流；排队任务数受作品并发数和章节线程数约束。 */
     @Bean
     public ThreadPoolTaskExecutor jmDownloadExecutor(JmComicProperties properties) {
-        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(properties.getDownloadThreads());
-        executor.setMaxPoolSize(properties.getDownloadThreads());
-        executor.setQueueCapacity(properties.getMaxConcurrentTasks() * properties.getDownloadThreads());
-        executor.setThreadNamePrefix("nnm-jm-download-");
-        executor.setWaitForTasksToCompleteOnShutdown(true);
-        executor.setAwaitTerminationSeconds(30);
-        return executor;
+        ThreadPoolTaskExecutor threadPoolTaskExecutor = new ThreadPoolTaskExecutor();
+        threadPoolTaskExecutor.setCorePoolSize(properties.getDownloadThreads());
+        threadPoolTaskExecutor.setMaxPoolSize(properties.getDownloadThreads());
+        threadPoolTaskExecutor.setQueueCapacity(properties.getMaxConcurrentTasks() * properties.getDownloadThreads());
+        threadPoolTaskExecutor.setThreadNamePrefix("nnm-jm-download-");
+        threadPoolTaskExecutor.setWaitForTasksToCompleteOnShutdown(true);
+        threadPoolTaskExecutor.setAwaitTerminationSeconds(30);
+        return threadPoolTaskExecutor;
     }
 
     /**
@@ -93,10 +93,18 @@ public class ExecutorConfig {
         return computationExecutor(cpuExecutor, properties, properties.getComputation().getOcrInFlight());
     }
 
-    private BoundedTaskExecutor computationExecutor(AsyncTaskExecutor cpuExecutor, ExecutorProperties properties,
-        int maxInFlight) {
-        return new BoundedTaskExecutor(cpuExecutor, maxInFlight, properties.getComputation().getMaxQueueWait(),
-            properties.getComputation().getResultTimeout());
+    /**
+     * 返回计算任务执行器。
+     *
+     * @param cpuExecutor {@code cpu}执行器
+     * @param executorProperties 执行器配置项
+     * @param maxInFlight 最大在集合中{@code Flight}
+     * @return 有界任务执行器
+     */
+    private BoundedTaskExecutor computationExecutor(AsyncTaskExecutor cpuExecutor,
+        ExecutorProperties executorProperties, int maxInFlight) {
+        return new BoundedTaskExecutor(cpuExecutor, maxInFlight, executorProperties.getComputation().getMaxQueueWait(),
+            executorProperties.getComputation().getResultTimeout());
     }
 
     /**
@@ -121,9 +129,9 @@ public class ExecutorConfig {
     @Bean(destroyMethod = "close")
     public AsyncTaskExecutor worldStateSupplementExecutor(ExecutorProperties properties) {
         properties.validate();
-        SimpleAsyncTaskExecutor executor = virtualExecutor("nnm-world-supplement-", 1, properties);
-        executor.setRejectTasksWhenLimitReached(true);
-        return executor;
+        SimpleAsyncTaskExecutor simpleAsyncTaskExecutor = virtualExecutor("nnm-world-supplement-", 1, properties);
+        simpleAsyncTaskExecutor.setRejectTasksWhenLimitReached(true);
+        return simpleAsyncTaskExecutor;
     }
 
     /** 创建容量受配置约束的本地定时任务执行器。 */
@@ -131,13 +139,14 @@ public class ExecutorConfig {
     public ThreadPoolTaskScheduler scheduledExecutor(ExecutorProperties properties) {
         properties.validate();
 
-        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
-        scheduler.setPoolSize(properties.getPlatform().getScheduler().getPoolSize());
-        scheduler.setThreadNamePrefix("nnm-scheduler-");
-        scheduler.setWaitForTasksToCompleteOnShutdown(true);
-        scheduler.setAwaitTerminationSeconds(Math.toIntExact(properties.getAwaitTermination().toSeconds()));
-        scheduler.setRemoveOnCancelPolicy(true);
-        return scheduler;
+        ThreadPoolTaskScheduler threadPoolTaskScheduler = new ThreadPoolTaskScheduler();
+        threadPoolTaskScheduler.setPoolSize(properties.getPlatform().getScheduler().getPoolSize());
+        threadPoolTaskScheduler.setThreadNamePrefix("nnm-scheduler-");
+        threadPoolTaskScheduler.setWaitForTasksToCompleteOnShutdown(true);
+        threadPoolTaskScheduler
+            .setAwaitTerminationSeconds(Math.toIntExact(properties.getAwaitTermination().toSeconds()));
+        threadPoolTaskScheduler.setRemoveOnCancelPolicy(true);
+        return threadPoolTaskScheduler;
     }
 
     /** 满载时由各渠道的重连策略重试，防止建连提交占住公共调度线程。 */
@@ -170,6 +179,14 @@ public class ExecutorConfig {
         return executor;
     }
 
+    /**
+     * 返回{@code virtual}执行器。
+     *
+     * @param prefix 前缀
+     * @param concurrency 并发度
+     * @param properties 配置项
+     * @return {@code SimpleAsync}任务执行器
+     */
     private SimpleAsyncTaskExecutor virtualExecutor(String prefix, int concurrency, ExecutorProperties properties) {
         SimpleAsyncTaskExecutor executor = new SimpleAsyncTaskExecutor(prefix);
         executor.setVirtualThreads(true);

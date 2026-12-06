@@ -21,9 +21,9 @@ import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
 @Service
 public class WarframeEnemyServiceImpl implements WarframeEnemyService {
     @Resource
-    private WarframeOfficialRecordReadService catalog;
+    private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
     @Resource
-    private WarframeOfficialSelectionService data;
+    private WarframeOfficialSelectionService warframeOfficialSelectionService;
 
     /**
      * 选择当前查询需要的敌人外观记录。
@@ -32,7 +32,7 @@ public class WarframeEnemyServiceImpl implements WarframeEnemyService {
      */
     @Override
     public List<WarframeOfficialRecordReadDTO> selectedAvatars() {
-        return catalog.records(WarframeOfficialDataDomain.ENEMY).stream()
+        return warframeOfficialRecordReadService.records(WarframeOfficialDataDomain.ENEMY).stream()
             .filter(row -> row.bkey().startsWith("avatars/")).toList();
     }
 
@@ -55,8 +55,9 @@ public class WarframeEnemyServiceImpl implements WarframeEnemyService {
             case AI_WEAPONS -> "aiWeapons/";
         };
         List<EntryVO> result = new ArrayList<>();
-        for (WarframeOfficialRecordReadDTO root : catalog.records(WarframeOfficialDataDomain.ENEMY)) {
-            if (!root.bkey().startsWith(prefix) || !data.matches(root, keyword))
+        for (WarframeOfficialRecordReadDTO root : warframeOfficialRecordReadService
+            .records(WarframeOfficialDataDomain.ENEMY)) {
+            if (!root.bkey().startsWith(prefix) || !warframeOfficialSelectionService.matches(root, keyword))
                 continue;
             List<FactVO> facts = OfficialFactMapper.facts(root.data(), root.bkey());
             result.add(

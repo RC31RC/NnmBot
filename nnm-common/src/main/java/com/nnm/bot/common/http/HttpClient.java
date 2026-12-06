@@ -83,7 +83,7 @@ public class HttpClient {
     private ObjectMapper objectMapper;
     /** 提供 HTTP 请求上限、超时、重试与诊断限制。 */
     @Resource
-    private HttpClientProperties properties;
+    private HttpClientProperties httpClientProperties;
     /** 启用指标时记录请求结果和耗时。 */
     @Resource
     private ObjectProvider<MeterRegistry> meterRegistryProvider;
@@ -111,7 +111,7 @@ public class HttpClient {
     public HttpResult get(String url, HttpHeaders headers) {
         String requestUrl = requireUrl(url);
         HttpHeaders requestHeaders = requestHeaders(headers);
-        int maxAttempts = Math.max(1, properties.getMaxAttempts());
+        int maxAttempts = Math.max(1, httpClientProperties.getMaxAttempts());
         HttpResult last = null;
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -133,12 +133,11 @@ public class HttpClient {
     public HttpResult executeGet(String requestUrl, Supplier<ResponseEntity<String>> request) {
         String url = requireUrl(requestUrl);
         Objects.requireNonNull(request, "request must not be null");
-        int maxAttempts = Math.max(1, properties.getMaxAttempts());
+        int maxAttempts = Math.max(1, httpClientProperties.getMaxAttempts());
         HttpResult last = null;
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
-            logRequest("GET", url, null);
-            last = executeTextResult("GET", url, request);
+            last = executeGetRequest(url, request);
             if (!last.isRetryable() || attempt == maxAttempts) {
                 return last;
             }
@@ -151,6 +150,31 @@ public class HttpClient {
     }
 
     /**
+     * 执行一次声明式 GET，供调用方已对请求次数单独限流或调度重试的场景使用。
+     *
+     * @param requestUrl 用于日志和诊断的请求地址。
+     * @param request 由 {@code @HttpExchange} 代理执行的请求。
+     * @return 单次请求的响应状态和正文，或转换后的传输异常。
+     */
+    public HttpResult executeGetOnce(String requestUrl, Supplier<ResponseEntity<String>> request) {
+        String url = requireUrl(requestUrl);
+        Objects.requireNonNull(request, "request must not be null");
+        return executeGetRequest(url, request);
+    }
+
+    /**
+     * 发起 GET 请求，返回状态码、响应内容和诊断信息。
+     *
+     * @param url URL
+     * @param request 业务输入中的供应函数
+     * @return HTTP结果
+     */
+    private HttpResult executeGetRequest(String url, Supplier<ResponseEntity<String>> request) {
+        logRequest("GET", url, null);
+        return executeTextResult("GET", url, request);
+    }
+
+    /**
      * 执行声明式 GET，并在重试耗尽后将非 2xx 响应转换为统一外部 HTTP 异常。
      *
      * @param requestUrl 用于日志与诊断的请求地址。
@@ -158,12 +182,12 @@ public class HttpClient {
      * @return 成功响应。
      */
     public HttpResult executeGetOrThrow(String requestUrl, Supplier<ResponseEntity<String>> request) {
-        HttpResult result = executeGet(requestUrl, request);
-        if (!result.isSuccess()) {
-            throw new ExternalHttpException("GET", sanitizeUrl(requireUrl(requestUrl)), result.statusCode(),
-                result.body(), result.headers(), result.error());
+        HttpResult httpResult = executeGet(requestUrl, request);
+        if (!httpResult.isSuccess()) {
+            throw new ExternalHttpException("GET", sanitizeUrl(requireUrl(requestUrl)), httpResult.statusCode(),
+                httpResult.body(), httpResult.headers(), httpResult.error());
         }
-        return result;
+        return httpResult;
     }
 
     /** 下载需要保留原始字节的响应，例如官方 PublicExport 的 LZMA 和 JSON 文件。 */
@@ -177,9 +201,9 @@ public class HttpClient {
             throw new IllegalArgumentException("maxBytes must be positive and less than Integer.MAX_VALUE");
         }
         String requestUrl = requireUrl(url);
-        int limit = Math.toIntExact(Math.min(maxBytes, properties.getMaxResponseBodyBytes()));
+        int limit = Math.toIntExact(Math.min(maxBytes, httpClientProperties.getMaxResponseBodyBytes()));
         HttpHeaders requestHeaders = requestHeaders(toHttpHeaders(headers));
-        int maxAttempts = Math.max(1, properties.getMaxAttempts());
+        int maxAttempts = Math.max(1, httpClientProperties.getMaxAttempts());
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
                 return doGetLimitedBytes(requestUrl, requestHeaders, limit);
@@ -196,6 +220,14 @@ public class HttpClient {
         throw new IllegalStateException("Unreachable limited GET retry state");
     }
 
+    /**
+     * 在字节预算内读取 GET 响应，避免把超限内容留在内存中。
+     *
+     * @param url URL
+     * @param headers 标头
+     * @param limit 最多处理的条目数
+     * @return 执行读取受限的字节
+     */
     private byte[] doGetLimitedBytes(String url, HttpHeaders headers, int limit) {
         logRequest("GET", url, null);
         long startedAt = System.nanoTime();
@@ -206,8 +238,8 @@ public class HttpClient {
                         throw new ExternalResponseTooLargeException("GET", sanitizeUrl(url), limit, null);
                     }
                     byte[] body;
-                    try (InputStream input = decodedBody(response, url)) {
-                        body = input.readNBytes(limit + 1);
+                    try (InputStream inputStream = decodedBody(response, url)) {
+                        body = inputStream.readNBytes(limit + 1);
                     }
                     if (body.length > limit) {
                         throw new ExternalResponseTooLargeException("GET", sanitizeUrl(url), limit, null);
@@ -231,7 +263,7 @@ public class HttpClient {
     public ByteResult getBytes(String url, HttpHeaders headers) {
         String requestUrl = requireUrl(url);
         HttpHeaders requestHeaders = requestHeaders(headers);
-        int maxAttempts = Math.max(1, properties.getMaxAttempts());
+        int maxAttempts = Math.max(1, httpClientProperties.getMaxAttempts());
         ByteResult last = null;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             last = doGetBytesResult(requestUrl, requestHeaders);
@@ -257,7 +289,7 @@ public class HttpClient {
      * 流式下载到文件，并在响应成功后原子替换目标文件。
      */
     public DownloadResult downloadTo(String url, HttpHeaders headers, Path target) {
-        return downloadTo(url, headers, target, properties.getMaxDownloadBytes());
+        return downloadTo(url, headers, target, httpClientProperties.getMaxDownloadBytes());
     }
 
     /** 成品下载可使用 manifest 字节数收紧上限；不能突破全局下载预算。 */
@@ -277,12 +309,12 @@ public class HttpClient {
     public DownloadResult downloadRawTo(String url, Map<String, String> headers, Path target, long maxBytes) {
         if (maxBytes < 1)
             throw new IllegalArgumentException("maxBytes must be positive");
-        long limit = Math.min(maxBytes, properties.getMaxDownloadBytes());
+        long limit = Math.min(maxBytes, httpClientProperties.getMaxDownloadBytes());
         String requestUrl = requireUrl(url);
         HttpHeaders requestHeaders = requestHeaders(toHttpHeaders(headers));
         requestHeaders.set(HttpHeaders.ACCEPT_ENCODING, "identity");
         Path normalizedTarget = Objects.requireNonNull(target).toAbsolutePath().normalize();
-        int attempts = Math.max(1, properties.getMaxAttempts());
+        int attempts = Math.max(1, httpClientProperties.getMaxAttempts());
         DownloadResult last = null;
         for (int attempt = 1; attempt <= attempts; attempt++) {
             last = doRawDownload(requestUrl, requestHeaders, normalizedTarget, limit);
@@ -295,12 +327,21 @@ public class HttpClient {
         return last;
     }
 
+    /**
+     * 使用支持流式读取的 HTTP 客户端下载响应。
+     *
+     * @param url URL
+     * @param headers 标头
+     * @param target 目标
+     * @param limit 最多处理的条目数
+     * @return 下载结果
+     */
     private DownloadResult doRawDownload(String url, HttpHeaders headers, Path target, long limit) {
         long startedAt = System.nanoTime();
         Path temporary = null;
         try {
             HttpRequest.Builder builder =
-                HttpRequest.newBuilder(URI.create(url)).timeout(properties.getReadTimeout()).GET();
+                HttpRequest.newBuilder(URI.create(url)).timeout(httpClientProperties.getReadTimeout()).GET();
             headers.forEach((name, values) -> values.forEach(value -> builder.header(name, value)));
             HttpResponse<InputStream> response =
                 rawHttpClient.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
@@ -319,14 +360,14 @@ public class HttpClient {
                 Files.createDirectories(target.getParent());
                 temporary = Files.createTempFile(target.getParent(), "." + target.getFileName() + ".", ".download");
                 long size = 0;
-                try (OutputStream output = Files.newOutputStream(temporary)) {
+                try (OutputStream outputStream = Files.newOutputStream(temporary)) {
                     byte[] buffer = new byte[32 * 1024];
                     int read;
                     while ((read = input.read(buffer)) != -1) {
                         if (read > limit - size) {
                             throw new ExternalResponseTooLargeException("GET", sanitizeUrl(url), limit, null);
                         }
-                        output.write(buffer, 0, read);
+                        outputStream.write(buffer, 0, read);
                         size += read;
                     }
                 }
@@ -357,15 +398,24 @@ public class HttpClient {
         }
     }
 
+    /**
+     * 把下载结果写入指定文件，执行速率与大小预算。
+     *
+     * @param url URL
+     * @param headers 标头
+     * @param target 目标
+     * @param maxBytes 允许的最大字节数
+     * @return 下载结果
+     */
     private DownloadResult downloadTo(String url, HttpHeaders headers, Path target, long maxBytes) {
         if (maxBytes < 1)
             throw new IllegalArgumentException("maxBytes must be positive");
-        long downloadLimit = Math.min(maxBytes, properties.getMaxDownloadBytes());
+        long downloadLimit = Math.min(maxBytes, httpClientProperties.getMaxDownloadBytes());
         String requestUrl = requireUrl(url);
         HttpHeaders requestHeaders = requestHeaders(headers);
         Objects.requireNonNull(target, "target must not be null");
         Path normalizedTarget = target.toAbsolutePath().normalize();
-        int maxAttempts = Math.max(1, properties.getMaxAttempts());
+        int maxAttempts = Math.max(1, httpClientProperties.getMaxAttempts());
         DownloadResult last = null;
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -395,12 +445,14 @@ public class HttpClient {
         Path temporary = null;
         try {
             temporary = Files.createTempFile("nnmbot-http-", ".text");
-            DownloadResult result = downloadTo(url, headers, temporary);
-            if (!result.isSuccess()) {
-                return new TextResult(result.statusCode(), null, result.headers(), result.bytes(), result.error());
+            DownloadResult downloadResult = downloadTo(url, headers, temporary);
+            if (!downloadResult.isSuccess()) {
+                return new TextResult(downloadResult.statusCode(), null, downloadResult.headers(),
+                    downloadResult.bytes(), downloadResult.error());
             }
             String body = Files.readString(temporary, StandardCharsets.UTF_8);
-            return new TextResult(result.statusCode(), body, result.headers(), result.bytes(), null);
+            return new TextResult(downloadResult.statusCode(), body, downloadResult.headers(), downloadResult.bytes(),
+                null);
         } catch (IOException | RuntimeException exception) {
             return new TextResult(-1, null, HttpHeaders.EMPTY, 0, exception);
         } finally {
@@ -454,11 +506,19 @@ public class HttpClient {
         return getWithRetry(url, headers, responseType.getType());
     }
 
+    /**
+     * 按请求策略执行 GET，并为可重试失败等待下一次尝试。
+     *
+     * @param url URL
+     * @param headers 标头
+     * @param responseType 响应类型
+     * @return T
+     */
     private <T> T getWithRetry(String url, HttpHeaders headers, Type responseType) {
         String requestUrl = requireUrl(url);
         HttpHeaders requestHeaders = requestHeaders(headers);
         Objects.requireNonNull(responseType, "responseType must not be null");
-        int maxAttempts = Math.max(1, properties.getMaxAttempts());
+        int maxAttempts = Math.max(1, httpClientProperties.getMaxAttempts());
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
                 T result = doGet(requestUrl, requestHeaders, responseType);
@@ -506,6 +566,16 @@ public class HttpClient {
         return postJson(url, body, headers, responseType.getType(), responseType);
     }
 
+    /**
+     * 返回{@code post}JSON。
+     *
+     * @param url URL
+     * @param body 正文
+     * @param headers 标头
+     * @param responseType 响应类型
+     * @param responseTypeReference 响应类型引用
+     * @return T
+     */
     private <T> T postJson(String url, Object body, HttpHeaders headers, Type responseType,
         Object responseTypeReference) {
         String requestUrl = requireUrl(url);
@@ -534,16 +604,16 @@ public class HttpClient {
         String url = requireUrl(uri.toString());
         HttpHeaders requestHeaders = requestHeaders(toHttpHeaders(headers));
         String requestBody = body == null ? null : serialize(method.name(), url, body);
-        int attempts = HttpMethod.GET.equals(method) ? Math.max(1, properties.getMaxAttempts()) : 1;
+        int attempts = HttpMethod.GET.equals(method) ? Math.max(1, httpClientProperties.getMaxAttempts()) : 1;
         for (int attempt = 1;; attempt++) {
             logRequest(method.name(), url, body);
             try {
                 return executeTypedRequest(method.name(), url, responseType, () -> {
-                    RequestBodySpec request =
+                    RequestBodySpec requestBodySpec =
                         restClient.method(method).uri(uri).headers(target -> copyHeaders(requestHeaders, target));
                     if (requestBody != null)
-                        request.contentType(MediaType.APPLICATION_JSON).body(requestBody);
-                    return request.retrieve().toEntity(String.class);
+                        requestBodySpec.contentType(MediaType.APPLICATION_JSON).body(requestBody);
+                    return requestBodySpec.retrieve().toEntity(String.class);
                 });
             } catch (RuntimeException failure) {
                 if (attempt == attempts || !isRetryable(failure) || !sleepBackoff(attempt, retryHeaders(failure)))
@@ -615,28 +685,44 @@ public class HttpClient {
         return executeTextResult("PUT", requestUrl, () -> streamPut(requestUrl, size, body));
     }
 
+    /**
+     * 返回流{@code Put}。
+     *
+     * @param url URL
+     * @param size 本次处理的数据规模
+     * @param body 正文
+     * @return 包含字符串的响应
+     */
     private ResponseEntity<String> streamPut(String url, long size, StreamingHttpOutputMessage.Body body) {
         try {
-            ClientHttpRequest request = requestFactory.createRequest(URI.create(url), HttpMethod.PUT);
-            copyHeaders(requestHeaders(HttpHeaders.EMPTY), request.getHeaders());
-            request.getHeaders().setContentType(MediaType.APPLICATION_OCTET_STREAM);
-            request.getHeaders().setContentLength(size);
+            ClientHttpRequest clientHttpRequest = requestFactory.createRequest(URI.create(url), HttpMethod.PUT);
+            copyHeaders(requestHeaders(HttpHeaders.EMPTY), clientHttpRequest.getHeaders());
+            clientHttpRequest.getHeaders().setContentType(MediaType.APPLICATION_OCTET_STREAM);
+            clientHttpRequest.getHeaders().setContentLength(size);
             // ClientHttpRequestInterceptor 会聚合请求正文；这里直接使用同一传输工厂，只限制响应。
-            if (request instanceof StreamingHttpOutputMessage streaming) {
+            if (clientHttpRequest instanceof StreamingHttpOutputMessage streaming) {
                 streaming.setBody(body);
             } else {
-                body.writeTo(request.getBody());
+                body.writeTo(clientHttpRequest.getBody());
             }
-            try (ClientHttpResponse response =
-                new ResponseSizeLimitInterceptor(properties).limit(request, request.execute())) {
-                return ResponseEntity.status(response.getStatusCode()).headers(response.getHeaders())
-                    .body(StreamUtils.copyToString(response.getBody(), StandardCharsets.UTF_8));
+            try (ClientHttpResponse clientHttpResponse = new ResponseSizeLimitInterceptor(httpClientProperties)
+                .limit(clientHttpRequest, clientHttpRequest.execute())) {
+                return ResponseEntity.status(clientHttpResponse.getStatusCode())
+                    .headers(clientHttpResponse.getHeaders())
+                    .body(StreamUtils.copyToString(clientHttpResponse.getBody(), StandardCharsets.UTF_8));
             }
         } catch (IOException failure) {
             throw new ResourceAccessException("流式上传失败", failure);
         }
     }
 
+    /**
+     * 返回执行读取结果。
+     *
+     * @param url URL
+     * @param headers 标头
+     * @return HTTP结果
+     */
     private HttpResult doGetResult(String url, HttpHeaders headers) {
         logRequest("GET", url, null);
         return executeTextResult("GET", url, () -> restClient.get().uri(url)
@@ -667,6 +753,13 @@ public class HttpClient {
         }
     }
 
+    /**
+     * 返回执行读取字节结果。
+     *
+     * @param url URL
+     * @param headers 标头
+     * @return 字节结果
+     */
     private ByteResult doGetBytesResult(String url, HttpHeaders headers) {
         logRequest("GET", url, null);
         long startedAt = System.nanoTime();
@@ -690,6 +783,12 @@ public class HttpClient {
         }
     }
 
+    /**
+     * 判断是否存在内容编码。
+     *
+     * @param response 当前操作使用的客户端HTTP响应
+     * @return 是否存在内容编码
+     */
     private static boolean hasContentEncoding(ClientHttpResponse response) {
         String encoding = response.getHeaders().getFirst(HttpHeaders.CONTENT_ENCODING);
         return encoding != null && !CharSequenceUtil.isBlank(encoding)
@@ -729,8 +828,21 @@ public class HttpClient {
         return transportInput(input, url);
     }
 
+    /**
+     * 打开可消费的上传流，并在传输层读取时传播源头错误。
+     *
+     * @param input 供本次操作读取的输入源
+     * @param url URL
+     * @return 供调用方继续使用并关闭的流
+     */
     private InputStream transportInput(InputStream input, String url) {
         return new FilterInputStream(input) {
+            /**
+             * 读取HTTP客户端。
+             *
+             * @return 读取
+             * @throws IOException 发生读取、写入或传输错误
+             */
             @Override
             public int read() throws IOException {
                 try {
@@ -740,6 +852,15 @@ public class HttpClient {
                 }
             }
 
+            /**
+             * 读取HTTP客户端。
+             *
+             * @param bytes 字节
+             * @param offset 开始读取的偏移量
+             * @param length 待处理数据的长度
+             * @return 读取
+             * @throws IOException 发生读取、写入或传输错误
+             */
             @Override
             public int read(byte[] bytes, int offset, int length) throws IOException {
                 try {
@@ -749,6 +870,11 @@ public class HttpClient {
                 }
             }
 
+            /**
+             * 释放HTTP客户端持有的资源。
+             *
+             * @throws IOException 发生读取、写入或传输错误
+             */
             @Override
             public void close() throws IOException {
                 try {
@@ -760,10 +886,26 @@ public class HttpClient {
         };
     }
 
+    /**
+     * 将底层传输异常统一为 HTTP 调用方可识别的失败。
+     *
+     * @param url URL
+     * @param cause 提供底层诊断的原始异常
+     * @return 外部传输异常
+     */
     private ExternalTransportException transportFailure(String url, IOException cause) {
         return new ExternalTransportException("GET", sanitizeUrl(url), cause);
     }
 
+    /**
+     * 返回执行下载。
+     *
+     * @param url URL
+     * @param headers 标头
+     * @param target 目标
+     * @param downloadLimit 下载上限
+     * @return 下载结果
+     */
     private DownloadResult doDownload(String url, HttpHeaders headers, Path target, long downloadLimit) {
         logRequest("GET", url, null);
         long startedAt = System.nanoTime();
@@ -778,7 +920,7 @@ public class HttpClient {
                         int statusCode = response.getStatusCode().value();
                         HttpHeaders responseHeaders = copyHeaders(response.getHeaders());
                         if (statusCode < 200 || statusCode >= 300) {
-                            drainAndCheck(response, url, properties.getMaxResponseBodyBytes());
+                            drainAndCheck(response, url, httpClientProperties.getMaxResponseBodyBytes());
                             return new DownloadResult(statusCode, 0, responseHeaders, null);
                         }
                         long bytes = 0;
@@ -831,6 +973,14 @@ public class HttpClient {
         }
     }
 
+    /**
+     * 返回执行读取。
+     *
+     * @param url URL
+     * @param headers 标头
+     * @param responseType 响应类型
+     * @return T
+     */
     private <T> T doGet(String url, HttpHeaders headers, Type responseType) {
         logRequest("GET", url, null);
         return executeTypedRequest("GET", url, responseType, () -> restClient.get().uri(url)
@@ -855,6 +1005,15 @@ public class HttpClient {
         }
     }
 
+    /**
+     * 整理请求上下文，并记录不含敏感参数的诊断信息。
+     *
+     * @param method 方法
+     * @param url URL
+     * @param exception 触发本次处理的异常或失败原因
+     * @param startedAt 开始时刻时间
+     * @return 运行时异常
+     */
     private RuntimeException normalizeAndLog(String method, String url, RuntimeException exception, long startedAt) {
         RuntimeException normalized = normalize(method, url, exception);
         logFailure(method, url, statusCode(normalized), normalized, startedAt);
@@ -862,6 +1021,14 @@ public class HttpClient {
         return normalized;
     }
 
+    /**
+     * 返回规范化。
+     *
+     * @param method 方法
+     * @param url URL
+     * @param exception 触发本次处理的异常或失败原因
+     * @return 运行时异常
+     */
     private RuntimeException normalize(String method, String url, RuntimeException exception) {
         // 消息转换器可能包装读取异常，超限不能被误判为可重试的网络故障。
         for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
@@ -887,6 +1054,14 @@ public class HttpClient {
         return new ExternalTransportException(method, safeUrl, exception);
     }
 
+    /**
+     * 返回{@code serialize}。
+     *
+     * @param method 方法
+     * @param url URL
+     * @param body 正文
+     * @return {@code serialize}文本
+     */
     private String serialize(String method, String url, Object body) {
         if (body instanceof String stringBody) {
             return stringBody;
@@ -898,6 +1073,15 @@ public class HttpClient {
         }
     }
 
+    /**
+     * 返回{@code deserialize}。
+     *
+     * @param method 方法
+     * @param url URL
+     * @param body 正文
+     * @param responseType 响应类型
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     private <T> T deserialize(String method, String url, String body, Type responseType) {
         if (responseType == Void.class || responseType == void.class || CharSequenceUtil.isBlank(body)) {
             return null;
@@ -914,29 +1098,54 @@ public class HttpClient {
         }
     }
 
+    /**
+     * 记录请求。
+     *
+     * @param method 方法
+     * @param url URL
+     * @param payload 载荷
+     */
     private void logRequest(String method, String url, Object payload) {
         log.debug("[{}] >>> url={}", method, sanitizeUrl(url));
-        if (properties.isPayloadLoggingEnabled() && ObjUtil.isNotNull(payload) && log.isDebugEnabled()) {
+        if (httpClientProperties.isPayloadLoggingEnabled() && ObjUtil.isNotNull(payload) && log.isDebugEnabled()) {
             log.debug("[{}] >>> payload={}", method, truncate(String.valueOf(payload)));
         }
     }
 
+    /**
+     * 记录响应。
+     *
+     * @param method 方法
+     * @param url URL
+     * @param response 当前操作使用的响应{@code Entity}
+     * @param startedAt 开始时刻时间
+     */
     private void logResponse(String method, String url, ResponseEntity<?> response, long startedAt) {
         long elapsedNanos = elapsedNanos(startedAt);
         long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(elapsedNanos);
-        if (!properties.getSlowRequestThreshold().isZero()
-            && elapsedNanos >= properties.getSlowRequestThreshold().toNanos()) {
+        if (!httpClientProperties.getSlowRequestThreshold().isZero()
+            && elapsedNanos >= httpClientProperties.getSlowRequestThreshold().toNanos()) {
             log.warn("[{}] <<< url={}, status={}, elapsedMs={}", method, sanitizeUrl(url),
                 response.getStatusCode().value(), elapsedMillis);
         } else {
             log.debug("[{}] <<< url={}, status={}, elapsedMs={}", method, sanitizeUrl(url),
                 response.getStatusCode().value(), elapsedMillis);
         }
-        if (properties.isPayloadLoggingEnabled() && ObjUtil.isNotNull(response.getBody()) && log.isDebugEnabled()) {
+        if (httpClientProperties.isPayloadLoggingEnabled() && ObjUtil.isNotNull(response.getBody())
+            && log.isDebugEnabled()) {
             log.debug("[{}] <<< payload={}", method, truncate(String.valueOf(response.getBody())));
         }
     }
 
+    /**
+     * 记录失败。
+     *
+     * @param method 方法
+     * @param url URL
+     * @param statusCode 状态码
+     * @param exception 触发本次处理的异常或失败原因
+     * @param startedAt 开始时刻时间
+     */
     private void logFailure(String method, String url, int statusCode, RuntimeException exception, long startedAt) {
         if (statusCode == 404) {
             log.debug("[{}] <<< url={}, status=404, elapsedMs={}", method, sanitizeUrl(url),
@@ -968,17 +1177,33 @@ public class HttpClient {
         return HttpDiagnostics.safeFailureMessage(message, requestUrl);
     }
 
+    /**
+     * 记录重试。
+     *
+     * @param method 方法
+     * @param url URL
+     * @param attempt 尝试
+     * @param maxAttempts 最大尝试次数
+     * @param statusCode 状态码
+     */
     private void logRetry(String method, String url, int attempt, int maxAttempts, int statusCode) {
         log.warn("[{}] url={} attempt={}/{} failed(status={}), retrying", method, sanitizeUrl(url), attempt,
             maxAttempts, statusCode);
     }
 
+    /**
+     * 检查等待退避是否满足条件。
+     *
+     * @param attempt 尝试
+     * @param responseHeaders 响应头
+     * @return 检查通过时返回 true
+     */
     private boolean sleepBackoff(int attempt, HttpHeaders responseHeaders) {
         try {
-            Duration exponential =
-                RetryBackoff.exponential(properties.getRetryBackoff(), properties.getRetryMaxBackoff(), attempt);
+            Duration exponential = RetryBackoff.exponential(httpClientProperties.getRetryBackoff(),
+                httpClientProperties.getRetryMaxBackoff(), attempt);
             Duration retryAfter = retryAfter(responseHeaders);
-            if (retryAfter != null && retryAfter.compareTo(properties.getRetryMaxBackoff()) > 0) {
+            if (retryAfter != null && retryAfter.compareTo(httpClientProperties.getRetryMaxBackoff()) > 0) {
                 // 上游要求的等待超出本次同步调用预算时停止重试，不能提前再请求。
                 return false;
             }
@@ -991,21 +1216,39 @@ public class HttpClient {
         }
     }
 
+    /**
+     * 去除诊断 URL 中的敏感部分。
+     *
+     * @param url URL
+     * @return 构造或解析后的地址
+     */
     static String sanitizeUrl(String url) {
         return HttpDiagnostics.safeUrl(url);
     }
 
+    /**
+     * 返回{@code truncate}。
+     *
+     * @param value 本次操作接收的值
+     * @return {@code truncate}文本
+     */
     private String truncate(String value) {
         if (ObjUtil.isNull(value)) {
             return "";
         }
-        int maxLength = properties.getMaxPayloadLogLength();
+        int maxLength = httpClientProperties.getMaxPayloadLogLength();
         if (value.length() <= maxLength) {
             return value;
         }
         return value.substring(0, maxLength) + "...(truncated, total=" + value.length() + ")";
     }
 
+    /**
+     * 校验必需的URL。
+     *
+     * @param url URL
+     * @return 构造或解析后的地址
+     */
     private static String requireUrl(String url) {
         if (CharSequenceUtil.isBlank(url)) {
             throw new IllegalArgumentException("url must not be blank");
@@ -1013,24 +1256,36 @@ public class HttpClient {
         return url;
     }
 
+    /**
+     * 返回请求头。
+     *
+     * @param headers 标头
+     * @return HTTP标头
+     */
     private HttpHeaders requestHeaders(HttpHeaders headers) {
-        HttpHeaders result = new HttpHeaders();
-        copyHeaders(headers, result);
-        if (result.getFirst(properties.getRequestIdHeader()) == null) {
-            String requestId = MDC.get(properties.getRequestIdMdcKey());
+        HttpHeaders httpHeaders = new HttpHeaders();
+        copyHeaders(headers, httpHeaders);
+        if (httpHeaders.getFirst(httpClientProperties.getRequestIdHeader()) == null) {
+            String requestId = MDC.get(httpClientProperties.getRequestIdMdcKey());
             if (CharSequenceUtil.isNotBlank(requestId)) {
-                result.set(properties.getRequestIdHeader(), requestId);
+                httpHeaders.set(httpClientProperties.getRequestIdHeader(), requestId);
             }
         }
-        if (result.getFirst(properties.getTraceHeader()) == null) {
-            String trace = MDC.get(properties.getTraceMdcKey());
+        if (httpHeaders.getFirst(httpClientProperties.getTraceHeader()) == null) {
+            String trace = MDC.get(httpClientProperties.getTraceMdcKey());
             if (CharSequenceUtil.isNotBlank(trace)) {
-                result.set(properties.getTraceHeader(), trace);
+                httpHeaders.set(httpClientProperties.getTraceHeader(), trace);
             }
         }
-        return result;
+        return httpHeaders;
     }
 
+    /**
+     * 将当前数据转换为HTTP标头。
+     *
+     * @param headers 标头
+     * @return HTTP标头
+     */
     private static HttpHeaders toHttpHeaders(Map<String, String> headers) {
         HttpHeaders result = new HttpHeaders();
         if (headers != null) {
@@ -1043,18 +1298,36 @@ public class HttpClient {
         return result;
     }
 
+    /**
+     * 复制标头。
+     *
+     * @param source 业务输入中的HTTP标头
+     * @return HTTP标头
+     */
     private static HttpHeaders copyHeaders(HttpHeaders source) {
         HttpHeaders result = new HttpHeaders();
         copyHeaders(source, result);
         return immutableHeaders(result);
     }
 
+    /**
+     * 复制标头。
+     *
+     * @param source 业务输入中的HTTP标头
+     * @param target 当前操作使用的HTTP标头
+     */
     private static void copyHeaders(HttpHeaders source, HttpHeaders target) {
         if (source != null && !source.isEmpty()) {
             source.forEach((name, values) -> target.put(name, new ArrayList<>(values)));
         }
     }
 
+    /**
+     * 返回不可变标头。
+     *
+     * @param headers 标头
+     * @return HTTP标头
+     */
     private static HttpHeaders immutableHeaders(HttpHeaders headers) {
         if (headers == null || headers.isEmpty()) {
             return HttpHeaders.EMPTY;
@@ -1064,6 +1337,13 @@ public class HttpClient {
         return HttpHeaders.readOnlyHttpHeaders(copy);
     }
 
+    /**
+     * 检查响应体是否在允许读取的字节范围内。
+     *
+     * @param method 方法
+     * @param url URL
+     * @param body 正文
+     */
     private void ensureResponseBodySize(String method, String url, String body) {
         if (body == null) {
             return;
@@ -1071,13 +1351,28 @@ public class HttpClient {
         ensureResponseBodySize(method, url, body.getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * 检查响应体是否在允许读取的字节范围内。
+     *
+     * @param method 方法
+     * @param url URL
+     * @param body 正文
+     */
     private void ensureResponseBodySize(String method, String url, byte[] body) {
-        if (body != null && body.length > properties.getMaxResponseBodyBytes()) {
-            throw new ExternalResponseTooLargeException(method, sanitizeUrl(url), properties.getMaxResponseBodyBytes(),
-                null);
+        if (body != null && body.length > httpClientProperties.getMaxResponseBodyBytes()) {
+            throw new ExternalResponseTooLargeException(method, sanitizeUrl(url),
+                httpClientProperties.getMaxResponseBodyBytes(), null);
         }
     }
 
+    /**
+     * 逐段消费响应并累计实际字节数，超过读取预算时终止。
+     *
+     * @param response 当前操作使用的客户端HTTP响应
+     * @param url URL
+     * @param maxBytes 允许的最大字节数
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private void drainAndCheck(ClientHttpResponse response, String url, long maxBytes) throws IOException {
         long contentLength = response.getHeaders().getContentLength();
         if (contentLength > maxBytes) {
@@ -1099,6 +1394,12 @@ public class HttpClient {
         }
     }
 
+    /**
+     * 保留决定是否重试所需的响应标头。
+     *
+     * @param exception 触发本次处理的异常或失败原因
+     * @return HTTP标头
+     */
     private static HttpHeaders retryHeaders(RuntimeException exception) {
         if (exception instanceof ExternalHttpException httpException) {
             return httpException.getResponseHeaders();
@@ -1106,6 +1407,12 @@ public class HttpClient {
         return HttpHeaders.EMPTY;
     }
 
+    /**
+     * 读取服务端提供的重试等待提示。
+     *
+     * @param headers 标头
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     private Duration retryAfter(HttpHeaders headers) {
         if (headers == null) {
             return null;
@@ -1133,7 +1440,7 @@ public class HttpClient {
 
     /** 每次实际请求记一条指标，包含失败尝试，不包含重试间隔。 */
     private void recordMetric(String method, String url, int statusCode, long startedAt) {
-        if (!properties.isMetricsEnabled()) {
+        if (!httpClientProperties.isMetricsEnabled()) {
             return;
         }
         meterRegistryProvider.ifAvailable(registry -> {
@@ -1151,11 +1458,24 @@ public class HttpClient {
         });
     }
 
+    /**
+     * 判断可重试是否成立。
+     *
+     * @param exception 触发本次处理的异常或失败原因
+     * @return 可重试是否成立
+     */
     private static boolean isRetryable(RuntimeException exception) {
         return exception instanceof ExternalTimeoutException || exception instanceof ExternalTransportException
             || exception instanceof ExternalHttpException httpException && httpException.isRetryable();
     }
 
+    /**
+     * 判断可重试结果是否成立。
+     *
+     * @param status 状态
+     * @param error 触发本次处理的异常或失败原因
+     * @return 可重试结果是否成立
+     */
     private static boolean isRetryableResult(int status, Exception error) {
         if (error != null && containsCause(error, ExternalResponseTooLargeException.class)) {
             return false;
@@ -1168,10 +1488,23 @@ public class HttpClient {
             || error instanceof ExternalTransportException);
     }
 
+    /**
+     * 计算或读取状态码。
+     *
+     * @param exception 触发本次处理的异常或失败原因
+     * @return 状态码
+     */
     private static int statusCode(RuntimeException exception) {
         return exception instanceof ExternalHttpException httpException ? httpException.getStatusCode() : -1;
     }
 
+    /**
+     * 检查是否包含原因。
+     *
+     * @param throwable 触发本次处理的异常或失败原因
+     * @param causeType 原因类型
+     * @return 检查通过时返回 true
+     */
     private static boolean containsCause(Throwable throwable, Class<? extends Throwable> causeType) {
         Throwable current = throwable;
         while (ObjUtil.isNotNull(current)) {
@@ -1183,6 +1516,12 @@ public class HttpClient {
         return false;
     }
 
+    /**
+     * 计算或读取耗时（纳秒）。
+     *
+     * @param startedAt 开始时刻时间
+     * @return 截至当前的耗时（纳秒）
+     */
     private static long elapsedNanos(long startedAt) {
         return Math.max(0L, System.nanoTime() - startedAt);
     }
@@ -1196,26 +1535,61 @@ public class HttpClient {
      */
     public record HttpResult(int statusCode, String body, HttpHeaders headers, Exception error) {
 
+        /**
+         * 初始化HTTP结果持有的状态与依赖。
+         *
+         * @param statusCode 状态码
+         * @param body 正文
+         * @param error 触发本次处理的异常或失败原因
+         */
         public HttpResult(int statusCode, String body, Exception error) {
             this(statusCode, body, HttpHeaders.EMPTY, error);
         }
 
+        /**
+         * 初始化HTTP结果持有的状态与依赖。
+         *
+         * @param statusCode 状态码
+         * @param body 正文
+         * @param headers 标头
+         * @param error 触发本次处理的异常或失败原因
+         */
         public HttpResult {
             headers = immutableHeaders(headers);
         }
 
+        /**
+         * 判断成功是否成立。
+         *
+         * @return 成功是否成立
+         */
         public boolean isSuccess() {
             return statusCode >= 200 && statusCode < 300;
         }
 
+        /**
+         * 判断请求过于频繁是否成立。
+         *
+         * @return 请求过于频繁是否成立
+         */
         public boolean isTooManyRequests() {
             return statusCode == 429;
         }
 
+        /**
+         * 判断可重试是否成立。
+         *
+         * @return 可重试是否成立
+         */
         public boolean isRetryable() {
             return isRetryableResult(statusCode, error);
         }
 
+        /**
+         * 判断HTTP 状态是否属于 2xx。
+         *
+         * @return 状态码处于 200 到 299 时返回 true
+         */
         public boolean is2xx() {
             return HttpStatusCode.valueOf(statusCode == -1 ? 599 : statusCode).is2xxSuccessful();
         }
@@ -1224,18 +1598,43 @@ public class HttpClient {
     /** 受限二进制 GET 结果。未收到 HTTP 响应时状态为 -1，错误原因保留在 error 中。 */
     public record ByteResult(int statusCode, byte[] body, HttpHeaders headers, Exception error) {
 
+        /**
+         * 初始化字节结果持有的状态与依赖。
+         *
+         * @param statusCode 状态码
+         * @param body 正文
+         * @param error 触发本次处理的异常或失败原因
+         */
         public ByteResult(int statusCode, byte[] body, Exception error) {
             this(statusCode, body, HttpHeaders.EMPTY, error);
         }
 
+        /**
+         * 初始化字节结果持有的状态与依赖。
+         *
+         * @param statusCode 状态码
+         * @param body 正文
+         * @param headers 标头
+         * @param error 触发本次处理的异常或失败原因
+         */
         public ByteResult {
             headers = immutableHeaders(headers);
         }
 
+        /**
+         * 判断成功是否成立。
+         *
+         * @return 成功是否成立
+         */
         public boolean isSuccess() {
             return statusCode >= 200 && statusCode < 300;
         }
 
+        /**
+         * 判断可重试是否成立。
+         *
+         * @return 可重试是否成立
+         */
         public boolean isRetryable() {
             return isRetryableResult(statusCode, error);
         }
@@ -1244,18 +1643,44 @@ public class HttpClient {
     /** 受限文本 GET 结果。bytes 记录下载的字节数，与解码后的字符数无关。 */
     public record TextResult(int statusCode, String body, HttpHeaders headers, long bytes, Exception error) {
 
+        /**
+         * 初始化文本结果持有的状态与依赖。
+         *
+         * @param statusCode 状态码
+         * @param body 正文
+         * @param error 触发本次处理的异常或失败原因
+         */
         public TextResult(int statusCode, String body, Exception error) {
             this(statusCode, body, HttpHeaders.EMPTY, 0, error);
         }
 
+        /**
+         * 初始化文本结果持有的状态与依赖。
+         *
+         * @param statusCode 状态码
+         * @param body 正文
+         * @param headers 标头
+         * @param bytes 字节
+         * @param error 触发本次处理的异常或失败原因
+         */
         public TextResult {
             headers = immutableHeaders(headers);
         }
 
+        /**
+         * 判断成功是否成立。
+         *
+         * @return 成功是否成立
+         */
         public boolean isSuccess() {
             return statusCode >= 200 && statusCode < 300;
         }
 
+        /**
+         * 判断可重试是否成立。
+         *
+         * @return 可重试是否成立
+         */
         public boolean isRetryable() {
             return isRetryableResult(statusCode, error);
         }
@@ -1264,18 +1689,43 @@ public class HttpClient {
     /** 文件下载结果。成功时 bytes 为写入目标文件的实际字节数。 */
     public record DownloadResult(int statusCode, long bytes, HttpHeaders headers, Exception error) {
 
+        /**
+         * 初始化下载结果持有的状态与依赖。
+         *
+         * @param statusCode 状态码
+         * @param bytes 字节
+         * @param error 触发本次处理的异常或失败原因
+         */
         public DownloadResult(int statusCode, long bytes, Exception error) {
             this(statusCode, bytes, HttpHeaders.EMPTY, error);
         }
 
+        /**
+         * 初始化下载结果持有的状态与依赖。
+         *
+         * @param statusCode 状态码
+         * @param bytes 字节
+         * @param headers 标头
+         * @param error 触发本次处理的异常或失败原因
+         */
         public DownloadResult {
             headers = immutableHeaders(headers);
         }
 
+        /**
+         * 判断成功是否成立。
+         *
+         * @return 成功是否成立
+         */
         public boolean isSuccess() {
             return statusCode >= 200 && statusCode < 300;
         }
 
+        /**
+         * 判断可重试是否成立。
+         *
+         * @return 可重试是否成立
+         */
         public boolean isRetryable() {
             return isRetryableResult(statusCode, error);
         }

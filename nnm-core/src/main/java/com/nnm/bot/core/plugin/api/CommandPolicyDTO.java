@@ -12,6 +12,17 @@ public record CommandPolicyDTO(boolean configured, boolean robotRolesConfigured,
     public static final CommandPolicyDTO UNCONFIGURED =
         new CommandPolicyDTO(false, false, Set.of(), Set.of(), "", false, CommandCostConfigurationDTO.free());
 
+    /**
+     * 构造命令策略DTO，校验其输入约束。
+     *
+     * @param configured {@code configured}
+     * @param robotRolesConfigured 机器人角色集合{@code Configured}
+     * @param capableInstanceIds {@code capable}实例标识集合
+     * @param systemRoleIds 系统角色标识集合
+     * @param groupRoleRequired 群内角色必需的
+     * @param memberRecordRequired 成员记录必需的
+     * @param cost 消耗积分
+     */
     public CommandPolicyDTO {
         capableInstanceIds = Set.copyOf(capableInstanceIds);
         systemRoleIds = Set.copyOf(systemRoleIds);

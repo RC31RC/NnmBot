@@ -9,6 +9,13 @@ public enum WarframeOpenWorldSyndicate {
     private final String sectionKey;
     private final String title;
 
+    /**
+     * 初始化Warframe开启世界集团持有的状态与依赖。
+     *
+     * @param code 协议或业务定义中的编码
+     * @param sectionKey 分区键
+     * @param title 标题
+     */
     WarframeOpenWorldSyndicate(String code, String sectionKey, String title) {
         this.code = code;
         this.sectionKey = sectionKey;

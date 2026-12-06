@@ -1,14 +1,18 @@
 package com.nnm.bot.warframe.runtime.pojo.dto.riven;
 
-import java.time.Instant;
 import java.util.List;
-import java.util.Set;
 
-/** WM 同平台、同查询条件下的一批公开一口价挂单样本。 */
-public record WarframeRivenMarketSampleDTO(String platform, Instant observedAt, int upstreamCount,
-    List<ListingDTO> listings) {
-    /** 已验证武器身份的挂单，只保留分析需要的字段。 */
-    public record ListingDTO(String id, int price, Integer rank, Integer rerolls, Set<String> positives,
-        Set<String> negatives) {
+/** Redis 中保留选词挂牌、两阶段各自的白金下限及两个查询窗口是否都取得。 */
+public record WarframeRivenMarketSampleDTO(boolean complete, int priceFloor, int reorderPriceFloor,
+    List<WarframeRivenMarketListingDTO> listings) {
+    /**
+     * 从已取得的选词挂牌中取价格更高的部分，以便比较前五的次序。
+     *
+     * @return 达到重排价格下限的挂牌
+     */
+    public List<WarframeRivenMarketListingDTO> reorderListings() {
+        if (reorderPriceFloor == priceFloor)
+            return listings;
+        return listings.stream().filter(row -> row.price() >= reorderPriceFloor).toList();
     }
 }

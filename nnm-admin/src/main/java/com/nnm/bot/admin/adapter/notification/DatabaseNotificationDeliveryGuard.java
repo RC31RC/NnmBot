@@ -21,7 +21,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class DatabaseNotificationDeliveryGuard implements NotificationDeliveryGuard {
     @Resource
-    private BotNotificationJobRepository jobs;
+    private BotNotificationJobRepository botNotificationJobRepository;
     @Resource
     private SysUserRepository users;
     @Resource
@@ -31,23 +31,30 @@ public class DatabaseNotificationDeliveryGuard implements NotificationDeliveryGu
     @Resource
     private BotGroupBotRepository bindings;
 
+    /**
+     * 在执行预约通知前重新校验当前任务及投递权限。
+     *
+     * @param submissionId 提交标识
+     * @param botProactiveTarget 机器人主动目标
+     */
     @Override
-    public void validate(UUID submissionId, BotProactiveTarget target) {
-        BotNotificationJob job =
-            jobs.findById(submissionId).orElseThrow(() -> new BotMessageNotSentException("通知任务已不存在"));
-        if (job.getStatus().terminal() || job.getStatus() == JobStatus.CANCEL_REQUESTED
-            || !users.existsByIdAndEnabledTrue(job.getOwnerId())
-            || !StpUtil.hasPermission(job.getOwnerId(), "bot:notification:send")) {
+    public void validate(UUID submissionId, BotProactiveTarget botProactiveTarget) {
+        BotNotificationJob botNotificationJob = botNotificationJobRepository.findById(submissionId)
+            .orElseThrow(() -> new BotMessageNotSentException("通知任务已不存在"));
+        if (botNotificationJob.getStatus().terminal() || botNotificationJob.getStatus() == JobStatus.CANCEL_REQUESTED
+            || !users.existsByIdAndEnabledTrue(botNotificationJob.getOwnerId())
+            || !StpUtil.hasPermission(botNotificationJob.getOwnerId(), "bot:notification:send")) {
             throw new BotMessageNotSentException("通知任务已结束、取消或发起人已无发送权限");
         }
-        BotChannelInstance bot = instances.findByPlatformAndBotAccountId(target.platform(), target.botAccountId())
+        BotChannelInstance bot = instances
+            .findByPlatformAndBotAccountId(botProactiveTarget.platform(), botProactiveTarget.botAccountId())
             .filter(instance -> instance.isEnabled()).orElseThrow(() -> new BotMessageNotSentException("机器人已停用或删除"));
-        List<Long> groupIds = groups.findAllById(job.getRequest().groupIds()).stream()
+        List<Long> groupIds = groups.findAllById(botNotificationJob.getRequest().groupIds()).stream()
             .filter(group -> group.isEnabled()).map(group -> group.getId()).toList();
         boolean bound = bindings.findAllByGroup_IdInAndEnabledTrue(groupIds).stream()
             .anyMatch(binding -> binding.getBotInstanceId().equals(bot.getId())
-                && target.platform().name().equals(binding.getPlatform())
-                && target.conversationId().equals(binding.getScopeKey()));
+                && botProactiveTarget.platform().name().equals(binding.getPlatform())
+                && botProactiveTarget.conversationId().equals(binding.getScopeKey()));
         if (!bound)
             throw new BotMessageNotSentException("接收群组已停用或机器人绑定已移除");
     }

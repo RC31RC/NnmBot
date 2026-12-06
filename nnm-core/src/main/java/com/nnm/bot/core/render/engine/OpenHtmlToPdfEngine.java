@@ -53,13 +53,26 @@ public class OpenHtmlToPdfEngine implements RenderEngine {
         this.fontPaths = CollUtil.isEmpty(fontPaths) ? List.of() : List.copyOf(fontPaths);
     }
 
+    /**
+     * 渲染HTML到图像。
+     *
+     * @param html HTML
+     * @return 渲染HTML到图像
+     */
     @Override
     public byte[] renderHtmlToImage(String html) {
         return renderHtmlToImage(html, RenderOptions.builder().build());
     }
 
+    /**
+     * 渲染HTML到图像。
+     *
+     * @param html HTML
+     * @param renderOptions 渲染选项
+     * @return 渲染HTML到图像
+     */
     @Override
-    public byte[] renderHtmlToImage(String html, RenderOptions options) {
+    public byte[] renderHtmlToImage(String html, RenderOptions renderOptions) {
         try (ByteArrayOutputStream pdfOs = new ByteArrayOutputStream()) {
             PdfRendererBuilder builder = new PdfRendererBuilder();
             builder.useFastMode();
@@ -72,26 +85,32 @@ public class OpenHtmlToPdfEngine implements RenderEngine {
             try (PDDocument doc = PDDocument.load(pdfOs.toByteArray())) {
                 PDFRenderer renderer = new PDFRenderer(doc);
                 PDRectangle bounds = doc.getPage(0).getCropBox();
-                double scale = options.getDpi() / 72D;
-                if (Math.ceil(bounds.getWidth() * scale) * Math.ceil(bounds.getHeight() * scale) > options
+                double scale = renderOptions.getDpi() / 72D;
+                if (Math.ceil(bounds.getWidth() * scale) * Math.ceil(bounds.getHeight() * scale) > renderOptions
                     .getMaxImagePixels()) {
                     throw new BusinessException(ComputationErrorCode.RESULT_TOO_LARGE);
                 }
-                BufferedImage image = renderer.renderImageWithDPI(0, options.getDpi());
+                BufferedImage image = renderer.renderImageWithDPI(0, renderOptions.getDpi());
                 try (ByteArrayOutputStream imgOs = new ByteArrayOutputStream()) {
-                    if (!ImageIO.write(image, options.getFormat(), imgOs)) {
-                        throw new IllegalArgumentException("Unsupported render image format: " + options.getFormat());
+                    if (!ImageIO.write(image, renderOptions.getFormat(), imgOs)) {
+                        throw new IllegalArgumentException(
+                            "Unsupported render image format: " + renderOptions.getFormat());
                     }
                     return imgOs.toByteArray();
                 } finally {
                     image.flush();
                 }
             }
-        } catch (IOException e) {
-            throw new BotImageRenderException("PDF 图片转换失败", e);
+        } catch (IOException ioException) {
+            throw new BotImageRenderException("PDF 图片转换失败", ioException);
         }
     }
 
+    /**
+     * 注册字体集合。
+     *
+     * @param builder 构建器
+     */
     private void registerFonts(PdfRendererBuilder builder) {
         for (Path fontPath : fontPaths) {
             if (ObjUtil.isNull(fontPath) || !Files.isRegularFile(fontPath)) {
@@ -104,11 +123,21 @@ public class OpenHtmlToPdfEngine implements RenderEngine {
         log.warn("No configured Chinese font was found; CJK glyphs may be missing");
     }
 
+    /**
+     * 提供供配置与诊断使用的渲染引擎名称。
+     *
+     * @return 供配置与诊断使用的渲染引擎名称
+     */
     @Override
     public String engineName() {
         return "openhtmltopdf";
     }
 
+    /**
+     * 判断可用是否成立。
+     *
+     * @return 可用是否成立
+     */
     @Override
     public boolean isAvailable() {
         return true;

@@ -24,7 +24,7 @@ public class WarframeSteamPriceRefreshTask {
     private WarframeSteamPriceService prices;
     /** 在世界状态发布后独立调度首次取价，复用应用现有的调度器。 */
     @Resource(name = "taskScheduler")
-    private TaskScheduler scheduler;
+    private TaskScheduler taskScheduler;
 
     /**
      * 首次出现促销时立即安排报价采集，世界状态发布线程继续处理本次刷新。
@@ -38,18 +38,17 @@ public class WarframeSteamPriceRefreshTask {
             return;
         }
         try {
-            scheduler.schedule(this::refresh, event.observedAt());
+            taskScheduler.schedule(this::refresh, event.observedAt());
         } catch (TaskRejectedException unavailable) {
             log.debug("Steam 报价预热未能排入调度器，等待定时刷新", unavailable);
         }
     }
 
     /** 有促销快照时检查 Steam 报价是否到期。 */
-    @Scheduled(initialDelayString = "#{@warframeSteamItemStoreProperties.retryInterval.toString()}",
-        fixedDelayString = "#{@warframeSteamItemStoreProperties.retryInterval.toString()}")
+    @Scheduled(initialDelayString = "1m", fixedDelayString = "1m")
     public void refresh() {
-        WorldStateRuntimeSnapshot snapshot = worldStateService.getCurrentSnapshot();
-        if (snapshot != null && !snapshot.state().flashSales().isEmpty())
+        WorldStateRuntimeSnapshot worldStateRuntimeSnapshot = worldStateService.getCurrentSnapshot();
+        if (worldStateRuntimeSnapshot != null && !worldStateRuntimeSnapshot.state().flashSales().isEmpty())
             prices.refreshIfDue();
     }
 }

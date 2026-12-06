@@ -8,6 +8,7 @@ import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -24,22 +25,47 @@ public class RenderProperties {
     /** 输入、输出与像素数量限制。 */
     private final Limits limits = new Limits();
 
+    /**
+     * 读取上限。
+     *
+     * @return 上限
+     */
     public Limits getLimits() {
         return limits;
     }
 
+    /**
+     * 读取引擎。
+     *
+     * @return 渲染引擎类型
+     */
     public RenderEngineType getEngine() {
         return engine;
     }
 
-    public void setEngine(RenderEngineType engine) {
-        this.engine = engine;
+    /**
+     * 更新引擎。
+     *
+     * @param renderEngineType 渲染引擎类型
+     */
+    public void setEngine(RenderEngineType renderEngineType) {
+        this.engine = renderEngineType;
     }
 
+    /**
+     * 读取Playwright。
+     *
+     * @return Playwright
+     */
     public Playwright getPlaywright() {
         return playwright;
     }
 
+    /**
+     * 读取字体集合。
+     *
+     * @return 字体集合
+     */
     public Fonts getFonts() {
         return fonts;
     }
@@ -63,8 +89,11 @@ public class RenderProperties {
         if (ObjUtil.isNull(fonts.paths) || fonts.paths.stream().anyMatch(CharSequenceUtil::isBlank)) {
             throw new IllegalArgumentException("nnm.system.render.fonts.paths must not contain blank values");
         }
-        if (limits.maxInputBytes < 1 || limits.maxImagePixels < 1 || limits.maxResultBytes < 1) {
-            throw new IllegalArgumentException("nnm.system.render.limits must be positive");
+        if (limits.maxInputBytes < 1 || limits.maxImagePixels < 1 || limits.maxResultBytes < 1
+            || playwright.assetTimeout == null || playwright.assetTimeout.toMillis() < 1
+            || playwright.assetCacheTtl == null || playwright.assetCacheTtl.toMillis() < 1
+            || playwright.maxAssetCacheBytes < 0) {
+            throw new IllegalArgumentException("Invalid render resource limits");
         }
     }
 
@@ -76,23 +105,24 @@ public class RenderProperties {
         private int maxInputBytes = 2 * 1024 * 1024;
         /** 输出位图的最大像素数。 */
         private long maxImagePixels = 8_000_000;
-        /** 最终图片的最大字节数。 */
+        /** 单张输出图片的字节上限。 */
         private int maxResultBytes = 8 * 1024 * 1024;
     }
 
     /** Chromium 启动参数。 */
+    @Getter
+    @Setter
     public static class Playwright {
 
         /** 传给 Chromium 的命令行参数。 */
         private List<String> chromiumArgs = new ArrayList<>(List.of("--no-sandbox", "--disable-gpu"));
 
-        public List<String> getChromiumArgs() {
-            return chromiumArgs;
-        }
-
-        public void setChromiumArgs(List<String> chromiumArgs) {
-            this.chromiumArgs = chromiumArgs;
-        }
+        /** 每张模板等待字体和图片解码的时间，默认 6 秒。 */
+        private Duration assetTimeout = Duration.ofSeconds(2);
+        /** 进程内成功图标的有效期，默认 30 分钟。 */
+        private Duration assetCacheTtl = Duration.ofMinutes(30);
+        /** 公共素材缓存的最大总字节数，0 表示禁用，默认 16 MiB。 */
+        private int maxAssetCacheBytes = 16 * 1024 * 1024;
     }
 
     /** 系统中可选的字体文件路径。 */
@@ -101,10 +131,20 @@ public class RenderProperties {
         /** 按平台提供的候选字体路径。 */
         private List<String> paths = defaultPaths();
 
+        /**
+         * 读取{@code paths}。
+         *
+         * @return 匹配到的字符串列表
+         */
         public List<String> getPaths() {
             return paths;
         }
 
+        /**
+         * 更新{@code paths}。
+         *
+         * @param paths {@code paths}
+         */
         public void setPaths(List<String> paths) {
             this.paths = paths;
         }

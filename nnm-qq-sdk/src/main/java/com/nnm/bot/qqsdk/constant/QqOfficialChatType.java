@@ -18,6 +18,16 @@ public enum QqOfficialChatType {
     private final String uploadTargetParameter;
     private final QqOfficialApiEndpoint mediaEndpoint;
 
+    /**
+     * 初始化QQ 官方会话类型持有的状态与依赖。
+     *
+     * @param messageEndpoint 消息端点
+     * @param targetParameter 目标参数
+     * @param uploadPrepareEndpoint 上传{@code Prepare}端点
+     * @param uploadConfirmEndpoint 上传{@code Confirm}端点
+     * @param uploadTargetParameter 上传目标参数
+     * @param mediaEndpoint 媒体端点
+     */
     QqOfficialChatType(QqOfficialApiEndpoint messageEndpoint, String targetParameter,
         QqOfficialApiEndpoint uploadPrepareEndpoint, QqOfficialApiEndpoint uploadConfirmEndpoint,
         String uploadTargetParameter, QqOfficialApiEndpoint mediaEndpoint) {
@@ -29,18 +39,38 @@ public enum QqOfficialChatType {
         this.mediaEndpoint = mediaEndpoint;
     }
 
+    /**
+     * 返回消息端点。
+     *
+     * @return QQ 官方API端点
+     */
     public QqOfficialApiEndpoint messageEndpoint() {
         return messageEndpoint;
     }
 
+    /**
+     * 上传{@code Prepare}端点。
+     *
+     * @return QQ 官方API端点
+     */
     public QqOfficialApiEndpoint uploadPrepareEndpoint() {
         return uploadPrepareEndpoint;
     }
 
+    /**
+     * 上传{@code Confirm}端点。
+     *
+     * @return QQ 官方API端点
+     */
     public QqOfficialApiEndpoint uploadConfirmEndpoint() {
         return uploadConfirmEndpoint;
     }
 
+    /**
+     * 返回媒体端点。
+     *
+     * @return QQ 官方API端点
+     */
     public QqOfficialApiEndpoint mediaEndpoint() {
         return mediaEndpoint;
     }
@@ -57,6 +87,11 @@ public enum QqOfficialChatType {
         return Map.of(uploadTargetParameter, id);
     }
 
+    /**
+     * 判断当前 QQ 会话类型是否支持媒体回复。
+     *
+     * @return 当前 QQ 会话类型是否支持媒体回复
+     */
     public boolean supportsMedia() {
         return mediaEndpoint != null;
     }

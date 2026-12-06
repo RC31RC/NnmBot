@@ -26,74 +26,164 @@ public class OcrProperties {
     /** 文本框扩张比例，必须大于 0。 */
     private float unClipRatio = 2.5F;
 
+    /**
+     * 判断启用是否成立。
+     *
+     * @return 启用是否成立
+     */
     public boolean isEnabled() {
         return enabled;
     }
 
+    /**
+     * 更新启用。
+     *
+     * @param enabled 启用
+     */
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
     }
 
+    /**
+     * 读取最大输入字节数。
+     *
+     * @return 最大输入字节数
+     */
     public long getMaxInputBytes() {
         return maxInputBytes;
     }
 
+    /**
+     * 更新最大输入字节数。
+     *
+     * @param maxInputBytes 最大输入字节数
+     */
     public void setMaxInputBytes(long maxInputBytes) {
         this.maxInputBytes = maxInputBytes;
     }
 
+    /**
+     * 读取最大像素数。
+     *
+     * @return 最大像素数
+     */
     public long getMaxImagePixels() {
         return maxImagePixels;
     }
 
+    /**
+     * 读取最大结果字符数。
+     *
+     * @return 最大结果字符数
+     */
     public int getMaxResultCharacters() {
         return maxResultCharacters;
     }
 
+    /**
+     * 更新最大结果字符数。
+     *
+     * @param maxResultCharacters 最大结果字符数
+     */
     public void setMaxResultCharacters(int maxResultCharacters) {
         this.maxResultCharacters = maxResultCharacters;
     }
 
+    /**
+     * 更新最大像素数。
+     *
+     * @param maxImagePixels 最大像素数
+     */
     public void setMaxImagePixels(long maxImagePixels) {
         this.maxImagePixels = maxImagePixels;
     }
 
+    /**
+     * 判断{@code enhancedRecognition}是否成立。
+     *
+     * @return {@code enhancedRecognition}是否成立
+     */
     public boolean isEnhancedRecognition() {
         return enhancedRecognition;
     }
 
+    /**
+     * 更新{@code enhancedRecognition}。
+     *
+     * @param enhancedRecognition {@code enhancedRecognition}
+     */
     public void setEnhancedRecognition(boolean enhancedRecognition) {
         this.enhancedRecognition = enhancedRecognition;
     }
 
+    /**
+     * 读取最长边长度。
+     *
+     * @return 最长边长度
+     */
     public int getMaxSideLength() {
         return maxSideLength;
     }
 
+    /**
+     * 更新最长边长度。
+     *
+     * @param maxSideLength 最长边长度
+     */
     public void setMaxSideLength(int maxSideLength) {
         this.maxSideLength = maxSideLength;
     }
 
+    /**
+     * 读取检测框置信度阈值。
+     *
+     * @return 检测框置信度阈值
+     */
     public float getBoxScoreThreshold() {
         return boxScoreThreshold;
     }
 
+    /**
+     * 更新检测框置信度阈值。
+     *
+     * @param boxScoreThreshold 检测框置信度阈值
+     */
     public void setBoxScoreThreshold(float boxScoreThreshold) {
         this.boxScoreThreshold = boxScoreThreshold;
     }
 
+    /**
+     * 读取检测框阈值。
+     *
+     * @return 检测框阈值
+     */
     public float getBoxThreshold() {
         return boxThreshold;
     }
 
+    /**
+     * 更新检测框阈值。
+     *
+     * @param boxThreshold 检测框阈值
+     */
     public void setBoxThreshold(float boxThreshold) {
         this.boxThreshold = boxThreshold;
     }
 
+    /**
+     * 读取 OCR 检测框从文字区域向外扩展的比例。
+     *
+     * @return 扩框比例
+     */
     public float getUnClipRatio() {
         return unClipRatio;
     }
 
+    /**
+     * 更新扩框比例。
+     *
+     * @param unClipRatio 扩框比例
+     */
     public void setUnClipRatio(float unClipRatio) {
         this.unClipRatio = unClipRatio;
     }

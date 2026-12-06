@@ -20,6 +20,7 @@ import com.nnm.bot.warframe.persistent.official.pojo.entity.rewards.QOfficialBou
 
 /** 官方关系表 QueryDSL 标量投影分片 15；由模型生成器维护。 */
 final class OfficialRelationQueryDslPart15 {
+    /** 关系表投影分片通过静态方法调用，无需持有实例。 */
     private OfficialRelationQueryDslPart15() {}
 
     /**

@@ -19,9 +19,9 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficial
 @Service
 public class WarframeItemRelationServiceImpl implements WarframeItemRelationService {
     @Resource
-    private WarframeOfficialSelectionService data;
+    private WarframeOfficialSelectionService warframeOfficialSelectionService;
     @Resource
-    private OfficialItemRelationMapper mapper;
+    private OfficialItemRelationMapper officialItemRelationMapper;
 
     /**
      * 按资料类型和关键词查询物品组件及所需数量。
@@ -33,9 +33,11 @@ public class WarframeItemRelationServiceImpl implements WarframeItemRelationServ
     @Override
     public List<ComponentVO> components(Category parentType, String keyword) {
         List<ComponentVO> result = new ArrayList<>();
-        for (WarframeOfficialRecordReadDTO root : (parentType == null ? WarframeCommandCatalog.relationParents()
-            .stream().flatMap(type -> data.find(type, keyword).stream()).toList() : data.find(parentType, keyword)))
-            result.addAll(mapper.components(root));
+        for (WarframeOfficialRecordReadDTO root : (parentType == null
+            ? WarframeCommandCatalog.relationParents().stream()
+                .flatMap(type -> warframeOfficialSelectionService.find(type, keyword).stream()).toList()
+            : warframeOfficialSelectionService.find(parentType, keyword)))
+            result.addAll(officialItemRelationMapper.components(root));
         return result;
     }
 
@@ -49,9 +51,11 @@ public class WarframeItemRelationServiceImpl implements WarframeItemRelationServ
     @Override
     public List<DropVO> drops(Category parentType, String keyword) {
         List<DropVO> result = new ArrayList<>();
-        for (WarframeOfficialRecordReadDTO root : (parentType == null ? WarframeCommandCatalog.relationParents()
-            .stream().flatMap(type -> data.find(type, keyword).stream()).toList() : data.find(parentType, keyword)))
-            result.addAll(mapper.drops(root));
+        for (WarframeOfficialRecordReadDTO root : (parentType == null
+            ? WarframeCommandCatalog.relationParents().stream()
+                .flatMap(type -> warframeOfficialSelectionService.find(type, keyword).stream()).toList()
+            : warframeOfficialSelectionService.find(parentType, keyword)))
+            result.addAll(officialItemRelationMapper.drops(root));
         return result;
     }
 

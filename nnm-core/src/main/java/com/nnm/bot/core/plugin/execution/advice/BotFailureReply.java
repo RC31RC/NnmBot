@@ -13,12 +13,22 @@ public sealed interface BotFailureReply
     permits BotFailureReply.Command, BotFailureReply.Notice, BotFailureReply.Silent {
 
     record Command(CommandResult result) implements BotFailureReply {
+        /**
+         * 初始化命令持有的状态与依赖。
+         *
+         * @param result 当前操作使用的命令结果
+         */
         public Command {
             Objects.requireNonNull(result, "result");
         }
     }
 
     record Notice(String text) implements BotFailureReply {
+        /**
+         * 初始化通知持有的状态与依赖。
+         *
+         * @param text 文本
+         */
         public Notice {
             if (text == null || CharSequenceUtil.isBlank(text))
                 throw new SystemException(CommandErrorCode.ADVICE_CONFIGURATION_INVALID,
@@ -29,14 +39,31 @@ public sealed interface BotFailureReply
     record Silent() implements BotFailureReply {
     }
 
+    /**
+     * 返回命令。
+     *
+     * @param result 当前操作使用的命令结果
+     * @return 命令
+     */
     static Command command(CommandResult result) {
         return new Command(result);
     }
 
+    /**
+     * 返回通知。
+     *
+     * @param text 文本
+     * @return 通知
+     */
     static Notice notice(String text) {
         return new Notice(text);
     }
 
+    /**
+     * 返回{@code silent}。
+     *
+     * @return {@code Silent}
+     */
     static Silent silent() {
         return new Silent();
     }

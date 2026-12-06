@@ -8,6 +8,7 @@ import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.warframe.persistent.curated.config.forum.ForumProperties;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.persistent.curated.pojo.vo.forum.ForumArticleVO;
@@ -25,22 +26,28 @@ import java.util.Locale;
  */
 @BotPluginCommand(code = WarframeCommandCodes.FORUM_LOADOUT, matchType = MatchType.PREFIX)
 // wf_forum_article：按标题、分类和标签检索文章 URL；正文只保留在文章页面，不作为机器人数据返回。
-public class ForumLoadoutPlugin extends BotPlugin<Void, ForumLoadoutCommandDTO> {
+public class ForumLoadoutPlugin extends BotPlugin<ForumLoadoutCommandDTO> {
 
+    /**
+     * 提供命令的使用说明回复块。
+     *
+     * @param invocation 已经匹配的命令及其触发消息上下文
+     * @return 命令的使用说明回复块
+     */
     @Override
-    protected String usageText(CommandInvocation invocation) {
-        return "格式：%s 关键词，也可以按分类或标签查询，例如：%s 分类:钓鱼攻略".formatted(invocation.matchedAlias(), invocation.matchedAlias());
+    public ReplyBlock.HtmlData<?> usage(CommandInvocation invocation) {
+        return ReplyBlock.HtmlData.usage(
+            "格式：%s 关键词，也可以按分类或标签查询，例如：%s 分类:钓鱼攻略".formatted(invocation.matchedAlias(), invocation.matchedAlias()));
     }
 
     /**
      * 取得已匹配的命令参数，供业务命令解析。
      *
      * @param invocation 当前命令调用
-     * @param prepared 无额外准备输入
      * @return 已规范化的命令参数
      */
     @Override
-    protected ForumLoadoutCommandDTO parse(CommandInvocation invocation, Void prepared) {
+    public ForumLoadoutCommandDTO parse(CommandInvocation invocation) {
         String input = CharSequenceUtil.trim(invocation.arguments());
         return CharSequenceUtil.isBlank(input) ? null : new ForumLoadoutCommandDTO(input, parseQuery(input));
     }
@@ -55,13 +62,12 @@ public class ForumLoadoutPlugin extends BotPlugin<Void, ForumLoadoutCommandDTO> 
      * 根据命令参数调用业务服务并组装命令结果。
      *
      * @param invocation 命令执行上下文，包含用户、作用域和已匹配参数。
-     * @param prepared 普通命令无需前置输入，固定为 null。
      * @return 命令处理结果，包含文本、展示对象或明确的输入错误。
      */
     @Override
-    public CommandResult handle(CommandInvocation invocation, Void prepared, ForumLoadoutCommandDTO parsed) {
+    public CommandResult handle(CommandInvocation invocation, ForumLoadoutCommandDTO parsed) {
         if (parsed == null) {
-            return CommandResult.text(usageText(invocation));
+            return CommandResult.rejected(usage(invocation));
         }
         List<ForumArticleVO> articles = articleService.searchEnabled(parsed.query());
         if (CollUtil.isEmpty(articles)) {
@@ -194,13 +200,13 @@ public class ForumLoadoutPlugin extends BotPlugin<Void, ForumLoadoutCommandDTO> 
     /**
      * 将一段字段值追加到目标文本，已有内容时先补一个空格。
      *
-     * @param target 本次操作的目标对象或路径。
+     * @param textBuilder 本次操作的目标对象或路径。
      * @param value 待校验或规范化的文本。
      */
-    private static void append(StringBuilder target, String value) {
-        if (CharSequenceUtil.isNotEmpty(target)) {
-            target.append(' ');
+    private static void append(StringBuilder textBuilder, String value) {
+        if (CharSequenceUtil.isNotEmpty(textBuilder)) {
+            textBuilder.append(' ');
         }
-        target.append(value);
+        textBuilder.append(value);
     }
 }

@@ -21,6 +21,12 @@ public interface WarframeGroupWatchRuleRepository extends JpaRepository<Warframe
      */
     void deleteAllByGroupId(Long groupId);
 
+    /**
+     * 按群组标识与群成员标识删除Warframe组订阅规则。
+     *
+     * @param groupId 群组标识
+     * @param memberId 群成员标识
+     */
     void deleteAllByGroupIdAndMemberId(Long groupId, Long memberId);
 
     /**

@@ -33,6 +33,7 @@ public class AfterCommitExecutor {
         }
 
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            /** 在当前数据库事务提交成功后执行已登记的操作。 */
             @Override
             public void afterCommit() {
                 requiredAction.run();
@@ -74,11 +75,17 @@ public class AfterCommitExecutor {
         registered.put(requiredKey, requiredAction);
         TransactionSynchronizationManager.bindResource(BATCH_RESOURCE_KEY, registered);
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            /** 在当前数据库事务提交成功后执行已登记的操作。 */
             @Override
             public void afterCommit() {
                 runAll(registered);
             }
 
+            /**
+             * 在当前数据库事务结束后清理该事务关联的状态。
+             *
+             * @param status 状态
+             */
             @Override
             public void afterCompletion(int status) {
                 if (TransactionSynchronizationManager.hasResource(BATCH_RESOURCE_KEY)) {
@@ -88,6 +95,11 @@ public class AfterCommitExecutor {
         });
     }
 
+    /**
+     * 逐项运行事务完成后的回调。
+     *
+     * @param actions 交互集合
+     */
     private void runAll(Map<Object, Runnable> actions) {
         Throwable failure = null;
         for (Runnable action : actions.values()) {

@@ -48,6 +48,11 @@ public class OfficialTableRelations {
     @Resource
     private WarframeOfficialModels models;
 
+    /**
+     * 返回查询工厂。
+     *
+     * @return JPA查询工厂
+     */
     private JPAQueryFactory queryFactory() {
         return new JPAQueryFactory(entityManager);
     }
@@ -62,14 +67,14 @@ public class OfficialTableRelations {
         List<OfficialRow> persisted = new ArrayList<>();
         for (OfficialRecord record : records) {
             WarframeOfficialDataDomain domain = models.domain(record.getClass());
-            OfficialObjectDTO input = (OfficialObjectDTO)inputs.get(record.getId());
-            if (input == null || !OfficialInputTypes.type(domain).isInstance(input)) {
+            OfficialObjectDTO officialObject = (OfficialObjectDTO)inputs.get(record.getId());
+            if (officialObject == null || !OfficialInputTypes.type(domain).isInstance(officialObject)) {
                 throw new IllegalArgumentException("Missing typed input for " + domain + "#" + record.getId());
             }
             RowModel main = models.root(domain.domainCode());
             deleteChildren(domain.domainCode(), List.of(record.getId()));
-            encode(main, main.definition().fields(), record, input, true);
-            persistChildren(main.definition().fields(), record.getId(), input, persisted);
+            encode(main, main.definition().fields(), record, officialObject, true);
+            persistChildren(main.definition().fields(), record.getId(), officialObject, persisted);
         }
         flushRows(persisted);
     }
@@ -179,16 +184,16 @@ public class OfficialTableRelations {
      */
     private void persist(RowModel model, Long parentId, String memberKey, int order, Object value,
         List<OfficialRow> persisted) {
-        OfficialChildRow row = (OfficialChildRow)model.create();
-        row.setBkey(parentId);
-        model.set(row, "parent",
+        OfficialChildRow officialChildRow = (OfficialChildRow)model.create();
+        officialChildRow.setBkey(parentId);
+        model.set(officialChildRow, "parent",
             entityManager.getReference(models.table(model.definition().parentTable()).type(), parentId));
-        row.setMemberKey(memberKey);
-        row.setSortOrder(order);
-        encode(model, model.definition().fields(), row, value, true);
-        entityManager.persist(row);
-        persisted.add(row);
-        persistChildren(model.definition().fields(), row.getId(), value, persisted);
+        officialChildRow.setMemberKey(memberKey);
+        officialChildRow.setSortOrder(order);
+        encode(model, model.definition().fields(), officialChildRow, value, true);
+        entityManager.persist(officialChildRow);
+        persisted.add(officialChildRow);
+        persistChildren(model.definition().fields(), officialChildRow.getId(), value, persisted);
         if (persisted.size() >= RECORD_BATCH_SIZE)
             flushRows(persisted);
     }
@@ -198,25 +203,25 @@ public class OfficialTableRelations {
      *
      * @param model 当前独立表的固定字段合同。
      * @param field 已经声明的字段或字段标识。
-     * @param row 当前数据行。
+     * @param officialRow 当前数据行。
      * @param value 待处理的字段值。
      * @param present 当前字段是否在输入中实际出现。
      */
-    private void encode(RowModel model, SchemaField field, OfficialRow row, Object value, boolean present) {
+    private void encode(RowModel model, SchemaField field, OfficialRow officialRow, Object value, boolean present) {
         value = unwrap(value);
         FieldState state = fieldState(value, present);
-        model.set(row, field.state(), state.code());
+        model.set(officialRow, field.state(), state.code());
         if (state == FieldState.MISSING || state == FieldState.NULL)
             return;
         String type = state.jsonType();
         BusinessAssert.isTrue(field.types().contains(type), OfficialDataErrorCode.FIELD_TYPE_CONTRACT_INVALID);
         String property = field.values().get(type);
         if (property != null)
-            model.set(row, property, value);
+            model.set(officialRow, property, value);
         if (value instanceof OfficialObjectDTO object) {
             for (SchemaField child : field.children()) {
                 String key = child.path().getLast();
-                encode(model, child, row, OfficialObjectFields.get(object, key), object.isPresent(key));
+                encode(model, child, officialRow, OfficialObjectFields.get(object, key), object.isPresent(key));
             }
         }
     }
@@ -260,8 +265,9 @@ public class OfficialTableRelations {
      */
     private Map<Long, Object> decode(RowModel model, List<OfficialRelationRowDTO> rows, Type type) {
         Map<Long, Object> result = new LinkedHashMap<>();
-        for (OfficialRelationRowDTO row : rows) {
-            result.put((Long)row.get("id"), decodeField(model, model.definition().fields(), row, type));
+        for (OfficialRelationRowDTO officialRelationRow : rows) {
+            result.put((Long)officialRelationRow.get("id"),
+                decodeField(model, model.definition().fields(), officialRelationRow, type));
         }
         attach(model.definition().fields(), rows.stream().map(row -> (Long)row.get("id")).toList(), result, type);
         return result;
@@ -330,11 +336,12 @@ public class OfficialTableRelations {
                 RelationTarget firstTarget = relationTarget(parents.get(firstRow.parentId()), parentType, field.path());
                 Map<Long, Object> decoded = decode(child, rows, elementType(firstTarget));
                 for (OfficialRelationRowDTO row : rows) {
-                    RelationTarget target = relationTarget(parents.get(row.parentId()), parentType, field.path());
+                    RelationTarget relationTarget =
+                        relationTarget(parents.get(row.parentId()), parentType, field.path());
                     Object value = decoded.get((Long)row.get("id"));
-                    if (target.container() instanceof List<?> list)
+                    if (relationTarget.container() instanceof List<?> list)
                         addList(list, value);
-                    else if (target.container() instanceof Map<?, ?> map)
+                    else if (relationTarget.container() instanceof Map<?, ?> map)
                         putMap(map, (String)row.get("memberKey"), value);
                     else
                         throw new SystemException(OfficialDataErrorCode.RELATION_INCONSISTENT,
@@ -346,6 +353,14 @@ public class OfficialTableRelations {
             attach(child, parentIds, parents, parentType);
     }
 
+    /**
+     * 返回关系目标。
+     *
+     * @param parent 父级
+     * @param parentType 父级类型
+     * @param path 路径
+     * @return 关系目标
+     */
     private RelationTarget relationTarget(Object parent, Type parentType, List<String> path) {
         Object container = parent;
         Type fieldType = parentType;
@@ -366,6 +381,12 @@ public class OfficialTableRelations {
         return new RelationTarget(unwrap(container), fieldType);
     }
 
+    /**
+     * 返回元素类型。
+     *
+     * @param target 当前操作使用的关系目标
+     * @return 类型
+     */
     private static Type elementType(RelationTarget target) {
         Type type = target.fieldType();
         if (type instanceof ParameterizedType parameterized) {

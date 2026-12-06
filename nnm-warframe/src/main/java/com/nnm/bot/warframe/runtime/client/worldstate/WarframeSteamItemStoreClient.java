@@ -62,8 +62,8 @@ public class WarframeSteamItemStoreClient {
             }
             for (Element row : rows) {
                 Element title = row.selectFirst(".item_def_name a");
-                Matcher item = ITEM_URL.matcher(title == null ? "" : title.attr("href"));
-                if (!item.matches() || title.text().isBlank() || !seen.add(item.group(1))) {
+                Matcher matcher = ITEM_URL.matcher(title == null ? "" : title.attr("href"));
+                if (!matcher.matches() || title.text().isBlank() || !seen.add(matcher.group(1))) {
                     throw new IllegalStateException("Steam TennoGen 目录含无效或重复的商品定义");
                 }
                 Element price = row.selectFirst(".item_def_price");

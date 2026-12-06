@@ -17,7 +17,7 @@ public class WarframeWorldStateApiClient {
     @Resource
     private WarframeWorldStateHttpExchange httpExchange;
     @Resource
-    private WarframeOfficialApiProperties properties;
+    private WarframeOfficialApiProperties warframeOfficialApiProperties;
 
     /**
      * 获取世界状态结果。
@@ -25,10 +25,10 @@ public class WarframeWorldStateApiClient {
      * @return HTTP结果对象。
      */
     public HttpClient.HttpResult fetchWorldStateResult() {
-        HttpResult result = httpClient.executeGet(properties.getWorldStateUrl().toString(),
-            () -> httpExchange.fetch(properties.getLanguage()));
-        if (!result.isSuccess())
-            log.warn("Failed to fetch Warframe world state: {}", result.statusCode());
-        return result;
+        HttpResult httpResult = httpClient.executeGet(warframeOfficialApiProperties.getWorldStateUrl().toString(),
+            () -> httpExchange.fetch(warframeOfficialApiProperties.getLanguage()));
+        if (!httpResult.isSuccess())
+            log.warn("Failed to fetch Warframe world state: {}", httpResult.statusCode());
+        return httpResult;
     }
 }

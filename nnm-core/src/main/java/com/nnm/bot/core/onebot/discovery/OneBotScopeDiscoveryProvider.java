@@ -40,17 +40,34 @@ public class OneBotScopeDiscoveryProvider implements BotLocalScopeDiscoveryProvi
     @Resource
     private ObjectProvider<ClusterScopeDiscovery> clusterProvider;
 
+    /**
+     * 提供该实现适用的机器人渠道平台。
+     *
+     * @return 该实现适用的机器人渠道平台
+     */
     @Override
     public BotPlatform platform() {
         return BotPlatform.ONEBOT;
     }
 
+    /**
+     * 返回发现。
+     *
+     * @param instance 实例
+     * @return 机器人作用域发现结果
+     */
     @Override
     public BotScopeDiscoveryResult discover(BotChannelInstanceRecord instance) {
         ClusterScopeDiscovery cluster = clusterProvider.getObject();
         return cluster.discover(instance);
     }
 
+    /**
+     * 返回发现本地。
+     *
+     * @param botAccountId 机器人账号标识
+     * @return 机器人作用域发现结果
+     */
     public BotScopeDiscoveryResult discoverLocal(String botAccountId) {
         long accountId;
         try {
@@ -62,25 +79,32 @@ public class OneBotScopeDiscoveryProvider implements BotLocalScopeDiscoveryProvi
         if (bot == null)
             return BotScopeDiscoveryResult.unsupported("机器人当前未连接");
 
-        ActionList<GroupInfoResp> response;
+        ActionList<GroupInfoResp> actionList;
         try {
-            response = bot.getGroupList();
+            actionList = bot.getGroupList();
         } catch (RuntimeException exception) {
             throw new BusinessException(OneBotErrorCode.DISCOVERY_FAILED, exception);
         }
-        if (response == null || response.getData() == null)
+        if (actionList == null || actionList.getData() == null)
             return BotScopeDiscoveryResult.unsupported("OneBot 未返回群组列表");
 
-        List<BotDiscoveredScope> scopes = response.getData().stream().filter(Objects::nonNull)
+        List<BotDiscoveredScope> scopes = actionList.getData().stream().filter(Objects::nonNull)
             .filter(group -> group.getGroupId() != null).map(group -> {
-                BotMemberQueryResult members = loadMembers(bot, group.getGroupId(), false);
+                BotMemberQueryResult botMemberQueryResult = loadMembers(bot, group.getGroupId(), false);
                 return new BotDiscoveredScope("GROUP", String.valueOf(group.getGroupId()),
-                    firstText(group.getGroupName(), group.getGroupMemo()), group.getMemberCount(), members.members(),
-                    members.complete());
+                    firstText(group.getGroupName(), group.getGroupMemo()), group.getMemberCount(),
+                    botMemberQueryResult.members(), botMemberQueryResult.complete());
             }).toList();
         return new BotScopeDiscoveryResult(true, null, scopes);
     }
 
+    /**
+     * query机器人成员查询结果。
+     *
+     * @param instance 实例
+     * @param scopeKey 作用域键
+     * @return 机器人成员查询结果
+     */
     @Override
     public BotMemberQueryResult query(BotChannelInstanceRecord instance, String scopeKey) {
         long accountId;
@@ -96,6 +120,14 @@ public class OneBotScopeDiscoveryProvider implements BotLocalScopeDiscoveryProvi
         return bot == null ? new BotMemberQueryResult(List.of(), false) : loadMembers(bot, groupId, true);
     }
 
+    /**
+     * 加载成员集合。
+     *
+     * @param bot 机器人
+     * @param groupId 群组标识
+     * @param fresh {@code fresh}
+     * @return 机器人成员查询结果
+     */
     private BotMemberQueryResult loadMembers(Bot bot, long groupId, boolean fresh) {
         ActionList<GroupMemberInfoResp> response;
         try {
@@ -125,6 +157,12 @@ public class OneBotScopeDiscoveryProvider implements BotLocalScopeDiscoveryProvi
         return new BotMemberQueryResult(members, complete);
     }
 
+    /**
+     * 规范化角色。
+     *
+     * @param role 角色
+     * @return 规范化角色文本
+     */
     private String normalizeRole(String role) {
         return switch (StrUtil.emptyIfNull(role).toLowerCase(Locale.ROOT)) {
             case "owner" -> "OWNER";
@@ -133,6 +171,13 @@ public class OneBotScopeDiscoveryProvider implements BotLocalScopeDiscoveryProvi
         };
     }
 
+    /**
+     * 返回第一项文本。
+     *
+     * @param first 第一项
+     * @param second {@code second}
+     * @return 第一项文本文本
+     */
     private String firstText(String first, String second) {
         return StrUtil.blankToDefault(first, StrUtil.blankToDefault(second, null));
     }

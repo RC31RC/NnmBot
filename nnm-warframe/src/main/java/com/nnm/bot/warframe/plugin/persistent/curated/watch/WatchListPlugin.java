@@ -1,6 +1,5 @@
 package com.nnm.bot.warframe.plugin.persistent.curated.watch;
 
-import cn.hutool.core.collection.CollUtil;
 import com.nnm.bot.core.group.domain.BotGroupMember;
 import com.nnm.bot.core.group.service.BotGroupCommandContext;
 import java.util.Optional;
@@ -20,7 +19,7 @@ import java.util.List;
 /** 查看当前群成员自己的 Warframe 蹲任务规则。 */
 @BotPluginCommand(code = WarframeCommandCodes.WATCH_LIST, matchType = MatchType.EXACT)
 // 只读取当前群组成员自己的 wf_group_watch_rule，不暴露同群其他成员的规则。
-public final class WatchListPlugin extends BotPlugin<Void, Void> {
+public final class WatchListPlugin extends BotPlugin<Void> {
 
     @Resource
     private BotGroupCommandContextResolver groupResolver;
@@ -33,11 +32,10 @@ public final class WatchListPlugin extends BotPlugin<Void, Void> {
      * 根据命令参数调用业务服务并组装命令结果。
      *
      * @param invocation 命令执行上下文，包含用户、作用域和已匹配参数。
-     * @param prepared 普通命令无需前置输入，固定为 null。
      * @return 命令处理结果，包含文本、展示对象或明确的输入错误。
      */
     @Override
-    public CommandResult handle(CommandInvocation invocation, Void prepared, Void parsed) {
+    public CommandResult handle(CommandInvocation invocation, Void parsed) {
         Optional<BotGroupCommandContext> group = groupResolver.resolve(invocation.context());
         if (group.isEmpty()) {
             return CommandResult.rejected("蹲任务只能在已绑定逻辑群组的群聊中使用");
@@ -45,12 +43,19 @@ public final class WatchListPlugin extends BotPlugin<Void, Void> {
         BotGroupMember member = memberResolver.requireMember(group.get().group().getId(), invocation.context());
         List<WarframeGroupWatchRuleDTO> rules =
             ruleService.findEnabledRules(group.get().group().getId(), member.getId());
-        if (CollUtil.isEmpty(rules)) {
-            return CommandResult.text("当前没有启用的蹲任务");
-        }
-        StringBuilder text = new StringBuilder("当前蹲任务：");
-        rules.forEach(rule -> text.append("\n- ").append(rule.getWatchType()).append(" / ").append(rule.getWatchKey())
-            .append(" / ").append(rule.getWatchValue()));
-        return CommandResult.text(text.toString());
+        List<RuleVO> entries = rules.stream()
+            .map(rule -> new RuleVO(rule.getWatchType(), rule.getWatchKey(), rule.getWatchValue())).toList();
+        StringBuilder text = new StringBuilder(entries.isEmpty() ? "当前没有启用的蹲任务" : "当前蹲任务");
+        entries.forEach(rule -> text.append("\n- ").append(rule.type()).append(" / ").append(rule.key()).append(" / ")
+            .append(rule.value()));
+        return CommandResult.htmlWithFallback(new WatchListVO(entries), text.toString());
+    }
+
+    /** 当前成员的启用订阅，空列表也可以渲染。 */
+    public record WatchListVO(List<RuleVO> rules) {
+    }
+
+    /** 每条规则在卡片中占一行。 */
+    public record RuleVO(String type, String key, String value) {
     }
 }

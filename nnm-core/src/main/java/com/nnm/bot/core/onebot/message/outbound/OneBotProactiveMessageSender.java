@@ -30,33 +30,59 @@ public class OneBotProactiveMessageSender implements BotProactiveMessageSender {
     @Resource
     private ReplyProperties limits;
 
+    /**
+     * 提供该实现适用的机器人渠道平台。
+     *
+     * @return 该实现适用的机器人渠道平台
+     */
     @Override
     public BotPlatform platform() {
         return BotPlatform.ONEBOT;
     }
 
+    /**
+     * 判断当前实现是否支持指定能力。
+     *
+     * @param target 当前操作使用的机器人主动目标
+     * @param capability 能力
+     * @return 当前实现是否支持指定能力
+     */
     @Override
     public boolean supports(BotProactiveTarget target, BotChannelCapability capability) {
         return capability == BotChannelCapability.TEXT_MESSAGE || capability == BotChannelCapability.IMAGE_MESSAGE;
     }
 
+    /**
+     * 判断当前实现是否支持组合。
+     *
+     * @param target 当前操作使用的机器人主动目标
+     * @param kinds 类型集合
+     * @return 当前实现是否支持组合
+     */
     @Override
     public boolean supportsComposition(BotProactiveTarget target, List<PartKind> kinds) {
         return !kinds.isEmpty() && kinds.stream().allMatch(kind -> kind == PartKind.TEXT || kind == PartKind.IMAGE);
     }
 
+    /**
+     * 准备预处理完成的机器人消息。
+     *
+     * @param botProactiveTarget 机器人主动目标
+     * @param parts 分片集合
+     * @return 预处理完成的机器人消息
+     */
     @Override
-    public PreparedBotMessage prepare(BotProactiveTarget target, List<BotMessagePart> parts) {
-        Bot bot = botContainer.robots.get(parseId(target.botAccountId()));
+    public PreparedBotMessage prepare(BotProactiveTarget botProactiveTarget, List<BotMessagePart> parts) {
+        Bot bot = botContainer.robots.get(parseId(botProactiveTarget.botAccountId()));
         if (bot == null)
             throw new BotMessageNotSentException("OneBot 机器人当前未连接");
-        long group = parseId(target.conversationId());
+        long group = parseId(botProactiveTarget.conversationId());
         if (parts.isEmpty() || parts.stream()
             .anyMatch(part -> !(part instanceof BotMessagePart.Text) && !(part instanceof BotMessagePart.Image))) {
             throw new BotMessageNotSentException("OneBot 主动消息不支持当前内容组合");
         }
         MsgUtils builder = MsgUtils.builder();
-        target.mentionUserIds().forEach(user -> builder.at(parseId(user)));
+        botProactiveTarget.mentionUserIds().forEach(user -> builder.at(parseId(user)));
         for (BotMessagePart part : parts) {
             switch (part) {
                 case Text text -> builder.text(OneBotMessageSender.escapeText(text.content()));
@@ -76,6 +102,12 @@ public class OneBotProactiveMessageSender implements BotProactiveMessageSender {
             }, BotMessageSendPermit.unrestricted());
     }
 
+    /**
+     * 解析标识。
+     *
+     * @param value 本次操作接收的值
+     * @return 解析标识
+     */
     private long parseId(String value) {
         try {
             return Long.parseLong(value);

@@ -36,11 +36,11 @@ public class WarframeInvasionEnrichmentServiceImpl implements WarframeInvasionEn
     private static final int MAX_MISSIONS_PER_SIDE = 10;
     private static final long MAX_ROTATION_SECONDS = 3_600L;
     @Resource
-    private WarframeInvasionClient client;
+    private WarframeInvasionClient warframeInvasionClient;
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
     @Resource
-    private WarframeInvasionProperties properties;
+    private WarframeInvasionProperties warframeInvasionProperties;
     /** Oracle 简称和官方任务代码的受管对应关系。 */
     @Resource
     private WarframeCommunityCatalogService communityCatalog;
@@ -49,25 +49,27 @@ public class WarframeInvasionEnrichmentServiceImpl implements WarframeInvasionEn
     /** 在启动时创建严格协议读入器。 */
     @PostConstruct
     void initialize() {
-        inputReader = WarframeInputBinding.strictMapper(objectMapper).readerFor(OracleInvasionsRawData.class);
+        inputReader = WarframeInputBinding.strictMapper(jsonObjectMapper).readerFor(OracleInvasionsRawData.class);
     }
 
     /** @param official 官方入侵快照；@return 补充源失败时仍返回完整官方数据。 */
     @Override
     public WorldStateDTO enrich(WorldStateDTO official) {
-        if (!properties.isEnabled() || official.invasions().isEmpty())
+        if (!warframeInvasionProperties.isEnabled() || official.invasions().isEmpty())
             return official;
         try {
-            OracleInvasionsRawData response = inputReader.readValue(client.fetch());
+            OracleInvasionsRawData oracleInvasionsRawData = inputReader.readValue(warframeInvasionClient.fetch());
             Instant now = Instant.now();
-            if (response == null || response.activation() == null || response.expiry() == null
-                || response.invasions() == null || response.invasions().size() > MAX_INVASIONS
-                || response.activation() > now.getEpochSecond() || response.expiry() <= now.getEpochSecond()
-                || response.expiry() - response.activation() > MAX_ROTATION_SECONDS)
+            if (oracleInvasionsRawData == null || oracleInvasionsRawData.activation() == null
+                || oracleInvasionsRawData.expiry() == null || oracleInvasionsRawData.invasions() == null
+                || oracleInvasionsRawData.invasions().size() > MAX_INVASIONS
+                || oracleInvasionsRawData.activation() > now.getEpochSecond()
+                || oracleInvasionsRawData.expiry() <= now.getEpochSecond()
+                || oracleInvasionsRawData.expiry() - oracleInvasionsRawData.activation() > MAX_ROTATION_SECONDS)
                 return official;
             Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings = missionMappings();
-            List<InvasionDTO> updated =
-                official.invasions().stream().map(row -> merge(row, response.invasions(), mappings)).toList();
+            List<InvasionDTO> updated = official.invasions().stream()
+                .map(row -> merge(row, oracleInvasionsRawData.invasions(), mappings)).toList();
             return updated.equals(official.invasions()) ? official : official.withInvasions(updated);
         } catch (ExternalHttpException exception) {
             // HTTP 客户端已经记录每次失败及底层原因，这里只记录本轮的降级结果。
@@ -81,6 +83,11 @@ public class WarframeInvasionEnrichmentServiceImpl implements WarframeInvasionEn
         }
     }
 
+    /**
+     * 返回任务映射集合。
+     *
+     * @return 按键组织的列表映射
+     */
     private Map<WarframeCommunityMappingScope, Map<String, List<String>>> missionMappings() {
         try {
             return communityCatalog.mappingTargets();
@@ -122,6 +129,13 @@ public class WarframeInvasionEnrichmentServiceImpl implements WarframeInvasionEn
             defense.stream().map(code -> missionCode(mappings, code)).toList());
     }
 
+    /**
+     * 返回任务编码。
+     *
+     * @param mappings 映射集合
+     * @param code 目标Warframe入侵补充的编码
+     * @return 对应的任务编码
+     */
     private static String missionCode(Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings,
         String code) {
         return WarframeCommunityMappingScope.MISSION_TYPE.target(mappings, code)

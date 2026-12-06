@@ -22,6 +22,12 @@ public class WarframeKuvaMissionSnapshotStore {
     }
 
     public record Snapshot(List<KuvaMissionDTO> missions, Instant fetchedAt) {
+        /**
+         * 构造快照并初始化随结果传递的数据。
+         *
+         * @param missions {@code missions}
+         * @param fetchedAt 本次操作使用的{@code fetched}时间
+         */
         public Snapshot {
             missions = List.copyOf(missions);
         }

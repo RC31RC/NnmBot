@@ -12,19 +12,19 @@ public class OfficialLongDeserializer extends JsonDeserializer<Long> {
     /**
      * 读取数字、数字字符串或包含 $numberLong 的对象。
      *
-     * @param parser 已定位到当前输入值的流式解析器。
-     * @param context Jackson 当前反序列化上下文，用于报告协议字段错误。
+     * @param jsonParser 已定位到当前输入值的流式解析器。
+     * @param deserializationContext Jackson 当前反序列化上下文，用于报告协议字段错误。
      * @return 当前操作计算或读取的数值。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
     @Override
-    public Long deserialize(JsonParser parser, DeserializationContext context) throws IOException {
-        return switch (parser.currentToken()) {
-            case VALUE_NUMBER_INT -> parser.getLongValue();
-            case VALUE_STRING -> parse(parser.getText(), context);
-            case START_OBJECT -> readExtendedInteger(parser, context);
+    public Long deserialize(JsonParser jsonParser, DeserializationContext deserializationContext) throws IOException {
+        return switch (jsonParser.currentToken()) {
+            case VALUE_NUMBER_INT -> jsonParser.getLongValue();
+            case VALUE_STRING -> parse(jsonParser.getText(), deserializationContext);
+            case START_OBJECT -> readExtendedInteger(jsonParser, deserializationContext);
             case VALUE_NULL -> null;
-            default -> context.reportInputMismatch(Long.class, "官方整数必须为数字或 Mongo 扩展整数对象");
+            default -> deserializationContext.reportInputMismatch(Long.class, "官方整数必须为数字或 Mongo 扩展整数对象");
         };
     }
 

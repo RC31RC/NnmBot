@@ -36,7 +36,7 @@ public class WarframeDatasetCache {
     @Resource
     private WarframeCacheProperties cacheProperties;
     @Resource(name = "applicationTaskExecutor")
-    private AsyncTaskExecutor executor;
+    private AsyncTaskExecutor asyncTaskExecutor;
 
     private final Map<String, State> states = new ConcurrentHashMap<>();
     // 一个实例同时只重建一份快照，避免旧快照、新快照与临时对象叠加放大内存。
@@ -78,7 +78,7 @@ public class WarframeDatasetCache {
         }
         if (previous.revision() != state.revision.get() && rebuildScheduled.compareAndSet(false, true)) {
             try {
-                executor.execute(() -> {
+                asyncTaskExecutor.execute(() -> {
                     try {
                         buildSnapshot(dataset, view, cache, state, loader);
                     } catch (RuntimeException exception) {
@@ -96,6 +96,21 @@ public class WarframeDatasetCache {
     }
 
     /**
+     * 为已加载的不可变快照建立本地检索投影，不再读库。匹配快照实例，确保投影与本次读到的内容属于同一代。
+     *
+     * @param dataset 来源数据集。
+     * @param view 检索投影名称。
+     * @param source 本次查询所用的源快照。
+     * @param loader 从该快照构建投影的函数。
+     * @param <T> 投影类型。
+     * @return 对应该源快照的投影。
+     */
+    public <T> T project(String dataset, String view, Object source, Supplier<T> loader) {
+        Cache cache = region(dataset, WarframeDatasetCacheNames.SNAPSHOTS);
+        return cache.get(new ProjectionKey(view, source), loader::get);
+    }
+
+    /**
      * 一次收集未命中键，并委托 Repository 真正批量读取；成功的空结果短暂缓存。
      *
      * @param dataset 来源隔离的数据集名。
@@ -105,28 +120,23 @@ public class WarframeDatasetCache {
      * @param <K> 字符串业务键或数据库主键类型。
      * @param <T> 非受管业务投影类型。
      */
-    @SuppressWarnings("unchecked")
     public <K, T> Map<K, T> records(String dataset, Collection<K> keys, Function<Collection<K>, Map<K, T>> loader) {
         if (keys.isEmpty())
             return Map.of();
         State state = state(dataset);
         Cache cache = region(dataset, WarframeDatasetCacheNames.RECORDS);
+        LinkedHashSet<K> unique = new LinkedHashSet<>(keys);
+        long observed = state.revision.get();
+        Map<K, T> hits = new LinkedHashMap<>();
+        if (collectRecords(cache, observed, unique, hits).isEmpty() && observed == state.revision.get())
+            return Collections.unmodifiableMap(hits);
         // 同数据集并发冷查询在互斥内复核，避免每个调用者重复补查相同键。
         state.recordLock.lock();
         try {
             while (true) {
                 long revision = state.revision.get();
                 Map<K, T> result = new LinkedHashMap<>();
-                LinkedHashSet<K> missing = new LinkedHashSet<K>();
-                Instant now = Instant.now();
-                for (K key : new LinkedHashSet<>(keys)) {
-                    CachedRecord entry = cache.get(new RecordKey(revision, key), CachedRecord.class);
-                    if (entry == null || (entry.value() == null && !now.isBefore(entry.negativeUntil()))) {
-                        missing.add(key);
-                    } else if (entry.value() != null) {
-                        result.put(key, (T)entry.value());
-                    }
-                }
+                LinkedHashSet<K> missing = collectRecords(cache, revision, unique, result);
                 if (!missing.isEmpty()) {
                     long started = System.nanoTime();
                     Map<K, T> loaded = Objects.requireNonNull(loader.apply(missing), "batch loader result");
@@ -148,6 +158,31 @@ public class WarframeDatasetCache {
         } finally {
             state.recordLock.unlock();
         }
+    }
+
+    /**
+     * 收集记录集合。
+     *
+     * @param cache 缓存
+     * @param revision {@code revision}
+     * @param keys 键集合
+     * @param hits {@code hits}
+     * @return {@code Linked}哈希集合
+     */
+    @SuppressWarnings("unchecked")
+    private static <K, T> LinkedHashSet<K> collectRecords(Cache cache, long revision, Collection<K> keys,
+        Map<K, T> hits) {
+        LinkedHashSet<K> missing = new LinkedHashSet<>();
+        Instant now = Instant.now();
+        for (K key : keys) {
+            CachedRecord cachedRecord = cache.get(new RecordKey(revision, key), CachedRecord.class);
+            if (cachedRecord == null || (cachedRecord.value() == null && !now.isBefore(cachedRecord.negativeUntil()))) {
+                missing.add(key);
+            } else if (cachedRecord.value() != null) {
+                hits.put(key, (T)cachedRecord.value());
+            }
+        }
+        return missing;
     }
 
     /**
@@ -203,6 +238,30 @@ public class WarframeDatasetCache {
     }
 
     private record Snapshot(long revision, Object value) {
+    }
+
+    /** 按快照实例区分投影，避免散列整个数据集及旧代投影被新查询复用。 */
+    private record ProjectionKey(String view, Object source) {
+        /**
+         * 判断两个对象是否具有相同的业务身份或值。
+         *
+         * @param other {@code other}
+         * @return 参与相等判断的值一致时返回 true
+         */
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof ProjectionKey key && view.equals(key.view) && source == key.source;
+        }
+
+        /**
+         * 根据参与相等判断的字段计算哈希值。
+         *
+         * @return 哈希编码
+         */
+        @Override
+        public int hashCode() {
+            return 31 * view.hashCode() + System.identityHashCode(source);
+        }
     }
 
     private record RecordKey(long revision, Object bkey) {

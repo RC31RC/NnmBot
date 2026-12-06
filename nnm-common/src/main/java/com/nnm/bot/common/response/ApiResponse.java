@@ -13,6 +13,13 @@ public class ApiResponse<T> {
     private final String message;
     private final T data;
 
+    /**
+     * 初始化API响应持有的状态与依赖。
+     *
+     * @param code 协议或业务定义中的编码
+     * @param message 消息
+     * @param data 数据
+     */
     private ApiResponse(int code, String message, T data) {
         this.code = code;
         this.message = message;

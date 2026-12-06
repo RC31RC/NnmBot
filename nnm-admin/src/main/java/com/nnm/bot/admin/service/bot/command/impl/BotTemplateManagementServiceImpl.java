@@ -40,6 +40,11 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
     @Resource
     private CommandRegistry commandRegistry;
 
+    /**
+     * 返回符合当前条件的{@code themes}集合。
+     *
+     * @return 匹配到的机器人模板主题DTO列表
+     */
     @Override
     public List<BotTemplateThemeDTO> themes() {
         return themeRepository.findAllByOrderByIdAsc().stream().map(theme -> new BotTemplateThemeDTO(theme.getId(),
@@ -47,14 +52,26 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
             .toList();
     }
 
+    /**
+     * 创建主题。
+     *
+     * @param botTemplateThemeSave 机器人模板主题保存
+     * @return 创建主题
+     */
     @Override
     @Transactional
-    public long createTheme(BotTemplateThemeSaveDTO request) {
+    public long createTheme(BotTemplateThemeSaveDTO botTemplateThemeSave) {
         BotTemplateTheme theme = new BotTemplateTheme();
-        applyTheme(theme, request);
+        applyTheme(theme, botTemplateThemeSave);
         return themeRepository.save(theme).getId();
     }
 
+    /**
+     * 更新主题。
+     *
+     * @param id 目标机器人模板管理的标识
+     * @param request 业务输入中的机器人模板主题保存
+     */
     @Override
     @Transactional
     public void updateTheme(long id, BotTemplateThemeSaveDTO request) {
@@ -62,6 +79,11 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
         applyTheme(theme, request);
     }
 
+    /**
+     * list机器人模板管理。
+     *
+     * @return 匹配到的机器人模板主题{@code Templates}DTO列表
+     */
     @Override
     public List<BotTemplateThemeTemplatesDTO> list() {
         List<BotTemplateThemeDTO> themes = themes();
@@ -76,16 +98,28 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
             .toList();
     }
 
+    /**
+     * 创建机器人模板管理。
+     *
+     * @param botTemplateSave 机器人模板保存
+     * @return 创建
+     */
     @Override
     @Transactional
-    public long create(BotTemplateSaveDTO request) {
-        requireTheme(request.themeId());
+    public long create(BotTemplateSaveDTO botTemplateSave) {
+        requireTheme(botTemplateSave.themeId());
         BotCommandTemplate template = new BotCommandTemplate();
-        template.setThemeId(request.themeId());
-        applyTemplate(template, request);
+        template.setThemeId(botTemplateSave.themeId());
+        applyTemplate(template, botTemplateSave);
         return templateRepository.save(template).getId();
     }
 
+    /**
+     * 更新机器人模板管理。
+     *
+     * @param id 目标机器人模板管理的标识
+     * @param request 业务输入中的机器人模板保存
+     */
     @Override
     @Transactional
     public void update(long id, BotTemplateSaveDTO request) {
@@ -96,27 +130,56 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
         applyTemplate(template, request);
     }
 
+    /**
+     * 删除机器人模板管理。
+     *
+     * @param id 目标机器人模板管理的标识
+     */
     @Override
     @Transactional
     public void delete(long id) {
         templateRepository.delete(template(id));
     }
 
+    /**
+     * 返回模板。
+     *
+     * @param id 目标机器人模板管理的标识
+     * @return 机器人命令模板
+     */
     private BotCommandTemplate template(long id) {
         return templateRepository.findById(id)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.TEMPLATE_NOT_FOUND));
     }
 
+    /**
+     * 校验必需的主题。
+     *
+     * @param id 目标机器人模板管理的标识
+     * @return 机器人模板主题
+     */
     private BotTemplateTheme requireTheme(long id) {
         return themeRepository.lockById(id)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.TEMPLATE_THEME_NOT_FOUND));
     }
 
+    /**
+     * 应用主题。
+     *
+     * @param theme 主题
+     * @param request 业务输入中的机器人模板主题保存
+     */
     private void applyTheme(BotTemplateTheme theme, BotTemplateThemeSaveDTO request) {
         theme.setName(request.name().trim());
         theme.setDescription(request.description() == null ? "" : request.description().trim());
     }
 
+    /**
+     * 应用模板。
+     *
+     * @param template 模板
+     * @param request 业务输入中的机器人模板保存
+     */
     private void applyTemplate(BotCommandTemplate template, BotTemplateSaveDTO request) {
         String scene = CharSequenceUtil.isBlank(request.scene()) ? null : request.scene().trim();
         validateScene(request.commandId(), scene);
@@ -140,13 +203,19 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
         template.setEnabled(enabled);
     }
 
+    /**
+     * 校验场景。
+     *
+     * @param commandId 命令标识
+     * @param scene 场景
+     */
     private void validateScene(Long commandId, String scene) {
         if (commandId == null && scene == null)
             return;
         BusinessAssert.notNull(commandId, BotManagementErrorCode.TEMPLATE_SCENE_INVALID);
-        BotCommand command = commandRepository.findById(commandId)
+        BotCommand botCommand = commandRepository.findById(commandId)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.TEMPLATE_COMMAND_NOT_FOUND));
-        boolean declared = scene != null && commandRegistry.templateScenes(command.getCode()).stream()
+        boolean declared = scene != null && commandRegistry.templateScenes(botCommand.getCode()).stream()
             .anyMatch(candidate -> candidate.code().equals(scene));
         BusinessAssert.isTrue(declared, BotManagementErrorCode.TEMPLATE_SCENE_INVALID);
     }

@@ -1,10 +1,9 @@
 package com.nnm.bot.warframe.persistent.curated.pojo.dto.reference;
 
 /**
- * 从受管名称或 Wiki 映射查出的页面候选。
+ * 提供可直达的受管 Wiki 页面。
  *
- * @param title 玩家看到的名称
- * @param pageName 用于生成 Wiki 链接的页名
+ * @param pageTitle Wiki 的正式条目标题
  */
-public record WarframeWikiPageDTO(String title, String pageName) {
+public record WarframeWikiPageDTO(String pageTitle) {
 }

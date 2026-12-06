@@ -24,6 +24,12 @@ public class QqOfficialTokenClient {
     private String accessToken;
     private Instant refreshAt = Instant.MIN;
 
+    /**
+     * 初始化QQ 官方令牌客户端持有的状态与依赖。
+     *
+     * @param httpClient HTTP客户端
+     * @param connection 连接
+     */
     public QqOfficialTokenClient(QqOfficialTransport httpClient, QqOfficialConnection connection) {
         this.httpClient = httpClient;
         this.connection = connection;
@@ -41,14 +47,15 @@ public class QqOfficialTokenClient {
                 return accessToken;
             }
 
-            QqOfficialTokenDTO response = httpClient.request(QqOfficialHttpMethod.POST,
+            QqOfficialTokenDTO qqOfficialToken = httpClient.request(QqOfficialHttpMethod.POST,
                 URI.create(connection.tokenUrl()), Map.of(),
                 new QqOfficialTokenRequestDTO(connection.appId(), connection.clientSecret()), QqOfficialTokenDTO.class);
-            String token = response == null ? null : response.accessToken();
+            String token = qqOfficialToken == null ? null : qqOfficialToken.accessToken();
             if (token == null || token.isBlank()) {
                 throw new QqOfficialException(QqOfficialErrorCode.TOKEN_MISSING);
             }
-            long expiresIn = response.expiresIn() == null ? DEFAULT_EXPIRES_IN_SECONDS : response.expiresIn();
+            long expiresIn =
+                qqOfficialToken.expiresIn() == null ? DEFAULT_EXPIRES_IN_SECONDS : qqOfficialToken.expiresIn();
             accessToken = token;
             long ahead = Math.min(REFRESH_AHEAD_SECONDS, Math.max(0, expiresIn / 4));
             refreshAt = Instant.now().plusSeconds(Math.max(0, expiresIn - ahead));

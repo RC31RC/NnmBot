@@ -55,6 +55,16 @@ public final class QqOfficialSpringTransport implements QqOfficialTransport {
         this.policy = Objects.requireNonNull(policy);
     }
 
+    /**
+     * requestT。
+     *
+     * @param method 方法
+     * @param uri URI
+     * @param headers 标头
+     * @param body 正文
+     * @param responseType 响应类型
+     * @return T
+     */
     @Override
     public <T> T request(QqOfficialHttpMethod method, URI uri, Map<String, String> headers, Object body,
         Class<T> responseType) {
@@ -88,6 +98,15 @@ public final class QqOfficialSpringTransport implements QqOfficialTransport {
         }
     }
 
+    /**
+     * 返回上传。
+     *
+     * @param uri URI
+     * @param contentType 内容类型
+     * @param length 待处理数据的长度
+     * @param body 正文
+     * @return 上传文本
+     */
     @Override
     public String upload(URI uri, String contentType, long length, Body body) {
         if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null) {
@@ -98,24 +117,24 @@ public final class QqOfficialSpringTransport implements QqOfficialTransport {
         }
         Objects.requireNonNull(body, "body must not be null");
         try {
-            ClientHttpRequest request = requestFactory.createRequest(uri, HttpMethod.PUT);
-            request.getHeaders().setContentType(MediaType.parseMediaType(contentType));
-            request.getHeaders().setContentLength(length);
-            if (request instanceof StreamingHttpOutputMessage streaming) {
+            ClientHttpRequest clientHttpRequest = requestFactory.createRequest(uri, HttpMethod.PUT);
+            clientHttpRequest.getHeaders().setContentType(MediaType.parseMediaType(contentType));
+            clientHttpRequest.getHeaders().setContentLength(length);
+            if (clientHttpRequest instanceof StreamingHttpOutputMessage streaming) {
                 streaming.setBody(output -> writeBody(body, output));
             } else {
-                try (InputStream input = body.open()) {
-                    input.transferTo(request.getBody());
+                try (InputStream inputStream = body.open()) {
+                    inputStream.transferTo(clientHttpRequest.getBody());
                 }
             }
-            try (ClientHttpResponse response = request.execute()) {
-                String responseBody = readResponseBody(response);
-                int status = response.getStatusCode().value();
+            try (ClientHttpResponse clientHttpResponse = clientHttpRequest.execute()) {
+                String responseBody = readResponseBody(clientHttpResponse);
+                int status = clientHttpResponse.getStatusCode().value();
                 if (status < 200 || status >= 300) {
                     throw new QqOfficialHttpException(status, responseBody,
-                        response.getHeaders().getFirst("X-Tps-trace-ID"), null);
+                        clientHttpResponse.getHeaders().getFirst("X-Tps-trace-ID"), null);
                 }
-                return response.getHeaders().getETag();
+                return clientHttpResponse.getHeaders().getETag();
             }
         } catch (QqOfficialHttpException failure) {
             throw failure;
@@ -127,12 +146,26 @@ public final class QqOfficialSpringTransport implements QqOfficialTransport {
         }
     }
 
-    private void writeBody(Body body, OutputStream output) throws IOException {
+    /**
+     * 写入正文。
+     *
+     * @param body 正文
+     * @param outputStream 接收本次输出的目标流
+     * @throws IOException 发生读取、写入或传输错误
+     */
+    private void writeBody(Body body, OutputStream outputStream) throws IOException {
         try (InputStream input = body.open()) {
-            input.transferTo(output);
+            input.transferTo(outputStream);
         }
     }
 
+    /**
+     * 在响应大小预算内读取 QQ HTTP 响应体。
+     *
+     * @param response 当前操作使用的客户端HTTP响应
+     * @return 响应体文本
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private String readResponseBody(ClientHttpResponse response) throws IOException {
         byte[] body = response.getBody().readNBytes(policy.maxResponseBytes() + 1);
         if (body.length > policy.maxResponseBytes()) {
@@ -141,6 +174,15 @@ public final class QqOfficialSpringTransport implements QqOfficialTransport {
         return new String(body, StandardCharsets.UTF_8);
     }
 
+    /**
+     * 执行QQ 官方Spring传输。
+     *
+     * @param method 方法
+     * @param uri URI
+     * @param headers 标头
+     * @param body 正文
+     * @return 包含字符串的响应
+     */
     private ResponseEntity<String> execute(QqOfficialHttpMethod method, URI uri, Map<String, String> headers,
         Object body) {
         return switch (method) {
@@ -152,23 +194,36 @@ public final class QqOfficialSpringTransport implements QqOfficialTransport {
         };
     }
 
+    /**
+     * 返回解码。
+     *
+     * @param body 正文
+     * @param responseType 响应类型
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     private <T> T decode(String body, Class<T> responseType) {
         if (body == null || body.isBlank() || responseType == Void.class) {
             return null;
         }
         try {
-            JsonNode payload = mapper.readTree(body);
-            JsonNode error = payload.path("err_code");
+            JsonNode jsonNode = mapper.readTree(body);
+            JsonNode error = jsonNode.path("err_code");
             if (!error.isMissingNode() && error.asInt() != 0) {
-                throw new QqOfficialHttpException(200, body, payload.path("trace_id").asText(null), null);
+                throw new QqOfficialHttpException(200, body, jsonNode.path("trace_id").asText(null), null);
             }
             return mapper.readerFor(responseType).without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-                .readValue(payload);
+                .readValue(jsonNode);
         } catch (IOException failure) {
             throw new QqOfficialException(QqOfficialErrorCode.RESPONSE_INVALID, failure);
         }
     }
 
+    /**
+     * 返回响应体。
+     *
+     * @param response 当前操作使用的响应{@code Entity}
+     * @return 响应体文本
+     */
     private String responseBody(ResponseEntity<String> response) {
         String body = response.getBody();
         if (body != null && body.getBytes(StandardCharsets.UTF_8).length > policy.maxResponseBytes()) {
@@ -177,10 +232,22 @@ public final class QqOfficialSpringTransport implements QqOfficialTransport {
         return body;
     }
 
+    /**
+     * 检查可重试是否满足条件。
+     *
+     * @param status 状态
+     * @return 检查通过时返回 true
+     */
     private boolean retryable(int status) {
         return status == 429 || status >= 500 && status < 600;
     }
 
+    /**
+     * 返回重试等待时长。
+     *
+     * @param response 当前操作使用的响应{@code Entity}
+     * @return 时长
+     */
     private Duration retryAfter(ResponseEntity<String> response) {
         String value = response.getHeaders().getFirst("Retry-After");
         if (value == null || value.isBlank()) {
@@ -199,6 +266,11 @@ public final class QqOfficialSpringTransport implements QqOfficialTransport {
         }
     }
 
+    /**
+     * 处理{@code pause}相关状态。
+     *
+     * @param delay 开始执行前的等待时长
+     */
     private void pause(Duration delay) {
         try {
             TimeUnit.NANOSECONDS.sleep(delay.toNanos());

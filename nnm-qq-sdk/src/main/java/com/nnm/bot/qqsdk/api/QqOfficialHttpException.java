@@ -34,14 +34,29 @@ public final class QqOfficialHttpException extends RuntimeException {
         this.traceId = trace != null && trace.matches("[A-Za-z0-9_-]{1,128}") ? trace : null;
     }
 
+    /**
+     * 提供处理或协议状态。
+     *
+     * @return 处理或协议状态
+     */
     public int status() {
         return status;
     }
 
+    /**
+     * 计算或读取QQ API 错误码。
+     *
+     * @return QQ API 错误码
+     */
     public Integer qqCode() {
         return qqCode;
     }
 
+    /**
+     * 返回跟踪标识。
+     *
+     * @return 对应的跟踪标识
+     */
     public String traceId() {
         return traceId;
     }
@@ -56,6 +71,12 @@ public final class QqOfficialHttpException extends RuntimeException {
         return status == 201 || status == 202;
     }
 
+    /**
+     * 返回错误载荷。
+     *
+     * @param body 正文
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
     private static ErrorDTO errorPayload(String body) {
         if (body == null || body.isBlank()) {
             return null;

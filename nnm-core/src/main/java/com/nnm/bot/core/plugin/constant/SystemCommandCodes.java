@@ -55,10 +55,14 @@ public final class SystemCommandCodes {
             this.order = order;
         }
 
+        /**
+         * 返回符合当前条件的模板{@code Scenes}集合。
+         *
+         * @return 匹配到的命令模板场景列表
+         */
         @Override
         public List<CommandTemplateScene> templateScenes() {
             return switch (this) {
-                case HELP -> List.of();
                 case BIND -> List.of(Common.USAGE);
                 case JM -> List.of(Common.USAGE, JmComicTemplateScene.CATALOG);
                 default -> CommandSpecification.super.templateScenes();

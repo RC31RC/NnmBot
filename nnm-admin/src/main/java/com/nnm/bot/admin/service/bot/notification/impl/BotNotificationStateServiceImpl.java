@@ -17,14 +17,21 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class BotNotificationStateServiceImpl implements BotNotificationStateService {
     @Resource
-    private BotNotificationJobRepository jobs;
+    private BotNotificationJobRepository botNotificationJobRepository;
 
+    /**
+     * 更新机器人预约通知作业。
+     *
+     * @param id 目标机器人通知状态的标识
+     * @param change {@code change}
+     * @return 机器人预约通知作业
+     */
     @Transactional
     public BotNotificationJob update(UUID id, Consumer<BotNotificationJob> change) {
-        BotNotificationJob job =
-            jobs.lockById(id).orElseThrow(() -> new BusinessException(BotManagementErrorCode.NOTIFICATION_NOT_FOUND));
-        change.accept(job);
-        job.setUpdatedAt(Instant.now());
-        return jobs.save(job);
+        BotNotificationJob botNotificationJob = botNotificationJobRepository.lockById(id)
+            .orElseThrow(() -> new BusinessException(BotManagementErrorCode.NOTIFICATION_NOT_FOUND));
+        change.accept(botNotificationJob);
+        botNotificationJob.setUpdatedAt(Instant.now());
+        return botNotificationJobRepository.save(botNotificationJob);
     }
 }

@@ -38,46 +38,55 @@ public class ReplyPlanner {
     private ReplyProperties limits;
 
     /**
-     * 为命令回复编排一条平台消息，发送额度由路由实际认领时校验。
+     * 将命令内容编排到一条平台消息。发送额度由路由实际认领。
      *
-     * @param context 候选会话。
+     * @param botMessageContext 候选会话。
      * @param configuration 当前命令的呈现配置。
-     * @param result 已完成渲染的命令结果。
-     * @return 可用的单条回复方案，当前会话无法承载时为空。
+     * @param commandResult 已完成渲染的命令结果。
+     * @return 单条回复方案，当前会话无法承载时为空。
      */
-    public Optional<List<ResponsePlan>> plan(BotMessageContext context, CommandExecutionConfigurationDTO configuration,
-        CommandResult result) {
-        ReplyTarget target = target(context, configuration.mentionInvoker());
+    public Optional<List<ResponsePlan>> plan(BotMessageContext botMessageContext,
+        CommandExecutionConfigurationDTO configuration, CommandResult commandResult) {
+        ReplyTarget replyTarget = target(botMessageContext, configuration.mentionInvoker());
         PresentationPolicy presentation = PresentationPolicy.defaults();
         // 在文字降级移除按钮元数据前校验总量，防止未获准账号绕过回复预算。
-        int buttonCount = result.blocks().stream().filter(Markdown.class::isInstance).map(Markdown.class::cast)
+        int buttonCount = commandResult.blocks().stream().filter(Markdown.class::isInstance).map(Markdown.class::cast)
             .mapToInt(block -> block.message().buttons().size()).sum();
         if (buttonCount > limits.getMaxActions())
-            throw new IllegalArgumentException("Markdown action limit exceeded");
-        List<ReplyBlock> blocks = adaptMarkdownButtons(target, result.blocks(), presentation.interaction());
+            throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Markdown action limit exceeded");
+        List<ReplyBlock> blocks = commandResult.blocks();
         if (blocks.stream().anyMatch(ReplyBlock.HtmlData.class::isInstance))
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID,
                 "HTML data must be rendered before reply planning");
         if (limits.getMaxLogicalMessages() < 1 || blocks.size() > limits.getMaxBlocks())
-            throw new IllegalArgumentException("Reply message/block limit exceeded");
+            throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Reply message/block limit exceeded");
         if (limits.getMaxPlatformMessages() < 1)
             return Optional.empty();
-        ReplyMessage reply = new ReplyMessage(blocks, List.of(), CompositionPolicy.REQUIRE_SINGLE);
-        return candidates(target, presentation, reply, 0).stream().findFirst().map(candidate -> {
+        ReplyMessage reply = new ReplyMessage(adaptMarkdownButtons(replyTarget, blocks, presentation.interaction()),
+            List.of(), CompositionPolicy.REQUIRE_SINGLE);
+        return candidates(replyTarget, presentation, reply, 0).stream().findFirst().map(candidate -> {
             List<ResponsePlan> plans = List.of(candidate.plan());
             validateText(plans);
             return plans;
         });
     }
 
+    /**
+     * 返回方案。
+     *
+     * @param target 当前操作使用的回复目标
+     * @param presentation 呈现
+     * @param replies 回复
+     * @return 匹配到的结果，找不到时为空
+     */
     public Optional<List<ResponsePlan>> plan(ReplyTarget target, PresentationPolicy presentation,
         List<ReplyMessage> replies) {
         if (replies.size() > limits.getMaxLogicalMessages()
             || replies.stream().mapToInt(reply -> reply.blocks().size()).sum() > limits.getMaxBlocks()) {
-            throw new IllegalArgumentException("Reply message/block limit exceeded");
+            throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Reply message/block limit exceeded");
         }
         if (replies.stream().mapToInt(reply -> reply.actions().size()).sum() > limits.getMaxActions()) {
-            throw new IllegalArgumentException("Reply action limit exceeded");
+            throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Reply action limit exceeded");
         }
         List<List<Candidate>> choices = new ArrayList<>();
         for (int index = 0; index < replies.size(); index++) {
@@ -112,14 +121,23 @@ public class ReplyPlanner {
         return Optional.of(List.copyOf(plans));
     }
 
+    /**
+     * 返回符合当前条件的候选项集合。
+     *
+     * @param target 当前操作使用的回复目标
+     * @param presentation 呈现
+     * @param reply 回复
+     * @param index 待处理元素的位置
+     * @return 匹配到的候选列表
+     */
     private List<Candidate> candidates(ReplyTarget target, PresentationPolicy presentation, ReplyMessage reply,
         int index) {
         if (reply.actions().size() > limits.getMaxActions())
-            throw new IllegalArgumentException("Reply action limit exceeded");
+            throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Reply action limit exceeded");
         int markdownButtons = reply.blocks().stream().filter(Markdown.class::isInstance).map(Markdown.class::cast)
             .mapToInt(block -> block.message().buttons().size()).sum();
         if (markdownButtons > limits.getMaxActions())
-            throw new IllegalArgumentException("Markdown action limit exceeded");
+            throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Markdown action limit exceeded");
         InteractionPolicy interaction = presentation.interaction();
         if (interaction == InteractionPolicy.DISABLED && reply.actions().stream().anyMatch(ReplyAction::required))
             return List.of();
@@ -157,10 +175,24 @@ public class ReplyPlanner {
     private record Candidate(ResponsePlan plan, int messages) {
     }
 
+    /**
+     * 返回符合当前条件的{@code compile}集合。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param plans 计划集合
+     * @return 匹配到的响应方案列表
+     */
     public List<ResponsePlan> compile(BotMessageContext context, List<ResponsePlan> plans) {
         return compile(target(context, false), plans);
     }
 
+    /**
+     * 返回符合当前条件的{@code compile}集合。
+     *
+     * @param target 当前操作使用的回复目标
+     * @param plans 计划集合
+     * @return 匹配到的响应方案列表
+     */
     public List<ResponsePlan> compile(ReplyTarget target, List<ResponsePlan> plans) {
         List<ResponsePlan> compiled = new ArrayList<>();
         for (ResponsePlan plan : plans) {
@@ -195,10 +227,17 @@ public class ReplyPlanner {
         }
         validateText(compiled);
         if (compiled.size() > limits.getMaxPlatformMessages())
-            throw new IllegalArgumentException("Platform message limit exceeded");
+            throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Platform message limit exceeded");
         return List.copyOf(compiled);
     }
 
+    /**
+     * 检查{@code single}是否满足条件。
+     *
+     * @param target 当前操作使用的回复目标
+     * @param plan 方案
+     * @return 检查通过时返回 true
+     */
     private boolean single(ReplyTarget target, ResponsePlan plan) {
         if (!markdownCombinable(plan.blocks()))
             return false;
@@ -211,11 +250,26 @@ public class ReplyPlanner {
         return single(target, plan.blocks(), plan.actions(), plan.plainMarkdown());
     }
 
+    /**
+     * 检查Markdown{@code Combinable}是否满足条件。
+     *
+     * @param blocks 内容块
+     * @return 检查通过时返回 true
+     */
     private boolean markdownCombinable(List<ReplyBlock> blocks) {
         return blocks.size() <= 1 || blocks.stream()
             .noneMatch(block -> block instanceof Markdown markdown && markdown.message().customTemplateId() != null);
     }
 
+    /**
+     * 检查{@code single}是否满足条件。
+     *
+     * @param target 当前操作使用的回复目标
+     * @param blocks 内容块
+     * @param actions 交互集合
+     * @param plainMarkdown 纯文本Markdown
+     * @return 检查通过时返回 true
+     */
     private boolean single(ReplyTarget target, List<ReplyBlock> blocks, List<PlannedReplyAction> actions,
         boolean plainMarkdown) {
         if (!markdownCombinable(blocks))
@@ -226,6 +280,13 @@ public class ReplyPlanner {
         return target.supportsComposition(kinds);
     }
 
+    /**
+     * 按消息兼容性与组合策略拆分待投递内容块。
+     *
+     * @param target 当前操作使用的回复目标
+     * @param plan 方案
+     * @return 匹配到的列表列表
+     */
     private List<List<ReplyBlock>> partition(ReplyTarget target, ResponsePlan plan) {
         if (single(target, plan))
             return List.of(mergeText(plan.blocks()));
@@ -245,6 +306,14 @@ public class ReplyPlanner {
         return List.copyOf(parts);
     }
 
+    /**
+     * 返回符合当前条件的内容块集合。
+     *
+     * @param reply 回复
+     * @param actions 交互集合
+     * @param plainMarkdown 纯文本Markdown
+     * @return 匹配到的回复块列表
+     */
     private List<ReplyBlock> blocks(ReplyMessage reply, List<PlannedReplyAction> actions, boolean plainMarkdown) {
         List<ReplyBlock> blocks = new ArrayList<>();
         for (ReplyBlock block : reply.blocks()) {
@@ -261,6 +330,14 @@ public class ReplyPlanner {
         return mergeText(blocks);
     }
 
+    /**
+     * 根据出站渠道的能力决定是否把 Markdown 按钮降级为文字。
+     *
+     * @param target 当前操作使用的回复目标
+     * @param source 来源
+     * @param interaction 交互
+     * @return 匹配到的回复块列表
+     */
     private List<ReplyBlock> adaptMarkdownButtons(ReplyTarget target, List<ReplyBlock> source,
         InteractionPolicy interaction) {
         List<ReplyBlock> blocks = new ArrayList<>(source.size());
@@ -306,6 +383,16 @@ public class ReplyPlanner {
         return rows + (nativeActions + 1) / 2 <= 5 && count + nativeActions <= 25;
     }
 
+    /**
+     * 返回符合当前条件的交互{@code Choices}集合。
+     *
+     * @param target 当前操作使用的回复目标
+     * @param actions 交互集合
+     * @param interaction 交互
+     * @param blocks 内容块
+     * @param plainMarkdown 纯文本Markdown
+     * @return 匹配到的列表列表
+     */
     private List<List<PlannedReplyAction>> actionChoices(ReplyTarget target, List<ReplyAction> actions,
         InteractionPolicy interaction, List<ReplyBlock> blocks, boolean plainMarkdown) {
         Presentation preferred = switch (interaction) {
@@ -333,6 +420,12 @@ public class ReplyPlanner {
             requiredOnly) : List.of(complete, requiredOnly);
     }
 
+    /**
+     * 合并相邻的纯文本内容块，维持输出顺序。
+     *
+     * @param source 来源
+     * @return 匹配到的回复块列表
+     */
     private List<ReplyBlock> mergeText(List<ReplyBlock> source) {
         List<ReplyBlock> blocks = new ArrayList<>();
         for (ReplyBlock block : source) {
@@ -344,6 +437,15 @@ public class ReplyPlanner {
         return List.copyOf(blocks);
     }
 
+    /**
+     * 返回符合当前条件的类型集合。
+     *
+     * @param target 当前操作使用的回复目标
+     * @param blocks 内容块
+     * @param actions 交互集合
+     * @param plainMarkdown 纯文本Markdown
+     * @return 匹配到的部分种类列表
+     */
     private List<PartKind> kinds(ReplyTarget target, List<ReplyBlock> blocks, List<PlannedReplyAction> actions,
         boolean plainMarkdown) {
         List<PartKind> kinds = new ArrayList<>();
@@ -362,6 +464,12 @@ public class ReplyPlanner {
         return kinds;
     }
 
+    /**
+     * 返回包含指定键盘的回复编排器。
+     *
+     * @param kinds 类型集合
+     * @return 匹配到的部分种类列表
+     */
     private List<PartKind> withKeyboard(List<PartKind> kinds) {
         List<PartKind> result = new ArrayList<>(kinds);
         if (!result.contains(PartKind.KEYBOARD))
@@ -369,17 +477,33 @@ public class ReplyPlanner {
         return result;
     }
 
+    /**
+     * 返回种类。
+     *
+     * @param block 内容块
+     * @param plainMarkdown 纯文本Markdown
+     * @return 部分种类
+     */
     private PartKind kind(ReplyBlock block, boolean plainMarkdown) {
         return switch (block) {
             case Text ignored -> PartKind.TEXT;
             case ReplyBlock.HtmlData<?> ignored ->
                 throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Unrendered HTML data");
+            case ReplyBlock.Navigation ignored ->
+                throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Unresolved navigation");
             case Image ignored -> PartKind.IMAGE;
             case File ignored -> PartKind.FILE;
             case Markdown ignored -> plainMarkdown ? PartKind.TEXT : PartKind.MARKDOWN;
         };
     }
 
+    /**
+     * 检查支持的是否满足条件。
+     *
+     * @param target 当前操作使用的回复目标
+     * @param kind 种类
+     * @return 检查通过时返回 true
+     */
     private boolean supported(ReplyTarget target, PartKind kind) {
         return target.supports(switch (kind) {
             case TEXT -> BotChannelCapability.TEXT_MESSAGE;
@@ -390,23 +514,53 @@ public class ReplyPlanner {
         });
     }
 
+    /**
+     * 返回目标。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param mentionInvoker 提及{@code Invoker}
+     * @return 回复目标
+     */
     private ReplyTarget target(BotMessageContext context, boolean mentionInvoker) {
         return new ReplyTarget() {
+            /**
+             * 判断当前实现是否支持指定能力。
+             *
+             * @param capability 能力
+             * @return 当前实现是否支持指定能力
+             */
             @Override
             public boolean supports(BotChannelCapability capability) {
                 return senders.supports(context, capability);
             }
 
+            /**
+             * 判断当前实现是否支持组合。
+             *
+             * @param kinds 类型集合
+             * @return 当前实现是否支持组合
+             */
             @Override
             public boolean supportsComposition(List<PartKind> kinds) {
                 return senders.supportsComposition(context, kinds);
             }
 
+            /**
+             * 判断当前条件是否允许预留。
+             *
+             * @param messages 消息
+             * @return 当前条件是否允许预留
+             */
             @Override
             public boolean canReserve(int messages) {
                 return senders.canReserve(context, messages);
             }
 
+            /**
+             * 返回提及后台用户标识。
+             *
+             * @return 对应的提及后台用户标识
+             */
             @Override
             public String mentionUserId() {
                 return mentionInvoker && context.isGroupMessage() ? context.senderId() : null;
@@ -414,6 +568,11 @@ public class ReplyPlanner {
         };
     }
 
+    /**
+     * 校验文本。
+     *
+     * @param plans 计划集合
+     */
     private void validateText(List<ResponsePlan> plans) {
         long chars = 0;
         for (ResponsePlan plan : plans) {
@@ -427,6 +586,6 @@ public class ReplyPlanner {
             }
         }
         if (chars > limits.getMaxTextCharacters())
-            throw new IllegalArgumentException("Reply text limit exceeded");
+            throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Reply text limit exceeded");
     }
 }

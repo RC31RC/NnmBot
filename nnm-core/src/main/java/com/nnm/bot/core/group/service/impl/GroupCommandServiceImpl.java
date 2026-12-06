@@ -46,6 +46,12 @@ public class GroupCommandServiceImpl implements GroupCommandService {
     @Resource
     private BotGroupMemberMergeService memberMergeService;
 
+    /**
+     * 签名在集合中。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @return 组命令结果
+     */
     @Override
     @Transactional
     public GroupCommandOutcomeDTO signIn(BotMessageContext context) {
@@ -61,6 +67,12 @@ public class GroupCommandServiceImpl implements GroupCommandService {
         return GroupCommandOutcomeDTO.withBalance("当前积分：" + balance.points(), balance);
     }
 
+    /**
+     * 返回当前积分。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @return 组命令结果
+     */
     @Override
     public GroupCommandOutcomeDTO currentPoints(BotMessageContext context) {
         BotGroupCommandContext groupContext = resolveGroup(context);
@@ -73,6 +85,13 @@ public class GroupCommandServiceImpl implements GroupCommandService {
         return GroupCommandOutcomeDTO.withBalance("当前积分：" + balance.points(), balance);
     }
 
+    /**
+     * 绑定QQ。
+     *
+     * @param context 当前操作使用的机器人消息上下文
+     * @param qqUserId QQ后台用户标识
+     * @return 组命令结果
+     */
     @Override
     @Transactional
     public GroupCommandOutcomeDTO bindQq(BotMessageContext context, String qqUserId) {
@@ -127,10 +146,23 @@ public class GroupCommandServiceImpl implements GroupCommandService {
         return GroupCommandOutcomeDTO.accepted("QQ 号已绑定");
     }
 
-    private BotGroupCommandContext resolveGroup(BotMessageContext context) {
-        return groupContextResolver.resolve(context).orElse(null);
+    /**
+     * 解析组。
+     *
+     * @param botMessageContext 机器人消息上下文
+     * @return 机器人业务群命令上下文
+     */
+    private BotGroupCommandContext resolveGroup(BotMessageContext botMessageContext) {
+        return groupContextResolver.resolve(botMessageContext).orElse(null);
     }
 
+    /**
+     * 返回{@code new}成员。
+     *
+     * @param group 组
+     * @param context 当前操作使用的机器人消息上下文
+     * @return 机器人业务群成员
+     */
     private BotGroupMember newMember(BotGroup group, BotMessageContext context) {
         BotGroupMember member = new BotGroupMember();
         member.setGroupId(group.getId());

@@ -36,66 +36,146 @@ public class OneBotProperties {
     /** 暂存文件的保留时长。 */
     private Duration fileStreamRetention = Duration.ofMinutes(15);
 
+    /**
+     * 读取探测超时。
+     *
+     * @return 时长
+     */
     public Duration getProbeTimeout() {
         return probeTimeout;
     }
 
+    /**
+     * 更新探测超时。
+     *
+     * @param probeTimeout 本次操作使用的探测超时
+     */
     public void setProbeTimeout(Duration probeTimeout) {
         this.probeTimeout = probeTimeout;
     }
 
+    /**
+     * 读取发送时间上限。
+     *
+     * @return 时长
+     */
     public Duration getSendTimeLimit() {
         return sendTimeLimit;
     }
 
+    /**
+     * 更新发送时间上限。
+     *
+     * @param sendTimeLimit 本次操作使用的发送时间上限
+     */
     public void setSendTimeLimit(Duration sendTimeLimit) {
         this.sendTimeLimit = sendTimeLimit;
     }
 
+    /**
+     * 读取发送缓冲区大小字节。
+     *
+     * @return 发送缓冲区大小字节
+     */
     public int getSendBufferSizeBytes() {
         return sendBufferSizeBytes;
     }
 
+    /**
+     * 设置 WebSocket 并发发送使用的缓冲区上限，单位为字节。
+     *
+     * @param sendBufferSizeBytes 发送缓冲区大小字节
+     */
     public void setSendBufferSizeBytes(int sendBufferSizeBytes) {
         this.sendBufferSizeBytes = sendBufferSizeBytes;
     }
 
+    /**
+     * 读取文件传输模式。
+     *
+     * @return 文件传输模式
+     */
     public FileTransferMode getFileTransferMode() {
         return fileTransferMode;
     }
 
+    /**
+     * 更新文件传输模式。
+     *
+     * @param fileTransferMode 文件传输模式
+     */
     public void setFileTransferMode(FileTransferMode fileTransferMode) {
         this.fileTransferMode = fileTransferMode;
     }
 
+    /**
+     * 读取文件{@code Staging}目录。
+     *
+     * @return 路径
+     */
     public Path getFileStagingDirectory() {
         return fileStagingDirectory;
     }
 
+    /**
+     * 更新文件{@code Staging}目录。
+     *
+     * @param fileStagingDirectory 文件{@code Staging}目录
+     */
     public void setFileStagingDirectory(Path fileStagingDirectory) {
         this.fileStagingDirectory = fileStagingDirectory;
     }
 
+    /**
+     * 读取文件流分块大小字节。
+     *
+     * @return 文件流分块大小字节
+     */
     public int getFileStreamChunkSizeBytes() {
         return fileStreamChunkSizeBytes;
     }
 
+    /**
+     * 更新文件流分块大小字节。
+     *
+     * @param fileStreamChunkSizeBytes 文件流分块大小字节
+     */
     public void setFileStreamChunkSizeBytes(int fileStreamChunkSizeBytes) {
         this.fileStreamChunkSizeBytes = fileStreamChunkSizeBytes;
     }
 
+    /**
+     * 读取文件流允许的最大字节数。
+     *
+     * @return 文件流允许的最大字节数
+     */
     public long getFileStreamMaxBytes() {
         return fileStreamMaxBytes;
     }
 
+    /**
+     * 更新文件流允许的最大字节数。
+     *
+     * @param fileStreamMaxBytes 文件流允许的最大字节数
+     */
     public void setFileStreamMaxBytes(long fileStreamMaxBytes) {
         this.fileStreamMaxBytes = fileStreamMaxBytes;
     }
 
+    /**
+     * 读取文件流保留期。
+     *
+     * @return 时长
+     */
     public Duration getFileStreamRetention() {
         return fileStreamRetention;
     }
 
+    /**
+     * 更新文件流保留期。
+     *
+     * @param fileStreamRetention 本次操作使用的文件流保留期
+     */
     public void setFileStreamRetention(Duration fileStreamRetention) {
         this.fileStreamRetention = fileStreamRetention;
     }
@@ -168,6 +248,13 @@ public class OneBotProperties {
         fileStreamRetentionMillis();
     }
 
+    /**
+     * 计算或读取时长毫秒。
+     *
+     * @param duration 本次操作的持续时间
+     * @param propertyName 属性名称
+     * @return 时长毫秒
+     */
     private static long durationMillis(Duration duration, String propertyName) {
         try {
             return duration.toMillis();

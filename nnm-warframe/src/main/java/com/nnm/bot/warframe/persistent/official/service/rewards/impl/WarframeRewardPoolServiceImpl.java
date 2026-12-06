@@ -24,7 +24,7 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialRewardP
 @Service
 public class WarframeRewardPoolServiceImpl implements WarframeRewardPoolService {
     @Resource
-    private WarframeOfficialLookupService catalog;
+    private WarframeOfficialLookupService warframeOfficialLookupService;
 
     /**
      * 按给定业务条件查询奖励池。
@@ -37,12 +37,12 @@ public class WarframeRewardPoolServiceImpl implements WarframeRewardPoolService 
     public List<EntryVO> find(String keyword, Integer stage) {
         List<EntryVO> result = new ArrayList<>();
         String query = keyword == null ? "" : CharSequenceUtil.trim(keyword).toLowerCase(Locale.ROOT);
-        List<String> keys = catalog.nameIndex(WarframeOfficialDataDomain.REWARD_POOL).items().values().stream()
-            .filter(row -> (row.bkey() + " " + row.officialName() + " " + row.localizedName()).toLowerCase(Locale.ROOT)
-                .contains(query))
+        List<String> keys = warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.REWARD_POOL).items()
+            .values().stream().filter(row -> (row.bkey() + " " + row.officialName() + " " + row.localizedName())
+                .toLowerCase(Locale.ROOT).contains(query))
             .map(row -> row.bkey()).toList();
-        for (WarframeOfficialRecordReadDTO root : catalog.records(WarframeOfficialDataDomain.REWARD_POOL, keys)
-            .values()) {
+        for (WarframeOfficialRecordReadDTO root : warframeOfficialLookupService
+            .records(WarframeOfficialDataDomain.REWARD_POOL, keys).values()) {
             collect(root.bkey(), name(root), (OfficialRewardPoolDTO)root.data(), stage, result);
         }
         return result;
@@ -57,7 +57,7 @@ public class WarframeRewardPoolServiceImpl implements WarframeRewardPoolService 
     @Override
     public List<EntryVO> findAll(Collection<String> poolKeys) {
         List<EntryVO> result = new ArrayList<>();
-        catalog.records(WarframeOfficialDataDomain.REWARD_POOL, poolKeys).values()
+        warframeOfficialLookupService.records(WarframeOfficialDataDomain.REWARD_POOL, poolKeys).values()
             .forEach(root -> collect(root.bkey(), name(root), (OfficialRewardPoolDTO)root.data(), null, result));
         return List.copyOf(result);
     }
@@ -67,13 +67,14 @@ public class WarframeRewardPoolServiceImpl implements WarframeRewardPoolService 
      *
      * @param key 当前记录或字段的查找键。
      * @param name 当前业务对象的名称。
-     * @param value 待处理的字段值。
+     * @param officialRewardPool 待处理的字段值。
      * @param filter 筛选。
      * @param rows 当前待处理的数据行。
      */
-    private void collect(String key, String name, OfficialRewardPoolDTO value, Integer filter, List<EntryVO> rows) {
+    private void collect(String key, String name, OfficialRewardPoolDTO officialRewardPool, Integer filter,
+        List<EntryVO> rows) {
         int stage = 0;
-        for (List<StagesDTO> members : values(value.getStages())) {
+        for (List<StagesDTO> members : values(officialRewardPool.getStages())) {
             if (filter == null || filter.equals(stage))
                 for (StagesDTO reward : values(members)) {
                     List<StagesItemReferencesDTO> references =

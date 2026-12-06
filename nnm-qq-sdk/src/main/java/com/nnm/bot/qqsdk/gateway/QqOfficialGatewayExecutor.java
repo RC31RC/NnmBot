@@ -44,11 +44,17 @@ public final class QqOfficialGatewayExecutor implements Executor, AutoCloseable 
         delegate.initialize();
     }
 
+    /**
+     * 执行QQ 官方网关执行器。
+     *
+     * @param command 命令
+     */
     @Override
     public void execute(Runnable command) {
         delegate.execute(command);
     }
 
+    /** 关闭QQ 官方网关执行器并停止关联的执行器。 */
     @Override
     public void close() {
         delegate.shutdown();

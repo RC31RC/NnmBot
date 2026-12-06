@@ -46,10 +46,10 @@ public class WarframeCommunityImportParser {
     private static final Pattern RIVEN_ATTRIBUTE_PATTERN = Pattern.compile("[a-z0-9_/]+(?:\\+[a-z0-9_/]+){0,2}");
     /** 具体 DTO 的字段绑定器。 */
     @Resource
-    private ObjectMapper mapper;
+    private ObjectMapper jsonObjectMapper;
     /** 导入容量与记录上限。 */
     @Resource
-    private WarframeCommunityProperties properties;
+    private WarframeCommunityProperties warframeCommunityProperties;
 
     /** 只用于固定社区字段的严格绑定器，不改变全局 HTTP 序列化设置。 */
     private ObjectMapper inputMapper;
@@ -57,7 +57,7 @@ public class WarframeCommunityImportParser {
     /** 初始化一次字段类型规则，避免每条记录复制绑定器。 */
     @PostConstruct
     void initialize() {
-        inputMapper = mapper.copy().disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
+        inputMapper = jsonObjectMapper.copy().disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
             .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
         for (CoercionInputShape shape : new CoercionInputShape[] {CoercionInputShape.Integer, CoercionInputShape.Float,
             CoercionInputShape.Boolean}) {
@@ -73,12 +73,12 @@ public class WarframeCommunityImportParser {
      * @return 有效记录、有界错误明细及完整的输入和无效记录数量。
      */
     public WarframeCommunityImportDTO parse(WarframeCommunityDataset dataset, String json) {
-        try (JsonParser parser = mapper.getFactory().createParser(json)) {
-            parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
-            parser.nextToken();
+        try (JsonParser jsonParser = jsonObjectMapper.getFactory().createParser(json)) {
+            jsonParser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+            jsonParser.nextToken();
             ImportState rows = new ImportState();
-            readContainer(dataset, parser, rows);
-            check(parser.nextToken() == null, CommunityInputErrorCode.INPUT_TRAILING_JSON);
+            readContainer(dataset, jsonParser, rows);
+            check(jsonParser.nextToken() == null, CommunityInputErrorCode.INPUT_TRAILING_JSON);
             return new WarframeCommunityImportDTO(Collections.unmodifiableMap(rows.records), rows.inputCount,
                 rows.invalidCount, List.copyOf(rows.issues));
         } catch (IOException exception) {
@@ -142,7 +142,7 @@ public class WarframeCommunityImportParser {
     private void readRow(WarframeCommunityDataset dataset, JsonParser parser, String dictionaryKey, ImportState rows)
         throws IOException {
         rows.inputCount++;
-        BusinessAssert.isTrue(rows.inputCount <= properties.getMaxRecords(),
+        BusinessAssert.isTrue(rows.inputCount <= warframeCommunityProperties.getMaxRecords(),
             WarframeManagementErrorCode.IMPORT_FILE_TOO_LARGE);
         if (parser.currentToken() != JsonToken.START_OBJECT) {
             parser.skipChildren();
@@ -197,12 +197,12 @@ public class WarframeCommunityImportParser {
             case REFERENCE_MAPPING -> WarframeCommunityRecordDTO.ReferenceMappingDTO.class;
             case DESCENDIA_REWARD -> WarframeCommunityRecordDTO.DescendiaRewardDTO.class;
         };
-        WarframeCommunityInputDTO value;
+        WarframeCommunityInputDTO warframeCommunityInput;
         try (JsonParser input = buffer.asParserOnFirstToken()) {
-            value = inputMapper.readerFor(type).with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            warframeCommunityInput = inputMapper.readerFor(type).with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                 .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT).readValue(input);
         }
-        String naturalKey = switch (value) {
+        String naturalKey = switch (warframeCommunityInput) {
             case WarframeCommunityRecordDTO.AliasDTO item -> {
                 text(item.aliasName(), "aliasName", false);
                 text(item.targetName(), "targetName", false);
@@ -218,11 +218,12 @@ public class WarframeCommunityImportParser {
                 check(!WarframeCommunityMappingScope.usesMappingGroup(group),
                     CommunityInputErrorCode.MAPPING_IN_ALIAS_OR_TERM);
                 if (WarframeCommunityDataset.WIKI_TERM_GROUP.equalsIgnoreCase(group)) {
-                    value = new WarframeCommunityRecordDTO.TermDTO(WarframeCommunityDataset.WIKI_TERM_GROUP,
-                        item.englishText(), item.chineseText());
+                    warframeCommunityInput = new WarframeCommunityRecordDTO.TermDTO(
+                        WarframeCommunityDataset.WIKI_TERM_GROUP, item.englishText(), item.chineseText());
                     yield WarframeCommunityDataset.WIKI_TERM_GROUP + ":" + item.chineseText();
                 }
-                value = new WarframeCommunityRecordDTO.TermDTO(group, item.englishText(), item.chineseText());
+                warframeCommunityInput =
+                    new WarframeCommunityRecordDTO.TermDTO(group, item.englishText(), item.chineseText());
                 yield group + ":" + item.englishText();
             }
             case WarframeCommunityRecordDTO.EssenceDTO item -> {
@@ -243,7 +244,8 @@ public class WarframeCommunityImportParser {
                 check(Arrays.stream(codes).distinct().count() == codes.length,
                     CommunityInputErrorCode.RIVEN_ATTRIBUTE_DUPLICATE);
                 Arrays.sort(codes);
-                value = new WarframeCommunityRecordDTO.RivenAliasDTO(String.join("+", codes), item.aliasName());
+                warframeCommunityInput =
+                    new WarframeCommunityRecordDTO.RivenAliasDTO(String.join("+", codes), item.aliasName());
                 yield item.aliasName();
             }
             case WarframeCommunityRecordDTO.RivenSpliceDTO item -> {
@@ -256,8 +258,8 @@ public class WarframeCommunityImportParser {
                     CommunityInputErrorCode.RIVEN_SPLICE_INVALID);
                 String[] pair = {item.firstAttribute(), item.secondAttribute()};
                 Arrays.sort(pair);
-                value = new WarframeCommunityRecordDTO.RivenSpliceDTO(item.weaponFamily(), pair[0], pair[1],
-                    item.resultAttribute());
+                warframeCommunityInput = new WarframeCommunityRecordDTO.RivenSpliceDTO(item.weaponFamily(), pair[0],
+                    pair[1], item.resultAttribute());
                 yield item.weaponFamily() + ":" + String.join("+", pair);
             }
             case WarframeCommunityRecordDTO.ReferenceMappingDTO item -> {
@@ -294,7 +296,7 @@ public class WarframeCommunityImportParser {
         check(CharSequenceUtil.isNotBlank(key) && key.length() <= MAX_RECORD_KEY_LENGTH,
             CommunityInputErrorCode.RECORD_KEY_INVALID);
         check(!rows.records.containsKey(key), CommunityInputErrorCode.RECORD_KEY_DUPLICATE);
-        rows.records.put(key, value);
+        rows.records.put(key, warframeCommunityInput);
     }
 
     /**
@@ -307,7 +309,7 @@ public class WarframeCommunityImportParser {
      */
     private void addIssue(ImportState rows, String key, String field, String message) {
         rows.invalidCount++;
-        if (rows.issues.size() < properties.getMaxValidationIssues())
+        if (rows.issues.size() < warframeCommunityProperties.getMaxValidationIssues())
             rows.issues.add(new WarframeCommunityImportIssueDTO(rows.inputCount, key, field, message));
     }
 

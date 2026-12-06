@@ -12,6 +12,12 @@ import java.util.Objects;
  */
 public record CommandMatch(RuntimeCommand command, CommandInvocation invocation) {
 
+    /**
+     * 初始化命令匹配结果持有的状态与依赖。
+     *
+     * @param command 命令
+     * @param invocation 已经匹配的命令及其触发消息上下文
+     */
     public CommandMatch {
         command = Objects.requireNonNull(command, "command must not be null");
         invocation = Objects.requireNonNull(invocation, "invocation must not be null");

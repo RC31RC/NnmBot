@@ -7,6 +7,7 @@ import com.nnm.bot.core.group.constant.BotGroupErrorCode;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.core.plugin.constant.SystemCommandCodes;
 import com.nnm.bot.core.group.service.GroupCommandService;
@@ -16,23 +17,28 @@ import jakarta.annotation.Resource;
 /**
  * 在 QQ 官方群聊中申请关联 QQ 号。
  */
-@BotPluginCommand(code = SystemCommandCodes.BIND, matchType = MatchType.PREFIX)
-public class BindQqPlugin extends BotPlugin<Void, String> {
+@BotPluginCommand(code = SystemCommandCodes.BIND, matchType = MatchType.PREFIX, readOnly = false)
+public class BindQqPlugin extends BotPlugin<String> {
 
+    /**
+     * 提供命令的使用说明回复块。
+     *
+     * @param invocation 已经匹配的命令及其触发消息上下文
+     * @return 命令的使用说明回复块
+     */
     @Override
-    protected String usageText(CommandInvocation invocation) {
-        return "发送「%s QQ号」绑定当前账号。".formatted(invocation.matchedAlias());
+    public ReplyBlock.HtmlData<?> usage(CommandInvocation invocation) {
+        return ReplyBlock.HtmlData.usage("发送「%s QQ号」绑定当前账号。".formatted(invocation.matchedAlias()));
     }
 
     /**
      * 取得已匹配的命令参数，供业务命令解析。
      *
      * @param invocation 当前命令调用
-     * @param prepared 无额外准备输入
      * @return 已规范化的命令参数
      */
     @Override
-    protected String parse(CommandInvocation invocation, Void prepared) {
+    public String parse(CommandInvocation invocation) {
         String arguments = invocation.arguments() == null ? "" : CharSequenceUtil.trim(invocation.arguments());
         return arguments.matches("[0-9]{5,20}") ? arguments : null;
     }
@@ -40,8 +46,15 @@ public class BindQqPlugin extends BotPlugin<Void, String> {
     @Resource
     private GroupCommandService groupCommandService;
 
+    /**
+     * 执行{@code Bind}QQ插件命令，并组装可供回复层投递的数据。
+     *
+     * @param invocation 已经匹配的命令及其触发消息上下文
+     * @param parsed 解析完成的
+     * @return 包含业务状态和待回复内容的命令结果
+     */
     @Override
-    public CommandResult handle(CommandInvocation invocation, Void prepared, String parsed) {
+    public CommandResult handle(CommandInvocation invocation, String parsed) {
         if (parsed == null) {
             return CommandResult.rejected(BotGroupErrorCode.BINDING_QQ_INVALID.getMessage());
         }

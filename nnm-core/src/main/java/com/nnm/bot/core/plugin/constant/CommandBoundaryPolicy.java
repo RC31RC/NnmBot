@@ -16,6 +16,12 @@ public enum CommandBoundaryPolicy {
     /** 不限制触发词与参数之间的边界。 */
     NONE;
 
+    /**
+     * 返回默认策略。
+     *
+     * @param trigger {@code trigger}
+     * @return 命令边界策略
+     */
     public static CommandBoundaryPolicy defaultFor(String trigger) {
         if (CharSequenceUtil.isBlank(trigger)) {
             return WHITESPACE_REQUIRED;

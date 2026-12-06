@@ -25,7 +25,7 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/admin/warframe/community")
 public class WarframeCommunityDataController {
     @Resource
-    private WarframeCommunityDataService service;
+    private WarframeCommunityDataService warframeCommunityDataService;
 
     /**
      * 列出当前支持的数据文件。
@@ -35,7 +35,7 @@ public class WarframeCommunityDataController {
     @PostMapping("/datasets")
     @SaCheckPermission("warframe:community:view")
     public ApiResponse<List<WarframeCommunityDatasetVO>> datasets() {
-        return ApiResponse.ok(service.datasets());
+        return ApiResponse.ok(warframeCommunityDataService.datasets());
     }
 
     /**
@@ -46,7 +46,7 @@ public class WarframeCommunityDataController {
     @PostMapping("/riven-attributes/query")
     @SaCheckPermission("warframe:community:view")
     public ApiResponse<List<WarframeCommunityRivenAttributeVO>> rivenAttributes() {
-        return ApiResponse.ok(service.rivenAttributes());
+        return ApiResponse.ok(warframeCommunityDataService.rivenAttributes());
     }
 
     /**
@@ -57,7 +57,7 @@ public class WarframeCommunityDataController {
     @PostMapping("/arbitration-nodes/query")
     @SaCheckPermission("warframe:community:view")
     public ApiResponse<List<WarframeCommunityArbitrationNodeVO>> arbitrationNodes() {
-        return ApiResponse.ok(service.arbitrationNodes());
+        return ApiResponse.ok(warframeCommunityDataService.arbitrationNodes());
     }
 
     /**
@@ -68,7 +68,7 @@ public class WarframeCommunityDataController {
     @PostMapping("/arbitration-grades/query")
     @SaCheckPermission("warframe:community:view")
     public ApiResponse<List<WarframeCommunityArbitrationGradeVO>> arbitrationGrades() {
-        return ApiResponse.ok(service.arbitrationEfficiencyGrades());
+        return ApiResponse.ok(warframeCommunityDataService.arbitrationEfficiencyGrades());
     }
 
     /**
@@ -79,7 +79,8 @@ public class WarframeCommunityDataController {
     @PostMapping("/previews/pending")
     @SaCheckPermission("warframe:community:view")
     public ApiResponse<List<WarframeCommunityPendingPreviewVO>> pendingPreviews() {
-        return ApiResponse.ok(service.pendingPreviews().stream().map(WarframeCommunityViewMapper::pending).toList());
+        return ApiResponse.ok(
+            warframeCommunityDataService.pendingPreviews().stream().map(WarframeCommunityViewMapper::pending).toList());
     }
 
     /**
@@ -93,7 +94,7 @@ public class WarframeCommunityDataController {
     @SaCheckPermission("warframe:community:view")
     public ApiResponse<PageResult<WarframeCommunityRecordVO<?>>> query(@PathVariable String dataset,
         @RequestBody(required = false) WarframeCommunityQuery query) {
-        return ApiResponse.ok(service.query(dataset, query));
+        return ApiResponse.ok(warframeCommunityDataService.query(dataset, query));
     }
 
     /**
@@ -107,8 +108,9 @@ public class WarframeCommunityDataController {
     @SaCheckPermission("warframe:community:update")
     public ApiResponse<WarframeCommunityPreviewPageVO> preview(@PathVariable String dataset,
         @RequestBody String input) {
-        WarframeCommunityPreviewDTO preview = service.preview(dataset, input);
-        return ApiResponse.ok(WarframeCommunityViewMapper.preview(service.previewPage(dataset, preview.id(), 1, 20)));
+        WarframeCommunityPreviewDTO preview = warframeCommunityDataService.preview(dataset, input);
+        return ApiResponse.ok(WarframeCommunityViewMapper
+            .preview(warframeCommunityDataService.previewPage(dataset, preview.id(), 1, 20)));
     }
 
     /**
@@ -122,8 +124,9 @@ public class WarframeCommunityDataController {
     @SaCheckPermission("warframe:community:update")
     public ApiResponse<WarframeCommunityPreviewPageVO> upload(@PathVariable String dataset,
         @RequestPart("file") MultipartFile file) {
-        WarframeCommunityPreviewDTO preview = service.uploadPreview(dataset, file);
-        return ApiResponse.ok(WarframeCommunityViewMapper.preview(service.previewPage(dataset, preview.id(), 1, 20)));
+        WarframeCommunityPreviewDTO preview = warframeCommunityDataService.uploadPreview(dataset, file);
+        return ApiResponse.ok(WarframeCommunityViewMapper
+            .preview(warframeCommunityDataService.previewPage(dataset, preview.id(), 1, 20)));
     }
 
     /**
@@ -136,7 +139,7 @@ public class WarframeCommunityDataController {
     @PostMapping("/{dataset}/preview/{id}/discard")
     @SaCheckPermission("warframe:community:apply")
     public ApiResponse<Void> discard(@PathVariable String dataset, @PathVariable String id) {
-        service.discard(dataset, id);
+        warframeCommunityDataService.discard(dataset, id);
         return ApiResponse.ok();
     }
 
@@ -154,7 +157,8 @@ public class WarframeCommunityDataController {
     public ApiResponse<WarframeCommunityPreviewPageVO> previewPage(@PathVariable String dataset,
         @PathVariable String id, @RequestParam(defaultValue = "1") int current,
         @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(WarframeCommunityViewMapper.preview(service.previewPage(dataset, id, current, size)));
+        return ApiResponse.ok(
+            WarframeCommunityViewMapper.preview(warframeCommunityDataService.previewPage(dataset, id, current, size)));
     }
 
     /**
@@ -167,7 +171,7 @@ public class WarframeCommunityDataController {
     @PostMapping("/{dataset}/preview/{id}/operation-ids")
     @SaCheckPermission("warframe:community:view")
     public ApiResponse<List<String>> operationIds(@PathVariable String dataset, @PathVariable String id) {
-        return ApiResponse.ok(service.operationIds(dataset, id));
+        return ApiResponse.ok(warframeCommunityDataService.operationIds(dataset, id));
     }
 
     /**
@@ -181,7 +185,7 @@ public class WarframeCommunityDataController {
     @SaCheckPermission("warframe:community:apply")
     public ApiResponse<WarframeCommunityApplyVO> apply(@PathVariable String dataset,
         @RequestBody WarframeCommunityApplyDTO request) {
-        return ApiResponse.ok(service.apply(dataset, request));
+        return ApiResponse.ok(warframeCommunityDataService.apply(dataset, request));
     }
 
     /**
@@ -194,7 +198,7 @@ public class WarframeCommunityDataController {
     @PostMapping("/{dataset}/records/{id}/delete")
     @SaCheckPermission("warframe:community:delete")
     public ApiResponse<Void> delete(@PathVariable String dataset, @PathVariable long id) {
-        service.delete(dataset, id);
+        warframeCommunityDataService.delete(dataset, id);
         return ApiResponse.ok();
     }
 

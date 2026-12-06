@@ -31,13 +31,21 @@ public class MessageInputServiceImpl implements MessageInputService {
     /** {@inheritDoc} */
     @Override
     public Optional<byte[]> readFirstImage(CommandInvocation invocation, long maxBytes) {
-        BotMessageContext context = invocation.context();
-        if (!cluster.isLocalOwner(new BotChannelKey(context.platform(), context.botAccountId()))) {
+        BotMessageContext botMessageContext = invocation.context();
+        if (!cluster.isLocalOwner(new BotChannelKey(botMessageContext.platform(), botMessageContext.botAccountId()))) {
             throw new BusinessException(BotChannelErrorCode.INSTANCE_DISABLED);
         }
-        return findImage(invocation, context).map(image -> provider(context).readImage(context, image, maxBytes));
+        return findImage(invocation, botMessageContext)
+            .map(image -> provider(botMessageContext).readImage(botMessageContext, image, maxBytes));
     }
 
+    /**
+     * 查找图像。
+     *
+     * @param invocation 已经匹配的命令及其触发消息上下文
+     * @param context 当前操作使用的机器人消息上下文
+     * @return 匹配到的结果，找不到时为空
+     */
     private Optional<BotIncomingAttachment> findImage(CommandInvocation invocation, BotMessageContext context) {
         Optional<BotIncomingAttachment> direct = image(invocation.attachments());
         if (direct.isPresent())
@@ -52,10 +60,10 @@ public class MessageInputServiceImpl implements MessageInputService {
         if (cached.isPresent()) {
             return Optional.of(image(cached.get()).orElseThrow(this::unavailable));
         }
-        BotMessageReadProvider provider = provider(context);
-        if (!provider.canReadReference(context))
+        BotMessageReadProvider botMessageReadProvider = provider(context);
+        if (!botMessageReadProvider.canReadReference(context))
             throw unavailable();
-        return Optional.of(image(provider.readReference(context)).orElseThrow(this::unavailable));
+        return Optional.of(image(botMessageReadProvider.readReference(context)).orElseThrow(this::unavailable));
     }
 
     /** 第一张图片一经选定不悄悄切换来源。 */

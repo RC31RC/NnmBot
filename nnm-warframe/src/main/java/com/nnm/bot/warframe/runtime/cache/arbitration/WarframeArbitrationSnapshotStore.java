@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicReference;
 @Component
 public class WarframeArbitrationSnapshotStore {
     @Resource
-    private WarframeArbitrationSourceProperties properties;
+    private WarframeArbitrationSourceProperties warframeArbitrationSourceProperties;
 
     private final AtomicReference<Snapshot> current = new AtomicReference<>(new Snapshot(List.of(), null));
 
@@ -33,7 +33,7 @@ public class WarframeArbitrationSnapshotStore {
      * @param fetchedAt 拉取时间时刻。
      */
     public void replace(List<ArbitrationScheduleEntryDTO> entries, Instant fetchedAt) {
-        if (entries == null || entries.size() > properties.getMaxRecords())
+        if (entries == null || entries.size() > warframeArbitrationSourceProperties.getMaxRecords())
             throw new IllegalArgumentException("Invalid arbitration snapshot size");
         current.set(new Snapshot(
             entries.stream().sorted(Comparator.comparing(ArbitrationScheduleEntryDTO::activation)).toList(),

@@ -23,6 +23,18 @@ public record BotTopologySnapshot(String version, Map<Long, BotChannelInstanceRe
     Map<Long, BotChannelInstanceMetadata> metadata, Map<String, String> connectionGroups,
     Map<BotChannelKey, Long> instanceIds, Map<Long, Group> groups, Map<Long, List<Binding>> bindings,
     Map<Scope, Binding> scopes) {
+    /**
+     * 初始化机器人拓扑快照持有的状态与依赖。
+     *
+     * @param version 版本
+     * @param instances 实例集合
+     * @param metadata 元数据
+     * @param connectionGroups 连接群组集合
+     * @param instanceIds 实例标识集合
+     * @param groups 群组集合
+     * @param bindings 绑定集合
+     * @param scopes 作用域
+     */
     public BotTopologySnapshot {
         instances = Map.copyOf(instances);
         metadata = Map.copyOf(metadata);
@@ -34,6 +46,14 @@ public record BotTopologySnapshot(String version, Map<Long, BotChannelInstanceRe
         scopes = Map.copyOf(scopes);
     }
 
+    /**
+     * 使用给定数据构造机器人拓扑快照。
+     *
+     * @param instances 实例集合
+     * @param groups 群组集合
+     * @param bindings 绑定集合
+     * @return 机器人拓扑快照
+     */
     public static BotTopologySnapshot of(Map<Long, BotChannelInstanceRecord> instances, List<BotGroup> groups,
         List<BotGroupBot> bindings) {
         Map<BotChannelKey,
@@ -86,6 +106,13 @@ public record BotTopologySnapshot(String version, Map<Long, BotChannelInstanceRe
         return Map.copyOf(result);
     }
 
+    /**
+     * 返回根记录。
+     *
+     * @param parents {@code parents}
+     * @param value 本次操作接收的值
+     * @return 根记录文本
+     */
     private static String root(Map<String, String> parents, String value) {
         String parent = parents.get(value);
         while (!parent.equals(value)) {
@@ -95,6 +122,14 @@ public record BotTopologySnapshot(String version, Map<Long, BotChannelInstanceRe
         return value;
     }
 
+    /**
+     * 返回版本。
+     *
+     * @param instances 实例集合
+     * @param groups 群组集合
+     * @param bindings 绑定集合
+     * @return 版本文本
+     */
     private static String version(Map<Long, BotChannelInstanceRecord> instances, List<BotGroup> groups,
         List<BotGroupBot> bindings) {
         try {
@@ -121,6 +156,12 @@ public record BotTopologySnapshot(String version, Map<Long, BotChannelInstanceRe
         }
     }
 
+    /**
+     * 更新机器人拓扑快照。
+     *
+     * @param digest 摘要
+     * @param values 值集合
+     */
     private static void update(MessageDigest digest, Object... values) {
         for (Object value : values) {
             digest.update((byte)(value == null ? 0 : 1));
@@ -133,10 +174,22 @@ public record BotTopologySnapshot(String version, Map<Long, BotChannelInstanceRe
         }
     }
 
+    /**
+     * 返回符合当前条件的组绑定集合。
+     *
+     * @param groupId 群组标识
+     * @return 匹配到的机器人业务群机器人列表
+     */
     public List<BotGroupBot> groupBindings(long groupId) {
         return bindings.getOrDefault(groupId, List.of()).stream().map(Binding::entity).toList();
     }
 
+    /**
+     * 检查启用是否满足条件。
+     *
+     * @param groupId 群组标识
+     * @return 检查通过时返回 true
+     */
     public boolean enabled(long groupId) {
         Group group = groups.get(groupId);
         return group != null && group.enabled();
@@ -147,12 +200,23 @@ public record BotTopologySnapshot(String version, Map<Long, BotChannelInstanceRe
 
     public record Group(long id, String name, String description, boolean enabled, String oneBotGroupId,
         String qqOfficialGroupOpenid, Long qqOfficialBotInstanceId, long templateThemeId) {
+        /**
+         * 使用给定数据构造组。
+         *
+         * @param value 本次操作接收的值
+         * @return 组
+         */
         public static Group of(BotGroup value) {
             return new Group(value.getId(), value.getName(), value.getDescription(), value.isEnabled(),
                 value.getOneBotGroupId(), value.getQqOfficialGroupOpenid(), value.getQqOfficialBotInstanceId(),
                 value.getTemplateThemeId());
         }
 
+        /**
+         * 提供关联的数据库实体。
+         *
+         * @return 关联的数据库实体
+         */
         public BotGroup entity() {
             BotGroup value = new BotGroup();
             value.setId(id);
@@ -169,11 +233,23 @@ public record BotTopologySnapshot(String version, Map<Long, BotChannelInstanceRe
 
     public record Binding(long id, long groupId, long botInstanceId, String platform, String scopeKey, boolean enabled,
         int replyPriority) {
-        public static Binding of(BotGroupBot value) {
-            return new Binding(value.getId(), value.getGroupId(), value.getBotInstanceId(), value.getPlatform(),
-                value.getScopeKey(), value.isEnabled(), value.getReplyPriority());
+        /**
+         * 使用给定数据构造绑定。
+         *
+         * @param botGroupBot 机器人业务群机器人
+         * @return 绑定
+         */
+        public static Binding of(BotGroupBot botGroupBot) {
+            return new Binding(botGroupBot.getId(), botGroupBot.getGroupId(), botGroupBot.getBotInstanceId(),
+                botGroupBot.getPlatform(), botGroupBot.getScopeKey(), botGroupBot.isEnabled(),
+                botGroupBot.getReplyPriority());
         }
 
+        /**
+         * 提供关联的数据库实体。
+         *
+         * @return 关联的数据库实体
+         */
         public BotGroupBot entity() {
             BotGroupBot value = new BotGroupBot();
             value.setId(id);

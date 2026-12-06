@@ -34,6 +34,12 @@ public class AuthServiceImpl implements AuthService {
     @Resource
     private PasswordEncoder passwordEncoder;
 
+    /**
+     * 返回登录。
+     *
+     * @param request 业务输入中的登录
+     * @return 登录令牌
+     */
     @Override
     public LoginTokenDTO login(LoginDTO request) {
         SysUser user = userRepository.findByUsernameIgnoreCase(CharSequenceUtil.trim(request.userName()))
@@ -48,9 +54,15 @@ public class AuthServiceImpl implements AuthService {
         return login(user.getId());
     }
 
+    /**
+     * 返回刷新。
+     *
+     * @param refreshToken 刷新令牌
+     * @return 登录令牌
+     */
     @Override
-    public LoginTokenDTO refresh(RefreshTokenDTO request) {
-        String token = CharSequenceUtil.trim(request.token());
+    public LoginTokenDTO refresh(RefreshTokenDTO refreshToken) {
+        String token = CharSequenceUtil.trim(refreshToken.token());
         Object loginId = CharSequenceUtil.isBlank(token) ? null : StpUtil.getLoginIdByToken(token);
         if (loginId == null || CharSequenceUtil.isBlank(String.valueOf(loginId))) {
             throw new BusinessException(AdminAuthErrorCode.TOKEN_INVALID);
@@ -63,11 +75,18 @@ public class AuthServiceImpl implements AuthService {
         return tokenView(token);
     }
 
+    /** 处理退出登录相关状态。 */
     @Override
     public void logout() {
         StpUtil.logout();
     }
 
+    /**
+     * 返回当前用户。
+     *
+     * @param userId 后台用户标识
+     * @return 用户信息
+     */
     @Override
     public UserInfoDTO currentUser(long userId) {
         SysUser user = userRepository.findWithAuthoritiesById(userId).filter(SysUser::isEnabled)
@@ -85,11 +104,23 @@ public class AuthServiceImpl implements AuthService {
             CharSequenceUtil.emptyIfNull(user.getEmail()), user.getAvatar());
     }
 
+    /**
+     * 返回登录。
+     *
+     * @param userId 后台用户标识
+     * @return 登录令牌
+     */
     private LoginTokenDTO login(long userId) {
         StpUtil.login(userId);
         return tokenView(StpUtil.getTokenValue());
     }
 
+    /**
+     * 返回令牌展示对象。
+     *
+     * @param token 令牌
+     * @return 登录令牌
+     */
     private LoginTokenDTO tokenView(String token) {
         long remaining = StpUtil.getStpLogic().getTokenTimeout(token);
         if (remaining == SaTokenDao.NOT_VALUE_EXPIRE) {
@@ -98,6 +129,12 @@ public class AuthServiceImpl implements AuthService {
         return new LoginTokenDTO(token, remaining);
     }
 
+    /**
+     * 解析登录标识。
+     *
+     * @param loginId 登录标识
+     * @return 解析登录标识
+     */
     private long parseLoginId(Object loginId) {
         try {
             return Long.parseLong(String.valueOf(loginId));

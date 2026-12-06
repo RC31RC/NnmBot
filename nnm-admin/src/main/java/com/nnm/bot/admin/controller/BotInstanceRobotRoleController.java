@@ -18,13 +18,20 @@ import org.springframework.web.bind.annotation.RestController;
 public class BotInstanceRobotRoleController {
 
     @Resource
-    private BotRobotRoleManagementService service;
+    private BotRobotRoleManagementService botRobotRoleManagementService;
 
+    /**
+     * 分配机器人角色集合。
+     *
+     * @param id 目标机器人实例机器人角色的标识
+     * @param request 业务输入中的机器人实例机器人角色保存
+     * @return 本次操作的响应状态
+     */
     @PostMapping("/{id}/robot-roles/update")
     @SaCheckPermission("bot:command:update")
     public ApiResponse<Void> assignRobotRoles(@PathVariable long id,
         @Valid @RequestBody BotInstanceRobotRoleSaveDTO request) {
-        service.assignInstanceRoles(id, request.roleIds());
+        botRobotRoleManagementService.assignInstanceRoles(id, request.roleIds());
         return ApiResponse.ok();
     }
 }

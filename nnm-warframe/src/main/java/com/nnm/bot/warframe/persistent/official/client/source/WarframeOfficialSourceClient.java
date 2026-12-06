@@ -64,10 +64,10 @@ public class WarframeOfficialSourceClient {
     private HttpClient httpClient;
     /** 将版本信息和发布索引绑定为具名协议对象。 */
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
     /** 描述远程仓库、本地来源和下载容量。 */
     @Resource
-    private WarframeOfficialImportProperties properties;
+    private WarframeOfficialImportProperties warframeOfficialImportProperties;
     /** 校验版本标识、清单与文件路径的约束。 */
     @Resource
     private WarframeOfficialSnapshotValidator validator;
@@ -81,11 +81,11 @@ public class WarframeOfficialSourceClient {
      * @return 按当前条件筛选或转换后的数据集合。
      */
     public List<WarframeOfficialVersionDTO> versions() {
-        if (properties.getSourceMode() == SourceMode.LOCAL) {
+        if (warframeOfficialImportProperties.getSourceMode() == SourceMode.LOCAL) {
             return List.of(localVersion());
         }
         Map<String, WarframeOfficialVersionDTO> versions = new LinkedHashMap<>();
-        for (int page = 1; page <= properties.getMaxTagPages(); page++) {
+        for (int page = 1; page <= warframeOfficialImportProperties.getMaxTagPages(); page++) {
             int pageNumber = page;
             GithubVersionRawData[] tags =
                 api(tagsApiUrl(page), () -> githubHttpExchange.tags(repositoryOwner(), repositoryName(), 100,
@@ -113,9 +113,10 @@ public class WarframeOfficialSourceClient {
      * @return tag 及其解析后的提交信息。
      */
     public WarframeOfficialVersionDTO resolve(String ref) {
-        if (properties.getSourceMode() == SourceMode.LOCAL) {
+        if (warframeOfficialImportProperties.getSourceMode() == SourceMode.LOCAL) {
             WarframeOfficialVersionDTO version = localVersion();
-            BusinessAssert.isTrue(CharSequenceUtil.isBlank(ref) || properties.getLocalRef().equals(ref),
+            BusinessAssert.isTrue(
+                CharSequenceUtil.isBlank(ref) || warframeOfficialImportProperties.getLocalRef().equals(ref),
                 OfficialSourceErrorCode.LOCAL_REF_REQUIRED);
             return version;
         }
@@ -126,20 +127,20 @@ public class WarframeOfficialSourceClient {
             api(githubApiUrl("git", "ref", "tags", ref), () -> githubHttpExchange.tagReference(repositoryOwner(),
                 repositoryName(), ref, githubHeaders("application/vnd.github+json")), GithubVersionRawData.class);
         BusinessAssert.equals(tagRef.getRef(), "refs/tags/" + ref, OfficialSourceErrorCode.TAG_REFERENCE_INVALID);
-        GitObjectRawData target = tagRef.getObject();
-        BusinessAssert.notNull(target, WarframeManagementErrorCode.DATASET_VERSION_INVALID);
+        GitObjectRawData gitObjectRawData = tagRef.getObject();
+        BusinessAssert.notNull(gitObjectRawData, WarframeManagementErrorCode.DATASET_VERSION_INVALID);
         int depth = 0;
-        while ("tag".equals(target.getType()) && depth++ < 8) {
-            String objectSha = target.getSha();
+        while ("tag".equals(gitObjectRawData.getType()) && depth++ < 8) {
+            String objectSha = gitObjectRawData.getSha();
             BusinessAssert.isTrue(validCommit(objectSha), WarframeManagementErrorCode.DATASET_UNAVAILABLE);
-            target = api(
+            gitObjectRawData = api(
                 githubApiUrl("git", "tags", objectSha), () -> githubHttpExchange.tag(repositoryOwner(),
                     repositoryName(), objectSha, githubHeaders("application/vnd.github+json")),
                 GithubVersionRawData.class).getObject();
-            BusinessAssert.notNull(target, WarframeManagementErrorCode.DATASET_VERSION_INVALID);
+            BusinessAssert.notNull(gitObjectRawData, WarframeManagementErrorCode.DATASET_VERSION_INVALID);
         }
-        BusinessAssert.equals(target.getType(), "commit", OfficialSourceErrorCode.TAG_COMMIT_INVALID);
-        String sha = target.getSha();
+        BusinessAssert.equals(gitObjectRawData.getType(), "commit", OfficialSourceErrorCode.TAG_COMMIT_INVALID);
+        String sha = gitObjectRawData.getSha();
         BusinessAssert.isTrue(validCommit(sha), WarframeManagementErrorCode.DATASET_UNAVAILABLE);
         return new WarframeOfficialVersionDTO(ref, sha.toLowerCase(Locale.ROOT));
     }
@@ -153,25 +154,26 @@ public class WarframeOfficialSourceClient {
      * @return schema 3 发布清单。
      */
     public WarframeOfficialManifest manifest(WarframeOfficialVersionDTO version, Path target, Set<URI> failedSources) {
-        return fetch(version, "manifest.json.gz", target, properties.getMaxFileBytes(), validator::manifest,
-            failedSources);
+        return fetch(version, "manifest.json.gz", target, warframeOfficialImportProperties.getMaxFileBytes(),
+            validator::manifest, failedSources);
     }
 
     /**
      * 原样下载官方压缩文件，校验压缩摘要及解压后的 JSON，失败时逐文件切换来源。
      *
      * @param version 本次操作选定的 tag 版本。
-     * @param entry 清单中的压缩文件契约。
+     * @param fileEntry 清单中的压缩文件契约。
      * @param target 保存 gzip 原件的路径。
      * @param failedSources 本轮快照中已发生网络连接故障的 CDN。
      */
-    public void download(WarframeOfficialVersionDTO version, FileEntry entry, Path target, Set<URI> failedSources) {
-        validatePath(entry.path());
-        BusinessAssert.isTrue(entry.bytes() > 0 && entry.bytes() <= properties.getMaxFileBytes()
-            && entry.sha256() != null && entry.sha256().matches("[a-f0-9]{64}"),
+    public void download(WarframeOfficialVersionDTO version, FileEntry fileEntry, Path target, Set<URI> failedSources) {
+        validatePath(fileEntry.path());
+        BusinessAssert.isTrue(
+            fileEntry.bytes() > 0 && fileEntry.bytes() <= warframeOfficialImportProperties.getMaxFileBytes()
+                && fileEntry.sha256() != null && fileEntry.sha256().matches("[a-f0-9]{64}"),
             OfficialDataErrorCode.INTEGRITY_FIELD_INVALID);
-        fetch(version, entry.path(), target, entry.bytes(), file -> {
-            validator.file(entry, file);
+        fetch(version, fileEntry.path(), target, fileEntry.bytes(), file -> {
+            validator.file(fileEntry, file);
             return null;
         }, failedSources);
     }
@@ -194,7 +196,7 @@ public class WarframeOfficialSourceClient {
         try {
             Files.createDirectories(target.toAbsolutePath().getParent());
             temporary = Files.createTempFile(target.toAbsolutePath().getParent(), ".official-", ".part");
-            if (properties.getSourceMode() == SourceMode.LOCAL) {
+            if (warframeOfficialImportProperties.getSourceMode() == SourceMode.LOCAL) {
                 Path source = localFile(path);
                 BusinessAssert.isTrue(Files.isRegularFile(source) && Files.size(source) <= maxBytes,
                     OfficialSourceErrorCode.LOCAL_FILE_UNAVAILABLE);
@@ -203,7 +205,7 @@ public class WarframeOfficialSourceClient {
                 publish(temporary, target);
                 return value;
             }
-            List<URI> cdnSources = properties.getCdnBaseUrls();
+            List<URI> cdnSources = warframeOfficialImportProperties.getCdnBaseUrls();
             List<RuntimeException> failures = new ArrayList<>();
             for (int index = 0; index <= cdnSources.size(); index++) {
                 boolean github = index == cdnSources.size();
@@ -213,14 +215,14 @@ public class WarframeOfficialSourceClient {
                     continue;
                 String url = github ? githubContentsUrl(version, path) : cdnFileUrl(cdn, version, path);
                 Map<String, String> headers = github ? githubHeaders("application/vnd.github.raw+json") : cdnHeaders();
-                DownloadResult result = null;
+                DownloadResult downloadResult = null;
                 try {
-                    result = httpClient.downloadRawTo(url, headers, temporary, maxBytes);
-                    BusinessAssert.isTrue(result != null && result.isSuccess(),
+                    downloadResult = httpClient.downloadRawTo(url, headers, temporary, maxBytes);
+                    BusinessAssert.isTrue(downloadResult != null && downloadResult.isSuccess(),
                         OfficialSourceErrorCode.DOWNLOAD_FAILED);
                     // 原件必须没有额外 HTTP 编码；不能把解码后的内容误当作清单中的压缩文件。
                     BusinessAssert.isTrue(
-                        result.headers().getOrEmpty("Content-Encoding").stream()
+                        downloadResult.headers().getOrEmpty("Content-Encoding").stream()
                             .allMatch(value -> CharSequenceUtil.isBlank(value)
                                 || "identity".equalsIgnoreCase(CharSequenceUtil.trim(value))),
                         OfficialSourceErrorCode.CONTENT_ENCODING_UNSUPPORTED);
@@ -228,9 +230,9 @@ public class WarframeOfficialSourceClient {
                     publish(temporary, target);
                     return value;
                 } catch (RuntimeException exception) {
-                    if (result != null && result.error() != null) {
-                        exception.addSuppressed(result.error());
-                        if (!github && transportFailure(result.error()) && failedSources.add(cdn))
+                    if (downloadResult != null && downloadResult.error() != null) {
+                        exception.addSuppressed(downloadResult.error());
+                        if (!github && transportFailure(downloadResult.error()) && failedSources.add(cdn))
                             log.warn("本轮官方下载跳过故障 CDN: {}", cdn);
                     }
                     failures.add(exception);
@@ -288,40 +290,67 @@ public class WarframeOfficialSourceClient {
      * @return 首选 CDN 地址；本地数据源返回 {@code null}。
      */
     public String rawFileUrl(WarframeOfficialVersionDTO version, String path) {
-        if (properties.getSourceMode() == SourceMode.LOCAL)
+        if (warframeOfficialImportProperties.getSourceMode() == SourceMode.LOCAL)
             return null;
         validatePath(path);
-        return cdnFileUrl(properties.getCdnBaseUrls().getFirst(), version, path);
+        return cdnFileUrl(warframeOfficialImportProperties.getCdnBaseUrls().getFirst(), version, path);
     }
 
+    /**
+     * 返回GitHub Contents API URL。
+     *
+     * @param version 版本
+     * @param path 路径
+     * @return 构造或解析后的地址
+     */
     private String githubContentsUrl(WarframeOfficialVersionDTO version, String path) {
         validatePath(path);
         List<String> segments = new ArrayList<>(List.of("repos"));
-        segments.addAll(List.of(properties.getRepository().split("/")));
+        segments.addAll(List.of(warframeOfficialImportProperties.getRepository().split("/")));
         segments.addAll(List.of("contents", "data", "latest"));
         segments.addAll(List.of(path.split("/")));
-        return UriComponentsBuilder.fromUri(properties.getApiBaseUrl()).pathSegment(segments.toArray(String[]::new))
-            .queryParam("ref", version.ref()).build().encode().toUriString();
+        return UriComponentsBuilder.fromUri(warframeOfficialImportProperties.getApiBaseUrl())
+            .pathSegment(segments.toArray(String[]::new)).queryParam("ref", version.ref()).build().encode()
+            .toUriString();
     }
 
+    /**
+     * 返回CDN 文件 URL。
+     *
+     * @param baseUrl 基础 URL
+     * @param version 版本
+     * @param path 路径
+     * @return 构造或解析后的地址
+     */
     private String cdnFileUrl(URI baseUrl, WarframeOfficialVersionDTO version, String path) {
         validatePath(path);
-        String[] repository = properties.getRepository().split("/");
+        String[] repository = warframeOfficialImportProperties.getRepository().split("/");
         return UriComponentsBuilder.fromUri(baseUrl)
             .pathSegment("gh", repository[0], repository[1] + "@" + version.ref(), "data", "latest")
             .pathSegment(path.split("/")).build().encode().toUriString();
     }
 
+    /**
+     * 返回CDN标头。
+     *
+     * @return 按键组织的字符串映射
+     */
     private Map<String, String> cdnHeaders() {
         return Map.of("Accept", OfficialSnapshotProtocol.GZIP_MEDIA_TYPE, "Accept-Encoding", "identity");
     }
 
+    /**
+     * 返回{@code github}标头。
+     *
+     * @param accept 接收
+     * @return 按键组织的字符串映射
+     */
     private Map<String, String> githubHeaders(String accept) {
-        if (CharSequenceUtil.isBlank(properties.getGithubToken())) {
+        if (CharSequenceUtil.isBlank(warframeOfficialImportProperties.getGithubToken())) {
             return Map.of("Accept", accept, "Accept-Encoding", "identity");
         }
         return Map.of("Accept", accept, "Accept-Encoding", "identity", "Authorization",
-            "Bearer " + properties.getGithubToken());
+            "Bearer " + warframeOfficialImportProperties.getGithubToken());
     }
 
     /**
@@ -337,32 +366,59 @@ public class WarframeOfficialSourceClient {
             if (response == null) {
                 throw new BusinessException(OfficialSourceErrorCode.VERSION_RESPONSE_INVALID);
             }
-            return objectMapper.readValue(response, responseType);
+            return jsonObjectMapper.readValue(response, responseType);
         } catch (IOException exception) {
             throw new BusinessException(OfficialSourceErrorCode.VERSION_RESPONSE_INVALID, exception);
         }
     }
 
+    /**
+     * 返回标签集合API URL。
+     *
+     * @param page 页面
+     * @return 构造或解析后的地址
+     */
     private String tagsApiUrl(int page) {
-        return UriComponentsBuilder.fromUri(properties.getApiBaseUrl())
+        return UriComponentsBuilder.fromUri(warframeOfficialImportProperties.getApiBaseUrl())
             .pathSegment("repos", repositoryOwner(), repositoryName(), "tags").queryParam("per_page", 100)
             .queryParam("page", page).build().encode().toUriString();
     }
 
+    /**
+     * 返回{@code github}API URL。
+     *
+     * @param pathSegments 路径{@code Segments}
+     * @return 构造或解析后的地址
+     */
     private String githubApiUrl(String... pathSegments) {
-        return UriComponentsBuilder.fromUri(properties.getApiBaseUrl())
+        return UriComponentsBuilder.fromUri(warframeOfficialImportProperties.getApiBaseUrl())
             .pathSegment("repos", repositoryOwner(), repositoryName()).pathSegment(pathSegments).build().encode()
             .toUriString();
     }
 
+    /**
+     * 返回仓储持有者。
+     *
+     * @return 仓储持有者文本
+     */
     private String repositoryOwner() {
-        return properties.getRepository().split("/", 2)[0];
+        return warframeOfficialImportProperties.getRepository().split("/", 2)[0];
     }
 
+    /**
+     * 返回仓储名称。
+     *
+     * @return 仓储名称文本
+     */
     private String repositoryName() {
-        return properties.getRepository().split("/", 2)[1];
+        return warframeOfficialImportProperties.getRepository().split("/", 2)[1];
     }
 
+    /**
+     * 校验路径。
+     *
+     * @param path 路径
+     */
     private void validatePath(String path) {
         BusinessAssert.isTrue("manifest.json.gz".equals(path) || WarframeOfficialDataDomain.fromPath(path) != null,
             WarframeManagementErrorCode.DATASET_INVALID);
@@ -379,6 +435,12 @@ public class WarframeOfficialSourceClient {
         return new BusinessException(OfficialSourceErrorCode.ALL_SOURCES_FAILED, cause);
     }
 
+    /**
+     * 判断标签是否满足约束。
+     *
+     * @param value 本次操作接收的值
+     * @return 标签是否满足约束
+     */
     private boolean validTag(String value) {
         if (value == null || !value.matches("[0-9]{14}"))
             return false;
@@ -391,6 +453,12 @@ public class WarframeOfficialSourceClient {
         }
     }
 
+    /**
+     * 判断{@code Commit}是否满足约束。
+     *
+     * @param value 本次操作接收的值
+     * @return {@code Commit}是否满足约束
+     */
     private static boolean validCommit(String value) {
         return value != null && value.matches("[a-fA-F0-9]{40}");
     }
@@ -401,17 +469,19 @@ public class WarframeOfficialSourceClient {
      * @return 本地数据版本对象。
      */
     private WarframeOfficialVersionDTO localVersion() {
-        String commit = properties.getLocalCommit();
+        String commit = warframeOfficialImportProperties.getLocalCommit();
         if (CharSequenceUtil.isBlank(commit)) {
-            Path sourceDirectory = properties.getLocalDataDirectory().toAbsolutePath().normalize();
+            Path sourceDirectory =
+                warframeOfficialImportProperties.getLocalDataDirectory().toAbsolutePath().normalize();
             try {
                 Process process = new ProcessBuilder("git", "-C", sourceDirectory.toString(), "rev-parse", "HEAD")
                     .redirectErrorStream(true).start();
-                try (InputStream output = process.getInputStream()) {
-                    if (!process.waitFor(properties.getLocalVersionTimeout().toMillis(), TimeUnit.MILLISECONDS)) {
+                try (InputStream inputStream = process.getInputStream()) {
+                    if (!process.waitFor(warframeOfficialImportProperties.getLocalVersionTimeout().toMillis(),
+                        TimeUnit.MILLISECONDS)) {
                         throw new IOException("Timed out resolving local source commit");
                     }
-                    commit = CharSequenceUtil.trim(new String(output.readAllBytes(), StandardCharsets.UTF_8));
+                    commit = CharSequenceUtil.trim(new String(inputStream.readAllBytes(), StandardCharsets.UTF_8));
                     BusinessAssert.isTrue(process.exitValue() == 0 && validCommit(commit),
                         OfficialSourceErrorCode.LOCAL_COMMIT_UNAVAILABLE);
                 } finally {
@@ -425,12 +495,19 @@ public class WarframeOfficialSourceClient {
                 throw new BusinessException(OfficialSourceErrorCode.LOCAL_VERSION_INTERRUPTED, exception);
             }
         }
-        return new WarframeOfficialVersionDTO(properties.getLocalRef(), commit.toLowerCase(Locale.ROOT));
+        return new WarframeOfficialVersionDTO(warframeOfficialImportProperties.getLocalRef(),
+            commit.toLowerCase(Locale.ROOT));
     }
 
+    /**
+     * 返回本地文件。
+     *
+     * @param relativePath {@code relative}路径
+     * @return 路径
+     */
     private Path localFile(String relativePath) {
         validatePath(relativePath);
-        Path root = properties.getLocalDataDirectory().toAbsolutePath().normalize();
+        Path root = warframeOfficialImportProperties.getLocalDataDirectory().toAbsolutePath().normalize();
         Path path = root.resolve(relativePath).normalize();
         BusinessAssert.isTrue(path.startsWith(root), WarframeManagementErrorCode.DATASET_INVALID);
         return path;

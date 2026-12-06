@@ -1,5 +1,6 @@
 package com.nnm.bot.core.plugin.execution;
 
+import cn.hutool.core.util.StrUtil;
 import com.nnm.bot.common.error.ExceptionCause;
 import com.nnm.bot.core.resource.ResourceScope;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
@@ -12,7 +13,8 @@ import com.nnm.bot.core.plugin.CommandLog;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandInputMode;
 import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.FailurePropagation;
-import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
+import com.nnm.bot.core.plugin.api.ReplyBlock.HtmlData;
+import com.nnm.bot.core.messaging.model.BotIncomingAttachment;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.core.plugin.execution.advice.BotExceptionResolver;
 import com.nnm.bot.core.plugin.execution.advice.BotFailureDecision;
@@ -42,7 +44,7 @@ public class CommandDispatcher {
 
     /** 执行前重新读取命令配置，避免排队中的任务继续使用过期规则。 */
     @Resource
-    private CommandRegistry registry;
+    private CommandRegistry commandRegistry;
     /** 承担准入检查、输入准备、积分处理及命令调用。 */
     @Resource
     private CommandExecutionPipeline executionPipeline;
@@ -64,7 +66,7 @@ public class CommandDispatcher {
      *
      * @param call 已匹配命令及输入模式；不重新匹配或交给其他插件
      */
-    public void dispatch(CommandCall<?, ?> call) {
+    public void dispatch(CommandCall<?> call) {
         Assert.state(!TransactionSynchronizationManager.isActualTransactionActive(), "命令分派入口不能处于调用方事务中，准备和发送必须在写事务之外");
         // 作用域在事务代理之外，最终提交失败也会进入同一资源清理边界。
         try (ResourceScope resources = new ResourceScope()) {
@@ -73,15 +75,16 @@ public class CommandDispatcher {
     }
 
     /** 在当前调用资源作用域中完成准入、准备、事务执行和回复。 */
-    private void dispatch(CommandCall<?, ?> call, ResourceScope resources) {
+    private void dispatch(CommandCall<?> call, ResourceScope resources) {
         Objects.requireNonNull(call, "call must not be null");
         CommandMatch match = call.match();
-        BotMessageContext context = match.invocation().context();
-        String trace = context.traceId();
+        BotMessageContext botMessageContext = match.invocation().context();
+        BotChannelKey channel = new BotChannelKey(botMessageContext.platform(), botMessageContext.botAccountId());
+        String trace = botMessageContext.traceId();
         String command = match.invocation().commandCode();
         long started = System.nanoTime();
         // 只按稳定命令码读取最新配置，不重新匹配消息；排队期间禁用/删除必须立即生效。
-        RuntimeCommand current = registry.command(command).orElse(null);
+        RuntimeCommand current = commandRegistry.command(command).orElse(null);
         if (current == null) {
             log.info("命令未执行 trace={} 命令={} 原因=命令配置已移除", trace, command);
             return;
@@ -92,12 +95,12 @@ public class CommandDispatcher {
         long businessStarted;
         try {
             // 本地排队期间连接可能失去所有权，开始执行前必须再次校验。
-            if (!cluster.isLocalOwner(new BotChannelKey(context.platform(), context.botAccountId()))) {
+            if (!cluster.isLocalOwner(channel)) {
                 log.warn("命令未执行 trace={} 命令={} 原因=本节点已失去机器人连接所有权", trace, command);
                 return;
             }
             if (coordinator != null) {
-                if (coordinator.isReplay(context)) {
+                if (coordinator.isReplay(botMessageContext)) {
                     log.info("命令未执行 trace={} 命令={} 原因=重复收到同一平台消息", trace, command);
                     return;
                 }
@@ -113,38 +116,42 @@ public class CommandDispatcher {
                 }
                 match = coordinator.observe(match);
             }
-            if (call.input().mode() == CommandInputMode.TEXT
-                && match.command().descriptor().matchType() == MatchType.PREFIX
-                && registry.templateScenes(command).contains(Common.USAGE)
-                && match.command().plugin().shouldShowFunctionDescription(match.invocation())) {
+            HtmlData<?> usage = missingInputUsage(call, match);
+            if (usage != null) {
                 if (!executionPipeline.admitFunctionDescription(match))
                     return;
-                CommandResult description = match.command().plugin().functionDescription(match.invocation());
                 log.info("发送命令功能说明 trace={} 命令={}", trace, command);
-                responseDispatcher.dispatch(match.invocation().context(), match.command(), description, resources);
+                responseDispatcher.dispatch(match.invocation().context(), match.command(),
+                    CommandResult.of(List.of(usage)), resources);
                 return;
             }
             if (!executionPipeline.admit(match))
                 return;
             long preparationStarted = System.nanoTime();
-            log.info("准备命令参数 trace={} 命令={} 输入方式={}", trace, command, call.input().mode());
-            CommandMatch admitted = match;
-            PreparedCommand<?, ?> prepared =
-                PreparedCommand.prepare(call.withMatch(admitted), () -> executionPipeline.checkPreparation(admitted));
-            if (prepared.input() instanceof AutoCloseable resource) {
-                resources.add(resource);
-            } else if (prepared.input() instanceof CommandResult result) {
-                result.resources().forEach(resources::add);
-            }
+            executionPipeline.checkCostAvailability(match);
+            PreparedCommand<?> prepared = PreparedCommand.prepare(call.withMatch(match));
             // 准备期间连接可能转移；丢失所有权时不进入扣费及业务写事务。
-            if (!cluster.isLocalOwner(new BotChannelKey(context.platform(), context.botAccountId()))) {
+            if (!cluster.isLocalOwner(channel)) {
                 log.warn("命令未执行 trace={} 命令={} 原因=参数准备期间连接所有权已转移", trace, command);
                 return;
             }
             businessStarted = System.nanoTime();
-            log.info("开始执行业务 trace={} 命令={} 执行前置任务={} 准备阶段耗时ms={}", trace, command, prepared.taskExecuted(),
+            log.info("开始执行业务 trace={} 命令={} 准备阶段耗时ms={}", trace, command,
                 TimeUnit.NANOSECONDS.toMillis(businessStarted - preparationStarted));
-            outcome = this.executionPipeline.execute(prepared, resources);
+            if (match.command().readOnly()) {
+                if (!executionPipeline.admitReadOnlyExecution(prepared))
+                    return;
+                CommandResult commandResult = prepared.execute();
+                if (commandResult != null)
+                    resources.addAll(commandResult.resources());
+                if (!cluster.isLocalOwner(channel)) {
+                    log.warn("命令未结算 trace={} 命令={} 原因=只读执行期间连接所有权已转移", trace, command);
+                    return;
+                }
+                outcome = executionPipeline.settleReadOnly(prepared, commandResult, resources);
+            } else {
+                outcome = executionPipeline.execute(prepared, resources);
+            }
         } catch (RuntimeException failure) {
             handleExecutionFailure(match, resources, failure);
             return;
@@ -157,6 +164,22 @@ public class CommandDispatcher {
         responseDispatcher.dispatch(match.invocation().context(), outcome.command(), outcome.result(), resources);
         log.info("命令流程结束 trace={} 命令={} 总耗时ms={}", trace, command,
             TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+    }
+
+    /**
+     * 返回缺失命令参数{@code Usage}。
+     *
+     * @param call {@code call}
+     * @param match 匹配结果
+     * @return 匹配或构造出的结果，无法取得时返回 null
+     */
+    private HtmlData<?> missingInputUsage(CommandCall<?> call, CommandMatch match) {
+        if (call.input().mode() != CommandInputMode.TEXT || match.command().descriptor().matchType() != MatchType.PREFIX
+            || StrUtil.isNotBlank(match.invocation().arguments())
+            || match.invocation().attachments().stream().anyMatch(BotIncomingAttachment::isImage)
+            || match.invocation().reference() != null)
+            return null;
+        return match.command().plugin().usage(match.invocation());
     }
 
     /** 业务事务代理退出后才映射回复；是否向外传播由异常语义决定，不由回复形态决定。 */
@@ -188,6 +211,13 @@ public class CommandDispatcher {
             throw failure;
     }
 
+    /**
+     * 派发失败通知。
+     *
+     * @param match 匹配结果
+     * @param message 消息
+     * @param executionFailure 触发本次处理的异常或失败原因
+     */
     private void dispatchFailureNotice(CommandMatch match, String message, RuntimeException executionFailure) {
         try {
             this.responseDispatcher.dispatchNotice(match.invocation().context(), message);

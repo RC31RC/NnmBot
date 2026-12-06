@@ -47,13 +47,13 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
     private static final String BOUNTY_POOL_KEY_PREFIX = "rewardPools/";
     /** 拉取官方世界状态缺少节点和挑战的赏金轮换补充。 */
     @Resource
-    private WarframeBountyCycleClient client;
+    private WarframeBountyCycleClient warframeBountyCycleClient;
     /** 派生专用严格绑定器，防止上游轮次字段被隐式转换。 */
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
     /** 决定是否启用补充数据源。 */
     @Resource
-    private WarframeBountyCycleProperties properties;
+    private WarframeBountyCycleProperties warframeBountyCycleProperties;
     /** 批量匹配结构化任务引用所需的静态节点、挑战和奖池。 */
     @Resource
     private WarframeOfficialWorldStateIndex staticLookup;
@@ -67,7 +67,7 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
     /** 启动时创建严格绑定器，避免每次刷新复制 Jackson 配置。 */
     @PostConstruct
     void initialize() {
-        inputReader = WarframeInputBinding.strictMapper(objectMapper).readerFor(BountyCycleRawData.class);
+        inputReader = WarframeInputBinding.strictMapper(jsonObjectMapper).readerFor(BountyCycleRawData.class);
     }
 
     /**
@@ -82,14 +82,14 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
             return state;
         }
         BountyCycleRawData cycle = null;
-        WarframeBountySupplementStatus status = properties.isEnabled() ? WarframeBountySupplementStatus.UNAVAILABLE
-            : WarframeBountySupplementStatus.DISABLED;
+        WarframeBountySupplementStatus status = warframeBountyCycleProperties.isEnabled()
+            ? WarframeBountySupplementStatus.UNAVAILABLE : WarframeBountySupplementStatus.DISABLED;
         boolean needsRotation =
             state.syndicateMissions().stream().anyMatch(mission -> Syndicate.supports(mission.syndicate())
                 && CollUtil.isEmpty(mission.jobs()) && mission.expiry() != null);
-        if (properties.isEnabled() && needsRotation) {
+        if (warframeBountyCycleProperties.isEnabled() && needsRotation) {
             try {
-                cycle = inputReader.readValue(client.fetch());
+                cycle = inputReader.readValue(warframeBountyCycleClient.fetch());
                 if (cycle == null || cycle.getExpiry() == null || cycle.getBounties() == null) {
                     cycle = null;
                     status = WarframeBountySupplementStatus.INVALID_RESPONSE;
@@ -118,6 +118,11 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
         return state.withSyndicateMissions(missions);
     }
 
+    /**
+     * 读取赏金映射集合。
+     *
+     * @return 按键组织的列表映射
+     */
     private Map<WarframeCommunityMappingScope, Map<String, List<String>>> readBountyMappings() {
         try {
             return communityCatalog.mappingTargets();
@@ -128,6 +133,12 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
         }
     }
 
+    /**
+     * 查找{@code Static}。
+     *
+     * @param query 查询
+     * @return 快照
+     */
     private Snapshot lookupStatic(WarframeBountyReferenceQuery query) {
         try {
             return staticLookup.current(query);
@@ -169,12 +180,25 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
         return new WarframeBountyReferenceQuery(nodes, challenges, pools);
     }
 
+    /**
+     * 判断是否匹配轮次。
+     *
+     * @param mission 任务
+     * @param cycle 周期
+     * @return 是否匹配轮次
+     */
     private static boolean matchesRound(SyndicateMissionDTO mission, BountyCycleRawData cycle) {
         return cycle != null && mission.expiry() != null && cycle.getExpiry() == mission.expiry().toEpochMilli();
     }
 
-    private static boolean validJob(JobRawData row) {
-        return row != null && !StrUtil.hasBlank(row.getNode(), row.getChallenge());
+    /**
+     * 判断作业是否满足约束。
+     *
+     * @param jobRawData 作业原始数据
+     * @return 作业是否满足约束
+     */
+    private static boolean validJob(JobRawData jobRawData) {
+        return jobRawData != null && !StrUtil.hasBlank(jobRawData.getNode(), jobRawData.getChallenge());
     }
 
     /** 独立轮次字段提供发布人，补齐 1999 语言条目中缺失的主语。 */
@@ -193,6 +217,13 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
         return description;
     }
 
+    /**
+     * 返回符合当前条件的数据行集合针对集合。
+     *
+     * @param syndicate 集团
+     * @param cycle 周期
+     * @return 匹配到的作业原始数据列表
+     */
     private static List<JobRawData> rowsFor(String syndicate, BountyCycleRawData cycle) {
         return switch (Syndicate.fromCode(syndicate)) {
             case HEX -> cycle.getBounties().getHex();

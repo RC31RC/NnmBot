@@ -5,6 +5,11 @@ import java.util.Map;
 
 /** 每个官方 JSON 文件的差异计数；不为单条业务记录建元数据行。 */
 public record OfficialChangeCountsDTO(Map<String, Map<String, Integer>> files) {
+    /**
+     * 构造官方{@code Change}数量统计DTO并初始化随结果传递的数据。
+     *
+     * @param files 文件
+     */
     public OfficialChangeCountsDTO {
         Map<String, Map<String, Integer>> copy = new HashMap<>();
         files.forEach((path, counts) -> copy.put(path, Map.copyOf(counts)));

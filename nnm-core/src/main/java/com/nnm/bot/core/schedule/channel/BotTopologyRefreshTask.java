@@ -9,10 +9,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class BotTopologyRefreshTask {
     @Resource
-    private BotTopologyStore topology;
+    private BotTopologyStore botTopologyStore;
 
-    @Scheduled(fixedDelayString = "60s")
-    public void execute() {
-        topology.refresh();
+    /** 从配置库刷新本实例的机器人拓扑快照。 */
+    @Scheduled(initialDelayString = "60s", fixedDelayString = "60s")
+    public void refreshBotTopology() {
+        botTopologyStore.refresh();
     }
 }

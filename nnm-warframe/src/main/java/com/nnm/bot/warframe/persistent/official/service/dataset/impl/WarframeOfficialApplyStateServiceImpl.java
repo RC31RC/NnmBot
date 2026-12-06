@@ -50,17 +50,17 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
     @Resource
     private WarframeOfficialImportBatchRepository batches;
     @Resource
-    private WarframeOfficialApplyFileRepository jobs;
+    private WarframeOfficialApplyFileRepository warframeOfficialApplyFileRepository;
     @Resource
     private WarframeOfficialFileRepository datasetFiles;
     @Resource
     private WarframeOfficialImportHeadRepository heads;
     @Resource
-    private WarframeOfficialSnapshotParser parser;
+    private WarframeOfficialSnapshotParser warframeOfficialSnapshotParser;
     @Resource
-    private WarframeOfficialImportProperties properties;
+    private WarframeOfficialImportProperties warframeOfficialImportProperties;
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
 
     /**
      * 在短事务中冻结审批选择并标记批次开始采纳。
@@ -88,6 +88,14 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
         batches.saveAndFlush(batch);
     }
 
+    /**
+     * 检查已选是否满足条件。
+     *
+     * @param selection 选项
+     * @param path 路径
+     * @param type 类型
+     * @return 检查通过时返回 true
+     */
     private static boolean selected(WarframeOfficialApplyDTO selection, String path, ChangeType type) {
         return selection.allGroups().contains(new WarframeOfficialFileCategoryDTO(path, type.name())) || selection
             .changes().stream().anyMatch(item -> path.equals(item.path()) && type.name().equals(item.changeType()));
@@ -113,7 +121,7 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
             WarframeManagementErrorCode.DATASET_PREVIEW_CONFLICT);
         WarframeOfficialApplyDTO selection = read(batch.getApplySelectionJson(), WarframeOfficialApplyDTO.class);
         WarframeOfficialManifest manifest = read(batch.getManifestJson(), WarframeOfficialManifest.class);
-        List<OfficialFileDigestDTO> files = parser.parseFileDigests(manifest).stream()
+        List<OfficialFileDigestDTO> files = warframeOfficialSnapshotParser.parseFileDigests(manifest).stream()
             .filter(file -> batch.getProductPath() == null || file.path().equals(batch.getProductPath())).toList();
         Set<String> paths = files.stream().map(file -> file.path()).collect(Collectors.toSet());
         BusinessAssert.isTrue(
@@ -145,18 +153,18 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
             if (preview != null && !explicitlySelected && (preview.addedRecords() > 0 || preview.changedRecords() > 0
                 || preview.removedRecords() > 0 || Objects.equals(preview.baselineSha256(), file.sha256())))
                 continue;
-            WarframeOfficialApplyFile job = new WarframeOfficialApplyFile();
-            job.setId(UUID.randomUUID());
-            job.setBatchId(batchId);
-            job.setProductPath(path);
-            job.setStatus(ApplyFileStatus.READY.name());
-            job.setAddedDone(!selected(selection, path, ChangeType.ADDED));
-            job.setChangedDone(!selected(selection, path, ChangeType.CHANGED));
-            job.setRemovedDone(!selected(selection, path, ChangeType.REMOVED));
-            job.setUpdatedAt(now);
-            created.add(job);
+            WarframeOfficialApplyFile warframeOfficialApplyFile = new WarframeOfficialApplyFile();
+            warframeOfficialApplyFile.setId(UUID.randomUUID());
+            warframeOfficialApplyFile.setBatchId(batchId);
+            warframeOfficialApplyFile.setProductPath(path);
+            warframeOfficialApplyFile.setStatus(ApplyFileStatus.READY.name());
+            warframeOfficialApplyFile.setAddedDone(!selected(selection, path, ChangeType.ADDED));
+            warframeOfficialApplyFile.setChangedDone(!selected(selection, path, ChangeType.CHANGED));
+            warframeOfficialApplyFile.setRemovedDone(!selected(selection, path, ChangeType.REMOVED));
+            warframeOfficialApplyFile.setUpdatedAt(now);
+            created.add(warframeOfficialApplyFile);
         }
-        jobs.saveAll(created);
+        warframeOfficialApplyFileRepository.saveAll(created);
         BusinessAssert.isTrue(
             plan.matchedSelections() > 0
                 || plan.remainingCounts().values().stream().mapToInt(Integer::intValue).sum() == 0,
@@ -175,10 +183,11 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
     @Transactional
     public Optional<WarframeOfficialApplyFile> claim() {
         Instant now = Instant.now();
-        List<UUID> candidates = jobs.findClaimableIds(ImportStatus.APPLYING.name(), ApplyFileStatus.READY.name(),
-            ApplyFileStatus.RUNNING.name(), now, PageRequest.of(0, properties.getMaxFiles()));
+        List<UUID> candidates = warframeOfficialApplyFileRepository.findClaimableIds(ImportStatus.APPLYING.name(),
+            ApplyFileStatus.READY.name(), ApplyFileStatus.RUNNING.name(), now,
+            PageRequest.of(0, warframeOfficialImportProperties.getMaxFiles()));
         for (UUID candidate : candidates) {
-            Optional<WarframeOfficialApplyFile> locked = jobs.tryLockById(candidate);
+            Optional<WarframeOfficialApplyFile> locked = warframeOfficialApplyFileRepository.tryLockById(candidate);
             if (locked.isEmpty())
                 continue;
             WarframeOfficialApplyFile job = locked.get();
@@ -191,10 +200,10 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
             // 同一个文件续租仍持有原行；失联线程下一次提交会因旧令牌被拒绝。
             job.setOwnerToken(UUID.randomUUID());
             job.setStatus(ApplyFileStatus.RUNNING.name());
-            job.setLeaseUntil(now.plus(properties.getApplyLeaseTtl()));
+            job.setLeaseUntil(now.plus(warframeOfficialImportProperties.getApplyLeaseTtl()));
             job.setAttempts(job.getAttempts() + 1);
             job.setUpdatedAt(now);
-            return Optional.of(jobs.saveAndFlush(job));
+            return Optional.of(warframeOfficialApplyFileRepository.saveAndFlush(job));
         }
         return Optional.empty();
     }
@@ -209,17 +218,18 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
     @Override
     @Transactional
     public void fail(UUID jobId, UUID owner, Exception error) {
-        WarframeOfficialApplyFile job = jobs.lockById(jobId).orElseThrow();
+        WarframeOfficialApplyFile job = warframeOfficialApplyFileRepository.lockById(jobId).orElseThrow();
         if (!owner.equals(job.getOwnerToken()))
             return;
-        boolean terminal = error instanceof BusinessException || job.getAttempts() >= properties.getMaxApplyAttempts();
+        boolean terminal = error instanceof BusinessException
+            || job.getAttempts() >= warframeOfficialImportProperties.getMaxApplyAttempts();
         job.setStatus(terminal ? ApplyFileStatus.FAILED.name() : ApplyFileStatus.READY.name());
         job.setOwnerToken(null);
-        job.setLeaseUntil(
-            terminal ? null : Instant.now().plus(properties.getApplyPollInterval().multipliedBy(job.getAttempts())));
+        job.setLeaseUntil(terminal ? null : Instant.now()
+            .plus(warframeOfficialImportProperties.getApplyPollInterval().multipliedBy(job.getAttempts())));
         job.setUpdatedAt(Instant.now());
         job.setError(error.getMessage());
-        jobs.save(job);
+        warframeOfficialApplyFileRepository.save(job);
     }
 
     /**
@@ -252,7 +262,7 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
         WarframeOfficialImportBatch batch = batches.lockById(batchId).orElseThrow();
         if (!ImportStatus.APPLYING.name().equals(batch.getStatus()) || batch.getApplyPlanJson() == null)
             return;
-        List<WarframeOfficialApplyFile> files = jobs.findAllByBatchId(batchId);
+        List<WarframeOfficialApplyFile> files = warframeOfficialApplyFileRepository.findAllByBatchId(batchId);
         if (files.stream().anyMatch(job -> ApplyFileStatus.RUNNING.name().equals(job.getStatus())
             || ApplyFileStatus.READY.name().equals(job.getStatus())))
             return;
@@ -289,6 +299,14 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
         batches.save(batch);
     }
 
+    /**
+     * 计算或读取数量。
+     *
+     * @param plan 方案
+     * @param path 路径
+     * @param type 类型
+     * @return 符合条件的记录条数
+     */
     private static int count(OfficialFilteredChangesDTO plan, String path, ChangeType type) {
         return plan.remainingFileCounts().getOrDefault(path, Map.of()).getOrDefault(type.name(), 0);
     }
@@ -312,14 +330,14 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
             WarframeManagementErrorCode.DATASET_RETRY_EXPIRED);
         BusinessAssert.isTrue(!batches.existsByStatus(ImportStatus.APPLYING.name()),
             WarframeManagementErrorCode.DATASET_REFRESH_BLOCKED);
-        for (WarframeOfficialApplyFile job : jobs.findAllByBatchId(batchId)) {
+        for (WarframeOfficialApplyFile job : warframeOfficialApplyFileRepository.findAllByBatchId(batchId)) {
             if (ApplyFileStatus.FAILED.name().equals(job.getStatus())) {
                 job.setStatus(ApplyFileStatus.READY.name());
                 job.setAttempts(0);
                 job.setError(null);
                 job.setLeaseUntil(null);
                 job.setUpdatedAt(Instant.now());
-                jobs.save(job);
+                warframeOfficialApplyFileRepository.save(job);
             }
         }
         batch.setStatus(ImportStatus.APPLYING.name());
@@ -335,7 +353,7 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
      */
     private void retainFailure(WarframeOfficialImportBatch batch) {
         if (batch.getRetryExpiresAt() == null)
-            batch.setRetryExpiresAt(Instant.now().plus(properties.getFailedRetention()));
+            batch.setRetryExpiresAt(Instant.now().plus(warframeOfficialImportProperties.getFailedRetention()));
     }
 
     /**
@@ -363,17 +381,30 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
         }
     }
 
+    /**
+     * 读取T。
+     *
+     * @param json JSON
+     * @param type 类型
+     * @return T
+     */
     private <T> T read(String json, Class<T> type) {
         try {
-            return objectMapper.readValue(json, type);
+            return jsonObjectMapper.readValue(json, type);
         } catch (JsonProcessingException exception) {
             throw new SystemException(OfficialApprovalErrorCode.SAVED_SNAPSHOT_CORRUPTED, "官方审批快照损坏", exception);
         }
     }
 
+    /**
+     * 返回{@code write}。
+     *
+     * @param value 本次操作接收的值
+     * @return {@code write}文本
+     */
     private String write(Object value) {
         try {
-            return objectMapper.writeValueAsString(value);
+            return jsonObjectMapper.writeValueAsString(value);
         } catch (JsonProcessingException exception) {
             throw new SystemException(OfficialApprovalErrorCode.SAVED_SNAPSHOT_CORRUPTED, "无法冻结官方审批快照", exception);
         }

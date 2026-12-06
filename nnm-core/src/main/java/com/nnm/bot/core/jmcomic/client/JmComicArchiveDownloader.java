@@ -27,13 +27,14 @@ public class JmComicArchiveDownloader {
 
     /** 复用协议客户端的代理、连接池和登录态。 */
     @Resource
-    private JmComicClient client;
+    private JmComicClient jmComicClient;
 
     private OkHttpClient http;
 
+    /** 初始化JM归档下载器的运行状态与依赖资源。 */
     @PostConstruct
     void initialize() {
-        http = client.archiveHttp();
+        http = jmComicClient.archiveHttp();
     }
 
     /**
@@ -52,21 +53,31 @@ public class JmComicArchiveDownloader {
         }
     }
 
+    /**
+     * 返回存储。
+     *
+     * @param response 当前操作使用的响应
+     * @param target 目标
+     * @param budget 预算
+     * @return 存储文本
+     * @throws IOException 发生读取、写入或传输错误
+     */
     private static String store(Response response, Path target, Budget budget) throws IOException {
-        ResponseBody body = response.body();
-        if (response.code() != 200 || body == null) {
+        ResponseBody responseBody = response.body();
+        if (response.code() != 200 || responseBody == null) {
             throw new IOException("JM archive HTTP " + response.code());
         }
-        long expected = body.contentLength();
+        long expected = responseBody.contentLength();
         budget.check(expected);
         MessageDigest digest = Sha256.newDigest();
         long copied = 0;
-        try (InputStream input = body.byteStream(); OutputStream output = Files.newOutputStream(target)) {
+        try (InputStream inputStream = responseBody.byteStream();
+            OutputStream outputStream = Files.newOutputStream(target)) {
             byte[] buffer = new byte[BUFFER_BYTES];
             int count;
-            while ((count = input.read(buffer)) != -1) {
+            while ((count = inputStream.read(buffer)) != -1) {
                 budget.consume(count);
-                output.write(buffer, 0, count);
+                outputStream.write(buffer, 0, count);
                 digest.update(buffer, 0, count);
                 copied += count;
             }
@@ -82,23 +93,43 @@ public class JmComicArchiveDownloader {
         private final long limit;
         private final AtomicLong remaining;
 
+        /**
+         * 初始化JM归档下载器预算持有的状态与依赖。
+         *
+         * @param limit 最多处理的条目数
+         */
         public Budget(long limit) {
             this.limit = limit;
             this.remaining = new AtomicLong(limit);
         }
 
+        /**
+         * 处理检查相关状态。
+         *
+         * @param length 待处理数据的长度
+         */
         private void check(long length) {
             if (length > remaining.get()) {
                 throw tooLarge();
             }
         }
 
+        /**
+         * 接收JM归档下载器预算事件并交给对应的业务处理。
+         *
+         * @param count 数量
+         */
         private void consume(int count) {
             if (remaining.addAndGet(-count) < 0) {
                 throw tooLarge();
             }
         }
 
+        /**
+         * 返回超过限制过大。
+         *
+         * @return 业务异常
+         */
         private BusinessException tooLarge() {
             JmComicErrorCode error = JmComicErrorCode.WHOLE_STREAM_SIZE_LIMIT;
             return new BusinessException(error, error.getMessage().formatted(limit));

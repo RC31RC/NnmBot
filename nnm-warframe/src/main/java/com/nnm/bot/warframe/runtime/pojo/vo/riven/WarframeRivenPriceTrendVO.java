@@ -10,6 +10,7 @@ public record WarframeRivenPriceTrendVO(String weaponName, String weaponEnglishN
 
     /** 只汇总有效采样日，不推算缺失日期。 */
     public record HistoryVO(String platform, int daysWithData, int todaySamples, BigDecimal today,
-        BigDecimal weeklyAverage, BigDecimal maximum, BigDecimal minimum, List<WarframePricePointVO> points) {
+        BigDecimal weeklyAverage, BigDecimal maximum, BigDecimal minimum, List<WarframePricePointVO> points,
+        boolean todayPending) {
     }
 }

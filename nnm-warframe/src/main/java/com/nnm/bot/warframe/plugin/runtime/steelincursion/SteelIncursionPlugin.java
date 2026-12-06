@@ -12,14 +12,21 @@ import jakarta.annotation.Resource;
 
 /** 查询当前缓存的钢铁侵袭，支持用任务或节点名称筛选。 */
 @BotPluginCommand(code = WarframeCommandCodes.STEEL_INCURSIONS, matchType = MatchType.PREFIX)
-public final class SteelIncursionPlugin extends BotPlugin<Void, Void> {
+public final class SteelIncursionPlugin extends BotPlugin<Void> {
     /** 管理端和命令共用的运行时排期查询。 */
     @Resource
     private WarframeSteelIncursionService missions;
 
+    /**
+     * 执行钢铁侵袭插件命令，并组装可供回复层投递的数据。
+     *
+     * @param invocation 已经匹配的命令及其触发消息上下文
+     * @param parsed 解析完成的
+     * @return 包含业务状态和待回复内容的命令结果
+     */
     @Override
-    public CommandResult handle(CommandInvocation invocation, Void prepared, Void parsed) {
-        return CommandResult.html("钢铁侵袭",
-            missions.page(new WarframeSteelIncursionQuery(null, null, invocation.arguments(), null, null)));
+    public CommandResult handle(CommandInvocation invocation, Void parsed) {
+        return CommandResult
+            .html(missions.page(new WarframeSteelIncursionQuery(null, null, invocation.arguments(), null, null)));
     }
 }

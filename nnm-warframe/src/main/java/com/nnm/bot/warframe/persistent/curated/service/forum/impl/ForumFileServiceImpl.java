@@ -52,7 +52,7 @@ public class ForumFileServiceImpl implements ForumFileService {
     private static final String PERMANENT_PREFIX = "warframe/forum/";
 
     @Resource
-    private ForumStorageProperties properties;
+    private ForumStorageProperties forumStorageProperties;
 
     @Resource
     private ObjectStorage objectStorage;
@@ -69,11 +69,11 @@ public class ForumFileServiceImpl implements ForumFileService {
     @PostConstruct
     void initialize() {
         validateProperties();
-        allowedExtensions = properties.getAllowedExtensions().stream().filter(CharSequenceUtil::isNotBlank)
+        allowedExtensions = forumStorageProperties.getAllowedExtensions().stream().filter(CharSequenceUtil::isNotBlank)
             .map(extension -> CharSequenceUtil.trim(extension).toLowerCase(Locale.ROOT))
             .collect(Collectors.toUnmodifiableSet());
-        temporaryUrlPattern = urlPattern(properties.getTemporaryPublicPath(), false);
-        permanentUrlPattern = urlPattern(properties.getPublicPath(), true);
+        temporaryUrlPattern = urlPattern(forumStorageProperties.getTemporaryPublicPath(), false);
+        permanentUrlPattern = urlPattern(forumStorageProperties.getPublicPath(), true);
 
     }
 
@@ -95,9 +95,9 @@ public class ForumFileServiceImpl implements ForumFileService {
         String expectedObjectId = temporaryObjectId(year, month, storedName);
         String storedObjectId;
         try {
-            try (InputStream input = file.getInputStream()) {
+            try (InputStream inputStream = file.getInputStream()) {
                 storedObjectId =
-                    objectStorage.put(expectedObjectId, input, file.getSize(), resolveContentType(originalName));
+                    objectStorage.put(expectedObjectId, inputStream, file.getSize(), resolveContentType(originalName));
             }
         } catch (IOException exception) {
             throw storageFailure("论坛附件写入失败: " + originalName, exception);
@@ -223,7 +223,7 @@ public class ForumFileServiceImpl implements ForumFileService {
      */
     @Override
     public int cleanExpiredTemporaryFiles() {
-        Instant cutoff = Instant.now().minus(properties.getTemporaryRetention());
+        Instant cutoff = Instant.now().minus(forumStorageProperties.getTemporaryRetention());
         return objectStorage.deleteExpired(TEMP_PREFIX, cutoff);
     }
 
@@ -349,7 +349,8 @@ public class ForumFileServiceImpl implements ForumFileService {
      */
     private void validateFile(MultipartFile file) {
         BusinessAssert.isTrue(file != null && !file.isEmpty(), ForumErrorCode.UPLOAD_REQUIRED);
-        BusinessAssert.isTrue(file.getSize() <= properties.getMaxFileBytes(), ForumErrorCode.FILE_TOO_LARGE);
+        BusinessAssert.isTrue(file.getSize() <= forumStorageProperties.getMaxFileBytes(),
+            ForumErrorCode.FILE_TOO_LARGE);
         String extension = extensionOf(normalizedOriginalName(file.getOriginalFilename()));
         BusinessAssert.isTrue(allowedExtensions.contains(extension), ForumErrorCode.EXTENSION_UNSUPPORTED);
     }
@@ -454,18 +455,19 @@ public class ForumFileServiceImpl implements ForumFileService {
             return content;
         }
         Matcher matcher = Pattern.compile("\\{\\{object:([^}]+)}}").matcher(content);
-        StringBuffer result = new StringBuffer();
+        StringBuffer stringBuffer = new StringBuffer();
         while (matcher.find()) {
-            matcher.appendReplacement(result, Matcher.quoteReplacement(publicUrl(matcher.group(1))));
+            matcher.appendReplacement(stringBuffer, Matcher.quoteReplacement(publicUrl(matcher.group(1))));
         }
-        matcher.appendTail(result);
+        matcher.appendTail(stringBuffer);
         Matcher objectId = Pattern
             .compile(
                 "(?:https?://[^/\\s\\\"'<>]+)?warframe/forum/" + "(\\d{4})/(0[1-9]|1[0-2])/([0-9a-f]{32}\\.[a-z0-9]+)")
-            .matcher(result.toString());
+            .matcher(stringBuffer.toString());
         StringBuffer publicContent = new StringBuffer();
         while (objectId.find()) {
-            String url = buildUrl(properties.getPublicPath(), objectId.group(1), objectId.group(2), objectId.group(3));
+            String url = buildUrl(forumStorageProperties.getPublicPath(), objectId.group(1), objectId.group(2),
+                objectId.group(3));
             objectId.appendReplacement(publicContent, Matcher.quoteReplacement(url));
         }
         objectId.appendTail(publicContent);
@@ -499,8 +501,8 @@ public class ForumFileServiceImpl implements ForumFileService {
      * @return 公开地址对应的文本。
      */
     private String publicUrl(String objectId) {
-        String prefix =
-            objectId.startsWith(TEMP_PREFIX) ? properties.getTemporaryPublicPath() : properties.getPublicPath();
+        String prefix = objectId.startsWith(TEMP_PREFIX) ? forumStorageProperties.getTemporaryPublicPath()
+            : forumStorageProperties.getPublicPath();
         String relative = objectId.startsWith(TEMP_PREFIX) ? objectId.substring(TEMP_PREFIX.length())
             : objectId.substring(PERMANENT_PREFIX.length());
         String[] parts = relative.split("/");
@@ -535,13 +537,14 @@ public class ForumFileServiceImpl implements ForumFileService {
      * 校验当前配置的必要字段与资源边界。
      */
     private void validateProperties() {
-        BusinessAssert.isTrue(properties.getMaxFileBytes() > 0, ForumErrorCode.MAX_FILE_BYTES_INVALID);
-        BusinessAssert.notBlank(properties.getPublicPath(), ForumErrorCode.PUBLIC_PATH_REQUIRED);
-        BusinessAssert.notBlank(properties.getTemporaryPublicPath(), ForumErrorCode.TEMP_PUBLIC_PATH_REQUIRED);
-        BusinessAssert.isTrue(properties.getTemporaryRetention() != null
-            && !properties.getTemporaryRetention().isNegative() && !properties.getTemporaryRetention().isZero(),
-            ForumErrorCode.TEMP_RETENTION_INVALID);
-        BusinessAssert.notEmpty(properties.getAllowedExtensions(), ForumErrorCode.EXTENSIONS_REQUIRED);
+        BusinessAssert.isTrue(forumStorageProperties.getMaxFileBytes() > 0, ForumErrorCode.MAX_FILE_BYTES_INVALID);
+        BusinessAssert.notBlank(forumStorageProperties.getPublicPath(), ForumErrorCode.PUBLIC_PATH_REQUIRED);
+        BusinessAssert.notBlank(forumStorageProperties.getTemporaryPublicPath(),
+            ForumErrorCode.TEMP_PUBLIC_PATH_REQUIRED);
+        BusinessAssert.isTrue(forumStorageProperties.getTemporaryRetention() != null
+            && !forumStorageProperties.getTemporaryRetention().isNegative()
+            && !forumStorageProperties.getTemporaryRetention().isZero(), ForumErrorCode.TEMP_RETENTION_INVALID);
+        BusinessAssert.notEmpty(forumStorageProperties.getAllowedExtensions(), ForumErrorCode.EXTENSIONS_REQUIRED);
     }
 
     /**

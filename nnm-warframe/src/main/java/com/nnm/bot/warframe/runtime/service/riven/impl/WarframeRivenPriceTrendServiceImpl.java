@@ -1,20 +1,22 @@
 package com.nnm.bot.warframe.runtime.service.riven.impl;
 
+import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.WeaponNameMatch;
 import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.common.validation.BusinessAssert;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenFamilyDTO;
 import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenWeaponService;
-import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.AuctionType;
 import com.nnm.bot.warframe.runtime.constant.WarframeRivenErrorCode;
-import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenPriceTrendVO;
-import com.nnm.bot.warframe.runtime.service.market.WarframeMarketService;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketWeaponMatcher;
 import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenPriceTrendService;
 import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenPriceHistoryService;
-import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemDTO.WarframeMarketItemI18nDTO;
 import jakarta.annotation.Resource;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 /** 用与挂牌命令相同的武器身份查询低价区走势。 */
@@ -24,32 +26,45 @@ public class WarframeRivenPriceTrendServiceImpl implements WarframeRivenPriceTre
     /** 与紫卡挂单命令共用武器匹配。 */
     @Resource
     private WarframeMarketWeaponMatcher weaponMatcher;
-    /** 提供按拍卖类型缓存的实时武器目录。 */
-    @Resource
-    private WarframeMarketService marketService;
     /** 读取低价区的有效采样日。 */
     @Resource
-    private WarframeRivenPriceHistoryService history;
+    private WarframeRivenPriceHistoryService warframeRivenPriceHistoryService;
     /** 为市场武器的精确游戏路径补齐官方配图与倾向。 */
     @Resource
     private WarframeRivenWeaponService weaponCatalog;
 
+    /**
+     * 查找Warframe紫卡价格趋势。
+     *
+     * @param input 输入
+     * @return Warframe紫卡价格趋势
+     */
     @Override
     public WarframeRivenPriceTrendVO find(String input) {
-        List<WarframeMarketItemDTO> weapons = marketService.fetchAuctionWeapons(AuctionType.RIVEN.getCode());
+        Map<String, WarframeRivenFamilyDTO> families =
+            weaponCatalog.families().stream().filter(family -> CharSequenceUtil.isNotBlank(family.marketSlug()))
+                .collect(Collectors.toMap(family -> family.selected().uniqueName(), Function.identity()));
+        List<
+            WarframeMarketAuctionWeaponDTO> weapons =
+                families.values().stream()
+                    .map(family -> new WarframeMarketAuctionWeaponDTO(family.marketSlug(),
+                        family.selected().uniqueName(), family.selected().nameEn(), family.selected().nameZh()))
+                    .toList();
         BusinessAssert.isTrue(!weapons.isEmpty(), WarframeRivenErrorCode.WEAPON_CATALOG_UNAVAILABLE);
-        List<WarframeMarketItemDTO> matches = weaponMatcher.match(input, weapons, false);
+        List<WarframeMarketAuctionWeaponDTO> matches = weaponMatcher.match(input, weapons, WeaponNameMatch.TYPO);
         BusinessAssert.isTrue(!matches.isEmpty(), WarframeRivenErrorCode.WEAPON_NOT_FOUND);
-        BusinessAssert.isTrue(matches.size() == 1, WarframeRivenErrorCode.WEAPON_AMBIGUOUS);
-        WarframeMarketItemDTO weapon = matches.getFirst();
+        BusinessAssert.isTrue(matches.stream().map(WarframeMarketAuctionWeaponDTO::slug).distinct().count() == 1,
+            WarframeRivenErrorCode.WEAPON_AMBIGUOUS);
 
-        String displayName = CharSequenceUtil.blankToDefault(weapon.localizedName("zh-hans"), weapon.slug());
-        String englishName = weapon.localizedName("en");
-        WarframeMarketItemI18nDTO localized = weapon.i18n().getOrDefault("zh-hans", weapon.i18n().get("en"));
-        WarframeRivenFamilyDTO family =
-            CharSequenceUtil.isBlank(weapon.gameRef()) ? null : weaponCatalog.family(weapon.gameRef()).orElse(null);
-        String icon = family != null ? family.selected().iconUrl() : localized == null ? "" : localized.icon();
-        return new WarframeRivenPriceTrendVO(displayName, englishName, weapon.slug(), icon,
-            family == null ? null : family.disposition(), history.find(weapon.slug()));
+        WarframeMarketAuctionWeaponDTO weapon = matches.stream()
+            .min(Comparator
+                .comparingInt((WarframeMarketAuctionWeaponDTO warframeMarketAuctionWeapon) -> CharSequenceUtil
+                    .length(warframeMarketAuctionWeapon.nameEn()))
+                .thenComparing(WarframeMarketAuctionWeaponDTO::gameRef))
+            .orElseThrow();
+        WarframeRivenFamilyDTO family = families.get(weapon.gameRef());
+        String name = CharSequenceUtil.blankToDefault(weapon.displayName(), weapon.slug());
+        return new WarframeRivenPriceTrendVO(name, weapon.nameEn(), weapon.slug(), family.selected().iconUrl(),
+            family.disposition(), warframeRivenPriceHistoryService.find(weapon.slug()));
     }
 }

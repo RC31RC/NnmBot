@@ -34,6 +34,13 @@ public class ThymeleafTemplateRenderer implements TemplateRenderer {
         this.templateEngine.setTemplateResolver(inlineTemplateResolver());
     }
 
+    /**
+     * 渲染HTML。
+     *
+     * @param html HTML
+     * @param variables {@code variables}
+     * @return 渲染HTML文本
+     */
     @Override
     public String renderHtml(String html, Map<String, Object> variables) {
         if (CharSequenceUtil.isBlank(html)) {
@@ -67,10 +74,10 @@ public class ThymeleafTemplateRenderer implements TemplateRenderer {
 
     /** 创建不访问外部模板资源且不缓存模板的解析器。 */
     private static StringTemplateResolver inlineTemplateResolver() {
-        StringTemplateResolver resolver = new StringTemplateResolver();
-        resolver.setName("nnmbotInlineTemplateResolver");
-        resolver.setTemplateMode(TemplateMode.HTML);
-        resolver.setCacheable(false);
-        return resolver;
+        StringTemplateResolver stringTemplateResolver = new StringTemplateResolver();
+        stringTemplateResolver.setName("nnmbotInlineTemplateResolver");
+        stringTemplateResolver.setTemplateMode(TemplateMode.HTML);
+        stringTemplateResolver.setCacheable(false);
+        return stringTemplateResolver;
     }
 }

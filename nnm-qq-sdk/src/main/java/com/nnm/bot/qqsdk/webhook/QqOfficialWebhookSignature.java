@@ -95,6 +95,13 @@ public final class QqOfficialWebhookSignature {
         return MessageDigest.isEqual(signature, sign(timestamp, body));
     }
 
+    /**
+     * 根据 QQ 回调签名协议对指定内容生成签名。
+     *
+     * @param timestamp 时间戳
+     * @param data 数据
+     * @return {@code sign}
+     */
     private byte[] sign(String timestamp, byte[] data) {
         try {
             Signature signer = Signature.getInstance(ALGORITHM);

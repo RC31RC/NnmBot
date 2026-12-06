@@ -28,48 +28,80 @@ public class DatabaseBotChannelInstanceProvider
     implements BotChannelInstanceProvider, BotChannelInstanceIdentityResolver {
 
     @Resource
-    private BotTopologyStore topology;
+    private BotTopologyStore botTopologyStore;
 
     @Resource
-    private BotChannelInstanceRepository repository;
+    private BotChannelInstanceRepository botChannelInstanceRepository;
     @Resource
-    private BotCredentialCipher credentialCipher;
+    private BotCredentialCipher botCredentialCipher;
 
+    /**
+     * 按实例标识加载正常启动所需的机器人连接配置。
+     *
+     * @param instanceId 实例标识
+     * @return 匹配到的结果，找不到时为空
+     */
     @Override
     public Optional<BotChannelInstanceRecord> findForStart(String instanceId) {
-        return repository.findByInstanceIdIgnoreCase(instanceId).map(instance -> toRecord(instance, credentialCipher));
+        return botChannelInstanceRepository.findByInstanceIdIgnoreCase(instanceId)
+            .map(instance -> toRecord(instance, botCredentialCipher));
     }
 
+    /**
+     * 读取当前范围内的所有机器人渠道实例记录。
+     *
+     * @return 匹配到的机器人渠道实例记录列表
+     */
     @Override
     public List<BotChannelInstanceRecord> findAll() {
-        return topology.snapshot().instances().values().stream()
+        return botTopologyStore.snapshot().instances().values().stream()
             .sorted(Comparator.comparing(BotChannelInstanceRecord::instanceId)).toList();
     }
 
+    /**
+     * 根据渠道与平台账号识别对应的机器人实例标识。
+     *
+     * @param platform 平台
+     * @param botAccountId 机器人账号标识
+     * @return 找到的值，缺少对应数据时为空
+     */
     @Override
     public OptionalLong resolveId(BotPlatform platform, String botAccountId) {
-        Long id = topology.snapshot().instanceIds().get(new BotChannelKey(platform, botAccountId));
+        Long id = botTopologyStore.snapshot().instanceIds().get(new BotChannelKey(platform, botAccountId));
         return id == null ? OptionalLong.empty() : OptionalLong.of(id);
     }
 
-    static BotChannelInstanceRecord toRecord(BotChannelInstance instance, BotCredentialCipher credentialCipher) {
+    /**
+     * 把数据库中的机器人渠道配置转换为启动时需要的连接记录。
+     *
+     * @param instance 实例
+     * @param botCredentialCipher 机器人凭据加密器
+     * @return 机器人渠道实例记录
+     */
+    static BotChannelInstanceRecord toRecord(BotChannelInstance instance, BotCredentialCipher botCredentialCipher) {
         OneBotChannelConfig oneBot = instance.getOneBotConfig();
         QqOfficialChannelConfig official = instance.getQqOfficialConfig();
         return new BotChannelInstanceRecord(instance.getPlatform(), instance.getInstanceId(),
             instance.getBotAccountId(), instance.isEnabled(), ObjUtil.isNull(oneBot) ? null : oneBot.getConnectionUrl(),
-            ObjUtil.isNull(oneBot) ? null : credentialCipher.decrypt(oneBot.getAccessToken()),
+            ObjUtil.isNull(oneBot) ? null : botCredentialCipher.decrypt(oneBot.getAccessToken()),
             ObjUtil.isNull(official) ? null : official.getAppId(),
-            ObjUtil.isNull(official) ? null : credentialCipher.decrypt(official.getClientSecret()),
+            ObjUtil.isNull(official) ? null : botCredentialCipher.decrypt(official.getClientSecret()),
             ObjUtil.isNull(official) ? null : official.getTokenUrl(),
             ObjUtil.isNull(official) ? null : official.getApiBaseUrl(),
             ObjUtil.isNull(official) ? null : official.getGatewayUrl(),
-            seconds(ObjUtil.isNull(oneBot) ? null : oneBot.getReconnectIntervalSeconds()),
+            durationFromSeconds(ObjUtil.isNull(oneBot) ? null : oneBot.getReconnectIntervalSeconds()),
             ObjUtil.isNull(official) ? 0L : official.getIntents(),
-            seconds(ObjUtil.isNull(official) ? null : official.getGatewayConnectTimeoutSeconds()),
-            seconds(ObjUtil.isNull(official) ? null : official.getReconnectDelaySeconds()));
+            durationFromSeconds(ObjUtil.isNull(official) ? null : official.getGatewayConnectTimeoutSeconds()),
+            durationFromSeconds(ObjUtil.isNull(official) ? null : official.getReconnectDelaySeconds()));
     }
 
-    private static Duration seconds(Long value) {
-        return ObjUtil.isNull(value) ? null : Duration.ofSeconds(value);
+    /**
+     * 将数据库保存的秒数转换为时长，缺少配置时保留空值。
+     *
+     * @param durationSeconds 时长秒数
+     * @return 时长
+     */
+    private static Duration durationFromSeconds(Long durationSeconds) {
+        return ObjUtil.isNull(durationSeconds) ? null : Duration.ofSeconds(durationSeconds);
     }
 }

@@ -45,7 +45,7 @@ public class WarframeOfficialRefreshAdmissionServiceImpl implements WarframeOffi
     @Resource
     private WarframeOfficialImportBatchRepository batches;
     @Resource
-    private WarframeOfficialSnapshotParser parser;
+    private WarframeOfficialSnapshotParser warframeOfficialSnapshotParser;
     @Resource
     private WarframeOfficialImportService imports;
     @Resource
@@ -53,7 +53,7 @@ public class WarframeOfficialRefreshAdmissionServiceImpl implements WarframeOffi
     @Resource
     private WarframeOfficialRetentionService retention;
     @Resource
-    private WarframeOfficialImportProperties properties;
+    private WarframeOfficialImportProperties warframeOfficialImportProperties;
     @Resource
     private SharedStateStore state;
     @Resource
@@ -71,7 +71,8 @@ public class WarframeOfficialRefreshAdmissionServiceImpl implements WarframeOffi
         List<WarframeOfficialRefreshConflictDTO.TaskDTO> running = new ArrayList<>();
         active(ALL_SCOPE).ifPresent(running::add);
         if (productPath == null) {
-            parser.supportedPaths().stream().sorted().forEach(path -> active(path).ifPresent(running::add));
+            warframeOfficialSnapshotParser.supportedPaths().stream().sorted()
+                .forEach(path -> active(path).ifPresent(running::add));
         } else {
             active(productPath).ifPresent(running::add);
         }
@@ -171,6 +172,12 @@ public class WarframeOfficialRefreshAdmissionServiceImpl implements WarframeOffi
         });
     }
 
+    /**
+     * 返回选定的版本引用。
+     *
+     * @param ref {@code ref}
+     * @return 选定的版本引用文本
+     */
     private String selectedRef(String ref) {
         if (CharSequenceUtil.isNotBlank(ref))
             return ref;
@@ -179,6 +186,14 @@ public class WarframeOfficialRefreshAdmissionServiceImpl implements WarframeOffi
         return versions.getFirst().ref();
     }
 
+    /**
+     * 创建后台任务提交。
+     *
+     * @param ref {@code ref}
+     * @param productPath 商品路径
+     * @param discard {@code discard}
+     * @return 后台任务提交
+     */
     private AdminTaskSubmissionDTO create(String ref, String productPath, boolean discard) {
         WarframeOfficialRefreshConflictDTO conflict = conflicts(productPath);
         BusinessAssert.isTrue(conflict.tasks().isEmpty(), OfficialApprovalErrorCode.REFRESH_BUSY);
@@ -195,16 +210,29 @@ public class WarframeOfficialRefreshAdmissionServiceImpl implements WarframeOffi
         AdminTaskSubmissionDTO submitted = tasks.submit(taskType, REFRESH_PERMISSION, reporter -> productPath == null
             ? imports.refreshAll(ref, reporter) : imports.refresh(ref, productPath, reporter));
         state.put(ACTIVE_REFRESH_PREFIX + (productPath == null ? ALL_SCOPE : productPath), submitted.taskId(),
-            properties.getActiveTaskRetention());
+            warframeOfficialImportProperties.getActiveTaskRetention());
         return submitted;
     }
 
+    /**
+     * 返回有效。
+     *
+     * @param scope 作用域
+     * @return 匹配到的结果，找不到时为空
+     */
     private Optional<WarframeOfficialRefreshConflictDTO.TaskDTO> active(String scope) {
         return state.<UUID>get(ACTIVE_REFRESH_PREFIX + scope, UUID.class).flatMap(tasks::find)
             .filter(event -> event.status() == AdminTaskStatus.QUEUED || event.status() == AdminTaskStatus.RUNNING)
             .map(event -> task(event, scope));
     }
 
+    /**
+     * 返回任务。
+     *
+     * @param event 事件
+     * @param scope 作用域
+     * @return 任务
+     */
     private static WarframeOfficialRefreshConflictDTO.TaskDTO task(AdminTaskDTO event, String scope) {
         String prefix = scope.equals(ALL_SCOPE) ? REFRESH_ALL_TASK_PREFIX : REFRESH_TASK_PREFIX;
         String type = event.taskType();
@@ -230,9 +258,14 @@ public class WarframeOfficialRefreshAdmissionServiceImpl implements WarframeOffi
         });
     }
 
+    /**
+     * 校验Warframe官方刷新准入的约束，并拒绝不合法的输入或配置。
+     *
+     * @param productPath 商品路径
+     */
     private void validate(String productPath) {
         if (productPath != null)
-            BusinessAssert.isTrue(parser.supportedPaths().contains(productPath),
+            BusinessAssert.isTrue(warframeOfficialSnapshotParser.supportedPaths().contains(productPath),
                 WarframeManagementErrorCode.INVALID_OFFICIAL_DATA_DOMAIN);
     }
 }

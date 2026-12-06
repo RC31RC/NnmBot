@@ -25,9 +25,9 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialKeysDTO.R
 @Service
 public class WarframeKeyServiceImpl implements WarframeKeyService {
     @Resource
-    private WarframeOfficialRecordReadService catalog;
+    private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
     @Resource
-    private WarframeOfficialSelectionService data;
+    private WarframeOfficialSelectionService warframeOfficialSelectionService;
 
     /**
      * 读取本业务直接使用的已采纳钥匙及邮件定义。
@@ -36,7 +36,7 @@ public class WarframeKeyServiceImpl implements WarframeKeyService {
      */
     @Override
     public List<WarframeOfficialRecordReadDTO> selectedRecords() {
-        return data.records(Category.KEY);
+        return warframeOfficialSelectionService.records(Category.KEY);
     }
 
     /**
@@ -49,27 +49,28 @@ public class WarframeKeyServiceImpl implements WarframeKeyService {
     @Override
     public WarframeKeyVO keys(String keyword, int page) {
         List<WarframeKeyVO.EntryVO> result = new ArrayList<>();
-        for (WarframeOfficialRecordReadDTO root : data.find(Category.KEY, keyword)) {
-            OfficialKeysDTO value = (OfficialKeysDTO)root.data();
+        for (WarframeOfficialRecordReadDTO root : warframeOfficialSelectionService.find(Category.KEY, keyword)) {
+            OfficialKeysDTO officialKeys = (OfficialKeysDTO)root.data();
             List<WarframeKeyVO.StageVO> stages = new ArrayList<>();
             int order = 0;
-            for (ChainStagesDTO child : values(value.getChainStages())) {
+            for (ChainStagesDTO child : values(officialKeys.getChainStages())) {
                 List<WarframeMailVO.AttachmentVO> items = attachments(child.getItemsToGiveWhenTriggered());
                 stages.add(new WarframeKeyVO.StageVO(root.bkey(), order++, first(child.getKey()), first(child.getKey()),
                     items, child.getMessageToSendWhenTriggeredSender() == null ? null : mail(child)));
             }
             List<WarframeKeyVO.RewardVO> rewards = new ArrayList<>();
             int rewardOrder = 0;
-            for (RewardsDTO child : values(value.getRewards())) {
+            for (RewardsDTO child : values(officialKeys.getRewards())) {
                 String label = values(child.getItemReferences()).stream()
                     .map(item -> first(item.getNameZh(), item.getNameEn(), item.getName())).findFirst().orElse("");
                 rewards.add(new WarframeKeyVO.RewardVO(rewardOrder++, "", first(child.getRewardType()),
                     first(child.getItemType()), label, count(child.getAmount())));
             }
-            result.add(new WarframeKeyVO.EntryVO(root.bkey(), name(root), description(value), first(value.getIcon()),
-                first(value.getIconUrl()), OFFICIAL_SOURCE_CODE, "ROOT_SELECTED", value.getReplayable(),
-                integer(value.getMissionMinEnemyLevel()), integer(value.getMissionMaxEnemyLevel()),
-                first(value.getMissionRewardDroptable()), first(value.getCacheRewardManifest()), stages, rewards));
+            result.add(new WarframeKeyVO.EntryVO(root.bkey(), name(root), description(officialKeys),
+                first(officialKeys.getIcon()), first(officialKeys.getIconUrl()), OFFICIAL_SOURCE_CODE, "ROOT_SELECTED",
+                officialKeys.getReplayable(), integer(officialKeys.getMissionMinEnemyLevel()),
+                integer(officialKeys.getMissionMaxEnemyLevel()), first(officialKeys.getMissionRewardDroptable()),
+                first(officialKeys.getCacheRewardManifest()), stages, rewards));
         }
         return WarframeKeyVO.page(keyword, result, page);
     }
@@ -84,8 +85,9 @@ public class WarframeKeyServiceImpl implements WarframeKeyService {
     @Override
     public WarframeEmailVO emails(String keyword, int page) {
         List<WarframeEmailVO.EntryVO> result = new ArrayList<>();
-        for (WarframeOfficialRecordReadDTO root : catalog.records(WarframeOfficialDataDomain.INBOX)) {
-            if (!data.matches(root, keyword))
+        for (WarframeOfficialRecordReadDTO root : warframeOfficialRecordReadService
+            .records(WarframeOfficialDataDomain.INBOX)) {
+            if (!warframeOfficialSelectionService.matches(root, keyword))
                 continue;
             result.add(new WarframeEmailVO.EntryVO(root.bkey(), OFFICIAL_SOURCE_CODE, "ROOT_SELECTED",
                 ((OfficialInboxDTO)root.data()).getSendOnlyOnce(), mail((OfficialInboxDTO)root.data())));
@@ -96,49 +98,54 @@ public class WarframeKeyServiceImpl implements WarframeKeyService {
     /**
      * 从固定邮件字段生成展示内容。
      *
-     * @param value 待处理的字段值。
+     * @param officialInbox 待处理的字段值。
      * @return 单封游戏邮件的展示内容。
      */
-    private WarframeMailVO mail(OfficialInboxDTO value) {
-        List<WarframeMailVO.AttachmentVO> attachments = attachments(value.getMessageAttachments());
-        return new WarframeMailVO(first(value.getMessageSender()),
-            first(value.getMessageSenderZh(), value.getMessageSenderEn(), value.getMessageSender()),
-            first(value.getMessageTitle()),
-            first(value.getMessageTitleZh(), value.getMessageTitleEn(), value.getMessageTitle()),
-            first(value.getMessageBody()),
-            first(value.getMessageBodyZh(), value.getMessageBodyEn(), value.getMessageBody()),
-            first(value.getMessageIcon()), first(value.getMessageIconUrl()), first(value.getMessageTransmission()),
-            bool(value.getMessageHighPriority()), attachments, first(value.getMessageCustomData()),
-            first(value.getMessageCinematic()));
+    private WarframeMailVO mail(OfficialInboxDTO officialInbox) {
+        List<WarframeMailVO.AttachmentVO> attachments = attachments(officialInbox.getMessageAttachments());
+        return new WarframeMailVO(
+            first(officialInbox.getMessageSender()), first(officialInbox.getMessageSenderZh(),
+                officialInbox.getMessageSenderEn(), officialInbox.getMessageSender()),
+            first(officialInbox.getMessageTitle()),
+            first(officialInbox.getMessageTitleZh(), officialInbox.getMessageTitleEn(),
+                officialInbox.getMessageTitle()),
+            first(officialInbox.getMessageBody()),
+            first(officialInbox.getMessageBodyZh(), officialInbox.getMessageBodyEn(), officialInbox.getMessageBody()),
+            first(officialInbox.getMessageIcon()), first(officialInbox.getMessageIconUrl()),
+            first(officialInbox.getMessageTransmission()), bool(officialInbox.getMessageHighPriority()), attachments,
+            first(officialInbox.getMessageCustomData()), first(officialInbox.getMessageCinematic()));
     }
 
     /**
      * 从固定邮件字段生成展示内容。
      *
-     * @param value 待处理的字段值。
+     * @param chainStages 待处理的字段值。
      * @return 单封游戏邮件的展示内容。
      */
-    private WarframeMailVO mail(OfficialKeysDTO.ChainStagesDTO value) {
-        List<WarframeMailVO.AttachmentVO> attachments = attachments(value.getMessageToSendWhenTriggeredAttachments());
+    private WarframeMailVO mail(OfficialKeysDTO.ChainStagesDTO chainStages) {
+        List<WarframeMailVO.AttachmentVO> attachments =
+            attachments(chainStages.getMessageToSendWhenTriggeredAttachments());
         for (ChainStagesMessageToSendWhenTriggeredCountedAttachmentsDTO item : values(
-            value.getMessageToSendWhenTriggeredCountedAttachments())) {
+            chainStages.getMessageToSendWhenTriggeredCountedAttachments())) {
             String label = values(item.getItemReferences()).stream()
                 .map(row -> first(row.getNameZh(), row.getNameEn(), row.getName())).findFirst()
                 .orElse(first(item.getItemType()));
             attachments.add(
                 new WarframeMailVO.AttachmentVO(first(item.getItemType()), label, count(item.getItemCount()), true));
         }
-        return new WarframeMailVO(
-            first(value.getMessageToSendWhenTriggeredSender()), first(value.getMessageToSendWhenTriggeredSenderZh(),
-                value.getMessageToSendWhenTriggeredSenderEn(), value.getMessageToSendWhenTriggeredSender()),
-            first(value.getMessageToSendWhenTriggeredTitle()), first(value.getMessageToSendWhenTriggeredTitleZh(),
-                value.getMessageToSendWhenTriggeredTitleEn(), value.getMessageToSendWhenTriggeredTitle()),
-            first(value.getMessageToSendWhenTriggeredBody()),
-            first(value.getMessageToSendWhenTriggeredBodyZh(), value.getMessageToSendWhenTriggeredBodyEn(),
-                value.getMessageToSendWhenTriggeredBody()),
-            first(value.getMessageToSendWhenTriggeredIcon()), first(value.getMessageToSendWhenTriggeredIconUrl()),
-            first(value.getMessageToSendWhenTriggeredTransmission()),
-            bool(value.getMessageToSendWhenTriggeredHighPriority()), attachments, "", "");
+        return new WarframeMailVO(first(chainStages.getMessageToSendWhenTriggeredSender()),
+            first(chainStages.getMessageToSendWhenTriggeredSenderZh(),
+                chainStages.getMessageToSendWhenTriggeredSenderEn(), chainStages.getMessageToSendWhenTriggeredSender()),
+            first(chainStages.getMessageToSendWhenTriggeredTitle()),
+            first(chainStages.getMessageToSendWhenTriggeredTitleZh(),
+                chainStages.getMessageToSendWhenTriggeredTitleEn(), chainStages.getMessageToSendWhenTriggeredTitle()),
+            first(chainStages.getMessageToSendWhenTriggeredBody()),
+            first(chainStages.getMessageToSendWhenTriggeredBodyZh(), chainStages.getMessageToSendWhenTriggeredBodyEn(),
+                chainStages.getMessageToSendWhenTriggeredBody()),
+            first(chainStages.getMessageToSendWhenTriggeredIcon()),
+            first(chainStages.getMessageToSendWhenTriggeredIconUrl()),
+            first(chainStages.getMessageToSendWhenTriggeredTransmission()),
+            bool(chainStages.getMessageToSendWhenTriggeredHighPriority()), attachments, "", "");
     }
 
     /**

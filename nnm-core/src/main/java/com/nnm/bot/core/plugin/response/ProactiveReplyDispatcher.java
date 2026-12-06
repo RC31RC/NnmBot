@@ -49,16 +49,25 @@ public class ProactiveReplyDispatcher {
     @Resource
     private NotificationDeliveryGuard deliveryGuard;
 
-    public List<ResponsePlan> preview(BotProactiveTarget target, NotificationContent content,
+    /**
+     * 为主动发送请求生成回复计划预览。
+     *
+     * @param botProactiveTarget 机器人主动目标
+     * @param content 内容
+     * @param manifest 清单
+     * @return 匹配到的响应方案列表
+     */
+    public List<ResponsePlan> preview(BotProactiveTarget botProactiveTarget, NotificationContent content,
         NotificationResourceManifest manifest) {
-        ReplyTarget capabilities = senders.target(target);
+        ReplyTarget capabilities = senders.target(botProactiveTarget);
         Map<UUID, CommandAttachment> attachments = new LinkedHashMap<>();
         RuntimeException failure = null;
         try {
             for (UUID id : content.resourceIds())
                 attachments.put(id, resources.materialize(manifest, id));
             return planner
-                .plan(capabilities, content.presentation().resolve(target.platform(), BotMessageScope.GROUP),
+                .plan(capabilities,
+                    content.presentation().resolve(botProactiveTarget.platform(), BotMessageScope.GROUP),
                     content.replies(attachments::get))
                 .map(plans -> planner.compile(capabilities, plans)).orElse(List.of());
         } catch (RuntimeException exception) {
@@ -85,6 +94,15 @@ public class ProactiveReplyDispatcher {
         }
     }
 
+    /**
+     * 派发投递结果。
+     *
+     * @param target 当前操作使用的机器人主动目标
+     * @param content 内容
+     * @param manifest 清单
+     * @param expiresAt 本次操作使用的截止时间
+     * @return 投递结果
+     */
     public DeliveryReport dispatch(BotProactiveTarget target, NotificationContent content,
         NotificationResourceManifest manifest, Instant expiresAt) {
         List<ResponsePlan> plans = List.of();
@@ -140,6 +158,13 @@ public class ProactiveReplyDispatcher {
         return report;
     }
 
+    /**
+     * 校验主动回复分发器。
+     *
+     * @param target 当前操作使用的机器人主动目标
+     * @param expiresAt 本次操作使用的截止时间
+     * @param submissionId 提交标识
+     */
     private void validate(BotProactiveTarget target, Instant expiresAt, UUID submissionId) {
         if (cancellations.cancelled(submissionId))
             throw new BotMessageNotSentException("通知已取消，未提交部分停止发送");
@@ -150,9 +175,15 @@ public class ProactiveReplyDispatcher {
         }
     }
 
-    private void cleanup(AutoCloseable resource, List<String> failures) {
+    /**
+     * 关闭清理。
+     *
+     * @param autoCloseable {@code autoCloseable}
+     * @param failures 失败记录
+     */
+    private void cleanup(AutoCloseable autoCloseable, List<String> failures) {
         try {
-            resource.close();
+            autoCloseable.close();
         } catch (Exception exception) {
             failures.add(exception.toString());
             log.error("Notification resource cleanup failed; accepted/unknown outcomes remain unchanged", exception);

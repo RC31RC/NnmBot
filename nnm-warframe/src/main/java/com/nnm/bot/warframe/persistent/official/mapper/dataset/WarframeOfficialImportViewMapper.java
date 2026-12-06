@@ -21,39 +21,43 @@ public final class WarframeOfficialImportViewMapper {
     /**
      * 将非受管官方版本数据转换为前端版本选项。
      *
-     * @param value 待处理的字段值。
+     * @param warframeOfficialVersion 待处理的字段值。
      * @return 可供刷新选择的官方版本。
      */
-    public static WarframeOfficialVersionVO version(WarframeOfficialVersionDTO value) {
-        return value == null ? null : new WarframeOfficialVersionVO(value.ref(), value.commit());
+    public static WarframeOfficialVersionVO version(WarframeOfficialVersionDTO warframeOfficialVersion) {
+        return warframeOfficialVersion == null ? null
+            : new WarframeOfficialVersionVO(warframeOfficialVersion.ref(), warframeOfficialVersion.commit());
     }
 
     /**
      * 生成变更预览，供后续确认采纳。
      *
-     * @param value 待处理的字段值。
+     * @param warframeOfficialPreview 待处理的字段值。
      * @return 冻结官方数据批次的变更预览。
      */
-    public static WarframeOfficialPreviewVO preview(WarframeOfficialPreviewDTO value) {
-        return new WarframeOfficialPreviewVO(value.id(), version(value.version()), value.buildId(), value.baselineId(),
-            value.status(), value.expiresAt(), value.totalBytes(), value.addedRecords(), value.changedRecords(),
-            value.removedRecords(), value.unmappedPaths(),
-            value.files().stream()
+    public static WarframeOfficialPreviewVO preview(WarframeOfficialPreviewDTO warframeOfficialPreview) {
+        return new WarframeOfficialPreviewVO(warframeOfficialPreview.id(), version(warframeOfficialPreview.version()),
+            warframeOfficialPreview.buildId(), warframeOfficialPreview.baselineId(), warframeOfficialPreview.status(),
+            warframeOfficialPreview.expiresAt(), warframeOfficialPreview.totalBytes(),
+            warframeOfficialPreview.addedRecords(), warframeOfficialPreview.changedRecords(),
+            warframeOfficialPreview.removedRecords(), warframeOfficialPreview.unmappedPaths(),
+            warframeOfficialPreview.files().stream()
                 .map(file -> new WarframeOfficialPreviewVO.FileChangeVO(file.path(), file.sha256(), file.bytes(),
                     file.recordCount(), file.changeType(), file.addedRecords(), file.changedRecords(),
                     file.removedRecords()))
                 .toList(),
-            value.applyError(), value.retryExpiresAt());
+            warframeOfficialPreview.applyError(), warframeOfficialPreview.retryExpiresAt());
     }
 
     /**
      * 将按需读取的原始记录转换为管理端展示合同。
      *
-     * @param value 原始版本记录。
+     * @param warframeOfficialRawRecord 原始版本记录。
      * @return 当前待审核候选的原文。
      */
-    public static WarframeOfficialRawRecordVO record(WarframeOfficialRawRecordDTO value) {
-        return new WarframeOfficialRawRecordVO(value.incomingJson(), value.incomingLocalizedJson());
+    public static WarframeOfficialRawRecordVO record(WarframeOfficialRawRecordDTO warframeOfficialRawRecord) {
+        return new WarframeOfficialRawRecordVO(warframeOfficialRawRecord.incomingJson(),
+            warframeOfficialRawRecord.incomingLocalizedJson());
     }
 
     /**

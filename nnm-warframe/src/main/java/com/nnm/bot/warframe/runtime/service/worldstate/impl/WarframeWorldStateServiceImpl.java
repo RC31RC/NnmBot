@@ -42,7 +42,7 @@ public class WarframeWorldStateServiceImpl implements WarframeWorldStateService 
     private ApplicationEventPublisher eventPublisher;
     /** 绑定官方 JSON 输入的 Jackson 映射器。 */
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
     /** 官方世界状态 HTTP 客户端。 */
     @Resource
     private WarframeWorldStateApiClient officialApiClient;
@@ -85,8 +85,8 @@ public class WarframeWorldStateServiceImpl implements WarframeWorldStateService 
      */
     @Override
     public WorldStateDTO getCurrentState() {
-        WorldStateRuntimeSnapshot snapshot = getCurrentSnapshot();
-        return snapshot == null ? null : cycleService.resolve(snapshot.state());
+        WorldStateRuntimeSnapshot worldStateRuntimeSnapshot = getCurrentSnapshot();
+        return worldStateRuntimeSnapshot == null ? null : cycleService.resolve(worldStateRuntimeSnapshot.state());
     }
 
     /**
@@ -111,8 +111,8 @@ public class WarframeWorldStateServiceImpl implements WarframeWorldStateService 
         try {
             TaskProgressReporter progress = reporter == null ? TaskProgressReporter.noop() : reporter;
             progress.report("DOWNLOADING_WORLD_STATE", "正在拉取 Warframe 世界数据");
-            HttpResult result = officialApiClient.fetchWorldStateResult();
-            if (result == null || !result.isSuccess() || StrUtil.isBlank(result.body())) {
+            HttpResult httpResult = officialApiClient.fetchWorldStateResult();
+            if (httpResult == null || !httpResult.isSuccess() || StrUtil.isBlank(httpResult.body())) {
                 // 保留最近一次成功的 JVM 内存快照，由本机下一个轮询周期重试。
                 throw new SystemException(WarframeManagementErrorCode.WORLD_STATE_REFRESH_FAILED, "世界状态上游响应失败或为空");
             }
@@ -120,12 +120,12 @@ public class WarframeWorldStateServiceImpl implements WarframeWorldStateService 
             String source = "warframe-official";
             OfficialWorldStateRawData rawData;
             try {
-                rawData = objectMapper.readValue(result.body(), OfficialWorldStateRawData.class);
+                rawData = jsonObjectMapper.readValue(httpResult.body(), OfficialWorldStateRawData.class);
             } catch (JsonProcessingException exception) {
                 throw new SystemException(WarframeManagementErrorCode.WORLD_STATE_REFRESH_FAILED, "官方世界状态字段绑定失败",
                     exception);
             }
-            WorldStateDTO official = worldStateMapper.map(rawData, source, result.body());
+            WorldStateDTO official = worldStateMapper.map(rawData, source, httpResult.body());
             WorldStateDTO state = cycleService.resolve(enrich(official));
             applySnapshot(new WorldStateRuntimeSnapshot(rawData, state, source, state.metadata().contentDigest(),
                 state.metadata().fetchedAt()));
@@ -159,6 +159,13 @@ public class WarframeWorldStateServiceImpl implements WarframeWorldStateService 
         }
     }
 
+    /**
+     * 在本轮补充预算内等待入侵任务补充结果。
+     *
+     * @param invasion 入侵
+     * @param official 官方
+     * @return 匹配到的入侵DTO列表
+     */
     private List<InvasionDTO> awaitInvasions(Future<List<InvasionDTO>> invasion, List<InvasionDTO> official) {
         try {
             return invasion.get();

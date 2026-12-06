@@ -79,13 +79,13 @@ public class WarframeOfficialImportServiceImpl implements WarframeOfficialImport
     private WarframeOfficialRetentionService retention;
     /** 对同来源的导入和批次操作加分布式互斥。 */
     @Resource
-    private DistributedLockManager lockManager;
+    private DistributedLockManager distributedLockManager;
     /** 解析选定数据源的版本、清单与下载地址。 */
     @Resource
-    private WarframeOfficialSourceClient client;
+    private WarframeOfficialSourceClient warframeOfficialSourceClient;
     /** 下载并校验本次审核需要的官方压缩文件。 */
     @Resource
-    private WarframeOfficialSnapshotDownloader downloader;
+    private WarframeOfficialSnapshotDownloader warframeOfficialSnapshotDownloader;
     /** 维护审核原件、差异索引与引用的对象存储键。 */
     @Resource
     private WarframeOfficialSnapshotStore objects;
@@ -103,10 +103,10 @@ public class WarframeOfficialImportServiceImpl implements WarframeOfficialImport
     private WarframeOfficialImportHeadRepository heads;
     /** 提供下载、预览和审核保留期限。 */
     @Resource
-    private WarframeOfficialImportProperties properties;
+    private WarframeOfficialImportProperties warframeOfficialImportProperties;
     /** 读写已约定格式的清单和批次元数据。 */
     @Resource
-    private ObjectMapper objectMapper;
+    private ObjectMapper jsonObjectMapper;
     /** 流式读取官方压缩 JSON 并绑定类型化记录。 */
     @Resource
     private WarframeOfficialSnapshotParser snapshotParser;
@@ -124,7 +124,7 @@ public class WarframeOfficialImportServiceImpl implements WarframeOfficialImport
      */
     @Override
     public List<WarframeOfficialVersionDTO> versions() {
-        return client.versions();
+        return warframeOfficialSourceClient.versions();
     }
 
     /**
@@ -157,13 +157,23 @@ public class WarframeOfficialImportServiceImpl implements WarframeOfficialImport
     }
 
     // 仅由已建立 @RdtLock 作用域的 refresh/refreshAll 入口调用；先按文件加锁，再追加元数据锁。
+    /**
+     * 根据当前导入批次刷新官方资料文件的管理状态。
+     *
+     * @param ref {@code ref}
+     * @param productPath 商品路径
+     * @param selectedPaths 已选{@code Paths}
+     * @param reporter 上报器
+     * @return Warframe官方预览
+     */
     private WarframeOfficialPreviewDTO refreshFiles(String ref, String productPath, Set<String> selectedPaths,
         TaskProgressReporter reporter) {
-        lockManager.lockAll(selectedPaths.stream().map(WarframeOfficialImportServiceImpl::datasetLock).toList());
+        distributedLockManager
+            .lockAll(selectedPaths.stream().map(WarframeOfficialImportServiceImpl::datasetLock).toList());
         String baseline = heads.findById(IMPORT_HEAD_ID).map(WarframeOfficialImportHead::getBatchId).orElse(null);
         String selectedRef = ref;
         if (CharSequenceUtil.isBlank(selectedRef)) {
-            List<WarframeOfficialVersionDTO> versions = client.versions();
+            List<WarframeOfficialVersionDTO> versions = warframeOfficialSourceClient.versions();
             BusinessAssert.notEmpty(versions, WarframeManagementErrorCode.DATASET_VERSION_INVALID);
             selectedRef = versions.getFirst().ref();
         }
@@ -171,54 +181,57 @@ public class WarframeOfficialImportServiceImpl implements WarframeOfficialImport
         WarframeOfficialManifest downloaded = null;
         String previewId = UUID.randomUUID().toString();
         long downloadStarted = System.nanoTime();
-        try (WarframeOfficialSnapshotDTO snapshot = downloader.download(selectedRef, reporter, selectedPaths)) {
+        try (WarframeOfficialSnapshotDTO warframeOfficialSnapshot =
+            warframeOfficialSnapshotDownloader.download(selectedRef, reporter, selectedPaths)) {
             log.info("官方刷新文件下载阶段完成: files={}, elapsedMs={}", selectedPaths.size(),
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - downloadStarted));
             reporter.report(ImportStage.BUILDING_DIFF.name(), "下载校验完成，正在生成审核差异");
             long previewStarted = System.nanoTime();
-            downloaded = snapshot.manifest();
+            downloaded = warframeOfficialSnapshot.manifest();
             // 在第一次写入对象存储前建立持久化账本，进程失联后仍可按 TTL 定位遗留文件。
             WarframeOfficialRefreshStaging work = new WarframeOfficialRefreshStaging();
             work.setId(previewId);
-            work.setManifestJson(objectMapper.writeValueAsString(snapshot.manifest()));
+            work.setManifestJson(jsonObjectMapper.writeValueAsString(warframeOfficialSnapshot.manifest()));
             work.setProductPath(productPath);
             work.setCreatedAt(Instant.now());
             staging.saveAndFlush(work);
-            List<OfficialFileDigestDTO> fileStates = snapshotParser.parseFileDigests(snapshot.manifest()).stream()
-                .filter(file -> selectedPaths.contains(file.path())).toList();
+            List<OfficialFileDigestDTO> fileStates =
+                snapshotParser.parseFileDigests(warframeOfficialSnapshot.manifest()).stream()
+                    .filter(file -> selectedPaths.contains(file.path())).toList();
             Set<String> paths = approval.comparePaths(fileStates);
             // 下载器已经用 manifest hash 校验本次选定的全部文件。
-            WarframeOfficialRecordSource incoming = snapshotParser.recordSource(snapshot.directory(), paths);
+            WarframeOfficialRecordSource incoming =
+                snapshotParser.recordSource(warframeOfficialSnapshot.directory(), paths);
             OfficialChangeCountsDTO changeCounts = objects.putChanges(previewId, consumer -> {
                 if (CollUtil.isNotEmpty(paths))
                     approval.changes(incoming, paths, consumer);
-            }, snapshot.directory());
+            }, warframeOfficialSnapshot.directory());
             log.info("官方刷新差异生成阶段完成: paths={}, elapsedMs={}", paths.size(),
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - previewStarted));
             reporter.report(ImportStage.STORING_SNAPSHOT.name(), "正在保存本轮官方数据文件");
             long publicationStarted = System.nanoTime();
-            lockManager.lock(METADATA_LOCK);
+            distributedLockManager.lock(METADATA_LOCK);
             retention.prepareRefresh();
-            for (FileEntry file : snapshot.manifest().files()) {
+            for (FileEntry file : warframeOfficialSnapshot.manifest().files()) {
                 if (!selectedPaths.contains(file.path()))
                     continue;
-                objects.put(file, snapshot.directory().resolve(file.path()));
+                objects.put(file, warframeOfficialSnapshot.directory().resolve(file.path()));
             }
             WarframeOfficialImportBatch batch = new WarframeOfficialImportBatch();
             batch.setId(previewId);
             batch.setChangeObjectKey(WarframeOfficialSnapshotStore.changesKey(previewId));
-            batch.setSourceRef(snapshot.version().ref());
-            batch.setCommitSha(snapshot.version().commit());
-            batch.setBuildId(snapshot.manifest().buildId());
-            batch.setManifestJson(objectMapper.writeValueAsString(snapshot.manifest()));
+            batch.setSourceRef(warframeOfficialSnapshot.version().ref());
+            batch.setCommitSha(warframeOfficialSnapshot.version().commit());
+            batch.setBuildId(warframeOfficialSnapshot.manifest().buildId());
+            batch.setManifestJson(jsonObjectMapper.writeValueAsString(warframeOfficialSnapshot.manifest()));
             batch.setProductPath(productPath);
             batch.setBaselineId(baseline);
             batch.setParserContractVersion(WarframeOfficialSnapshotParser.CONTRACT_VERSION);
             batch.setCreatedAt(Instant.now());
-            batch.setExpiresAt(batch.getCreatedAt().plus(properties.getPreviewTtl()));
+            batch.setExpiresAt(batch.getCreatedAt().plus(warframeOfficialImportProperties.getPreviewTtl()));
             batch.setStatus(ImportStatus.PENDING.name());
-            WarframeOfficialPreviewDTO preview = buildPreview(batch, snapshot.manifest(), changeCounts);
-            batch.setPreviewJson(objectMapper.writeValueAsString(preview));
+            WarframeOfficialPreviewDTO preview = buildPreview(batch, warframeOfficialSnapshot.manifest(), changeCounts);
+            batch.setPreviewJson(jsonObjectMapper.writeValueAsString(preview));
             // 只有下载、结构、snapshotParser 和对象存储全部成功后才发布待审核批次。
             // 取消申请必须在发布预览前得到一次检查，避免取消后仍发布待审核对象。
             reporter.report(ImportStage.PREVIEW.name(), "准备发布审核预览", 0, 0);
@@ -240,7 +253,7 @@ public class WarframeOfficialImportServiceImpl implements WarframeOfficialImport
             }
             if (downloaded != null) {
                 try {
-                    lockManager.lock(METADATA_LOCK);
+                    distributedLockManager.lock(METADATA_LOCK);
                     retention.discardUnreferenced(downloaded, selectedPaths, previewId);
                 } catch (RuntimeException cleanup) {
                     exception.addSuppressed(cleanup);
@@ -265,10 +278,16 @@ public class WarframeOfficialImportServiceImpl implements WarframeOfficialImport
         return preview(requireBatch(id));
     }
 
+    /**
+     * 预览Warframe官方预览。
+     *
+     * @param batch 批次
+     * @return Warframe官方预览
+     */
     private WarframeOfficialPreviewDTO preview(WarframeOfficialImportBatch batch) {
         try {
             WarframeOfficialPreviewDTO stored =
-                objectMapper.readValue(batch.getPreviewJson(), WarframeOfficialPreviewDTO.class);
+                jsonObjectMapper.readValue(batch.getPreviewJson(), WarframeOfficialPreviewDTO.class);
             return new WarframeOfficialPreviewDTO(stored.id(), stored.version(), stored.buildId(), stored.baselineId(),
                 batch.getStatus(), stored.expiresAt(), stored.totalBytes(), stored.addedRecords(),
                 stored.changedRecords(), stored.removedRecords(), stored.unmappedPaths(), stored.files(),
@@ -370,6 +389,12 @@ public class WarframeOfficialImportServiceImpl implements WarframeOfficialImport
         }
     }
 
+    /**
+     * 返回数据集锁。
+     *
+     * @param path 路径
+     * @return 锁键
+     */
     private static LockKey datasetLock(String path) {
         return LockKey.forOperation(OfficialDataConstants.class, OfficialDataConstants.LockPurpose.DATASET.key(), path);
     }
@@ -442,7 +467,7 @@ public class WarframeOfficialImportServiceImpl implements WarframeOfficialImport
      */
     private WarframeOfficialManifest manifest(WarframeOfficialImportBatch batch) {
         try {
-            return objectMapper.readValue(batch.getManifestJson(), WarframeOfficialManifest.class);
+            return jsonObjectMapper.readValue(batch.getManifestJson(), WarframeOfficialManifest.class);
         } catch (JsonProcessingException exception) {
             throw new BusinessException(OfficialApprovalErrorCode.SAVED_MANIFEST_CORRUPTED, exception);
         }

@@ -31,7 +31,7 @@ public class WarframeSteelIncursionServiceImpl implements WarframeSteelIncursion
     private WarframeSteelIncursionSnapshotStore snapshots;
     /** 来源刷新和展示窗口配置。 */
     @Resource
-    private WarframeSteelIncursionProperties properties;
+    private WarframeSteelIncursionProperties warframeSteelIncursionProperties;
     /** 用于统一计算上海以外的绝对时间。 */
     @Resource
     private Clock warframeClock;
@@ -61,13 +61,14 @@ public class WarframeSteelIncursionServiceImpl implements WarframeSteelIncursion
             .toList();
         int start = (int)Math.min((current - 1L) * size, matches.size());
         Instant fetchedAt = snapshot.fetchedAt();
-        boolean stale = fetchedAt != null && !now.isBefore(fetchedAt.plus(properties.getRefreshInterval()));
+        boolean stale =
+            fetchedAt != null && !now.isBefore(fetchedAt.plus(warframeSteelIncursionProperties.getRefreshInterval()));
         Instant rangeFrom = CollUtil.isEmpty(snapshot.entries()) ? null : snapshot.entries().getFirst().activation();
         Instant rangeUntil = CollUtil.isEmpty(snapshot.entries()) ? null : snapshot.entries().getLast().expiry();
         String notice = "browse.wf 每日钢铁侵袭节点；排期快照每 10 天刷新，任务按每日轮换展示";
-        return new WarframeSteelIncursionManagementVO(
-            fetchedAt != null, stale, properties.requestUrl().toString(), fetchedAt, rangeFrom, rangeUntil, PageResult
-                .of(matches.subList(start, Math.min(start + size, matches.size())), current, size, matches.size()),
+        return new WarframeSteelIncursionManagementVO(fetchedAt != null, stale,
+            warframeSteelIncursionProperties.requestUrl().toString(), fetchedAt, rangeFrom, rangeUntil, PageResult.of(
+                matches.subList(start, Math.min(start + size, matches.size())), current, size, matches.size()),
             notice);
     }
 }

@@ -6,6 +6,11 @@ public enum BotRobotRoleLockPurpose {
 
     private final String key;
 
+    /**
+     * 初始化机器人能力角色锁用途持有的状态与依赖。
+     *
+     * @param key 用于检索或存储的键
+     */
     BotRobotRoleLockPurpose(String key) {
         this.key = key;
     }

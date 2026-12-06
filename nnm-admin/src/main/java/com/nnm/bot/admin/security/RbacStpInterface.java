@@ -17,6 +17,13 @@ public class RbacStpInterface implements StpInterface {
     @Resource
     private SysUserRepository userRepository;
 
+    /**
+     * 获取权限列表。
+     *
+     * @param loginId 登录标识
+     * @param loginType 登录类型
+     * @return 匹配到的字符串列表
+     */
     @Override
     public List<String> getPermissionList(Object loginId, String loginType) {
         return user(loginId).getRoles().stream().filter(SysRole::isEnabled)
@@ -24,11 +31,24 @@ public class RbacStpInterface implements StpInterface {
             .map(permission -> permission.getCode()).distinct().sorted().toList();
     }
 
+    /**
+     * 获取角色列表。
+     *
+     * @param loginId 登录标识
+     * @param loginType 登录类型
+     * @return 匹配到的字符串列表
+     */
     @Override
     public List<String> getRoleList(Object loginId, String loginType) {
         return user(loginId).getRoles().stream().filter(SysRole::isEnabled).map(SysRole::getCode).sorted().toList();
     }
 
+    /**
+     * 返回用户。
+     *
+     * @param loginId 登录标识
+     * @return 后台用户
+     */
     private SysUser user(Object loginId) {
         long userId;
         try {

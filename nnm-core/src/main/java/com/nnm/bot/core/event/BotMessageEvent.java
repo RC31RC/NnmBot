@@ -22,6 +22,13 @@ public class BotMessageEvent extends ApplicationEvent {
     /** 事件携带的文字内容；图片事件中为空。 */
     private final String textMessage;
 
+    /**
+     * 初始化机器人消息事件持有的状态与依赖。
+     *
+     * @param source 来源
+     * @param groupId 群组标识
+     * @param image 图像
+     */
     public BotMessageEvent(Object source, long groupId, byte[] image) {
         super(source);
         this.groupId = groupId;
@@ -29,6 +36,13 @@ public class BotMessageEvent extends ApplicationEvent {
         this.textMessage = null;
     }
 
+    /**
+     * 初始化机器人消息事件持有的状态与依赖。
+     *
+     * @param source 来源
+     * @param groupId 群组标识
+     * @param textMessage 文本消息
+     */
     public BotMessageEvent(Object source, long groupId, String textMessage) {
         super(source);
         this.groupId = groupId;
@@ -36,6 +50,11 @@ public class BotMessageEvent extends ApplicationEvent {
         this.textMessage = textMessage;
     }
 
+    /**
+     * 判断是否存在图像。
+     *
+     * @return 是否存在图像
+     */
     public boolean hasImage() {
         return ArrayUtil.isNotEmpty(image);
     }

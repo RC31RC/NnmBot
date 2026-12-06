@@ -32,6 +32,12 @@ public class ClusterConfiguration {
             }).max().orElse(-1);
     }
 
+    /**
+     * 初始化集群配置持有的状态与依赖。
+     *
+     * @param properties 配置项
+     * @param instance 实例
+     */
     public ClusterConfiguration(RdtProperties properties, RdtInstanceProperties instance) {
         if (instance.id() == null || CharSequenceUtil.isBlank(instance.id())) {
             throw new IllegalArgumentException("rdt.instance.id is required for reliable broadcast recovery");

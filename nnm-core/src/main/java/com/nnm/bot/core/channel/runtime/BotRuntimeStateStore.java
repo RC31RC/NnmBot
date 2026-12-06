@@ -24,33 +24,57 @@ import org.springframework.stereotype.Component;
 @Component
 public class BotRuntimeStateStore {
     @Resource
-    private SharedStateStore cache;
+    private SharedStateStore sharedStateStore;
     @Resource
     private RedisOwnerLeaseService leases;
+    /** 存储各实例的机器人运行期望状态。 */
     @Resource(name = "rdtRuntimeRedis")
-    private RedissonClient redis;
+    private RedissonClient runtimeRedisClient;
     @Resource
     private KeySpace keys;
     @Resource
-    private ClusterProperties properties;
+    private ClusterProperties clusterProperties;
 
+    /**
+     * request机器人运行时状态存储。
+     *
+     * @param instanceId 实例标识
+     * @param running 运行中
+     */
     public void request(String instanceId, boolean running) {
         clearStartFailure(instanceId);
-        redis.<String, String>getMap(keys.key("bot", "desired"), StringCodec.INSTANCE).put(instanceId,
+        runtimeRedisClient.<String, String>getMap(keys.key("bot", "desired"), StringCodec.INSTANCE).put(instanceId,
             Boolean.toString(running));
     }
 
+    /**
+     * 返回预期{@code States}。
+     *
+     * @return 按键组织的字符串映射
+     */
     public Map<String, String> desiredStates() {
-        return Map.copyOf(redis.<String, String>getMap(keys.key("bot", "desired"), StringCodec.INSTANCE).readAllMap());
+        return Map.copyOf(
+            runtimeRedisClient.<String, String>getMap(keys.key("bot", "desired"), StringCodec.INSTANCE).readAllMap());
     }
 
+    /**
+     * 发布机器人运行时状态存储。
+     *
+     * @param statuses {@code statuses}
+     */
     public void publish(Map<BotChannelKey, SharedStatus> statuses) {
         Map<String, SharedStatus> values = new HashMap<>();
         statuses.forEach((key, status) -> values.put(statusKey(key), status));
         if (!values.isEmpty())
-            cache.putAll(values, properties.ownerLease());
+            sharedStateStore.putAll(values, clusterProperties.ownerLease());
     }
 
+    /**
+     * 读取机器人运行时状态存储。
+     *
+     * @param instances 实例集合
+     * @return 状态
+     */
     public State read(List<BotChannelInstanceMetadata> instances) {
         Map<BotChannelKey, String> requested = new HashMap<>();
         instances.forEach(instance -> requested.put(new BotChannelKey(instance.platform(), instance.botAccountId()),
@@ -58,14 +82,21 @@ public class BotRuntimeStateStore {
         return read(requested, desiredStates());
     }
 
+    /**
+     * 读取机器人运行时状态存储。
+     *
+     * @param requested 请求的
+     * @param desired 预期
+     * @return 状态
+     */
     private State read(Map<BotChannelKey, String> requested, Map<String, String> desired) {
         if (requested.isEmpty())
             return new State(desired, Map.of(), Map.of());
-        Map<String, SharedStatus> statuses = cache.getAll(requested.keySet().stream().map(this::statusKey).toList(),
-            ClusterBotRuntime.SharedStatus.class);
+        Map<String, SharedStatus> statuses = sharedStateStore
+            .getAll(requested.keySet().stream().map(this::statusKey).toList(), ClusterBotRuntime.SharedStatus.class);
         List<String> ids = requested.values().stream().filter(id -> id != null).toList();
-        Map<String, StartFailure> errors =
-            ids.isEmpty() ? Map.of() : cache.getAll(ids.stream().map(this::failureKey).toList(), StartFailure.class);
+        Map<String, StartFailure> errors = ids.isEmpty() ? Map.of()
+            : sharedStateStore.getAll(ids.stream().map(this::failureKey).toList(), StartFailure.class);
         List<Lease> expected = Stream.concat(statuses.values().stream().flatMap(entry -> {
             SharedStatus status = entry;
             return status == null ? Stream.empty() : Stream.of(status.lease(), status.affinity());
@@ -89,29 +120,61 @@ public class BotRuntimeStateStore {
         return new State(desired, snapshots, failures);
     }
 
+    /**
+     * 返回快照集合。
+     *
+     * @param requested 请求的
+     * @return 按键组织的机器人渠道快照映射
+     */
     public Map<BotChannelKey, BotChannelSnapshot> snapshots(Collection<BotChannelKey> requested) {
         Map<BotChannelKey, String> keys = new HashMap<>();
         requested.forEach(key -> keys.put(key, null));
         return read(keys, Map.of()).snapshots();
     }
 
-    public void startFailed(String id, Lease lease, Lease affinity, BotChannelSnapshot snapshot) {
-        cache.put(failureKey(id), new StartFailure(lease, affinity, snapshot), properties.taskRetention());
+    /**
+     * 启动{@code Failed}。
+     *
+     * @param id 当前业务对象的唯一标识
+     * @param lease 租约
+     * @param affinity 亲和性
+     * @param botChannelSnapshot 机器人渠道快照
+     */
+    public void startFailed(String id, Lease lease, Lease affinity, BotChannelSnapshot botChannelSnapshot) {
+        sharedStateStore.put(failureKey(id), new StartFailure(lease, affinity, botChannelSnapshot),
+            clusterProperties.taskRetention());
     }
 
+    /**
+     * 清除启动失败记录。
+     *
+     * @param id 当前业务对象的唯一标识
+     */
     public void clearStartFailure(String id) {
-        cache.evict(failureKey(id));
+        sharedStateStore.evict(failureKey(id));
     }
 
+    /**
+     * 启动失败。
+     *
+     * @param id 当前业务对象的唯一标识
+     * @return 匹配到的结果，找不到时为空
+     */
     public Optional<BotChannelSnapshot> startFailure(String id) {
         return Optional.ofNullable(startFailures(List.of(id)).get(id));
     }
 
+    /**
+     * 读取仍有效的实例启动失败记录。
+     *
+     * @param ids 标识集合
+     * @return 当前可以查询的启动失败记录
+     */
     public Map<String, BotChannelSnapshot> startFailures(Collection<String> ids) {
         if (ids.isEmpty())
             return Map.of();
         Map<String, StartFailure> values =
-            cache.getAll(ids.stream().map(this::failureKey).toList(), StartFailure.class);
+            sharedStateStore.getAll(ids.stream().map(this::failureKey).toList(), StartFailure.class);
         List<Lease> expected = values.values().stream().filter(failure -> failure != null)
             .flatMap(failure -> Stream.of(failure.lease(), failure.affinity())).filter(lease -> lease != null).toList();
         Map<String, Lease> current =
@@ -125,6 +188,13 @@ public class BotRuntimeStateStore {
         return Map.copyOf(failures);
     }
 
+    /**
+     * 判断失败是否满足约束。
+     *
+     * @param failure 触发本次处理的异常或失败原因
+     * @param current 当前
+     * @return 失败是否满足约束
+     */
     private boolean validFailure(StartFailure failure, Map<String, Lease> current) {
         if (failure.lease() == null)
             return false;
@@ -135,6 +205,14 @@ public class BotRuntimeStateStore {
             && (affinity == null || affinity.equals(failure.affinity()));
     }
 
+    /**
+     * 判断机器人运行时状态存储是否满足约束。
+     *
+     * @param lease 租约
+     * @param affinity 亲和性
+     * @param current 当前
+     * @return 机器人运行时状态存储是否满足约束
+     */
     private boolean valid(Lease lease, Lease affinity, Map<String, Lease> current) {
         return lease != null && lease.equals(current.get(lease.name()))
             && (affinity == null || affinity.equals(current.get(affinity.name())));
@@ -145,6 +223,13 @@ public class BotRuntimeStateStore {
 
     public record State(Map<String, String> desiredStates, Map<BotChannelKey, BotChannelSnapshot> snapshots,
         Map<String, BotChannelSnapshot> startFailures) {
+        /**
+         * 初始化机器人运行时状态存储状态持有的状态与依赖。
+         *
+         * @param desiredStates 预期{@code States}
+         * @param snapshots 快照集合
+         * @param startFailures 起点失败记录
+         */
         public State {
             desiredStates = Map.copyOf(desiredStates);
             snapshots = Map.copyOf(snapshots);
@@ -152,10 +237,22 @@ public class BotRuntimeStateStore {
         }
     }
 
+    /**
+     * 返回状态键。
+     *
+     * @param key 用于检索或存储的键
+     * @return 对应的状态键
+     */
     private String statusKey(BotChannelKey key) {
         return "bot-status:" + key.platform() + ":" + key.botAccountId();
     }
 
+    /**
+     * 返回失败键。
+     *
+     * @param id 当前业务对象的唯一标识
+     * @return 对应的失败键
+     */
     private String failureKey(String id) {
         return "bot-start-failure-v2:" + id;
     }

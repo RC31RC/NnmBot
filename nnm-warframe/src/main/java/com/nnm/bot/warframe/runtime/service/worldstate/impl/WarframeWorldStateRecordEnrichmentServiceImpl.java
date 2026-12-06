@@ -289,6 +289,12 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         return result;
     }
 
+    /**
+     * 返回{@code flash}销售{@code Creator}条目集合。
+     *
+     * @param originals {@code originals}
+     * @return 按键组织的字符串映射
+     */
     private Map<String, String> flashSaleCreatorItems(List<WarframeWorldStateCommandVO> originals) {
         Set<String> keys = new LinkedHashSet<>();
         for (WarframeWorldStateCommandVO original : originals) {
@@ -328,10 +334,21 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         return Map.copyOf(creatorItems);
     }
 
+    /**
+     * 判断{@code CreatorCredit}是否成立。
+     *
+     * @param description 说明
+     * @return {@code CreatorCredit}是否成立
+     */
     private static boolean isCreatorCredit(String description) {
         return description != null && CREATOR_CREDIT.matcher(description).find();
     }
 
+    /**
+     * 读取{@code Asset}映射集合。
+     *
+     * @return 按键组织的列表映射
+     */
     private Map<WarframeCommunityMappingScope, Map<String, List<String>>> readAssetMappings() {
         try {
             return communityCatalog.mappingTargets();
@@ -341,6 +358,13 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         }
     }
 
+    /**
+     * 添加{@code Unkeyed}奖励{@code Icons}。
+     *
+     * @param labels {@code labels}
+     * @param mappings 映射集合
+     * @param presentations {@code presentations}
+     */
     private void addUnkeyedRewardIcons(Set<String> labels,
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings,
         Map<String, RecordPresentation> presentations) {
@@ -361,6 +385,13 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         }
     }
 
+    /**
+     * 添加关联条目{@code Icons}。
+     *
+     * @param keys 键集合
+     * @param mappings 映射集合
+     * @param presentations {@code presentations}
+     */
     private void addRelatedItemIcons(Set<String> keys,
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings,
         Map<String, RecordPresentation> presentations) {
@@ -404,14 +435,16 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
             officialLookup.records(WarframeOfficialDataDomain.RECIPE, new LinkedHashSet<>(recipeKeys.values()));
         Map<String, String> products = new LinkedHashMap<>();
         recipeKeys.forEach((key, recipeKey) -> {
-            WarframeOfficialRecordReadDTO row = recipes.get(normalize(recipeKey));
-            if (row == null || !(row.data() instanceof OfficialRecipeDTO recipe))
+            WarframeOfficialRecordReadDTO warframeOfficialRecordRead = recipes.get(normalize(recipeKey));
+            if (warframeOfficialRecordRead == null
+                || !(warframeOfficialRecordRead.data() instanceof OfficialRecipeDTO recipe))
                 return;
             RecordPresentation existing = presentations.get(key);
-            String icon = adoptedIcon(row);
+            String icon = adoptedIcon(warframeOfficialRecordRead);
             if (icon == null && StrUtil.startWith(recipe.getResultItemIconUrl(), "https://"))
                 icon = recipe.getResultItemIconUrl();
-            String name = first(existing == null ? null : existing.name(), row.localizedName(), row.officialName());
+            String name = first(existing == null ? null : existing.name(), warframeOfficialRecordRead.localizedName(),
+                warframeOfficialRecordRead.officialName());
             presentations.put(key,
                 new RecordPresentation(name, icon, existing == null ? null : existing.description()));
             String product = first(recipe.getResultItemUniqueName(), recipe.getResultType());
@@ -472,6 +505,13 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         });
     }
 
+    /**
+     * 返回组件{@code Icons}。
+     *
+     * @param row 当前操作使用的Warframe官方记录读取
+     * @param relicPack 遗物{@code Pack}
+     * @return 供调用方继续遍历的结果流
+     */
     private static Stream<String> componentIcons(WarframeOfficialRecordReadDTO row, boolean relicPack) {
         return switch (row.data()) {
             case OfficialRewardPackDTO pack when pack.getComponents() != null -> pack.getComponents().stream().flatMap(
@@ -490,10 +530,23 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         };
     }
 
+    /**
+     * 判断是否匹配组件。
+     *
+     * @param item 条目
+     * @param reference 引用
+     * @return 是否匹配组件
+     */
     private static boolean matchesComponent(String item, String reference) {
         return WarframeOfficialReferenceKeys.candidates(item).stream().anyMatch(key -> key.equalsIgnoreCase(reference));
     }
 
+    /**
+     * 收集货币图片集合。
+     *
+     * @param value 本次操作接收的值
+     * @param images 图片集合
+     */
     private static void collectCurrencyImages(Object value, Set<CurrencyImage> images) {
         if (value instanceof Map<?, ?> map) {
             CURRENCY_IMAGES.forEach((amountField, image) -> {
@@ -506,10 +559,24 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         }
     }
 
+    /**
+     * 判断是否存在货币数量。
+     *
+     * @param row 数据行
+     * @param field 字段
+     * @return 是否存在货币数量
+     */
     private static boolean hasCurrencyAmount(Map<?, ?> row, String field) {
         return row.get(field) instanceof Number amount && amount.doubleValue() > 0;
     }
 
+    /**
+     * 返回已审核图像。
+     *
+     * @param mappings 映射集合
+     * @param role 角色
+     * @return 已审核图像文本
+     */
     private String approvedImage(Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings, String role) {
         return WarframeCommunityMappingScope.WORLD_STATE_IMAGE.target(mappings, role)
             .map(reference -> imageResolver.resolve(reference, null)).orElse(null);
@@ -883,6 +950,13 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
     }
 
     private record RecordPresentation(String name, String imageUrl, String description, List<String> imageLayers) {
+        /**
+         * 初始化记录呈现持有的状态与依赖。
+         *
+         * @param name 用于查找或展示的名称
+         * @param imageUrl 图像URL
+         * @param description 说明
+         */
         private RecordPresentation(String name, String imageUrl, String description) {
             this(name, imageUrl, description, List.of());
         }

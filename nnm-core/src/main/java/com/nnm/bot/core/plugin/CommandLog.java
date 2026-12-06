@@ -13,6 +13,7 @@ import com.nnm.bot.qqsdk.api.QqOfficialHttpException;
 public final class CommandLog {
     private static final int MAX_CAUSE_DEPTH = 8;
 
+    /** 此类型通过静态成员使用，无需创建实例。 */
     private CommandLog() {}
 
     /**
@@ -49,6 +50,13 @@ public final class CommandLog {
         return qqError == null ? summary : summary + " " + qqError;
     }
 
+    /**
+     * 返回明细。
+     *
+     * @param code 协议或业务定义中的编码
+     * @param message 消息
+     * @return 明细文本
+     */
     private static String detail(int code, String message) {
         return "%s (错误码=%d)".formatted(HttpDiagnostics.safeFailureMessage(message, null), code);
     }

@@ -6,21 +6,20 @@ import com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.I
 import com.nnm.bot.warframe.persistent.official.config.WarframeOfficialImportProperties;
 import com.nnm.bot.warframe.persistent.official.repository.snapshot.WarframeOfficialImportBatchRepository;
 import com.nnm.bot.warframe.persistent.official.repository.snapshot.WarframeOfficialRefreshStagingRepository;
+import com.nnm.bot.warframe.persistent.official.pojo.entity.snapshot.WarframeOfficialRefreshStaging;
 import java.time.Instant;
 import lombok.extern.slf4j.Slf4j;
 import io.github.rdt.schedule.RdtScheduledTask;
 import io.github.rdt.schedule.ScheduleDefinitionChangePolicy;
 import io.github.rdt.schedule.ScheduleMisfirePolicy;
 import io.github.rdt.schedule.ScheduleOptions;
-import io.github.rdt.schedule.ScheduleSpec;
 import io.github.rdt.schedule.TaskDescriptor;
+import io.github.rdt.schedule.TaskFailureException;
 import io.github.rdt.spring.annotation.RdtScheduled;
 import jakarta.annotation.Resource;
-import static com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.PREVIEW_CLEANUP_CRON;
-import static com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.PREVIEW_CLEANUP_ZONE;
 
 /** 集群级回收已过期的官方预览及不再引用的快照对象。 */
-@RdtScheduled(id = "warframe-official-preview-cleanup")
+@RdtScheduled(id = "warframe-official-preview-cleanup", cron = "0 */5 * * * *", zone = "Asia/Shanghai")
 @Slf4j
 public class WarframeOfficialPreviewCleanupTask implements RdtScheduledTask {
     @Resource
@@ -32,7 +31,7 @@ public class WarframeOfficialPreviewCleanupTask implements RdtScheduledTask {
     @Resource
     private WarframeOfficialRefreshStagingRepository staging;
     @Resource
-    private WarframeOfficialImportProperties properties;
+    private WarframeOfficialImportProperties warframeOfficialImportProperties;
 
     /**
      * 声明官方预览对象的集群级回收周期。
@@ -57,10 +56,6 @@ public class WarframeOfficialPreviewCleanupTask implements RdtScheduledTask {
              *
              * @return 使用官方预览清理时区的 Cron 计划。
              */
-            @Override
-            public ScheduleSpec schedule() {
-                return new ScheduleSpec.Cron(PREVIEW_CLEANUP_CRON, PREVIEW_CLEANUP_ZONE);
-            }
 
             /**
              * 配置错过执行和调度定义变更时的处理策略。
@@ -75,16 +70,25 @@ public class WarframeOfficialPreviewCleanupTask implements RdtScheduledTask {
         };
     }
 
-    /** 清理过期对象；刷新容量校验只在显式刷新入口执行。 */
+    /**
+     * 清理过期对象并逐项尝试回收遗留的上传账本。
+     *
+     * @throws TaskFailureException 本轮有遗留上传账本回收失败
+     */
     @Override
     public void execute() {
-        staging.findAllByCreatedAtBefore(Instant.now().minus(properties.getStaleStagingTtl())).forEach(work -> {
+        int failed = 0;
+        Instant cutoff = Instant.now().minus(warframeOfficialImportProperties.getStaleStagingTtl());
+        for (WarframeOfficialRefreshStaging work : staging.findAllByCreatedAtBefore(cutoff)) {
             try {
                 recovery.recoverStaging(work.getId());
             } catch (RuntimeException exception) {
+                failed++;
                 log.warn("官方上传账本 {} 清理待重试", work.getId(), exception);
             }
-        });
+        }
         retention.cleanupExpired();
+        if (failed > 0)
+            throw TaskFailureException.permanent("有 %d 项官方上传账本待清理".formatted(failed));
     }
 }

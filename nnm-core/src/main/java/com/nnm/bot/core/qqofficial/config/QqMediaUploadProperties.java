@@ -16,6 +16,14 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 public record QqMediaUploadProperties(@DefaultValue("4") int partWorkers, @DefaultValue("8") int partQueueCapacity,
     @DefaultValue("512") int cacheCapacity, @DefaultValue("10m") Duration maxCacheAge) {
 
+    /**
+     * 初始化QQ媒体上传持有的状态与依赖。
+     *
+     * @param partWorkers 部分{@code Workers}
+     * @param partQueueCapacity 部分队列容量
+     * @param cacheCapacity 缓存容量
+     * @param maxCacheAge 本次操作使用的最大缓存年龄
+     */
     public QqMediaUploadProperties {
         if (partWorkers < 1 || partWorkers > 16 || partQueueCapacity < partWorkers || cacheCapacity < 1
             || maxCacheAge == null || maxCacheAge.toMillis() < 1)
