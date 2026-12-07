@@ -4,7 +4,6 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import com.nnm.bot.core.plugin.annotation.CommandTextHidden;
 import com.nnm.bot.core.plugin.annotation.CommandTextInline;
-import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -77,11 +76,29 @@ public record WarframeWorldStateVO(@JsonPropertyDescription("项目") List<?> it
 
     @CommandTextInline
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    public record ArbitrationMissionVO(@JsonPropertyDescription("节点") String node,
-        @JsonPropertyDescription("节点键") String nodeReference, @JsonPropertyDescription("任务") String missionType,
-        @JsonPropertyDescription("阵营") String faction, @JsonPropertyDescription("预估精华/小时") String essenceAmount,
-        @JsonPropertyDescription("效率等级") String efficiencyGrade, @JsonPropertyDescription("精华/小时（社区参考）") String essence,
-        @JsonPropertyDescription("开始") String activation, @JsonPropertyDescription("结束") String expiry) {
+    public record ArbitrationMissionVO(
+        @JsonPropertyDescription("节点")
+        String node,
+        @JsonPropertyDescription("星球")
+        String planet,
+        @JsonPropertyDescription("时段")
+        String label,
+        @JsonPropertyDescription("倒计时")
+        String countdown,
+        @JsonPropertyDescription("任务")
+        String missionType,
+        @JsonPropertyDescription("阵营")
+        String faction,
+        @JsonPropertyDescription("预估精华/小时")
+        String essenceAmount,
+        @JsonPropertyDescription("效率等级")
+        String efficiencyGrade,
+        @JsonPropertyDescription("状态")
+        String status,
+        @JsonPropertyDescription("开始")
+        String activation,
+        @JsonPropertyDescription("结束")
+        String expiry) {
     }
 
     @CommandTextInline
@@ -154,8 +171,22 @@ public record WarframeWorldStateVO(@JsonPropertyDescription("项目") List<?> it
     public record JobVO(@JsonPropertyDescription("任务") String type, @JsonPropertyDescription("说明") String description,
         @JsonPropertyDescription("等级") String level, @JsonPropertyDescription("最低段位") String minMR,
         @JsonPropertyDescription("各阶段声望") List<?> standingStages, @JsonPropertyDescription("区域") String location,
-        @JsonPropertyDescription("剩余") String remaining, @JsonPropertyDescription("奖励") List<RewardVO> rewards,
+        @JsonPropertyDescription("剩余") String remaining, @JsonPropertyDescription("奖励") List<BountyRewardVO> rewards,
         @JsonPropertyDescription("奖励轮换") String rewardRotation, @JsonPropertyDescription("奖励说明") String rewardNotice) {
+    }
+
+    /** 赏金文字回复使用的奖励信息。 */
+    @CommandTextInline
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    public record BountyRewardVO(
+        @JsonPropertyDescription("物品")
+        String item,
+        @JsonPropertyDescription("数量")
+        String count,
+        @JsonPropertyDescription("阶段")
+        String stage,
+        @JsonPropertyDescription("稀有度")
+        String rarity) {
     }
 
     @CommandTextInline
@@ -243,18 +274,22 @@ public record WarframeWorldStateVO(@JsonPropertyDescription("项目") List<?> it
         @JsonPropertyDescription("剩余") String remaining) {
     }
 
+    /** 当前科研轮次的简介、限制和任务。 */
     @CommandTextInline
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     public record ArchimedeaVO(@JsonPropertyDescription("类型") String type, @JsonPropertyDescription("结束") String expiry,
         @JsonPropertyDescription("剩余") String remaining,
+        @JsonPropertyDescription("说明") String description,
         @JsonPropertyDescription("个人词缀") List<String> personalModifiers,
         @JsonPropertyDescription("任务") List<ArchimedeaMissionVO> missions) {
     }
 
+    /** 每项科研任务的任务说明、偏差和风险条件。 */
     @CommandTextInline
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     public record ArchimedeaMissionVO(@JsonPropertyDescription("阵营") String faction,
-        @JsonPropertyDescription("任务") String missionType, @JsonPropertyDescription("偏差") String deviation,
+        @JsonPropertyDescription("任务") String missionType, @JsonPropertyDescription("说明") String description,
+        @JsonPropertyDescription("偏差") String deviation, @JsonPropertyDescription("偏差说明") String deviationDescription,
         @JsonPropertyDescription("风险") List<String> risks) {
     }
 

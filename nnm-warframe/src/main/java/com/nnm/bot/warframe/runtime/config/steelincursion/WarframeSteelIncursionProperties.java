@@ -8,7 +8,7 @@ import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-/** browse.wf 钢铁侵袭排期的独立来源与刷新配置。 */
+/** browse.wf 钢铁侵袭排期的来源和资料窗口。 */
 @Getter
 @Setter
 @ConfigurationProperties(prefix = "warframe.pull.steel-incursions")
@@ -16,8 +16,6 @@ public class WarframeSteelIncursionProperties {
     private static final URI DEFAULT_URI = URI.create(WarframeSteelIncursionHttpExchange.DEFAULT_URL);
     /** 可选的部署覆盖地址；为空时由声明式接口提供默认地址。 */
     private URI url;
-    /** 成功快照的刷新周期。 */
-    private Duration refreshInterval = Duration.ofDays(10);
     /** 每次快照保留的未来排期跨度。 */
     private Duration dataWindow = Duration.ofDays(5);
     /** 单次来源响应的最大字节数。 */
@@ -34,7 +32,7 @@ public class WarframeSteelIncursionProperties {
         URI endpoint = requestUrl();
         if (endpoint.getHost() == null || !"https".equalsIgnoreCase(endpoint.getScheme()))
             throw new IllegalArgumentException("Invalid warframe.pull.steel-incursions.url");
-        if (invalid(refreshInterval) || invalid(dataWindow)
+        if (invalid(dataWindow)
             || dataWindow.toSeconds() % Duration.ofDays(1).toSeconds() != 0 || dataWindow.toDays() > 30
             || maxResponseBytes < 1 || maxResponseBytes >= Integer.MAX_VALUE)
             throw new IllegalArgumentException("Invalid warframe.pull.steel-incursions configuration");

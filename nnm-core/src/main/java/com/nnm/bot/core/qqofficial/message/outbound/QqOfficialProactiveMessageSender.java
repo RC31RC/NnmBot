@@ -74,15 +74,21 @@ public class QqOfficialProactiveMessageSender implements BotProactiveMessageSend
         QqOfficialMessageSource qqOfficialMessageSource =
             new QqOfficialMessageSource("PROACTIVE_GROUP_MESSAGE", QqOfficialChatType.GROUP,
                 botProactiveTarget.conversationId(), null, botProactiveTarget.botAccountId(), null, null, null);
-        if (!botProactiveTarget.mentionUserIds().isEmpty() && parts.size() == 1
-            && parts.getFirst() instanceof BotMessagePart.Text text) {
+        boolean mentionsRequired = !botProactiveTarget.mentionUserIds().isEmpty();
+        if (mentionsRequired && !parts.isEmpty() && parts.getFirst() instanceof BotMessagePart.Text text
+            && (parts.size() == 1 || parts.size() == 2 && parts.get(1) instanceof BotMessagePart.Image)) {
             // QQ 群对指定成员的提醒只在 Markdown 中解析。
             String mentions = botProactiveTarget.mentionUserIds().stream()
                 .map(openid -> MEMBER_MENTION.formatted(HtmlUtils.htmlEscape(openid))).collect(Collectors.joining(" "));
             String body = MARKDOWN_PUNCTUATION.matcher(HtmlUtils.htmlEscape(text.content())).replaceAll("\\\\$0");
             String markdown = mentions + "\n\n" + body.lines().collect(Collectors.joining("  \n"));
-            parts = List.of(new BotMessagePart.Markdown(BotMarkdownMessage.content(markdown), text.content()));
+            BotMessagePart.Markdown mentionedText =
+                new BotMessagePart.Markdown(BotMarkdownMessage.content(markdown), text.content());
+            parts = parts.size() == 1 ? List.of(mentionedText) : List.of(mentionedText, parts.get(1));
         }
+        if (mentionsRequired && parts.size() == 2)
+            return gatewayClient.apiClient(botProactiveTarget.botAccountId()).prepare(qqOfficialMessageSource, parts,
+                BotMessageSendPermit.unrestricted(), false);
         return gatewayClient.apiClient(botProactiveTarget.botAccountId()).prepare(qqOfficialMessageSource, parts,
             BotMessageSendPermit.unrestricted());
     }

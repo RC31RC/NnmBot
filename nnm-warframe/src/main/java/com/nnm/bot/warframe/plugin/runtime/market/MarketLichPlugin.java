@@ -35,7 +35,7 @@ public final class MarketLichPlugin extends AbstractMarketPlugin<WarframeMarketA
      */
     @Override
     public ReplyBlock.HtmlData<?> usage(CommandInvocation invocation) {
-        return ReplyBlock.HtmlData.usage("格式：%s 武器名称 [页码]".formatted(invocation.matchedAlias()));
+        return ReplyBlock.HtmlData.usage("输入武器名称和可选页码，例如「%s 赤毒布拉玛 2」。".formatted(invocation.matchedAlias()));
     }
 
     private static final String AUCTION_TYPE = AuctionType.LICH.getCode();

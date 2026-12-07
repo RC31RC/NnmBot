@@ -1,25 +1,32 @@
 package com.nnm.bot.warframe.runtime.pojo.dto.riven;
 
 import java.util.List;
-import java.util.Map;
 
-/** 日任务已计算的 WFSim 推荐及同卡面组合对照所需的已评分配装。 */
-public record WarframeRivenDpsSnapshotDTO(boolean weaponFound, List<BuildDTO> builds,
-    Map<Integer, RankingDTO> rankings) {
-    /** 同卡型的已发布正、负词条排名。 */
-    public record RankingDTO(List<StatDTO> positive, List<StatDTO> negative) {
+/**
+ * 固定测试基准下的第一名和领先配装中出现较多的正负词条。
+ *
+ * @param winner 没有已发布排名时为空
+ * @param sampleCount 通过校验的领先配装数量
+ * @param positive 正词条的出现次数摘要
+ * @param negative 负词条的出现次数摘要
+ */
+public record WarframeRivenDpsSnapshotDTO(WinnerDTO winner, int sampleCount, List<StatDTO> positive,
+    List<StatDTO> negative) {
+    /** 旧缓存没有榜单字段，读取时仍可展示其中的第一名。 */
+    public WarframeRivenDpsSnapshotDTO {
+        positive = positive == null ? List.of() : List.copyOf(positive);
+        negative = negative == null ? List.of() : List.copyOf(negative);
     }
 
-    /** 使用项目的词条编码；命令只查询显示名称。 */
-    public record StatDTO(String code, int count, double meanGainPercent) {
+    /** 词条编码和它在这一组不同配装中出现的次数。 */
+    public record StatDTO(String code, long appearances) {
     }
 
-    /** 武器确认结果；null 表示来源暂缺，空字符串表示本次未找到唯一武器。 */
+    /** 用已采纳的词条编码保存一份排名结果，展示名称由读取方解析。 */
+    public record WinnerDTO(String mode, double score, List<String> bonuses, String malus, String url) {
+    }
+
+    /** 空身份表示 WFSim 没有找到与官方名称唯一对应的武器。 */
     public record WeaponDTO(String id) {
-    }
-
-    /** 以 WFSim 词条编码保存评分，展示时再按当前社区映射翻译。 */
-    public record BuildDTO(String benchmark, String mode, double baseline, double score, double gainPercent, String url,
-        List<String> bonuses, String malus) {
     }
 }

@@ -1,6 +1,5 @@
 package com.nnm.bot.warframe.schedule.runtime.riven;
 
-import com.nnm.bot.warframe.runtime.config.riven.WarframeRivenMarketProperties;
 import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenDailyRefreshService;
 import io.github.rdt.schedule.RdtShardedScheduledTask;
 import io.github.rdt.schedule.ScheduleDefinitionChangePolicy;
@@ -17,8 +16,8 @@ import static com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstant
 import static com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstants.TASK_ID;
 
 /** 每天北京时间凌晨四点刷新紫卡资料，并在分片变化时接续已开始的日刷新。 */
-//@RdtScheduled(id = TASK_ID, cron = DAILY_CRON, zone = MARKET_HISTORY_ZONE_ID,
-//    cronEnabled = "${warframe.pull.riven-market.daily-refresh-enabled:true}")
+@RdtScheduled(id = TASK_ID, cron = DAILY_CRON, zone = MARKET_HISTORY_ZONE_ID, startupDelay = "30s",
+    cronEnabled = "${warframe.pull.riven-market.daily-refresh-enabled:true}")
 public class WarframeRivenDailyRefreshTask implements RdtShardedScheduledTask {
 
     private static final Duration MAX_REFRESH_DURATION = Duration.ofDays(1);
@@ -26,9 +25,6 @@ public class WarframeRivenDailyRefreshTask implements RdtShardedScheduledTask {
     /** 执行与接续日刷新。 */
     @Resource
     private WarframeRivenDailyRefreshService warframeRivenDailyRefreshService;
-    /** 单独控制凌晨刷新。 */
-    @Resource
-    private WarframeRivenMarketProperties warframeRivenMarketProperties;
 
     /** @return 紫卡日刷新在 RDT 的展示信息和执行上限 */
     @Override
@@ -51,7 +47,7 @@ public class WarframeRivenDailyRefreshTask implements RdtShardedScheduledTask {
     }
 
     /**
-     * 执行本轮分片内的日刷新。
+     * 更新本轮分片内缺失或过期的资料。
      *
      * @param taskShard 当前实例持有的武器分片
      * @param taskExecutionContext RDT 发放的分片执行权限
@@ -60,22 +56,7 @@ public class WarframeRivenDailyRefreshTask implements RdtShardedScheduledTask {
     @Override
     public void executeShard(TaskShard taskShard, TaskExecutionContext taskExecutionContext)
         throws InterruptedException {
-        warframeRivenDailyRefreshService.refreshDaily(taskShard, taskExecutionContext);
+        warframeRivenDailyRefreshService.refreshCurrentResults(taskShard, taskExecutionContext);
     }
 
-    /**
-     * 恢复已开始的日刷新，供在线实例变化后的分片接管使用。
-     *
-     * @param taskShard 重新分配后的武器分片
-     * @param taskExecutionContext RDT 发放的新执行权限
-     * @throws InterruptedException 执行超时或关闭时停止等待
-     */
-    @Override
-    public void reconcileShard(TaskShard taskShard, TaskExecutionContext taskExecutionContext)
-        throws InterruptedException {
-        if (warframeRivenMarketProperties.isDailyRefreshEnabled()
-            && warframeRivenDailyRefreshService.currentRoundStarted()) {
-            warframeRivenDailyRefreshService.refreshDaily(taskShard, taskExecutionContext);
-        }
-    }
 }

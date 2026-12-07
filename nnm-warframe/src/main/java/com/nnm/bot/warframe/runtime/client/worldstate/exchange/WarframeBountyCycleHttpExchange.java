@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.runtime.client.worldstate.exchange;
 
+import java.net.URI;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.service.annotation.GetExchange;
@@ -16,4 +17,10 @@ public interface WarframeBountyCycleHttpExchange {
      */
     @GetExchange
     ResponseEntity<String> fetch();
+    /**
+     * @param source 已校验的小帐篷接口地址
+     * @return 上游小帐篷赏金 JSON
+     */
+    @GetExchange
+    ResponseEntity<String> fetchCampBounties(URI source);
 }

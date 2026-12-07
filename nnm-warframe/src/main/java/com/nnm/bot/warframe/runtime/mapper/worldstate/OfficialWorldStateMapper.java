@@ -410,7 +410,8 @@ public class OfficialWorldStateMapper {
             .map(mission -> new WorldStateDTO.SyndicateMissionDTO(mission.getId(), mission.getTag(),
                 first(values(mission.getNodes())), mission.getActivation(), mission.getExpiry(),
                 values(mission.getJobs()).stream().map(job -> syndicateJob(job, mission)).toList(),
-                values(mission.getNodes()), List.of(), List.of(), WarframeBountySupplementStatus.OFFICIAL_ONLY))
+                values(mission.getNodes()), List.of(), List.of(), WarframeBountySupplementStatus.OFFICIAL_ONLY,
+                List.of()))
             .toList();
     }
 

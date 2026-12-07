@@ -28,7 +28,8 @@ public enum WarframeSubscriptionTopic {
     HOLDFASTS("holdfasts", "扎里曼", "扎里曼", true, false, null, "", "默认提醒最高档歼灭，可指定任务或节点"),
     HEX_BOUNTIES("hex-bounties", "六人组", "六人组", true, false, null, "", "默认提醒最高档歼灭，可指定任务或节点"),
     HEX_CACHES("hex-caches", "六人组箱", "六人组箱", true, false, null, "", "六人组补给箱赏金"),
-    ARBITRATION("arbitration", "仲裁", "仲裁", true, false, null, "谷神防御 谷神拦截", "用空格分隔多个节点或星球与任务组合"),
+    ARBITRATION("arbitration", "仲裁", "仲裁", true, false, null, "B级及以上",
+        "可填 B级或 B级及以上，也可按节点或星球与任务组合筛选，多个节点用空格分隔"),
     FISSURES("fissures", "裂缝", "裂缝", true, false, null, "钢铁虚空捕获", "可按难度、纪元和九重天节点筛选，省略难度时包括普通、钢铁和虚空风暴"),
 
     STEEL_FISSURES("steel-fissures", "钢铁裂缝"), VOID_STORMS("void-storms", "虚空风暴", "九重天裂缝"), SORTIES("sorties", "突击"),
@@ -45,6 +46,13 @@ public enum WarframeSubscriptionTopic {
             .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
     private static final List<WarframeSubscriptionTopic> CONFIGURABLE =
         Arrays.stream(values()).filter(WarframeSubscriptionTopic::isConfigurable).toList();
+
+    /** 玩家可输入的裂缝纪元及其官方快照标识。 */
+    public static final Map<String, List<String>> FISSURE_TIERS = Map.of(
+        "古纪", List.of("lith", "tier1", "古纪", "requiem", "安魂", "omnia", "全能"),
+        "前纪", List.of("meso", "tier2", "前纪"), "中纪", List.of("neo", "tier3", "中纪"),
+        "后纪", List.of("axi", "tier4", "后纪"), "安魂", List.of("requiem", "tier5", "安魂"),
+        "全能", List.of("omnia", "tier6", "全能"));
 
     private final String type;
     private final String label;

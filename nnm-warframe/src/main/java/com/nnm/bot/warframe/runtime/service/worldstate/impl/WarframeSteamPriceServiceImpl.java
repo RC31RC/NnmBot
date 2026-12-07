@@ -49,19 +49,14 @@ public class WarframeSteamPriceServiceImpl implements WarframeSteamPriceService 
     /** 只有完成目录采集才替换快照。 */
     private volatile Snapshot current;
 
-    /** 刷新{@code IfDue}。 */
+    /** {@inheritDoc} 只发布完整并通过校验的目录。 */
     @Override
-    public void refreshIfDue() {
+    public void refresh() {
         if (!warframeSteamItemStoreProperties.isEnabled() || !refreshing.compareAndSet(false, true)) {
             return;
         }
         long started = System.nanoTime();
         try {
-            Snapshot previous = current;
-            if (previous != null && warframeClock.instant()
-                .isBefore(previous.fetchedAt().plus(warframeSteamItemStoreProperties.getRefreshInterval()))) {
-                return;
-            }
             Map<String, BigDecimal> quotes = new HashMap<>();
             Set<String> ambiguous = new HashSet<>();
             for (SteamItemStorePriceDTO quote : warframeSteamItemStoreClient.prices()) {

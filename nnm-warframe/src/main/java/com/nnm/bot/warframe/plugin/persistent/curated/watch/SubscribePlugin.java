@@ -33,7 +33,7 @@ public final class SubscribePlugin extends BotPlugin<WarframeSubscriptionSpecDTO
      */
     @Override
     public ReplyBlock.HtmlData<WarframeSubscriptionUsageVO> usage(CommandInvocation invocation) {
-        String text = "发送「%s 主题 [条件]」建立规则。多个筛选条件用空格分隔。".formatted(invocation.matchedAlias());
+        String text = "发送「%s 主题 [条件]」建立规则，主题可放在条件前后。多个备选条件可用竖线分隔。".formatted(invocation.matchedAlias());
         return new ReplyBlock.HtmlData<>(Common.USAGE,
             WarframeSubscriptionUsageVO.fromTopics("Warframe 订阅说明", invocation.matchedAlias(), text));
     }

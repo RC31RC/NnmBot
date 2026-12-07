@@ -514,7 +514,9 @@ final class WarframeWorldStateActivityProjection {
         Map<String, ActivityPresentation> activities, String path, Set<String> handledReferenceFields) {
         if (!(original instanceof List<?> values))
             return;
-        Map<String, String> descriptions = new LinkedHashMap<>();
+        Map<String, Object> descriptions = new LinkedHashMap<>();
+        if (display.get(field + "Descriptions") instanceof Map<?, ?> previous)
+            descriptions.putAll(toStringKeys(previous));
         List<Object> names = new ArrayList<>();
         List<?> displayNames = display.get(field) instanceof List<?> list ? list : List.of();
         for (int index = 0; index < values.size(); index++) {
@@ -534,31 +536,20 @@ final class WarframeWorldStateActivityProjection {
             }
         }
         display.put(field, Collections.unmodifiableList(names));
-        if ("personalModifiers".equals(field)) {
-            List<Map<String, Object>> details = new ArrayList<>();
-            for (int index = 0; index < values.size(); index++) {
-                Map<String, Object> detail = new LinkedHashMap<>();
-                detail.put("name", names.get(index));
-                if (values.get(index) instanceof String key && descriptions.containsKey(key)) {
-                    String template = descriptions.get(key);
-                    if (template.contains(CONQUEST_VALUE_TOKEN)) {
-                        detail.put("descriptionTemplate", template);
-                        detail.put("description", template.replace(CONQUEST_VALUE_TOKEN, "〔数值未提供〕"));
-                    } else {
-                        detail.put("description", template);
-                    }
-                }
-                details.add(detail);
+        List<Map<String, Object>> details = new ArrayList<>();
+        for (int index = 0; index < values.size(); index++) {
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("name", names.get(index));
+            if (descriptions.get(values.get(index)) instanceof String template) {
+                if (template.contains(CONQUEST_VALUE_TOKEN))
+                    detail.put("descriptionTemplate", template);
+                detail.put("description", template.replace(CONQUEST_VALUE_TOKEN, "〔数值未提供〕"));
             }
-            display.put("personalModifierDetails", details);
+            details.add(detail);
         }
-        if (!descriptions.isEmpty()) {
-            Map<String, Object> merged = new LinkedHashMap<>();
-            if (display.get(field + "Descriptions") instanceof Map<?, ?> previous)
-                merged.putAll(toStringKeys(previous));
-            merged.putAll(descriptions);
-            display.put(field + "Descriptions", merged);
-        }
+        display.put("risks".equals(field) ? "riskDetails" : "personalModifierDetails", details);
+        if (!descriptions.isEmpty())
+            display.put(field + "Descriptions", descriptions);
     }
 
     /**

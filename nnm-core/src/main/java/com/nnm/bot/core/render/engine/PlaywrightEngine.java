@@ -29,9 +29,31 @@ import lombok.extern.slf4j.Slf4j;
 public class PlaywrightEngine implements RenderEngine, AutoCloseable {
     private static final String PLAYWRIGHT_CLASS = "com.microsoft.playwright.Playwright";
     private static final double MATERIAL_DPR = 2;
-    /** 限制 Chromium 光栅边长，给长图保留单次截图能力。 */
+    /** 像素密度按百分之一为一档向下取整。 */
+    private static final int DENSITY_STEPS_PER_UNIT = 100;
+    /** Chromium 单次位图截图的边长上限。 */
     private static final int MAX_BITMAP_EDGE = 16_000;
     private static final int MATERIAL_VIEWPORT_HEIGHT = 96;
+    /** 自适应扩展的 CSS 视口上限，输出仍按像素预算限制。 */
+    private static final int MAX_ADAPTIVE_VIEWPORT_WIDTH = 1600;
+    /** 每次给重排留出足够的横向空间，避免反复测量只相差几个像素的布局。 */
+    private static final int MIN_VIEWPORT_GROWTH = 128;
+    /** 扩展视口后让正文用满空间，保留模板明确声明的列数、表格、图表和嵌套网格。 */
+    private static final String WIDE_COMMAND_LAYOUT = """
+        main { max-width: 100%; }
+        :where(main) .grid:where(:is(.compact, .tiles):has(> .record-row:nth-child(2)):not([data-nnm-fixed-columns], :has(> .record-row :is(table, .chart)))),
+        :where(main) > .grid:where(:has(> .record-row:nth-child(2)):not([data-nnm-fixed-columns], :has(> .record-row :is(table, .grid, .chart)))) {
+          grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+          gap: 6px;
+          align-items: start;
+        }
+        """;
+    /** 横向空间用尽后，再收紧容器间距。 */
+    private static final String COMPACT_COMMAND_LAYOUT = """
+        main { padding: 16px; }
+        main > :not(:first-child) { margin-block-start: 8px; }
+        main > .hero { padding: 14px 18px; }
+        """;
 
     /** 同一时间只有一个线程调用 Playwright，浏览器与图片缓存共用此边界。 */
     private final ReentrantLock browserLock = new ReentrantLock(true);
@@ -85,7 +107,7 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
     }
 
     /**
-     * 等待素材解码并渲染一张 Material 命令图，长图按资源上限调整像素密度。
+     * 等待素材解码并渲染一张 Material 命令图，内容较多时先扩宽重排，再按资源上限计算像素密度。
      *
      * @param html 已展开的静态 HTML
      * @param options 视口与位图预算
@@ -112,9 +134,10 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
         }
         long started = System.nanoTime();
         double preferredDensity = material ? MATERIAL_DPR : 1;
+        int viewportWidth = options.getWidth();
         int viewportHeight = material ? MATERIAL_VIEWPORT_HEIGHT : 800;
         try (BrowserContext browserContext = browser().newContext(new Browser.NewContextOptions()
-            .setViewportSize(options.getWidth(), viewportHeight).setDeviceScaleFactor(preferredDensity))) {
+            .setViewportSize(viewportWidth, viewportHeight).setDeviceScaleFactor(preferredDensity))) {
             Page page = browserContext.newPage();
             page.setDefaultTimeout(8000);
             MaterialImageCache.PageAssets pageAssets = null;
@@ -131,12 +154,31 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
             int missing = ((Number)readiness.get("missing")).intValue();
             boolean complete = missing == 0 && Boolean.TRUE.equals(readiness.get("fontsReady"));
             long shooting = System.nanoTime();
-            BitmapLayout layout = bitmapLayout(page, options, preferredDensity, material);
-            byte[] result = capture(browserContext, page, options.getWidth(), viewportHeight, preferredDensity, layout);
+            DocumentSize documentSize = measureDocument(page);
+            if (material && documentSize.height() > documentSize.width()) {
+                page.addStyleTag(new Page.AddStyleTagOptions().setContent(WIDE_COMMAND_LAYOUT));
+                while (documentSize.height() > documentSize.width() && viewportWidth < MAX_ADAPTIVE_VIEWPORT_WIDTH) {
+                    // 以当前内容面积估算接近方形的宽度，再按模板实际换行结果重新测量。
+                    int balancedWidth = (int)Math.ceil(Math.sqrt((double)documentSize.width() * documentSize.height()));
+                    viewportWidth = Math.min(MAX_ADAPTIVE_VIEWPORT_WIDTH,
+                        Math.max(viewportWidth + MIN_VIEWPORT_GROWTH, balancedWidth));
+                    page.setViewportSize(viewportWidth, viewportHeight);
+                    documentSize = measureDocument(page);
+                }
+                if (RenderedCommandImage.exceedsReplyAspectRatio(documentSize.width(), documentSize.height())) {
+                    page.addStyleTag(new Page.AddStyleTagOptions().setContent(COMPACT_COMMAND_LAYOUT));
+                    documentSize = measureDocument(page);
+                }
+                if (RenderedCommandImage.exceedsReplyAspectRatio(documentSize.width(), documentSize.height()))
+                    throw new BusinessException(ComputationErrorCode.RESULT_TOO_LARGE);
+            }
+            BitmapLayout layout = bitmapLayout(documentSize, options, preferredDensity, material);
+            byte[] result = capture(browserContext, page, viewportWidth, viewportHeight, preferredDensity, layout);
             log.debug("命令图片渲染 初始化ms={} 素材ms={} 截图ms={} 缺失素材={} DPR={}", ms(loading - started), ms(shooting - loading),
                 ms(System.nanoTime() - shooting), missing, layout.density());
             if (!complete)
-                log.warn("模板素材达到加载边界 缺失图片={} 字体就绪={}", missing, readiness.get("fontsReady"));
+                log.warn("模板素材未全部就绪 缺失图片={} 其中超时={} 字体就绪={}", missing, readiness.get("timedOut"),
+                    readiness.get("fontsReady"));
             return new RenderedCommandImage(result, complete);
         } catch (LinkageError failure) {
             throw new BotImageRenderException("无法加载 Playwright 渲染依赖", failure);
@@ -160,11 +202,11 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
     }
 
     /**
-     * 等待资源。
+     * 主动加载整张图片的素材，同时等待解码。完成的素材保留，失败或超时后才降级。
      *
      * @param page 页面
-     * @param timeoutMillis 超时时间（毫秒）
-     * @return 按键组织的映射
+     * @param timeoutMillis 整张图片共享的等待上限（毫秒）
+     * @return 可缓存的地址、图片缺失和超时数量及字体状态
      */
     private static Map<?, ?> awaitAssets(Page page, long timeoutMillis) {
         return (Map<?, ?>)page.evaluate(
@@ -173,6 +215,7 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
                   const images = Array.from(document.images);
                   const loaded = new Set();
                   const decoded = new Set();
+                  let settled = 0;
                   let fontsReady = false;
                   let timer;
                   const deadline = new Promise(resolve => { timer = setTimeout(resolve, timeout); });
@@ -185,50 +228,70 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
                         decoded.add(image);
                         loaded.add(image.currentSrc);
                       }
-                    } catch (error) {
-                      // 在解码失败和总等待到期后明确展示同样的缺图状态。
+                    } catch {
+                      // 该资源已明确失败，其他资源继续等待解码。
+                    } finally {
+                      settled++;
                     }
                   });
                   await Promise.race([Promise.all([fonts, ...tasks]), deadline]);
                   clearTimeout(timer);
                   for (const image of images) {
                     if (decoded.has(image)) continue;
+                    const optionalArt = image.closest('[data-nnm-optional-art]');
+                    if (optionalArt) {
+                      image.remove();
+                      if (!optionalArt.querySelector('img')) optionalArt.remove();
+                      continue;
+                    }
                     const replacement = document.createElement('span');
                     replacement.className = 'asset-unavailable';
                     replacement.textContent = '图标暂不可用';
                     image.replaceWith(replacement);
                   }
-                  return { loaded: [...loaded], missing: images.length - decoded.size, fontsReady };
+                  return { loaded: [...loaded], missing: images.length - decoded.size, timedOut: images.length - settled, fontsReady };
                 }
                 """,
             (double)timeoutMillis);
     }
 
     /**
-     * 返回{@code bitmap}版式。
-     *
-     * @param page 页面
-     * @param options 选项
-     * @param preferredDensity 优先采用的{@code Density}
-     * @param material 材料
-     * @return {@code Bitmap}版式
+     * @param page 已排版的 Chromium 页面
+     * @return 包含横向或纵向溢出内容的 CSS 尺寸
      */
-    private static BitmapLayout bitmapLayout(Page page, RenderOptions options, double preferredDensity,
-        boolean material) {
+    private static DocumentSize measureDocument(Page page) {
         Map<?, ?> dimensions = (Map<?, ?>)page.evaluate("""
             () => ({
               width: Math.max(innerWidth, document.documentElement.scrollWidth),
               height: Math.max(innerHeight, document.documentElement.scrollHeight)
             })
             """);
-        int width = ((Number)dimensions.get("width")).intValue();
-        int height = ((Number)dimensions.get("height")).intValue();
+        return new DocumentSize(((Number)dimensions.get("width")).intValue(),
+            ((Number)dimensions.get("height")).intValue());
+    }
+
+    /**
+     * @param documentSize 完成重排后的 CSS 尺寸
+     * @param options 本次渲染的资源预算
+     * @param preferredDensity 首选像素密度
+     * @param material 是否允许命令卡在超预算时按比例降低密度
+     * @return 截图尺寸及实际像素密度，两边统一缩放
+     */
+    private static BitmapLayout bitmapLayout(DocumentSize documentSize, RenderOptions options, double preferredDensity,
+        boolean material) {
+        int width = documentSize.width();
+        int height = documentSize.height();
         double density =
             Math.min(preferredDensity, Math.min(Math.sqrt(options.getMaxImagePixels() / ((double)width * height)),
                 (double)MAX_BITMAP_EDGE / Math.max(width, height)));
         if (density < preferredDensity) {
-            // 只缩放位图，布局沿用原视口，并为整数像素舍入留出余量。
-            density = Math.floor(density * 100) / 100;
+            // Chromium 会将设备像素尺寸向上取整，平方根算出的连续面积还需用实际整数边长复核。
+            int densitySteps = (int)Math.floor(density * DENSITY_STEPS_PER_UNIT);
+            while (Math.ceilDiv((long)width * densitySteps, DENSITY_STEPS_PER_UNIT)
+                * Math.ceilDiv((long)height * densitySteps, DENSITY_STEPS_PER_UNIT) > options.getMaxImagePixels()) {
+                densitySteps--;
+            }
+            density = (double)densitySteps / DENSITY_STEPS_PER_UNIT;
             if (!material || density < .25)
                 throw new BusinessException(ComputationErrorCode.RESULT_TOO_LARGE);
         }
@@ -272,6 +335,11 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
         return Base64.getDecoder().decode(metrics.send("Page.captureScreenshot", jsonObject).get("data").getAsString());
     }
 
+    /** 浏览器排出的 CSS 尺寸，与最终 PNG 的像素密度独立。 */
+    private record DocumentSize(int width, int height) {
+    }
+
+    /** 截图区域和渲染该区域使用的像素密度。 */
     private record BitmapLayout(int width, int height, double density) {
     }
 

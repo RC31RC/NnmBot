@@ -1,6 +1,7 @@
 package com.nnm.bot.warframe.runtime.service.market.impl;
 
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemResolutionDTO;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeItemMatchSource;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeItemResolverService;
 import com.nnm.bot.warframe.persistent.curated.service.reference.impl.WarframeItemResolverServiceImpl;
@@ -25,6 +26,38 @@ import static org.mockito.Mockito.when;
 
 /** 验证普通市场和不同拍卖目录各自的候选规则。 */
 class WarframeMarketItemMatcherImplTest {
+    /** 当市场目录只提供英文名称时，受管别名可用稳定 slug 解析中文查询。 */
+    @Test
+    void matchesChineseLegendaryCoreAliasToTheExistingEnglishMarketItem() {
+        WarframeOfficialLookupService officialLookup = mock(WarframeOfficialLookupService.class);
+        WarframeCommunityCatalogService communityCatalog = mock(WarframeCommunityCatalogService.class);
+        WarframeItemResolverServiceImpl itemResolver = new WarframeItemResolverServiceImpl();
+        WarframeMarketItemMatcherImpl itemMatcher = new WarframeMarketItemMatcherImpl();
+        ReflectionTestUtils.setField(itemResolver, "communityCatalogService", communityCatalog);
+        ReflectionTestUtils.setField(itemResolver, "officialLookup", officialLookup);
+        ReflectionTestUtils.setField(itemMatcher, "officialLookup", officialLookup);
+        ReflectionTestUtils.setField(itemMatcher, "itemResolver", itemResolver);
+        ReflectionTestUtils.setField(itemMatcher, "datasetCache", DatasetCacheTestSupport.cache());
+        WarframeOfficialNameDTO legendaryCore = item("legendary_fusion_core", "Legendary Fusion Core", null);
+        WarframeOfficialNameDTO ancientCore = item("ancient_fusion_core", "Ancient Fusion Core", "远古融合核心");
+        when(officialLookup.nameIndex(any())).thenReturn(new WarframeOfficialNameIndexDTO(Map.of(), Map.of()));
+        when(officialLookup.nameIndex(WarframeOfficialDataDomain.MARKET_ITEM)).thenReturn(
+            new WarframeOfficialNameIndexDTO(Map.of(legendaryCore.bkey(), legendaryCore, ancientCore.bkey(), ancientCore),
+                Map.of()));
+
+        assertThat(itemMatcher.match("传说核心")).isEmpty();
+
+        when(communityCatalog.aliasTargets()).thenReturn(Map.of("传说核心", List.of(legendaryCore.marketSlug())));
+        assertThat(itemMatcher.match("传说核心")).singleElement().satisfies(match -> {
+            assertThat(match.item()).isEqualTo(legendaryCore);
+            assertThat(match.evidence().source()).isEqualTo(WarframeItemMatchSource.ALIAS);
+        });
+        assertThat(itemMatcher.match(legendaryCore.marketSlug())).extracting(WarframeMarketItemMatchDTO::item)
+            .containsExactly(legendaryCore);
+        assertThat(itemMatcher.match("远古融合核心")).extracting(WarframeMarketItemMatchDTO::item)
+            .containsExactly(ancientCore);
+    }
+
     @Test
     void expandsShortPrimeAliasAndPreservesExactSetPart() {
         WarframeMarketItemMatcherImpl matcher = new WarframeMarketItemMatcherImpl();

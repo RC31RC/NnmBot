@@ -4,14 +4,14 @@ import cn.hutool.core.text.CharSequenceUtil;
 
 import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
 import com.nnm.bot.warframe.persistent.official.constant.OfficialCommandErrorCode;
-import java.util.regex.Matcher;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
+import com.nnm.bot.warframe.constant.WarframeCommandInputConstants.BareNumber;
+import com.nnm.bot.warframe.plugin.WarframeCommandArguments.PagedInput;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketDucatsService;
 import jakarta.annotation.Resource;
-import java.util.regex.Pattern;
 
 abstract class AbstractDucatsPlugin extends BotPlugin<String> {
     /**
@@ -25,9 +25,6 @@ abstract class AbstractDucatsPlugin extends BotPlugin<String> {
         return invocation.arguments() == null ? "" : CharSequenceUtil.trim(invocation.arguments());
     }
 
-    private static final Pattern PAGE = Pattern.compile("(?:^|\\s)--page(?:\\s+|=)([0-9]+)$");
-    private static final Pattern INVALID_PAGE = Pattern.compile("(?:^|\\s)--page(?:\\s|=|$)");
-
     @Resource
     private WarframeMarketDucatsService ducatsService;
 
@@ -39,20 +36,15 @@ abstract class AbstractDucatsPlugin extends BotPlugin<String> {
      * @return 命令结果对象。
      */
     protected CommandResult ranking(boolean gold, String arguments) {
-        String keyword = arguments == null ? "" : CharSequenceUtil.trim(arguments);
-        int page = 1;
-        Matcher matcher = PAGE.matcher(keyword);
-        if (matcher.find()) {
-            page = WarframeCommandArguments.readPageNumber(matcher.group(1));
-            keyword = CharSequenceUtil.trim(keyword.substring(0, matcher.start()));
-        }
-        if (page < 1 || INVALID_PAGE.matcher(keyword).find()) {
-            return CommandResult.rejected("页码必须为正整数：--page 2");
+        PagedInput parsed = WarframeCommandArguments.page(arguments, BareNumber.SUFFIX_OR_SINGLE);
+        String keyword = parsed.keyword();
+        if (parsed.page() < 1) {
+            return CommandResult.rejected("页码必须为正整数，可直接输入命令和页码，例如「金垃圾 2」。");
         }
         if (keyword.length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH)
             return CommandResult.rejected(OfficialCommandErrorCode.QUERY_TOO_LONG.getMessage());
         String title = gold ? "金垃圾" : "银垃圾";
-        return ducatsService.ranking(gold, keyword, page)
+        return ducatsService.ranking(gold, keyword, parsed.page())
             .map(value -> CommandResult.htmlWithFallback(value, title + "\n" + value.summary()))
             .orElseGet(() -> CommandResult.text("市场成交统计暂时不可用，请稍后重试"));
     }

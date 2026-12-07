@@ -9,7 +9,6 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import java.time.Clock;
-import java.time.Instant;
 import java.util.concurrent.locks.ReentrantLock;
 import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleEntryDTO;
 import java.util.List;
@@ -30,22 +29,15 @@ public class WarframeArbitrationRefreshServiceImpl implements WarframeArbitratio
     @Resource
     private Clock warframeClock;
 
-    /** 仅在成功刷新间隔到期时请求上游；失败由定时任务下次检查时重试。 */
+    /** 采集并发布一次排期，失败时保留最近成功的快照。 */
     @Override
     public void refresh() {
         refreshLock.lock();
         try {
-            Instant now = warframeClock.instant();
-            Instant lastFetchedAt = snapshots.current().fetchedAt();
-            if (lastFetchedAt != null
-                && now.isBefore(lastFetchedAt.plus(warframeArbitrationSourceProperties.getRefreshInterval()))) {
-                return;
-            }
             try {
                 List<ArbitrationScheduleEntryDTO> entries =
                     warframeArbitrationScheduleParser.parse(warframeArbitrationClient.fetch());
-                Instant completedAt = warframeClock.instant();
-                snapshots.replace(entries, completedAt);
+                snapshots.replace(entries, warframeClock.instant());
             } catch (RuntimeException exception) {
                 log.warn("仲裁排期刷新失败，保留最近一次有效内存快照，等待下次检查 source={}", warframeArbitrationSourceProperties.requestUrl(),
                     exception);

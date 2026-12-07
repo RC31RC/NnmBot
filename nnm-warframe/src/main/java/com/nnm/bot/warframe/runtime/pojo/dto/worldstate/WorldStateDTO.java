@@ -659,10 +659,12 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
      * @param supplementalJobs 补充数据源给出的当前赏金任务
      * @param staticRewardPools 官方静态候选奖励池
      * @param supplementStatus 赏金补充数据的轮次与可用状态
+     * @param campBounties 同轮已解析的小帐篷任务名
      */
     public record SyndicateMissionDTO(String id, String syndicate, String node, Instant activation, Instant expiry,
         List<SyndicateJobDTO> jobs, List<String> nodes, List<BountyCycleJobDTO> supplementalJobs,
-        List<BountyStaticPoolDTO> staticRewardPools, WarframeBountySupplementStatus supplementStatus) {
+        List<BountyStaticPoolDTO> staticRewardPools, WarframeBountySupplementStatus supplementStatus,
+        List<BountyCampDTO> campBounties) {
         /**
          * 统一缺省值并复制集合，保证运行时快照可安全共享。
          *
@@ -676,13 +678,26 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
          * @param supplementalJobs 补充任务集合。
          * @param staticRewardPools 静态奖励奖池集合。
          * @param supplementStatus 补充状态。
+         * @param campBounties 已解析的帐篷任务。
          */
         public SyndicateMissionDTO {
             jobs = immutable(jobs);
             nodes = immutable(nodes);
             supplementalJobs = immutable(supplementalJobs);
             staticRewardPools = immutable(staticRewardPools);
+            campBounties = immutable(campBounties);
             supplementStatus = supplementStatus == null ? WarframeBountySupplementStatus.UNKNOWN : supplementStatus;
+        }
+    }
+
+    /**
+     * @param label 帐篷名称
+     * @param missions 依据官方定义解析的任务名
+     */
+    public record BountyCampDTO(String label, List<String> missions) {
+        /** 固定本轮任务顺序。 */
+        public BountyCampDTO {
+            missions = immutable(missions);
         }
     }
 

@@ -5,8 +5,8 @@ import java.util.Map;
 
 /** 独立刷新 Steam TennoGen 国区价格并提供进程内的有效报价。 */
 public interface WarframeSteamPriceService {
-    /** 刷新到期目录。失败时保留之前的完整快照直至过期。 */
-    void refreshIfDue();
+    /** 采集一次目录。失败时保留之前的完整快照直至过期。 */
+    void refresh();
 
     /**
      * 按已采纳的官方英文名称查找 Steam 上唯一匹配的商品报价。

@@ -7,7 +7,6 @@ import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.core.collection.CollUtil;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.ActiveMissionDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.AlertDTO;
-import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.ArbitrationDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.ArchimedeaDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.BountyStaticPoolDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.ConstructionProgressDTO;
@@ -122,32 +121,6 @@ public final class WarframeWorldStateProjector {
             return item;
         }).toList();
         return output(state, "奸商", "奸商数据：" + items.size() + " 条", items, "items", "itemCount");
-    }
-
-    /**
-     * 构造仲裁的命令展示字段。
-     *
-     * @param state 已经解析的当前世界状态。
-     * @param table 表。
-     * @return 当前命令的标题、状态及展示条目。
-     */
-    public static WarframeWorldStateCommandVO arbitration(WorldStateDTO state, boolean table) {
-        ArbitrationDTO arbitration = state.arbitration();
-        if (ObjUtil.isNull(arbitration)) {
-            return new WarframeWorldStateCommandVO(table ? "仲裁轮换表暂时没有可用数据" : "当前没有进行中的仲裁",
-                base(state, table ? "仲裁表" : "仲裁"));
-        }
-        Map<String, Object> current =
-            item("node", arbitration.node(), "type", arbitration.type(), "expiry", format(arbitration.expiry()),
-                "expiryInstant", arbitration.expiry() == null ? "" : arbitration.expiry().toString(), "remaining",
-                remaining(arbitration.expiry()));
-        Map<String, Object> data = base(state, table ? "仲裁表" : "仲裁");
-        data.put("current", current);
-        data.put("items", List.of(current));
-        data.put("itemCount", 1);
-        String text = "仲裁：" + value(arbitration.node(), "未知节点") + "（" + value(arbitration.type(), "未知任务") + "）" + "，剩余 "
-            + value(remaining(arbitration.expiry()), "未知");
-        return new WarframeWorldStateCommandVO(text, data);
     }
 
     /**
@@ -319,7 +292,8 @@ public final class WarframeWorldStateProjector {
                     .toList(),
                 "staticRewardPools",
                 mission.staticRewardPools().stream().map(WarframeWorldStateProjector::bountyPool).toList(), "jobs",
-                bountyJobs(mission)))
+                bountyJobs(mission), "campBounties", mission.campBounties().stream()
+                    .map(camp -> item("label", camp.label(), "missions", camp.missions())).toList()))
             .toList();
         return output(state, title, title + "：" + items.size() + " 条", items, "items", "itemCount");
     }

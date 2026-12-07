@@ -1,6 +1,7 @@
 package com.nnm.bot.warframe.runtime.service.riven.impl;
 
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketListingDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketSampleDTO;
 import com.nnm.bot.warframe.runtime.service.riven.impl.WarframeRivenLensGuidance.Evidence;
 import com.nnm.bot.warframe.runtime.service.riven.impl.WarframeRivenMarketRanking.StatScore;
 import java.time.Duration;
@@ -30,6 +31,12 @@ final class WarframeRivenMarketOrder {
     private static final double MAX_NARROWED_GAP = .04;
     private static final double NEAR_TIE_SCORE_MARGIN = .08;
     private static final double MIN_REFERENCE_LEAD = .01;
+    /** 已选热门的前两项继续由可比较报价定序。 */
+    private static final int FIRST_REVIEWED_TAIL = 2;
+    /** 没有足够同配对照时，只有挂牌覆盖接近的基础词条才比较近期报价。 */
+    private static final double MIN_COMPARABLE_COVERAGE = .8;
+    private static final int MIN_FUSION_VARIANTS = 2;
+    private static final int MIN_RECENT_FUSION_OFFERS = 2;
 
     /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeRivenMarketOrder() {}
@@ -79,6 +86,87 @@ final class WarframeRivenMarketOrder {
             }
         }
         return List.copyOf(ordered);
+    }
+
+    /**
+     * 同配报价不足时，只复核榜尾的相邻项。普通词条需要相近覆盖且近期供给和价位同时占优，融合词条需要独立搭配和近期成品报价。
+     *
+     * @param ordered 已由同配、时效和分档计算的上榜词条
+     * @param sample 本轮选词及高价复核样本
+     * @param now 用于判断近期挂牌的参考时刻
+     * @param reference 当前武器的融合分档
+     * @param fusionPremium 融合成品最低溢价比例
+     * @return 复核后的榜单，首两项和上榜集合保持原样
+     */
+    static List<StatScore> reviewTail(List<StatScore> ordered, WarframeRivenMarketSampleDTO sample, Instant now,
+        Evidence reference, double fusionPremium) {
+        if (ordered.size() <= FIRST_REVIEWED_TAIL + 1 || sample.reorderListings().isEmpty())
+            return ordered;
+        List<WarframeRivenMarketListingDTO> focused = sample.reorderListings();
+        WarframeRivenMarketPriceGroups comparisons = WarframeRivenMarketPriceGroups.forPositiveListings(focused);
+        List<Map<String, Double>> comparablePrices = comparisons.representativePrices();
+        Instant recentSince = now.minus(RECENT_HALF_LIFE);
+        List<StatScore> reviewed = new ArrayList<>(ordered);
+        for (int index = FIRST_REVIEWED_TAIL; index < reviewed.size() - 1; index++) {
+            String current = reviewed.get(index).code();
+            String next = reviewed.get(index + 1).code();
+            if (comparablePrices.stream().filter(group -> group.containsKey(current) && group.containsKey(next))
+                .limit(MIN_PRICE_GROUPS).count() == MIN_PRICE_GROUPS)
+                continue;
+            if (reference.fusionTiers().containsKey(current))
+                continue;
+            boolean promote = reference.fusionTiers().containsKey(next)
+                ? index == reviewed.size() - 2 && comparisons.quotedCombinations(next) >= MIN_FUSION_VARIANTS
+                    && recentFusionPremium(focused, current, next, recentSince, fusionPremium)
+                : recentOrdinaryLead(sample.listings(), current, next, recentSince);
+            if (promote)
+                Collections.swap(reviewed, index, index + 1);
+        }
+        return List.copyOf(reviewed);
+    }
+
+    /** @return 覆盖相近且近期挂牌数、总体挂牌中位价均占优时为真。 */
+    private static boolean recentOrdinaryLead(List<WarframeRivenMarketListingDTO> listings, String current, String next,
+        Instant recentSince) {
+        List<WarframeRivenMarketListingDTO> incumbent = offers(listings, current);
+        List<WarframeRivenMarketListingDTO> challenger = offers(listings, next);
+        if (incumbent.size() < WarframeRivenMarketSampler.MIN_LISTINGS
+            || challenger.size() < WarframeRivenMarketSampler.MIN_LISTINGS
+            || challenger.size() < incumbent.size() * MIN_COMPARABLE_COVERAGE)
+            return false;
+        long recentChallenger = challenger.stream().filter(row -> !row.createdAt().isBefore(recentSince)).count();
+        long recentIncumbent = incumbent.stream().filter(row -> !row.createdAt().isBefore(recentSince)).count();
+        return recentChallenger >= MIN_RECENT_LISTINGS && recentChallenger > recentIncumbent
+            && WarframeRivenMarketPriceGroups.premium(medianOffer(challenger), medianOffer(incumbent)) >= MIN_LOG_PREMIUM;
+    }
+
+    /** @return 两份以上近期融合成品均达到常规候选报价，且中位数达到配置的溢价率时为真。 */
+    private static boolean recentFusionPremium(List<WarframeRivenMarketListingDTO> listings, String current,
+        String fusion, Instant recentSince, double premium) {
+        List<WarframeRivenMarketListingDTO> incumbent = offers(listings, current);
+        if (incumbent.size() < WarframeRivenMarketSampler.MIN_LISTINGS)
+            return false;
+        double referencePrice = medianOffer(incumbent);
+        List<WarframeRivenMarketListingDTO> comparable = offers(listings, fusion).stream()
+            .filter(row -> !row.createdAt().isBefore(recentSince) && row.price() >= referencePrice).toList();
+        if (comparable.size() < MIN_RECENT_FUSION_OFFERS)
+            return false;
+        double cap = WarframeRivenMarketPriceGroups.priceCap(
+            listings.stream().map(row -> (double)row.price()).sorted().toList());
+        double recentMedian = WarframeRivenMarketPriceGroups.medianSorted(
+            comparable.stream().map(row -> Math.min(row.price(), cap)).sorted().toList());
+        return recentMedian >= referencePrice * (1 + premium);
+    }
+
+    /** @return 含该正词条的挂牌。 */
+    private static List<WarframeRivenMarketListingDTO> offers(List<WarframeRivenMarketListingDTO> listings, String code) {
+        return listings.stream().filter(row -> row.positive().contains(code)).toList();
+    }
+
+    /** @return 非空挂牌样本的报价中位数，避免单笔极端报价决定普通词条排名。 */
+    private static double medianOffer(List<WarframeRivenMarketListingDTO> offers) {
+        return WarframeRivenMarketPriceGroups.medianSorted(offers.stream().map(row -> (double)row.price())
+            .sorted().toList());
     }
 
     /**

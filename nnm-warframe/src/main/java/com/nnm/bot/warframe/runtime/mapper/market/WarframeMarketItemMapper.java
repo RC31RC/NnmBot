@@ -19,6 +19,7 @@ import java.util.Map;
 /** 将类型化市场原始物品映射为服务间传输对象。 */
 @Component
 public class WarframeMarketItemMapper {
+    private static final String MARKET_ASSETS = "https://warframe.market/static/assets/";
     @Resource
     private ObjectMapper objectMapper;
 
@@ -57,6 +58,7 @@ public class WarframeMarketItemMapper {
         String slug = CharSequenceUtil.blankToDefault(officialMarketItem.getSlug(), officialMarketItem.getRecordKey());
         String english = CharSequenceUtil.blankToDefault(officialMarketItem.getNameEn(), officialMarketItem.getName());
         String localized = CharSequenceUtil.blankToDefault(officialMarketItem.getZhName(), english);
+        String icon = adoptedIcon(officialMarketItem);
         return new WarframeMarketItemDTO(officialMarketItem.getId(), slug, officialMarketItem.getGameRef(),
             officialMarketItem.getTags(), slug.endsWith("_set"), List.of(), null, null,
             officialMarketItem.getBulkTradable(), officialMarketItem.getSubtypes(),
@@ -66,11 +68,26 @@ public class WarframeMarketItemMapper {
                 : officialMarketItem.getEndoMultiplier().doubleValue(),
             integer(officialMarketItem.getDucats()), null, null, officialMarketItem.getVaulted(), null, true,
             Map.of("en",
-                new WarframeMarketItemI18nDTO(english, "", "", officialMarketItem.getIconUrl(),
+                new WarframeMarketItemI18nDTO(english, "", "", icon,
                     officialMarketItem.getThumbUrl(), officialMarketItem.getSubIcon()),
-                "zh-hans", new WarframeMarketItemI18nDTO(localized, "", "", officialMarketItem.getIconUrl(),
+                "zh-hans", new WarframeMarketItemI18nDTO(localized, "", "", icon,
                     officialMarketItem.getThumbUrl(), officialMarketItem.getSubIcon())),
             Map.of());
+    }
+
+    /** 优先使用已采纳的游戏物品配图，再使用同一市场商品在目录中保存的图标。 */
+    public static String adoptedIcon(OfficialMarketItemDTO item) {
+        return CharSequenceUtil.firstNonBlank(imageUrl(item.getGameItemIconUrl()), imageUrl(item.getIconUrl()),
+            imageUrl(item.getIcon()), imageUrl(item.getThumbUrl()));
+    }
+
+    /** 市场 v2 可用相对资源路径表示图标，将其补为可渲染的地址。 */
+    private static String imageUrl(String path) {
+        if (CharSequenceUtil.isBlank(path))
+            return null;
+        if (path.startsWith("https://"))
+            return path;
+        return path.startsWith("items/") ? MARKET_ASSETS + path : null;
     }
 
     /**
@@ -92,6 +109,8 @@ public class WarframeMarketItemMapper {
     private WarframeMarketItemI18nDTO i18n(I18nRawData i18nRawData) {
         return i18nRawData == null ? new WarframeMarketItemI18nDTO("", "", "", "", "", "")
             : new WarframeMarketItemI18nDTO(i18nRawData.getName(), i18nRawData.getDescription(),
-                i18nRawData.getWikiLink(), i18nRawData.getIcon(), i18nRawData.getThumb(), i18nRawData.getSubIcon());
+                i18nRawData.getWikiLink(),
+                CharSequenceUtil.firstNonBlank(imageUrl(i18nRawData.getIcon()), imageUrl(i18nRawData.getThumb())),
+                imageUrl(i18nRawData.getThumb()), i18nRawData.getSubIcon());
     }
 }

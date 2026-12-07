@@ -238,19 +238,25 @@ public class NotificationResourceStorage {
         }
     }
 
-    /** 删除已过期。 */
+    /** 分别回收两个对象存储前缀，最后把清理失败交给分布式调度器记录。 */
     public void deleteExpired() {
         Instant cutoff = Instant.now().minus(botNotificationProperties.resourceRetention());
+        RuntimeException draftCleanupFailure = null;
         try {
             storage.deleteExpired(DRAFTS, cutoff);
         } catch (RuntimeException failure) {
-            log.warn("Notification draft cleanup failed", failure);
+            draftCleanupFailure = failure;
         }
         try {
             storage.deleteExpired(JOBS, cutoff.minus(botNotificationProperties.maxScheduleDelay()));
         } catch (RuntimeException failure) {
-            log.warn("Notification job resource cleanup failed", failure);
+            if (draftCleanupFailure == null)
+                throw failure;
+            if (draftCleanupFailure != failure)
+                draftCleanupFailure.addSuppressed(failure);
         }
+        if (draftCleanupFailure != null)
+            throw draftCleanupFailure;
     }
 
     /**

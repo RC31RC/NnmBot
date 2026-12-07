@@ -6,9 +6,11 @@ import com.nnm.bot.core.plugin.api.RelatedCommand;
 import com.nnm.bot.core.plugin.api.RelatedParameter;
 import com.nnm.bot.core.plugin.constant.CommandPresentationConstants.ParameterType;
 import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
+import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
+import com.nnm.bot.warframe.constant.WarframeCommandInputConstants.BareNumber;
+import com.nnm.bot.warframe.plugin.WarframeCommandArguments.PagedInput;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionInputDTO;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -57,13 +59,12 @@ abstract class AbstractMarketPlugin<A> extends BotPlugin<A> {
      * @return 武器和筛选词段及请求页码
      */
     protected static WarframeMarketAuctionInputDTO auctionInput(String input, String usage) {
-        if (CharSequenceUtil.isBlank(input))
+        if (CharSequenceUtil.isBlank(input) || input.length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH)
             return new WarframeMarketAuctionInputDTO(List.of(), 1, usage);
-        List<String> tokens = Arrays.asList(input.strip().split("\\s+"));
-        String last = tokens.getLast();
-        if (tokens.size() > 1 && PAGE_NUMBER.matcher(last).matches())
-            return new WarframeMarketAuctionInputDTO(tokens.subList(0, tokens.size() - 1), pageNumber(last), null);
-        return new WarframeMarketAuctionInputDTO(tokens, 1, null);
+        PagedInput parsed = WarframeCommandArguments.page(input, BareNumber.ANY);
+        if (parsed.page() < 1 || parsed.words().isEmpty())
+            return new WarframeMarketAuctionInputDTO(List.of(), 1, usage);
+        return new WarframeMarketAuctionInputDTO(parsed.words(), parsed.page(), null);
     }
 
     /**

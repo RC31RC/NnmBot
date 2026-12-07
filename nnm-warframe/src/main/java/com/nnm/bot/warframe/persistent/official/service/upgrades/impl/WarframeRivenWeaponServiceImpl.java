@@ -220,7 +220,17 @@ public class WarframeRivenWeaponServiceImpl implements WarframeRivenWeaponServic
     public Optional<WarframeRivenWeaponDTO> recommendationVariant(WarframeRivenFamilyDTO family) {
         Map<String, WarframeOfficialRecordReadDTO> equipment = officialLookup.records(WarframeOfficialDataDomain.WEAPON,
             family.compatible().stream().map(WarframeRivenWeaponDTO::uniqueName).toList());
-        return recommendationVariant(family, equipment);
+        return recommendationVariant(family, equipment, true);
+    }
+
+    /** {@inheritDoc} 无进阶版时同族按名称确定唯一普通武器。 */
+    @Override
+    public String dpsRepresentativeName(WarframeRivenFamilyDTO family) {
+        Map<String, WarframeOfficialRecordReadDTO> equipment = officialLookup.records(WarframeOfficialDataDomain.WEAPON,
+            family.compatible().stream().map(WarframeRivenWeaponDTO::uniqueName).toList());
+        return recommendationVariant(family, equipment, false).map(WarframeRivenWeaponDTO::nameEn)
+            .orElseGet(() -> family.compatible().stream().map(WarframeRivenWeaponDTO::nameEn)
+                .filter(CharSequenceUtil::isNotBlank).min(String::compareTo).orElse(family.selected().nameEn()));
     }
 
     /**
@@ -236,7 +246,7 @@ public class WarframeRivenWeaponServiceImpl implements WarframeRivenWeaponServic
                 families.stream().flatMap(family -> family.compatible().stream())
                     .map(WarframeRivenWeaponDTO::uniqueName).distinct().toList());
         Map<String, WarframeRivenWeaponDTO> variants = new HashMap<>();
-        families.forEach(family -> recommendationVariant(family, equipment)
+        families.forEach(family -> recommendationVariant(family, equipment, true)
             .ifPresent(variant -> variants.put(family.selected().uniqueName(), variant)));
         return Map.copyOf(variants);
     }
@@ -246,15 +256,17 @@ public class WarframeRivenWeaponServiceImpl implements WarframeRivenWeaponServic
      *
      * @param family 武器族
      * @param equipment {@code equipment}
+     * @param preferSelected 用户明确选中的进阶版是否拥有优先权
      * @return 匹配到的结果，找不到时为空
      */
     private static Optional<WarframeRivenWeaponDTO> recommendationVariant(WarframeRivenFamilyDTO family,
-        Map<String, WarframeOfficialRecordReadDTO> equipment) {
+        Map<String, WarframeOfficialRecordReadDTO> equipment, boolean preferSelected) {
+        Comparator<VariantPick> selectionOrder = preferSelected ? Comparator.comparing(
+            (VariantPick candidate) -> candidate.weapon().uniqueName().equals(family.selected().uniqueName()))
+            .thenComparing(DEFAULT_VARIANT) : DEFAULT_VARIANT;
         return family.compatible().stream().filter(weapon -> CharSequenceUtil.isNotBlank(weapon.nameEn()))
             .map(weapon -> variant(weapon, equipment)).flatMap(Optional::stream)
-            .max(Comparator.comparing(
-                (VariantPick variantPick) -> variantPick.weapon().uniqueName().equals(family.selected().uniqueName()))
-                .thenComparing(DEFAULT_VARIANT))
+            .max(selectionOrder)
             .map(VariantPick::weapon);
     }
 

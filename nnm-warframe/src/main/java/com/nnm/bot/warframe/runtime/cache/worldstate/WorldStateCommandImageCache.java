@@ -48,7 +48,7 @@ public class WorldStateCommandImageCache implements CommandImageCache {
 
     private static final ZoneId CHINA_ZONE = ZoneId.of("Asia/Shanghai");
     private static final Set<String> DAILY_COMMANDS =
-        Set.of(WarframeCommandCodes.ARBITRATION, WarframeCommandCodes.ARBITRATION_TABLE);
+        Set.of(WarframeCommandCodes.ARBITRATION);
 
     @Resource
     private CacheManager cacheManager;

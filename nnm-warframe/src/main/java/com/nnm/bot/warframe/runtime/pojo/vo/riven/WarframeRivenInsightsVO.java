@@ -29,22 +29,12 @@ public record WarframeRivenInsightsVO(String englishName, String layout, Double 
     public record SynergyVO(String label, List<String> stats) {
     }
 
-    /** WFSim 已发布的同组合配装参考，评分单位取决于其基准。 */
-    public record DpsVO(String weapon, List<DpsBuildVO> rows, String notice, int sampleSize, List<DpsStatVO> positive,
-        List<DpsStatVO> negative, DpsBuildVO bestBuild, List<DpsEffectVO> effects) {
+    /** WFSim 在同一测试基准下公布的代表变体第一名。 */
+    public record DpsVO(String weapon, String benchmark, String mode, double score, List<String> bonuses,
+        String malus, String url, int sampleCount, List<DpsStatVO> positive, List<DpsStatVO> negative) {
     }
 
-    /** 同卡型高分配装中的词条支持数及整套配装的平均基准增幅。 */
-    public record DpsStatVO(String code, String name, int count, double meanGainPercent) {
-    }
-
-    /** 固定其余词条，比较当前词条与一个已发布的替换词条的实测配装差异。 */
-    public record DpsEffectVO(String name, String replacement, boolean negative, double score, double replacementScore,
-        double differencePercent) {
-    }
-
-    /** 同一武器变体、基准及模式的评分对比。 */
-    public record DpsBuildVO(String benchmark, String mode, double baseline, double score, double gainPercent,
-        String url, List<String> bonuses, String malus, boolean exact) {
+    /** 对应词条在高分配装中的出现次数。 */
+    public record DpsStatVO(String name, long appearances) {
     }
 }

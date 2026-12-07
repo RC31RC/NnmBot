@@ -7,14 +7,13 @@ import com.nnm.bot.warframe.runtime.parser.steelincursion.WarframeSteelIncursion
 import com.nnm.bot.warframe.runtime.service.steelincursion.WarframeSteelIncursionRefreshService;
 import jakarta.annotation.Resource;
 import java.time.Clock;
-import java.time.Instant;
 import java.util.concurrent.locks.ReentrantLock;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import com.nnm.bot.warframe.runtime.pojo.dto.steelincursion.SteelIncursionEntryDTO;
 import java.util.List;
 
-/** 按成功刷新周期管理钢铁侵袭快照；失败后由定时任务按重试间隔再次触发。 */
+/** 采集钢铁侵袭排期并维护当前实例的最近成功快照。 */
 @Slf4j
 @Service
 public class WarframeSteelIncursionRefreshServiceImpl implements WarframeSteelIncursionRefreshService {
@@ -31,16 +30,12 @@ public class WarframeSteelIncursionRefreshServiceImpl implements WarframeSteelIn
     @Resource
     private Clock warframeClock;
 
-    /** 拉取仅在 refreshInterval 到期时发生；失败会在下一次调度时重试。 */
+    /** 执行启动或例行调度发起的单次采集，失败后沿用原快照。 */
     @Override
     public void refresh() {
-        refreshLock.lock();
+        if (!refreshLock.tryLock())
+            return;
         try {
-            Instant now = warframeClock.instant();
-            Instant fetchedAt = snapshots.current().fetchedAt();
-            if (fetchedAt != null
-                && now.isBefore(fetchedAt.plus(warframeSteelIncursionProperties.getRefreshInterval())))
-                return;
             try {
                 List<SteelIncursionEntryDTO> entries =
                     warframeSteelIncursionParser.parse(warframeSteelIncursionClient.fetch());

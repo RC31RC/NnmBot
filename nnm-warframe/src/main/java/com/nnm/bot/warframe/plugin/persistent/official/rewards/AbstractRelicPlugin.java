@@ -1,12 +1,9 @@
 package com.nnm.bot.warframe.plugin.persistent.official.rewards;
 
-import cn.hutool.core.text.CharSequenceUtil;
-
 import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
 import com.nnm.bot.warframe.persistent.official.constant.OfficialCommandErrorCode;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.WarframeRelicDetailsDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.WarframeRelicCommandDTO;
-import java.util.regex.Matcher;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
@@ -14,9 +11,10 @@ import com.nnm.bot.warframe.persistent.official.pojo.vo.rewards.WarframeRelicVO;
 import com.nnm.bot.warframe.persistent.official.service.rewards.WarframeRelicService;
 import com.nnm.bot.warframe.persistent.official.service.image.WarframeImageResolver;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
+import com.nnm.bot.warframe.constant.WarframeCommandInputConstants.BareNumber;
+import com.nnm.bot.warframe.plugin.WarframeCommandArguments.PagedInput;
 import jakarta.annotation.Resource;
 import java.util.List;
-import java.util.regex.Pattern;
 
 /**
  * 遗物查询公共层。
@@ -28,7 +26,7 @@ import java.util.regex.Pattern;
 abstract class AbstractRelicPlugin extends BotPlugin<WarframeRelicCommandDTO> {
 
     /**
-     * 将尾部分页参数解析成遗物检索条件。
+     * 将末尾的页码从遗物检索文本中分离。
      *
      * @param invocation 当前命令调用。
      * @param prepared 普通命令不需要准备输入。
@@ -38,9 +36,6 @@ abstract class AbstractRelicPlugin extends BotPlugin<WarframeRelicCommandDTO> {
     public WarframeRelicCommandDTO parse(CommandInvocation invocation) {
         return parseQuery(invocation.arguments());
     }
-
-    private static final Pattern PAGE_ARGUMENT = Pattern.compile("(?:^|\\s)--page(?:\\s+|=)([0-9]+)$");
-    private static final Pattern INVALID_PAGE_ARGUMENT = Pattern.compile("(?:^|\\s)--page(?:\\s|=|$)");
 
     @Resource
     protected WarframeRelicService relicService;
@@ -56,7 +51,7 @@ abstract class AbstractRelicPlugin extends BotPlugin<WarframeRelicCommandDTO> {
      */
     protected CommandResult relics(WarframeRelicCommandDTO query) {
         if (query == null) {
-            return CommandResult.rejected("页码必须为正整数：--page 2");
+            return CommandResult.rejected("页码必须为正整数，放在遗物名后，例如「遗物 古纪 A1 2」。");
         }
         if (query.keyword().length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH) {
             return CommandResult.rejected(OfficialCommandErrorCode.QUERY_TOO_LONG.getMessage());
@@ -74,16 +69,8 @@ abstract class AbstractRelicPlugin extends BotPlugin<WarframeRelicCommandDTO> {
      * @return 查询对象。
      */
     private WarframeRelicCommandDTO parseQuery(String arguments) {
-        String value = arguments == null ? "" : CharSequenceUtil.trim(arguments);
-        Matcher matcher = PAGE_ARGUMENT.matcher(value);
-        if (!matcher.find()) {
-            return INVALID_PAGE_ARGUMENT.matcher(value).find() ? null : new WarframeRelicCommandDTO(value, 1);
-        }
-        int page;
-        page = WarframeCommandArguments.readPageNumber(matcher.group(1));
-        String keyword = CharSequenceUtil.trim(value.substring(0, matcher.start()));
-        return page < 1 || INVALID_PAGE_ARGUMENT.matcher(keyword).find() ? null
-            : new WarframeRelicCommandDTO(keyword, page);
+        PagedInput parsed = WarframeCommandArguments.page(arguments, BareNumber.SUFFIX);
+        return parsed.page() < 1 ? null : new WarframeRelicCommandDTO(parsed.keyword(), parsed.page());
     }
 
 }

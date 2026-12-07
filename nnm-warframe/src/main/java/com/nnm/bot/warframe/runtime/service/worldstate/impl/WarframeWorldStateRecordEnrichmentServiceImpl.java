@@ -122,7 +122,7 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         originals.forEach(output -> {
             collect(output.data(), keys);
             collectUnkeyedItems(output.data(), unkeyedItems);
-            if (CIRCUIT_TITLES.contains(output.data().get("title"))
+            if (CIRCUIT_TITLES.contains(StrUtil.emptyIfNull(text(output.data().get("title"))))
                 && output.data().get("items") instanceof Collection<?> rows) {
                 rows.forEach(row -> {
                     if (row instanceof Map<?, ?> item && item.get("item") instanceof String name
@@ -137,7 +137,7 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         Map<WarframeOfficialDataDomain, Set<String>> referenceKeys = new EnumMap<>(WarframeOfficialDataDomain.class);
         originals.forEach(output -> {
             collectReferences(output.data(), referenceKeys);
-            if (NIGHTWAVE_TITLES.contains(output.data().get("title"))) {
+            if (NIGHTWAVE_TITLES.contains(StrUtil.emptyIfNull(text(output.data().get("title"))))) {
                 collectNightwave(output.data(), referenceKeys.computeIfAbsent(WarframeOfficialDataDomain.NIGHTWAVE,
                     ignored -> new LinkedHashSet<>()));
             }
@@ -278,7 +278,7 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
             Set<String> handledReferenceFields = new LinkedHashSet<>();
             Map<String, Object> enriched =
                 decorate(originals.get(index).data(), display.data(), assets, activities, nodes, references,
-                    String.valueOf(originals.get(index).data().get("title")), null, "", handledReferenceFields);
+                    StrUtil.emptyIfNull(text(originals.get(index).data().get("title"))), null, "", handledReferenceFields);
             if ("平原".equals(originals.get(index).data().get("title")) && imageResolver != null) {
                 enriched = addCycleImages(enriched, assetMappings);
             }

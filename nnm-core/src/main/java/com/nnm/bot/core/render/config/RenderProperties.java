@@ -117,8 +117,8 @@ public class RenderProperties {
         /** 传给 Chromium 的命令行参数。 */
         private List<String> chromiumArgs = new ArrayList<>(List.of("--no-sandbox", "--disable-gpu"));
 
-        /** 每张模板等待字体和图片解码的时间，默认 6 秒。 */
-        private Duration assetTimeout = Duration.ofSeconds(2);
+        /** 每张模板并行等待字体和图片解码的总上限，默认 12 秒。 */
+        private Duration assetTimeout = Duration.ofSeconds(12);
         /** 进程内成功图标的有效期，默认 30 分钟。 */
         private Duration assetCacheTtl = Duration.ofMinutes(30);
         /** 公共素材缓存的最大总字节数，0 表示禁用，默认 16 MiB。 */

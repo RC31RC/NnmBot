@@ -109,6 +109,9 @@ public interface WarframeMarketService {
      */
     Optional<WarframeMarketStatisticsDTO> fetchStatistics(String slug);
 
+    /** 后台行情采样只尝试一次，不为整批商品重复重试或缓存完整输送数据。 */
+    Optional<WarframeMarketStatisticsDTO> fetchRankingStatistics(String slug);
+
     /** @return 当前配置的市场平台。 */
     String platform();
 

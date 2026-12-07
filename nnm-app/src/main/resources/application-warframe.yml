@@ -73,14 +73,11 @@ warframe:
       # 仅给限时促销中确认身份的 TennoGen 单品补 Steam 国区实时报价。
       enabled: ${NNM_WARFRAME_STEAM_ITEM_STORE_ENABLED:true}
       # 各实例独立刷新。查询页面或命令读取本机快照，超期后隐藏报价。
-      refresh-interval: 15m
-      max-age: 30m
 
     arbitration:
       # 留空使用内置排期地址。
       url: ${NNM_WARFRAME_ARBITRATION_URL:}
-      refresh-interval: ${NNM_WARFRAME_ARBITRATION_REFRESH_INTERVAL:10d}
-      # 只保留 UTC 当日起的排期窗口，最长 60 天，并限制记录数及输入字节数。
+      # 只保留仲裁展示时区当日起的排期窗口，最长 60 天，并限制记录数及输入字节数。
       data-window: ${NNM_WARFRAME_ARBITRATION_DATA_WINDOW:20d}
       max-records: ${NNM_WARFRAME_ARBITRATION_MAX_RECORDS:50000}
       max-response-bytes: ${NNM_WARFRAME_ARBITRATION_MAX_RESPONSE_BYTES:5242880}
@@ -96,13 +93,11 @@ warframe:
       # 仅供每日钢铁侵袭节点排期使用。泰辛本周商品由 WorldState 和已采纳的 Vendor 计算。
       # 留空使用内置钢铁侵袭排期地址，覆盖时使用 HTTPS。
       url: ${NNM_WARFRAME_STEEL_INCURSIONS_URL:}
-      # 成功后按 refresh-interval 等待重拉。调度入口每分钟检查一次。
-      refresh-interval: ${NNM_WARFRAME_STEEL_INCURSIONS_REFRESH_INTERVAL:10d}
       # 排期窗口使用整天，范围 1～30 天。响应上限默认 5 MiB。
       data-window: ${NNM_WARFRAME_STEEL_INCURSIONS_DATA_WINDOW:5d}
       max-response-bytes: ${NNM_WARFRAME_STEEL_INCURSIONS_MAX_RESPONSE_BYTES:5242880}
 
-    # 紫卡周成交的启用、重试和陈旧判定由 WarframeRivenWeeklyProperties 提供，可用 warframe.pull.riven-weekly 覆盖。
+    # 紫卡周成交的启用和数据源由 WarframeRivenWeeklyProperties 提供，可用 warframe.pull.riven-weekly 覆盖。
 
     # image-data 的 URL 模板和主机白名单由 WarframeImageDataProperties 提供。
     # 配置模板时，保留其必需占位符，并确保模板主机在 allowed-hosts 中。

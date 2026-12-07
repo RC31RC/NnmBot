@@ -26,7 +26,17 @@ import com.nnm.bot.warframe.runtime.rawdata.bounty.BountyCycleRawData;
 import com.nnm.bot.warframe.runtime.rawdata.bounty.BountyCycleRawData.JobRawData;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeBountyCycleService;
 import jakarta.annotation.PostConstruct;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.WarframeBountyDefinitionDetailsDTO;
+import com.nnm.bot.warframe.persistent.official.service.rewards.WarframeBountyDefinitionService;
+import com.nnm.bot.warframe.runtime.constant.WarframeOpenWorldSyndicate;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.BountyCampDTO;
+import com.nnm.bot.warframe.runtime.rawdata.bounty.CetusCampBountiesRawData;
 import jakarta.annotation.Resource;
+import java.time.Instant;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -63,11 +73,22 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
 
     /** 仅影响补充赏金协议；禁止字符串、浮点数被静默转换成时间戳。 */
     private ObjectReader inputReader;
+    private ObjectReader campReader;
+
+    /** 已采纳的赏金定义，提供上游任务路径对应的语言键。 */
+    @Resource
+    private WarframeBountyDefinitionService bountyDefinitionService;
+
+    private static final List<String> CETUS_CAMPS = List.of("TentA", "TentB", "TentC");
+    private static final Pattern CETUS_JOB_PATH =
+        Pattern.compile("/Lotus/Types/Gameplay/Eidolon/Jobs/[A-Za-z0-9_]+");
 
     /** 启动时创建严格绑定器，避免每次刷新复制 Jackson 配置。 */
     @PostConstruct
     void initialize() {
-        inputReader = WarframeInputBinding.strictMapper(jsonObjectMapper).readerFor(BountyCycleRawData.class);
+        ObjectMapper strictMapper = WarframeInputBinding.strictMapper(jsonObjectMapper);
+        inputReader = strictMapper.readerFor(BountyCycleRawData.class);
+        campReader = strictMapper.readerFor(CetusCampBountiesRawData.class);
     }
 
     /**
@@ -78,6 +99,7 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
      */
     @Override
     public WorldStateDTO enrich(WorldStateDTO state) {
+        state = enrichCetusCamps(state);
         if (state.syndicateMissions().stream().noneMatch(mission -> Syndicate.supports(mission.syndicate()))) {
             return state;
         }
@@ -116,6 +138,69 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
                 Syndicate.supports(mission.syndicate()) ? merge(mission, cycle, status, index, allyNames) : mission);
         }
         return state.withSyndicateMissions(missions);
+    }
+
+    /**
+     * 同轮营地信息只附加到当前希图斯，任何补充失败均沿用官方赏金。
+     *
+     * @param state 当前官方世界状态
+     * @return 本轮希图斯附加已核实任务名的快照
+     */
+    private WorldStateDTO enrichCetusCamps(WorldStateDTO state) {
+        if (!warframeBountyCycleProperties.isEnabled())
+            return state;
+        Instant now = Instant.now();
+        List<SyndicateMissionDTO> currentCetus = state.syndicateMissions().stream()
+            .filter(mission -> WarframeOpenWorldSyndicate.CETUS.code().equals(mission.syndicate()))
+            .filter(mission -> mission.activation() != null && !mission.activation().isAfter(now)
+                && mission.expiry() != null && mission.expiry().isAfter(now))
+            .toList();
+        if (currentCetus.size() != 1)
+            return state;
+        SyndicateMissionDTO selected = currentCetus.getFirst();
+        try {
+            CetusCampBountiesRawData source = campReader.readValue(warframeBountyCycleClient.fetchCampBounties());
+            if (source == null || source.expiry() == null || source.expiry() != selected.expiry().toEpochMilli()
+                || source.camps() == null)
+                return state;
+
+            List<String> keys = CETUS_CAMPS.stream().flatMap(camp -> campJobs(source, camp)).distinct().toList();
+            if (keys.isEmpty())
+                return state;
+            Map<String, WarframeBountyDefinitionDetailsDTO> definitions = bountyDefinitionService.findAll(keys);
+            Map<String, String> translations = staticLookup.language(definitions.values().stream()
+                .map(WarframeBountyDefinitionDetailsDTO::nameKey).filter(StrUtil::isNotBlank).distinct().toList());
+            List<BountyCampDTO> camps = CETUS_CAMPS.stream()
+                .map(camp -> new BountyCampDTO("小帐篷 " + camp.charAt(camp.length() - 1),
+                    campJobs(source, camp).map(definitions::get).filter(Objects::nonNull)
+                        .map(WarframeBountyDefinitionDetailsDTO::nameKey).filter(StrUtil::isNotBlank)
+                        .map(key -> translations.getOrDefault(key.toLowerCase(Locale.ROOT), key))
+                        .filter(WarframeNameNormalizer::isReadableDisplayName).toList()))
+                .filter(camp -> !camp.missions().isEmpty()).toList();
+            if (camps.isEmpty())
+                return state;
+            return state.withSyndicateMissions(state.syndicateMissions().stream().map(mission ->
+                mission == selected ? new SyndicateMissionDTO(selected.id(), selected.syndicate(), selected.node(),
+                    selected.activation(), selected.expiry(), selected.jobs(), selected.nodes(), selected.supplementalJobs(),
+                    selected.staticRewardPools(), selected.supplementStatus(), camps) : mission).toList());
+        } catch (ExternalHttpException unavailable) {
+            log.warn("希图斯营地赏金补充失败，保留官方赏金 status={}", unavailable.getStatusCode());
+            return state;
+        } catch (IOException | RuntimeException unavailable) {
+            log.warn("希图斯营地赏金补充无法解析，保留官方赏金", unavailable);
+            return state;
+        }
+    }
+
+    /**
+     * @param source 同轮营地任务数据
+     * @param camp 希图斯营地代码
+     * @return 本营地符合官方定义路径格式的任务
+     */
+    private static Stream<String> campJobs(CetusCampBountiesRawData source, String camp) {
+        List<String> tasks = source.camps().get(camp);
+        return tasks == null ? Stream.empty() : tasks.stream().filter(Objects::nonNull)
+            .filter(path -> CETUS_JOB_PATH.matcher(path).matches());
     }
 
     /**
@@ -291,6 +376,7 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
             }
         }
         return new WorldStateDTO.SyndicateMissionDTO(official.id(), official.syndicate(), official.node(),
-            official.activation(), official.expiry(), official.jobs(), official.nodes(), jobs, pools, status);
+            official.activation(), official.expiry(), official.jobs(), official.nodes(), jobs, pools, status,
+            official.campBounties());
     }
 }

@@ -138,6 +138,20 @@ public class QqOfficialApiClient {
      */
     public PreparedBotMessage prepare(QqOfficialMessageSource qqOfficialMessageSource, List<BotMessagePart> blocks,
         BotMessageSendPermit permit) {
+        return prepare(qqOfficialMessageSource, blocks, permit, true);
+    }
+
+    /**
+     * 准备图文消息，主动提醒需要保留 Markdown 中的群成员提及。
+     *
+     * @param qqOfficialMessageSource 目标会话
+     * @param blocks 消息内容
+     * @param permit 发送许可
+     * @param allowPlainImageFallback Markdown 图片准备失败时是否可以降级为普通图片
+     * @return 尚未发送的消息
+     */
+    public PreparedBotMessage prepare(QqOfficialMessageSource qqOfficialMessageSource, List<BotMessagePart> blocks,
+        BotMessageSendPermit permit, boolean allowPlainImageFallback) {
         List<Button> keyboard = keyboard(blocks);
         List<Image> images = blocks.stream().filter(Image.class::isInstance).map(Image.class::cast).toList();
         if (!images.isEmpty()) {
@@ -156,6 +170,8 @@ public class QqOfficialApiClient {
                     return prepareMarkdownImage(qqOfficialMessageSource, blocks, images.getFirst().resource(), permit,
                         keyboard);
                 } catch (QqOfficialHttpException | QqOfficialBusinessException unavailable) {
+                    if (!allowPlainImageFallback)
+                        throw unavailable;
                     // 此时尚未创建消息，可以继续尝试普通富媒体。
                     log.warn("QQ Markdown 图片素材不可用，尝试普通富媒体 原因={}", CommandLog.reason(unavailable));
                     text = String

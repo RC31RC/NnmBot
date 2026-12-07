@@ -6,6 +6,7 @@ import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommuni
 import com.nnm.bot.warframe.runtime.cache.WarframeRivenSharedCache;
 import com.nnm.bot.warframe.runtime.config.riven.WarframeRivenMarketProperties;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketGuidanceDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketGuidancePublicationDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketListingDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketSampleDTO;
 import com.nnm.bot.warframe.runtime.pojo.query.riven.WarframeRivenInsightsQuery;
@@ -15,6 +16,7 @@ import com.nnm.bot.warframe.runtime.service.riven.impl.WarframeRivenLensGuidance
 import com.nnm.bot.warframe.runtime.service.riven.impl.WarframeRivenMarketRanking.StatScore;
 import jakarta.annotation.Resource;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -77,14 +79,23 @@ class WarframeRivenMarketGuidance {
     }
 
     /**
-     * 返回{@code calculate}。
+     * 生成当前市场榜单并结合最近发布的历史证据。
      *
      * @param day 统计、缓存或查询使用的业务日期
      * @param query 查询
      * @param sample 样本
      * @return Warframe紫卡市场推荐
      */
-    WarframeRivenMarketGuidanceDTO calculate(LocalDate day, WarframeRivenInsightsQuery query,
+    WarframeRivenMarketGuidancePublicationDTO calculate(LocalDate day, WarframeRivenInsightsQuery query,
+        WarframeRivenMarketSampleDTO sample) {
+        WarframeRivenMarketGuidanceDTO daily = calculateDaily(day, query, sample);
+        WarframeRivenMarketGuidancePublicationDTO previous =
+            warframeRivenSharedCache.marketGuidancePublication(guidanceKey(query)).orElse(null);
+        return WarframeRivenMarketStability.update(day, previous, daily, sample.listings());
+    }
+
+    /** 用本轮高价挂牌、同配置价差和参考分档计算单轮候选。 */
+    private WarframeRivenMarketGuidanceDTO calculateDaily(LocalDate day, WarframeRivenInsightsQuery query,
         WarframeRivenMarketSampleDTO sample) {
         String slug = query.marketSlug();
         if (sample.listings().size() < WarframeRivenMarketSampler.MIN_LISTINGS)
@@ -108,8 +119,11 @@ class WarframeRivenMarketGuidance {
                 shortlist, recipes, reorderListings, hints, reference);
             admittedFusion |= !reviewed.equals(shortlist);
         }
-        shortlist = WarframeRivenMarketOrder.reorder(reviewed, reorderListings, clock.instant(), reference,
+        Instant observedAt = clock.instant();
+        shortlist = WarframeRivenMarketOrder.reorder(reviewed, reorderListings, observedAt, reference,
             warframeRivenMarketProperties.getLensMaxWeight());
+        shortlist = WarframeRivenMarketOrder.reviewTail(shortlist, sample, observedAt, reference,
+            warframeRivenMarketProperties.getFusionAdmissionPremiumRatio());
         List<StatScore> negative = WarframeRivenMarketRanking.negative(reorderListings, reference.negativeTiers(),
             warframeRivenMarketProperties.getNegativeLayoutWeight(),
             warframeRivenMarketProperties.getNegativePriceWeight(),

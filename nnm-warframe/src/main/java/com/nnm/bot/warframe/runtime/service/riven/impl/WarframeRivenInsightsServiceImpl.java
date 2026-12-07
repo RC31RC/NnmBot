@@ -14,7 +14,7 @@ public class WarframeRivenInsightsServiceImpl implements WarframeRivenInsightsSe
     /** WM 高价挂牌计算结果。 */
     @Resource
     private WarframeRivenMarketGuidance marketGuidance;
-    /** WFSim 同武器榜单与词条组合对比。 */
+    /** WFSim 代表变体的第一名。 */
     @Resource
     private WarframeRivenDpsGuidance dpsGuidance;
 
@@ -22,13 +22,16 @@ public class WarframeRivenInsightsServiceImpl implements WarframeRivenInsightsSe
      * 返回{@code references}。
      *
      * @param query 查询
+     * @param dpsRepresentativeName 同一武器族共用的 WFSim 武器名称
      * @param names 名称集合
      * @return Warframe紫卡{@code References}
      */
     @Override
-    public WarframeRivenReferencesVO references(WarframeRivenInsightsQuery query, Map<String, String> names) {
+    public WarframeRivenReferencesVO references(WarframeRivenInsightsQuery query, String dpsRepresentativeName,
+        Map<String, String> names) {
         if (CharSequenceUtil.isBlank(query.weaponEnglishName()))
             return new WarframeRivenReferencesVO(null, null);
-        return new WarframeRivenReferencesVO(marketGuidance.guidance(query, names), dpsGuidance.dps(query, names));
+        return new WarframeRivenReferencesVO(marketGuidance.guidance(query, names),
+            dpsGuidance.dps(dpsRepresentativeName, names));
     }
 }

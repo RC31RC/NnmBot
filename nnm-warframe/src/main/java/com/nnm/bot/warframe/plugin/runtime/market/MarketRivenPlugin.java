@@ -26,6 +26,7 @@ import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketAuctionQuery
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketAuctionVO;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketService;
 import com.nnm.bot.warframe.runtime.service.market.WarframeRivenAuctionInputService;
+import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenAuctionReviewService;
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -48,7 +49,7 @@ public final class MarketRivenPlugin extends AbstractMarketPlugin<WarframeMarket
      */
     @Override
     public ReplyBlock.HtmlData<?> usage(CommandInvocation invocation) {
-        return ReplyBlock.HtmlData.usage("格式：%s 武器名称 [词条] [负词条] [页码]".formatted(invocation.matchedAlias()));
+        return ReplyBlock.HtmlData.usage("输入武器、可选词条和页码。例如「%s 多重 野猪 2」。".formatted(invocation.matchedAlias()));
     }
 
     /**
@@ -74,6 +75,9 @@ public final class MarketRivenPlugin extends AbstractMarketPlugin<WarframeMarket
     /** 按已确认的武器路径，从受数据版本管理的本地缓存读取图标。 */
     @Resource
     private WarframeOfficialLookupService officialLookup;
+    /** 对当前页的每张卡复用紫卡分析参考区间。 */
+    @Resource
+    private WarframeRivenAuctionReviewService rivenAuctionReviewService;
 
     /**
      * 执行市场紫卡插件命令，并组装可供回复层投递的数据。
@@ -125,7 +129,8 @@ public final class MarketRivenPlugin extends AbstractMarketPlugin<WarframeMarket
                 .map(WarframeOfficialRecordReadDTO::data).filter(OfficialRivenWeaponDTO.class::isInstance)
                 .map(OfficialRivenWeaponDTO.class::cast).map(OfficialRivenWeaponDTO::getIconUrl).orElse(null);
         WarframeMarketAuctionVO display = WarframeMarketAuctionVO.from(warframeMarketAuctionPage, icon,
-            code -> attributeNames.getOrDefault(code, code));
+            code -> attributeNames.getOrDefault(code, code),
+            rivenAuctionReviewService.review(criteria, warframeMarketAuctionPage));
         StringBuilder markdown =
             new StringBuilder("### ").append(display.weapon()).append(" · ").append(display.pagination());
         if (CharSequenceUtil.isNotBlank(display.filter()))

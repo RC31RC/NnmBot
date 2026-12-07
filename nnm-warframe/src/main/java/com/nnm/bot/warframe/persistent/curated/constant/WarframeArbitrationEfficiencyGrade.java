@@ -35,4 +35,16 @@ public enum WarframeArbitrationEfficiencyGrade {
     public int stars() {
         return stars;
     }
+
+    /**
+     * @param value 仲裁评级编码，兼容大小写
+     * @return 对应评级，未评级或未知编码时为空
+     */
+    public static WarframeArbitrationEfficiencyGrade find(String value) {
+        for (WarframeArbitrationEfficiencyGrade grade : values()) {
+            if (grade.code.equalsIgnoreCase(value))
+                return grade;
+        }
+        return null;
+    }
 }

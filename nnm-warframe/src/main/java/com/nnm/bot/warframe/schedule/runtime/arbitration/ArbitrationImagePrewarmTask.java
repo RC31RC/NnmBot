@@ -23,7 +23,7 @@ public class ArbitrationImagePrewarmTask {
     /**
      * 预热本实例的当日仲裁图片；渲染失败直接抛出，由调度框架记录。
      */
-    @Scheduled(cron = "0 0 12 * * *", zone = "Asia/Shanghai")
+    @Scheduled(cron = Scheduled.CRON_DISABLED)
     public void prewarm() {
         if (imagePrewarmService.prewarmDailyArbitrationImage()) {
             log.info("仲裁图片预热完成");

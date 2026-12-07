@@ -12,9 +12,11 @@ public final class ArbitrationConstants {
         CURRENT,
         /** 配置时区自然日内有时间交集的任务，包括当天已结束的任务。 */
         TODAY,
-        /** 尚未开始且同时满足任务类型、星球和阵营规则的任务。 */
-        EFFICIENT,
-        /** 预览范围内的排期，包含当前进行中的任务。 */
+        /** 配置时区内下一个自然日的任务。 */
+        TOMORROW,
+        /** 当前和快照中全部未来任务，供仲裁命令组装或筛选。 */
+        COMMAND_TIMELINE,
+        /** 通知范围内的排期，包含当前进行中的任务。 */
         UPCOMING
     }
 }

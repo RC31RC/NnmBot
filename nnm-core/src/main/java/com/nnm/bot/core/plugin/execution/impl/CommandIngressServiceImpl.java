@@ -2,6 +2,7 @@ package com.nnm.bot.core.plugin.execution.impl;
 
 import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.common.http.HttpDiagnostics;
+import com.nnm.bot.core.plugin.CommandLog;
 import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.IngressEvent;
 import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.IngressPhase;
 import com.nnm.bot.core.messaging.cache.MessageReferenceCache;
@@ -149,10 +150,10 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
             return CommandIngressResult.NOT_MATCHED;
         }
         String command = match.invocation().commandCode();
-        log.info("消息已匹配命令 trace={} 渠道={} 机器人={} 会话={} 命令={}({}) 触发词={} 有参数={}", context.traceId(), context.platform(),
+        log.info("消息已匹配命令 trace={} 渠道={} 机器人={} 会话={} 命令={}({}) 触发词={} 有参数={} 入参={}", context.traceId(), context.platform(),
             context.botAccountId(), context.scope(), match.command().descriptor().name(), command,
             HttpDiagnostics.safeFailureMessage(match.invocation().matchedAlias(), null),
-            CharSequenceUtil.isNotBlank(match.invocation().arguments()));
+            CharSequenceUtil.isNotBlank(match.invocation().arguments()), CommandLog.arguments(match.invocation()));
         CommandIngressResult commandIngressResult = withStateLock(() -> {
             if (!accepting)
                 return CommandIngressResult.REJECTED_SHUTDOWN;

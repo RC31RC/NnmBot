@@ -15,8 +15,10 @@ import com.nnm.bot.warframe.plugin.CommandReplyTestData;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketAuctionVO;
 import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketAuctionQuery;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionPageDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionInputDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
 import com.nnm.bot.warframe.runtime.service.market.impl.WarframeRivenAuctionInputServiceImpl;
+import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenAuctionReviewService;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeRivenAuctionParseDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeRivenAuctionParseDTO.AmbiguousWeaponDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeRivenAuctionParseDTO.ResolvedDTO;
@@ -69,6 +71,7 @@ class MarketRivenPluginTest {
         ReflectionTestUtils.setField(rivenAuctionInputService, "warframeCommunityCatalogService", community);
         ReflectionTestUtils.setField(rivenAuctionInputService, "officialAttributes", definitions);
         ReflectionTestUtils.setField(plugin, "officialLookup", mock(WarframeOfficialLookupService.class));
+        ReflectionTestUtils.setField(plugin, "rivenAuctionReviewService", mock(WarframeRivenAuctionReviewService.class));
         when(definitions.definitions())
             .thenReturn(List.of(definition("multishot", false), definition("critical_chance", false),
                 definition("critical_damage", false), definition("base_damage_/_melee_damage", false),
@@ -141,6 +144,19 @@ class MarketRivenPluginTest {
             assertThat(criteria.requireNegative()).isFalse();
         });
         verifyNoInteractions(service);
+    }
+
+    @Test
+    void acceptsStatsAndPageBeforeTheWeapon() throws Exception {
+        WarframeMarketAuctionWeaponDTO weapon = item("nukor", "Nukor", "努寇微波枪");
+        WarframeMarketAuctionInputDTO input = plugin.parse(invocation("多重 3 负后坐力 努寇微波枪"));
+        assertThat(input.page()).isEqualTo(3);
+        WarframeRivenAuctionParseDTO parsed = rivenAuctionInputService.parse(input.tokens(), List.of(weapon));
+        assertThat(parsed).isInstanceOfSatisfying(ResolvedDTO.class, criteria -> {
+            assertThat(criteria.weapon()).isEqualTo(weapon);
+            assertThat(criteria.positiveStats()).containsExactly("multishot");
+            assertThat(criteria.negativeStats()).containsExactly("recoil");
+        });
     }
 
     @Test

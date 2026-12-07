@@ -56,46 +56,71 @@ public class WarframeRivenAuctionInputServiceImpl implements WarframeRivenAuctio
      */
     @Override
     public WarframeRivenAuctionParseDTO parse(List<String> tokens, List<WarframeMarketAuctionWeaponDTO> weapons) {
-        String[] parts = tokens.toArray(String[]::new);
-        int end = parts.length;
-        // 所有前缀都先试精确和片段匹配。进入纠错阶段时，先为已有词条保留输入边界。
-        List<WarframeMarketAuctionWeaponDTO> candidates = List.of();
-        List<WarframeRivenAttributeDTO> definitions = null;
-        Map<String, Set<List<String>>> attributes = null;
-        int weaponEnd = end;
-        for (WeaponNameMatch mode : List.of(WeaponNameMatch.EXACT, WeaponNameMatch.FRAGMENT, WeaponNameMatch.TYPO)) {
-            int endOfName = end;
-            if (mode == WeaponNameMatch.TYPO && end > 1) {
-                definitions = officialAttributes.definitions();
-                attributes = attributeIndex(definitions);
-                endOfName = fuzzyNameEnd(parts, end, attributes.keySet());
+        NameMatch initial = findName(tokens, List.of(0), weapons,
+            List.of(WeaponNameMatch.EXACT, WeaponNameMatch.FRAGMENT), Set.of());
+        if (initial != null && initial.candidates().size() > 1)
+            return new AmbiguousWeaponDTO(initial.candidates());
+
+        List<WarframeRivenAttributeDTO> definitions = officialAttributes.definitions();
+        Map<String, Set<List<String>>> attributes = tokens.size() > 1 ? attributeIndex(definitions) : Map.of();
+        List<String> keywords = attributes.keySet().stream()
+            .sorted(Comparator.comparingInt(String::length).reversed()).toList();
+        NameMatch match = initial;
+        if (match == null) {
+            List<Integer> starts = new ArrayList<>();
+            starts.add(0);
+            for (int index = 1; index < tokens.size(); index++) {
+                if (parseAttributes(tokens.subList(0, index), attributes, keywords).error() == null)
+                    starts.add(index);
             }
-            for (int boundary = endOfName; boundary > 0; boundary--) {
-                candidates = weaponMatcher.match(String.join(" ", Arrays.copyOf(parts, boundary)), weapons, mode);
-                if (CollUtil.isNotEmpty(candidates)) {
-                    weaponEnd = boundary;
-                    break;
+            match = findName(tokens, starts.subList(1, starts.size()), weapons,
+                List.of(WeaponNameMatch.EXACT, WeaponNameMatch.FRAGMENT), attributes.keySet());
+            if (match == null)
+                match = findName(tokens, starts, weapons, List.of(WeaponNameMatch.TYPO), attributes.keySet());
+        }
+        if (match == null)
+            return new InvalidDTO(MarketErrorCode.RIVEN_AUCTION_WEAPON_NOT_FOUND, null);
+        if (match.candidates().size() > 1)
+            return new AmbiguousWeaponDTO(match.candidates());
+        List<String> filters = new ArrayList<>(tokens.subList(0, match.start()));
+        filters.addAll(tokens.subList(match.end(), tokens.size()));
+        AttributeFilters parsed = parseAttributes(filters, attributes, keywords);
+        return parsed.error() != null ? parsed.error() : new ResolvedDTO(match.candidates().getFirst(),
+            parsed.positive(), parsed.negative(), parsed.requireNegative(), definitions);
+    }
+
+    /** 在允许的词段边界内尝试武器匹配，沿用最长名称和原有候选顺序。 */
+    private NameMatch findName(List<String> tokens, List<Integer> starts, List<WarframeMarketAuctionWeaponDTO> weapons,
+        List<WeaponNameMatch> matchModes, Set<String> attributes) {
+        for (WeaponNameMatch mode : matchModes) {
+            for (int start : starts) {
+                String[] remaining = tokens.subList(start, tokens.size()).toArray(String[]::new);
+                int boundary = mode == WeaponNameMatch.TYPO && remaining.length > 1
+                    ? fuzzyNameEnd(remaining, remaining.length, attributes) : remaining.length;
+                for (; boundary > 0; boundary--) {
+                    List<WarframeMarketAuctionWeaponDTO> candidates = weaponMatcher.match(
+                        String.join(" ", Arrays.copyOf(remaining, boundary)), weapons, mode);
+                    if (!candidates.isEmpty())
+                        return new NameMatch(start, start + boundary, candidates);
                 }
             }
-            if (CollUtil.isNotEmpty(candidates))
-                break;
         }
-        if (CollUtil.isEmpty(candidates)) {
-            return new InvalidDTO(MarketErrorCode.RIVEN_AUCTION_WEAPON_NOT_FOUND, null);
-        }
-        if (candidates.size() > 1) {
-            return new AmbiguousWeaponDTO(candidates);
-        }
-        if (definitions == null)
-            definitions = officialAttributes.definitions();
-        if (attributes == null)
-            attributes = weaponEnd < end ? attributeIndex(definitions) : Map.of();
-        List<String> keywords =
-            attributes.keySet().stream().sorted(Comparator.comparingInt(String::length).reversed()).toList();
+        return null;
+    }
+
+    /** 武器对应的词段位置和已排序的候选。 */
+    private record NameMatch(int start, int end, List<WarframeMarketAuctionWeaponDTO> candidates) {
+    }
+
+    /** 按同一套词条语法识别武器前后的词段，保留复合词、负面修饰及歧义校验。 */
+    private static AttributeFilters parseAttributes(List<String> tokens, Map<String, Set<List<String>>> attributes,
+        List<String> keywords) {
+        String[] parts = tokens.toArray(String[]::new);
+        int end = parts.length;
         List<String> positive = new ArrayList<>();
         List<String> negative = new ArrayList<>();
         boolean requireNegative = false;
-        for (int index = weaponEnd; index < end; index++) {
+        for (int index = 0; index < end; index++) {
             String token = parts[index];
             if (ANY_NEGATIVE_TOKENS.contains(token)) {
                 requireNegative = true;
@@ -105,11 +130,11 @@ public class WarframeRivenAuctionInputServiceImpl implements WarframeRivenAuctio
             String remaining = WarframeNameNormalizer.item(token.replaceFirst("^负面?", ""));
             if (CharSequenceUtil.isEmpty(remaining)) {
                 if (!isNegative || index + 1 >= end || parts[index + 1].startsWith(NEGATIVE_PREFIX)) {
-                    return new InvalidDTO(MarketErrorCode.RIVEN_NEGATIVE_ATTRIBUTE_EMPTY, null);
+                    return AttributeFilters.invalid(MarketErrorCode.RIVEN_NEGATIVE_ATTRIBUTE_EMPTY, null);
                 }
                 remaining = WarframeNameNormalizer.item(parts[++index]);
                 if (CharSequenceUtil.isEmpty(remaining))
-                    return new InvalidDTO(MarketErrorCode.RIVEN_NEGATIVE_ATTRIBUTE_EMPTY, null);
+                    return AttributeFilters.invalid(MarketErrorCode.RIVEN_NEGATIVE_ATTRIBUTE_EMPTY, null);
             }
             while (CharSequenceUtil.isNotEmpty(remaining)) {
                 // 完整名称可跨空格，但不能吞掉下一个负面标记；同一记录内的多编码仍表示组合。
@@ -120,11 +145,11 @@ public class WarframeRivenAuctionInputServiceImpl implements WarframeRivenAuctio
                 String rest = lookahead.toString();
                 String keyword = keywords.stream().filter(rest::startsWith).findFirst().orElse(null);
                 if (keyword == null) {
-                    return new InvalidDTO(MarketErrorCode.RIVEN_AUCTION_ATTRIBUTE_UNKNOWN, token);
+                    return AttributeFilters.invalid(MarketErrorCode.RIVEN_AUCTION_ATTRIBUTE_UNKNOWN, token);
                 }
                 Set<List<String>> mappings = attributes.get(keyword);
                 if (mappings.size() > 1) {
-                    return new InvalidDTO(MarketErrorCode.RIVEN_AUCTION_ATTRIBUTE_AMBIGUOUS, token);
+                    return AttributeFilters.invalid(MarketErrorCode.RIVEN_AUCTION_ATTRIBUTE_AMBIGUOUS, token);
                 }
                 (isNegative ? negative : positive).addAll(mappings.iterator().next());
                 int consumed = keyword.length();
@@ -138,9 +163,17 @@ public class WarframeRivenAuctionInputServiceImpl implements WarframeRivenAuctio
         }
         if (new LinkedHashSet<>(positive).size() != positive.size() || positive.size() > MAX_POSITIVE_STATS
             || negative.size() > MAX_NEGATIVE_STATS || positive.stream().anyMatch(negative::contains)) {
-            return new InvalidDTO(MarketErrorCode.RIVEN_AUCTION_ATTRIBUTES_INVALID, null);
+            return AttributeFilters.invalid(MarketErrorCode.RIVEN_AUCTION_ATTRIBUTES_INVALID, null);
         }
-        return new ResolvedDTO(candidates.getFirst(), positive, negative, requireNegative, definitions);
+        return new AttributeFilters(positive, negative, requireNegative, null);
+    }
+
+    /** 已识别的词条条件，或者阻止查询的解析错误。 */
+    private record AttributeFilters(List<String> positive, List<String> negative, boolean requireNegative, InvalidDTO error) {
+        /** 将无法解析的词段保留在错误结果中。 */
+        private static AttributeFilters invalid(MarketErrorCode code, String token) {
+            return new AttributeFilters(List.of(), List.of(), false, new InvalidDTO(code, token));
+        }
     }
 
     /** 仅在纠错阶段从武器候选前缀排除已识别词条，词条仍由原解析流程校验。 */

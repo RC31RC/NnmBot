@@ -56,7 +56,8 @@ public record WarframeDucatRankingVO(List<PeriodVO> periods, int page, String no
         }
     }
 
-    public record ItemVO(String itemId, String name, String slug, int ducats, BigDecimal weightedPrice,
+    /** 统计值来自市场，名称和图标按商品 ID 从已采纳目录补齐。 */
+    public record ItemVO(String itemId, String name, String slug, String iconUrl, int ducats, BigDecimal weightedPrice,
         BigDecimal ducatsPerPlatinum, long volume, String statisticsAt) {
     }
 }

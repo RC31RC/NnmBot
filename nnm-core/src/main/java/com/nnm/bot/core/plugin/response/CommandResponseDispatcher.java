@@ -185,7 +185,7 @@ public class CommandResponseDispatcher {
             }
             botMessageContext = selection.context();
             permits = selection.permits();
-            prepared = planner.compile(botMessageContext, prepare(selection.plans(), resources));
+            prepared = planner.compile(botMessageContext, prepare(selection.plans(), resources, runtimeCommand != null));
             if (permits.size() < prepared.size())
                 throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "回复发送许可不足以覆盖已准备的消息");
             log.info("回复已选定渠道 trace={} 命令={} 渠道={} 机器人={} 会话={} 消息数={}", trace, commandCode,
@@ -288,13 +288,14 @@ public class CommandResponseDispatcher {
     }
 
     /**
-     * 准备命令响应分发器。
+     * 合并连续文本并校验待发送的附件。
      *
      * @param plans 计划集合
      * @param resources 资源集合
+     * @param commandReply 当前回复是否由命令产生
      * @return 匹配到的响应方案列表
      */
-    private List<ResponsePlan> prepare(List<ResponsePlan> plans, Set<CommandAttachment> resources) {
+    private List<ResponsePlan> prepare(List<ResponsePlan> plans, Set<CommandAttachment> resources, boolean commandReply) {
         List<ResponsePlan> prepared = new ArrayList<>();
         for (ResponsePlan plan : plans) {
             List<ReplyBlock> blocks = new ArrayList<>();
@@ -315,7 +316,7 @@ public class CommandResponseDispatcher {
                 };
                 if (commandAttachment != null) {
                     resources.add(commandAttachment);
-                    validateResource(commandAttachment, block instanceof ReplyBlock.Image);
+                    validateResource(commandAttachment, block instanceof ReplyBlock.Image, commandReply);
                 }
             }
             flushText(blocks, text);
@@ -373,7 +374,7 @@ public class CommandResponseDispatcher {
                 rendered = renderer.renderHtml(template.html(), data);
             ReplyBlock.Image image = image(rendered.content());
             resources.add(image.resource());
-            validateResource(image.resource(), true);
+            validateResource(image.resource(), true, true);
             log.info("回复图片就绪 trace={} 命令={} 模板={} 字节数={} 素材齐全={} 耗时ms={}", trace, code, template.code(),
                 rendered.content().length, rendered.assetsComplete(),
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
@@ -440,14 +441,15 @@ public class CommandResponseDispatcher {
      *
      * @param resource 资源
      * @param image 图像
+     * @param commandReply 是否应用命令图片的高宽比上限
      */
-    private void validateResource(CommandAttachment resource, boolean image) {
+    private void validateResource(CommandAttachment resource, boolean image, boolean commandReply) {
         try {
             long maximum = image ? limits.getMaxImageBytes() : limits.getMaxFileBytes();
             if (resource.toBotFile().size() > maximum)
                 throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Reply resource limit exceeded");
             if (image)
-                validateImage(resource);
+                validateImage(resource, commandReply);
         } catch (IOException exception) {
             throw new UncheckedIOException("Reply resource is unavailable", exception);
         }
@@ -457,9 +459,10 @@ public class CommandResponseDispatcher {
      * 校验图像。
      *
      * @param resource 资源
+     * @param commandReply 是否应用命令图片的高宽比上限
      * @throws IOException 发生读取、写入或传输错误
      */
-    private void validateImage(CommandAttachment resource) throws IOException {
+    private void validateImage(CommandAttachment resource, boolean commandReply) throws IOException {
         // 仅探测图像头，不为检查像素数解码整张图片，避免小文件触发巨大像素分配。
         try (InputStream stream = resource.toBotFile().openStream();
             ImageInputStream imageInputStream = ImageIO.createImageInputStream(stream)) {
@@ -471,11 +474,15 @@ public class CommandResponseDispatcher {
             ImageReader imageReader = readers.next();
             try {
                 imageReader.setInput(imageInputStream, true, true);
-                long pixels = (long)imageReader.getWidth(0) * imageReader.getHeight(0);
+                int width = imageReader.getWidth(0);
+                int height = imageReader.getHeight(0);
+                long pixels = (long)width * height;
                 if (pixels <= 0 || pixels > limits.getMaxImagePixels()) {
                     throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID,
                         "Reply image pixel limit exceeded");
                 }
+                if (commandReply && RenderedCommandImage.exceedsReplyAspectRatio(width, height))
+                    throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Command image aspect ratio limit exceeded");
             } finally {
                 imageReader.dispose();
             }

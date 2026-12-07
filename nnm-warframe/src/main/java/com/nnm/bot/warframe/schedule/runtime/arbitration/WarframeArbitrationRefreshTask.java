@@ -11,8 +11,8 @@ public class WarframeArbitrationRefreshTask {
     @Resource
     private WarframeArbitrationRefreshService warframeArbitrationRefreshService;
 
-    /** 每分钟检查是否需要从上游拉取；成功刷新间隔由 Service 门控。 */
-    @Scheduled(initialDelayString = "1m", fixedDelayString = "1m")
+    /** 启动采集之后每十天更新一次本实例的仲裁排期。 */
+    @Scheduled(initialDelayString = "0s", fixedDelayString = "10d")
     public void refreshArbitrationSchedule() {
         warframeArbitrationRefreshService.refresh();
     }

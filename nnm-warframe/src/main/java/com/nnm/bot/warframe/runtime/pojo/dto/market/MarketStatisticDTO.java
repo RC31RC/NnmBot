@@ -21,5 +21,7 @@ public record MarketStatisticDTO(
     /** 成交价格中位数。 */
     BigDecimal median,
     /** 参与统计的物品等级。 */
-    Integer modRank) {
+    Integer modRank,
+    /** 市场记录使用的交易规格，例如遗物的完整品质。 */
+    String subtype) {
 }

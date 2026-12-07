@@ -13,7 +13,7 @@ public class JmComicMirrorRefreshTask {
     private JmComicApiMirrors jmComicApiMirrors;
 
     /** 按固定间隔检查镜像地址，JM 停用时 Service 跳过探活。 */
-    @Scheduled(initialDelayString = "15m", fixedDelayString = "15m")
+    @Scheduled(initialDelayString = "15s", fixedDelayString = "15m")
     public void refreshJmComicApiMirrors() {
         jmComicApiMirrors.refresh();
     }

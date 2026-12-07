@@ -13,6 +13,9 @@ import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.api.RelatedCommand;
 import com.nnm.bot.core.messaging.model.BotMarkdownMessage;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
+import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
+import com.nnm.bot.warframe.constant.WarframeCommandInputConstants.BareNumber;
+import com.nnm.bot.warframe.plugin.WarframeCommandArguments.PagedInput;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketOrderVO;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.OrderFilter;
 import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketOrderQuery;
@@ -34,6 +37,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** 市场命令入口：解析语法和物品别名，将查询对象交给统一 Market Service。 */
 @BotPluginCommand(code = WarframeCommandCodes.MARKET, matchType = MatchType.PREFIX)
@@ -49,7 +53,8 @@ public class MarketPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO>
     @Override
     public ReplyBlock.HtmlData<?> usage(CommandInvocation invocation) {
         return ReplyBlock.HtmlData.usage(
-            "格式：%s [满级] [买家|卖家] [平台] 物品名称 [页码]；商品走势用 商品走势 [满级] 物品名称 [48H|90天]".formatted(invocation.matchedAlias()));
+            "输入物品名称和可选的页码、平台、买家或卖家、满级。例如「%s 卖家 拉特昂 2」。"
+                .formatted(invocation.matchedAlias()) + "查走势可用「商品走势 48H 拉特昂」。");
     }
 
     /**
@@ -176,33 +181,25 @@ public class MarketPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO>
      */
     private static WarframeMarketCommandDTO parseQuery(String raw, boolean trendAlias) {
         String arguments = CharSequenceUtil.trimToEmpty(raw);
-        boolean isTrend = trendAlias || arguments.matches("^走势(?:\\s+.*)?$");
-        if (!trendAlias && isTrend)
-            arguments = arguments.substring("走势".length()).strip();
+        String shortWindow = "(?:48\\s*(?:h|小时|时)|近期)";
+        boolean isTrend = trendAlias || List.of(arguments.split("\\s+")).contains("走势");
+        TrendWindow trend = null;
         if (isTrend) {
-            TrendWindow trend = TrendWindow.DAYS_90;
-            if (arguments.matches("(?i).*?(?:48\\s*(?:h|小时|时)|近期)$")) {
-                trend = TrendWindow.HOURS_48;
-                arguments = arguments.replaceFirst("(?i)(?:48\\s*(?:h|小时|时)|近期)$", "").strip();
-            } else {
-                arguments = arguments.replaceFirst("90天$", "").strip();
-            }
-            boolean max = arguments.startsWith("满级") || arguments.endsWith("满级");
-            if (max)
-                arguments = arguments.replaceAll("^满级|满级$", "").strip();
-            return new WarframeMarketCommandDTO(arguments, "", OrderFilter.ALL, max, 1, trend);
+            arguments = arguments.replaceAll("(?<!\\S)走势(?!\\S)", "").strip();
+            String shortWindowOption = "(?i)(?<!\\S)" + shortWindow + "(?!\\S)|" + shortWindow + "$";
+            trend = Pattern.compile(shortWindowOption).matcher(arguments).find()
+                ? TrendWindow.HOURS_48 : TrendWindow.DAYS_90;
+            arguments = arguments.replaceAll(shortWindowOption, "").replaceAll("90天(?!\\S)", "").strip();
         }
-        String[] tokens = CharSequenceUtil.trim(CharSequenceUtil.emptyIfNull(raw)).split("\\s+");
+        PagedInput page = WarframeCommandArguments.page(arguments, isTrend ? BareNumber.NONE : BareNumber.ANY);
+        if (page.page() == 0)
+            return new WarframeMarketCommandDTO("", "", OrderFilter.ALL, false, 1, null);
         boolean maxLevel = false;
         OrderFilter filter = OrderFilter.ALL;
         String platform = "";
         List<String> item = new ArrayList<>();
-        int page = 1;
-        int end = tokens.length;
-        if (end > 0 && PAGE_NUMBER.matcher(tokens[end - 1]).matches())
-            page = pageNumber(tokens[--end]);
-        for (int index = 0; index < end; index++) {
-            String token = tokens[index];
+        for (String input : page.words()) {
+            String token = input;
             // 中文开关允许连写；英文 max 仍要求独立参数，避免破坏物品名称。
             if (token.startsWith("满级") || token.endsWith("满级")) {
                 maxLevel = true;
@@ -221,6 +218,6 @@ public class MarketPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO>
                 item.add(token);
             }
         }
-        return new WarframeMarketCommandDTO(String.join(" ", item), platform, filter, maxLevel, page, null);
+        return new WarframeMarketCommandDTO(String.join(" ", item), platform, filter, maxLevel, page.page(), trend);
     }
 }

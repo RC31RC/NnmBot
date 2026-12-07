@@ -14,7 +14,7 @@ public class OneBotGroupMemberScheduler {
     private BotGroupMemberSyncService botGroupMemberSyncService;
 
     /** 每十五分钟同步一次当前实例已连接的 OneBot 群。 */
-    @Scheduled(initialDelayString = "15m", fixedDelayString = "15m")
+    @Scheduled(initialDelayString = "1m", fixedDelayString = "15m")
     public void refreshConnectedOneBotGroupMembers() {
         botGroupMemberSyncService.refreshConnectedOneBotGroups();
     }

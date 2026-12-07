@@ -4,6 +4,7 @@ import com.nnm.bot.common.http.HttpClient;
 import com.nnm.bot.warframe.runtime.client.worldstate.exchange.WarframeBountyCycleHttpExchange;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeBountyCycleProperties;
 import jakarta.annotation.Resource;
+import java.net.URI;
 import org.springframework.stereotype.Component;
 
 /** 获取 oracle.browse.wf 当前赏金轮换补充数据。 */
@@ -24,6 +25,13 @@ public class WarframeBountyCycleClient {
     public String fetch() {
         String body =
             httpClient.executeGetOrThrow(warframeBountyCycleProperties.getUrl().toString(), httpExchange::fetch).body();
+        return body == null ? "" : body;
+    }
+    /** @return 与主赏金接口共享读取限制的营地 JSON */
+    public String fetchCampBounties() {
+        URI source = warframeBountyCycleProperties.getCetusCampUrl();
+        String body = httpClient.executeGetOrThrow(source.toString(),
+            () -> httpExchange.fetchCampBounties(source)).body();
         return body == null ? "" : body;
     }
 }

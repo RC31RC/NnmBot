@@ -14,6 +14,7 @@ import com.nnm.bot.warframe.runtime.pojo.vo.steelincursion.WarframeSteelIncursio
 import com.nnm.bot.warframe.runtime.service.steelincursion.WarframeSteelIncursionService;
 import jakarta.annotation.Resource;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -26,6 +27,7 @@ import com.nnm.bot.warframe.runtime.cache.steelincursion.WarframeSteelIncursionS
 public class WarframeSteelIncursionServiceImpl implements WarframeSteelIncursionService {
     private static final int DEFAULT_PAGE_SIZE = 20;
     private static final int MAX_PAGE_SIZE = 100;
+    private static final Duration SNAPSHOT_STALE_AGE = Duration.ofDays(1);
     /** 当前进程保存的钢铁侵袭排期。 */
     @Resource
     private WarframeSteelIncursionSnapshotStore snapshots;
@@ -62,7 +64,7 @@ public class WarframeSteelIncursionServiceImpl implements WarframeSteelIncursion
         int start = (int)Math.min((current - 1L) * size, matches.size());
         Instant fetchedAt = snapshot.fetchedAt();
         boolean stale =
-            fetchedAt != null && !now.isBefore(fetchedAt.plus(warframeSteelIncursionProperties.getRefreshInterval()));
+            fetchedAt != null && !now.isBefore(fetchedAt.plus(SNAPSHOT_STALE_AGE));
         Instant rangeFrom = CollUtil.isEmpty(snapshot.entries()) ? null : snapshot.entries().getFirst().activation();
         Instant rangeUntil = CollUtil.isEmpty(snapshot.entries()) ? null : snapshot.entries().getLast().expiry();
         String notice = "browse.wf 每日钢铁侵袭节点；排期快照每 10 天刷新，任务按每日轮换展示";

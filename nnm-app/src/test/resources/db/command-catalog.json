@@ -7,12 +7,7 @@
   "code" : "arbitration",
   "name" : "仲裁",
   "gameCode" : "warframe",
-  "matchType" : "EXACT"
-}, {
-  "code" : "arbitration-table",
-  "name" : "仲裁表",
-  "gameCode" : "warframe",
-  "matchType" : "EXACT"
+  "matchType" : "PREFIX"
 }, {
   "code" : "archon-hunts",
   "name" : "执刑官猎杀",
@@ -259,11 +254,6 @@
   "gameCode" : "warframe",
   "matchType" : "EXACT"
 }, {
-  "code" : "today-arbitration",
-  "name" : "今日仲裁",
-  "gameCode" : "warframe",
-  "matchType" : "EXACT"
-}, {
   "code" : "translation",
   "name" : "翻译",
   "gameCode" : "warframe",
@@ -288,6 +278,11 @@
   "name" : "奸商",
   "gameCode" : "warframe",
   "matchType" : "EXACT"
+}, {
+  "code" : "warframe-ranking",
+  "name" : "排行",
+  "gameCode" : "warframe",
+  "matchType" : "PREFIX"
 }, {
   "code" : "watch-list",
   "name" : "蹲任务",

@@ -162,6 +162,14 @@ class MarketPluginTest {
     }
 
     @Test
+    void pageAndTrendOptionsCanPrecedeOrFollowTheItem() {
+        assertThat(MarketPlugin.parseQuery("卖家 2 拉特昂 pc 满级"))
+            .isEqualTo(MarketPlugin.parseQuery("拉特昂 满级 pc 卖家 2"));
+        assertThat(MarketPlugin.parseQuery("48 小时 满级 拉特昂 走势"))
+            .isEqualTo(MarketPlugin.parseQuery("走势 拉特昂 满级 48h"));
+    }
+
+    @Test
     void ashPrefersPrimeSetAndSelectsCompactCommandData() throws Exception {
         catalog(List.of(item("ash_prime_chassis", "Ash Prime Chassis"), item("ash_prime_set", "Ash Prime Set")));
         CommandResult result = runCommand(invocation("ash 2"));

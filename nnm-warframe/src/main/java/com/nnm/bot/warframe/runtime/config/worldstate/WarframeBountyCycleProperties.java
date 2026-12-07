@@ -15,6 +15,8 @@ public class WarframeBountyCycleProperties {
     private boolean enabled = true;
     /** 社区补充接口地址，不参与官方静态成品导入。 */
     private URI url = URI.create("https://oracle.browse.wf/bounty-cycle");
+    /** 希图斯同轮小帐篷任务的地址。 */
+    private URI cetusCampUrl = URI.create("https://oracle.browse.wf/location-bounties");
     /** 该接口是很小的轮换 JSON，限制响应避免异常上游占用堆内存。 */
     private long maxBytes = 1_048_576L;
 
@@ -23,10 +25,15 @@ public class WarframeBountyCycleProperties {
      */
     @PostConstruct
     public void validate() {
-        if (url == null || url.getHost() == null
-            || !("https".equalsIgnoreCase(url.getScheme()) || "http".equalsIgnoreCase(url.getScheme())) || maxBytes <= 0
+        if (!validUrl(url) || !validUrl(cetusCampUrl) || maxBytes <= 0
             || maxBytes > 8L * 1024 * 1024) {
             throw new IllegalArgumentException("Invalid warframe.pull.bounty-cycle configuration");
         }
+    }
+
+    /** @param source 上游地址；@return 是否为有主机名的 HTTP 或 HTTPS 地址 */
+    private static boolean validUrl(URI source) {
+        return source != null && source.getHost() != null
+            && ("https".equalsIgnoreCase(source.getScheme()) || "http".equalsIgnoreCase(source.getScheme()));
     }
 }

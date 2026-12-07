@@ -11,9 +11,10 @@ import java.util.List;
  * @param notice 第三方预测、数据陈旧和时段缺口说明
  * @param fetchedAt 查询窗口内最早的存档更新时间；当前采纳入口记录采纳时刻，空窗口为 null
  * @param zone 自然日筛选和展示采用的配置时区
+ * @param evaluatedAt 本次查询时钟，用于标注当前任务
  */
 public record ArbitrationScheduleDTO(List<ArbitrationScheduleEntryDTO> entries, String notice, Instant fetchedAt,
-    ZoneId zone) {
+    ZoneId zone, Instant evaluatedAt) {
     /**
      * 防止调用者修改结果列表并影响复用该投影的其他查询。
      *

@@ -65,12 +65,26 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
     private static final Pattern NUMBER_PATTERN =
         Pattern.compile("(?i)([x\u00d7]\\s*)?((?:[+-]\\h*)?\\d+(?:[.,]\\d+)?)\\s*"
             + "(%|seconds?\\b|secs?\\b|s\\b|秒|meters?\\b|m\\b|米|[x\u00d7])?");
+    private static final Pattern ATTRIBUTE_GAP = Pattern.compile("[\\s:=()\\[\\]]*");
+    // OCR 会把卡面的冰冻图标识别成雪花或星号。
+    private static final Pattern COLD_DAMAGE_ICON = Pattern.compile("[❄*\uFE0E\uFE0F]");
+    /** 冲击图标在低分辨率截图中可能被识别为「入」，只在百分比与冲击词条之间清理。 */
+    private static final Pattern OCR_IMPACT_ICON = Pattern.compile("(?<=%)\\s*入\\s*(?=冲击伤害)");
+    private static final String FIRE_RATE_CODE = "fire_rate_/_attack_speed";
+    private static final String FIRE_RATE_LABEL = "射速";
+    private static final Pattern CARD_VALUE_SIGN = Pattern.compile("([+-])\\s*(?:[0-9.,]+\\s*%)?\\s*$");
     private static final String CARD_SUFFIX_START = "(?i)(?<=[\\p{IsHan}\\s])[a-z]{2,}[-‐‑–−]";
     /** OCR 可能把连字符词缀粘在武器名后面，也可能在连字符处换行。 */
     private static final Pattern CARD_SUFFIX = Pattern.compile(CARD_SUFFIX_START + "\\h*[a-z]{2,}$");
     /** 词缀断在连字符后且下一行漏识别时仍能读取中文武器前缀。 */
     private static final Pattern INCOMPLETE_CARD_SUFFIX = Pattern.compile("(?i)(?<=[\\p{IsHan}])\\h*[a-z]{2,}[-‐‑–−]$");
     private static final Pattern WRAPPED_CARD_SUFFIX = Pattern.compile(CARD_SUFFIX_START + "\\n[a-z]{2,}$");
+    /** 两条正面属性的词缀可能连成一词，OCR 也可能省略它和中文武器名之间的空格。 */
+    private static final Pattern COMPACT_CARD_SUFFIX = Pattern.compile("(?i)(?<=[\\p{IsHan}\\s])([a-z]+)$");
+    /** 循环界面的赤毒余额与费用属于卡片外的界面文字。 */
+    private static final Pattern REROLL_INTERFACE_LINE = Pattern.compile(
+        "^(?:剩\\h*余\\h*赤\\h*毒|remaining\\h+kuva|kuva\\h+remaining)(?:\\h|:|\\d|$)"
+            + "|^用\\h*[\\d,]+\\h*来\\h*循\\h*环$");
     private static final Pattern UNBOUND_ATTRIBUTE = Pattern.compile("(?i)[+-]\\s*\\d+(?:[.,]\\d+)?\\s*(?:%|秒|米)");
     /** 筛选用的任意负面条件，不代表已识别出某个具体负词条。 */
     private static final Pattern NEGATIVE_ANY_PATTERN = Pattern.compile("(?i)负面?任意|\\bnegative\\s*any\\b");
@@ -107,7 +121,8 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
     public WarframeRivenAnalysisVO analyze(OcrTextResult ocr) {
         long started = System.nanoTime();
         String rawText = ocr == null ? "" : CharSequenceUtil.nullToEmpty(ocr.text());
-        List<String> lines = cleanLines(ocr == null ? List.of() : ocr.lines(), rawText);
+        List<String> rawLines = cleanLines(ocr == null ? List.of() : ocr.lines(), rawText);
+        List<String> lines = cardLines(rawLines);
         AttributeIndex attributes = attributeIndex();
         WeaponMatch weapon = findWeapon(lines, attributes, true);
         Integer rank = findNumber(lines, CARD_RANK_PATTERN, true);
@@ -159,7 +174,7 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
         if (parsed.ambiguous() && !missing.contains("attributesAmbiguous")) {
             missing.add("attributesAmbiguous");
         }
-        return new WarframeRivenAnalysisVO(CharSequenceUtil.trim(rawText), lines, weapon.name(),
+        return new WarframeRivenAnalysisVO(CharSequenceUtil.trim(rawText), rawLines, weapon.name(),
             CharSequenceUtil.blankToDefault(type, weapon.type()), weapon.candidates(), weapon.confirmed(), rank,
             rankInferred, rankCandidates, masteryRank, parsed.attributes(), negativeAny, trends, parsed.lines(), missing,
             ranges, insights);
@@ -186,7 +201,7 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
     private int scoreCard(OcrTextResult ocr, AttributeIndex attributes) {
         if (CharSequenceUtil.isBlank(ocr.text()))
             return 0;
-        List<String> lines = cleanLines(ocr.lines(), ocr.text());
+        List<String> lines = cardLines(cleanLines(ocr.lines(), ocr.text()));
         ParsedAttributes parsed = parseAttributes(lines, attributes);
         WarframeRivenInsightsQuery card = cardQuery(parsed, containsAnyNegative(lines), null, null);
         boolean confirmed = findWeapon(lines, attributes, false).confirmed();
@@ -205,7 +220,7 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
      * @return 武器匹配对象。
      */
     private WeaponMatch findWeapon(List<String> lines, AttributeIndex attributes, boolean includeFuzzyCandidates) {
-        List<String> headers = weaponHeaders(lines);
+        List<String> headers = weaponHeaders(lines, attributes);
         // 照片标题具有紫卡词缀证据。先在紫卡目录中精确确认，避免普通同名物品干扰卡名。
         for (String header : headers) {
             List<WarframeRivenWeaponDTO> matches = weaponCatalog.exactNames(header);
@@ -277,30 +292,46 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
     /**
      * 返回符合当前条件的武器标头集合。
      *
-     * @param lines {@code lines}
-     * @return 匹配到的字符串列表
+     * @param lines 卡片 OCR 行
+     * @param attributes 已采纳词条及词缀索引
+     * @return 带词缀证据的武器名称，按识别顺序排列
      */
-    private static List<String> weaponHeaders(List<String> lines) {
+    private static List<String> weaponHeaders(List<String> lines, AttributeIndex attributes) {
         Set<String> headers = new LinkedHashSet<>();
         for (int index = 0; index < lines.size(); index++) {
             String line = Normalizer.normalize(lines.get(index), Normalizer.Form.NFKC).strip();
-            String title = line;
+            String header = weaponNameBeforeAffix(line, attributes);
             if (index + 1 < lines.size()) {
-                String continuation = lines.get(index + 1).strip();
+                String continuation = Normalizer.normalize(lines.get(index + 1), Normalizer.Form.NFKC).strip();
                 if (WRAPPED_CARD_SUFFIX.matcher(line + "\n" + continuation).find())
-                    title += continuation;
+                    header = weaponNameBeforeAffix(line + continuation, attributes);
+                else if (header.isEmpty() && attributes.isJoinedAffix(continuation))
+                    header = line;
             }
-            Matcher suffix = CARD_SUFFIX.matcher(title);
-            if (!suffix.find()) {
-                suffix = INCOMPLETE_CARD_SUFFIX.matcher(title);
-                if (!suffix.find())
-                    continue;
-            }
-            String header = title.substring(0, suffix.start()).strip();
             if (CharSequenceUtil.isNotBlank(header))
                 headers.add(header);
         }
         return List.copyOf(headers);
+    }
+
+    /**
+     * 用卡面连字符或已采纳的词缀确认切分位置，避免把 Prime 等变体名称当作词缀。
+     *
+     * @param title 已规范化的疑似卡名
+     * @param attributes 已采纳词条及词缀索引
+     * @return 切分出的武器名，缺少词缀证据时为空字符串
+     */
+    private static String weaponNameBeforeAffix(String title, AttributeIndex attributes) {
+        Matcher hyphenated = CARD_SUFFIX.matcher(title);
+        if (hyphenated.find())
+            return title.substring(0, hyphenated.start()).strip();
+        Matcher incomplete = INCOMPLETE_CARD_SUFFIX.matcher(title);
+        if (incomplete.find())
+            return title.substring(0, incomplete.start()).strip();
+        Matcher compact = COMPACT_CARD_SUFFIX.matcher(title);
+        if (compact.find() && attributes.isJoinedAffix(compact.group(1)))
+            return title.substring(0, compact.start()).strip();
+        return "";
     }
 
     /**
@@ -331,9 +362,9 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
             // 有数值且只剩词条的行无需查武器；无数值的名称行仍保留原文供精确匹配。
             if (firstValue != null && CharSequenceUtil.isBlank(namePart))
                 return List.of();
-            addWeaponPrefixes(prefixes, namePart);
+            addWeaponPrefixes(prefixes, namePart, attributes);
         }
-        addWeaponPrefixes(prefixes, text);
+        addWeaponPrefixes(prefixes, text, attributes);
         return prefixes.stream().sorted(Comparator.comparingInt(String::length).reversed()).toList();
     }
 
@@ -342,19 +373,15 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
      *
      * @param prefixes 前缀集合。
      * @param text 待处理的文本。
+     * @param attributes 已采纳词条及词缀索引。
      */
-    private static void addWeaponPrefixes(Set<String> prefixes, String text) {
+    private static void addWeaponPrefixes(Set<String> prefixes, String text, AttributeIndex attributes) {
         if (CharSequenceUtil.isBlank(text))
             return;
         prefixes.add(text);
-        Matcher suffix = CARD_SUFFIX.matcher(text);
-        if (suffix.find()) {
-            prefixes.add(CharSequenceUtil.trim(text.substring(0, suffix.start())));
-        } else {
-            Matcher incomplete = INCOMPLETE_CARD_SUFFIX.matcher(text);
-            if (incomplete.find())
-                prefixes.add(CharSequenceUtil.trim(text.substring(0, incomplete.start())));
-        }
+        String weaponName = weaponNameBeforeAffix(text, attributes);
+        if (!weaponName.isEmpty())
+            prefixes.add(weaponName);
         String[] words = text.split("\\s+");
         for (int end = 1; end <= Math.min(words.length, 6); end++) {
             prefixes.add(String.join(" ", Arrays.copyOf(words, end)));
@@ -436,7 +463,7 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
      */
     private boolean parseAttributeLine(String line, AttributeIndex index, List<AttributeVO> result,
         List<LineAnalysisVO> evidence) {
-        String text = stripMetadata(normalize(line));
+        String text = OCR_IMPACT_ICON.matcher(stripMetadata(normalize(line))).replaceAll(" ");
         List<Occurrence> occurrences = occurrences(text, index);
         if (occurrences.isEmpty() && UNBOUND_ATTRIBUTE.matcher(text).find()) {
             evidence.add(new LineAnalysisVO(line, "ATTRIBUTE_UNRECOGNIZED", List.of(), "UNKNOWN"));
@@ -457,6 +484,12 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
             Double value = token == null ? null : token.value();
             int previousEnd = position == 0 ? 0 : occurrences.get(position - 1).end();
             String prefix = text.substring(previousEnd, occurrence.start());
+            if (token == null && !NEGATIVE_PREFIX_PATTERN.matcher(prefix).find()
+                && !CARD_VALUE_SIGN.matcher(COLD_DAMAGE_ICON.matcher(prefix).replaceAll("")).find()
+                && mapping.codes().stream().map(index.byCode()::get)
+                    .anyMatch(definition -> definition == null || !BooleanUtil.isTrue(definition.negativeOnly()))) {
+                ambiguous = true;
+            }
             result.add(new WarframeRivenAnalysisVO.AttributeVO(String.join(",", mapping.codes()), mapping.displayName(),
                 value, isNegative(mapping, index, prefix, token), mapping.codes().size() > 1, line,
                 value == null ? "UNKNOWN" : "OCR_ONLY", token == null ? "unknown" : token.unit()));
@@ -565,7 +598,8 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
      * @return 满足本方法说明的业务条件时返回真，否则返回假。
      */
     private static boolean bridge(String value) {
-        return NEGATIVE_LABEL_PATTERN.matcher(value).replaceAll("").matches("[\\s:=()\\[\\]]*");
+        String gap = NEGATIVE_LABEL_PATTERN.matcher(value).replaceAll("");
+        return ATTRIBUTE_GAP.matcher(COLD_DAMAGE_ICON.matcher(gap).replaceAll("")).matches();
     }
 
     /**
@@ -594,8 +628,9 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
             if (token.value() != baseline)
                 return (token.value() < baseline) != reversed;
         }
-        if (prefix.matches("(?s).*[-+]\\s*$")) {
-            return CharSequenceUtil.trim(prefix).endsWith("-") != reversed;
+        Matcher observedSign = CARD_VALUE_SIGN.matcher(COLD_DAMAGE_ICON.matcher(prefix).replaceAll(""));
+        if (observedSign.find()) {
+            return "-".equals(observedSign.group(1)) != reversed;
         }
         return false;
     }
@@ -652,7 +687,7 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
         Set<String> positive = new LinkedHashSet<>();
         Set<String> negative = new LinkedHashSet<>();
         boolean uncertain = negativeAny || parsed.ambiguous() || parsed.attributes().stream()
-            .anyMatch(row -> row.compound() || row.value() == null || !Double.isFinite(row.value()));
+            .anyMatch(AttributeVO::compound);
         if (!uncertain) {
             parsed.attributes().forEach(row -> (row.negative() ? negative : positive).add(row.code()));
             if (positive.size() + negative.size() != parsed.attributes().size()
@@ -698,7 +733,8 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
                 .collect(Collectors.toUnmodifiableMap(WarframeRivenAttributeDTO::code,
                     row -> WarframeRivenCardRules.displayName(row.code(), type,
                         StrUtil.removePrefix(CharSequenceUtil.blankToDefault(row.effect(), row.code()), "+"))));
-        WarframeRivenReferencesVO references = insightsService.references(card, names);
+        String dpsRepresentativeName = family == null ? null : weaponCatalog.dpsRepresentativeName(family);
+        WarframeRivenReferencesVO references = insightsService.references(card, dpsRepresentativeName, names);
         return new WarframeRivenInsightsVO(card.weaponEnglishName(), layout, disposition, compatible, previews,
             references.guidance(), references.dps());
     }
@@ -721,14 +757,23 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
     private AttributeIndex attributeIndex() {
         Map<String, List<AttributeMapping>> result = new LinkedHashMap<>();
         Map<String, WarframeRivenAttributeDTO> byCode = new LinkedHashMap<>();
+        Set<String> prefixes = new LinkedHashSet<>();
+        Set<String> suffixes = new LinkedHashSet<>();
         for (WarframeRivenAttributeDTO details : attributeService.definitions()) {
             if (!WarframeRivenCardRules.cardAttribute(details)) {
                 continue;
             }
             byCode.putIfAbsent(details.code(), details);
+            if (CharSequenceUtil.isNotBlank(details.prefix()))
+                prefixes.add(normalize(details.prefix()));
+            if (CharSequenceUtil.isNotBlank(details.suffix()))
+                suffixes.add(normalize(details.suffix()));
             addMapping(result, details.code(), details.code(), details.effect());
-            addMapping(result, details.effect(), details.code(), details.effect());
+            addMapping(result, WarframeRivenCardRules.unsignedEffectName(details.effect()), details.code(), details.effect());
             addMapping(result, details.effectEn(), details.code(), details.effect());
+            // 卡面可能换行显示弓类倍率说明，射速本身仍是完整词条名。
+            if (FIRE_RATE_CODE.equals(details.code()))
+                addMapping(result, FIRE_RATE_LABEL, details.code(), details.effect());
         }
         for (WarframeCommunityRecordDTO<WarframeCommunityRecordDTO.RivenAliasDTO> record : safeAliases()) {
             WarframeCommunityRecordDTO.RivenAliasDTO details = record.details();
@@ -740,7 +785,7 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
                 ? byCode.get(codes.getFirst()).effect() : details.aliasName();
             addMapping(result, details.aliasName(), details.attributeCode(), display);
         }
-        return new AttributeIndex(result, byCode);
+        return new AttributeIndex(result, byCode, prefixes, suffixes);
     }
 
     /**
@@ -850,6 +895,16 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
     }
 
     /**
+     * 从武器和词条的解析证据中移除循环界面文字，供 OCR 候选评分及最终分析复用。
+     *
+     * @param rawLines 保留下来的识别原文
+     * @return 可参与卡片解析的行
+     */
+    private static List<String> cardLines(List<String> rawLines) {
+        return rawLines.stream().filter(line -> !REROLL_INTERFACE_LINE.matcher(normalize(line)).find()).toList();
+    }
+
+    /**
      * 只去掉元数据片段，保留同一行上的武器和词条。
      *
      * @param value 待校验或规范化的文本。
@@ -883,9 +938,16 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
     private record AttributeMapping(List<String> codes, String displayName) {
     }
 
-    /** 别名用于匹配，正式编码用于读取效果方向和显示名称。 */
+    /** 词条别名用于匹配，正式编码提供属性语义，正式词缀用于识别卡名。 */
     private record AttributeIndex(Map<String, List<AttributeMapping>> byAlias,
-        Map<String, WarframeRivenAttributeDTO> byCode) {
+        Map<String, WarframeRivenAttributeDTO> byCode, Set<String> prefixes, Set<String> suffixes) {
+
+        /** 判断文本是否可由一个正面词条前缀和另一个词条的后缀连成。 */
+        private boolean isJoinedAffix(String text) {
+            String affix = normalize(text);
+            return prefixes.stream()
+                .anyMatch(prefix -> affix.startsWith(prefix) && suffixes.contains(affix.substring(prefix.length())));
+        }
     }
 
     /** 行内半开字符范围，用于排除重叠和数值串位。 */

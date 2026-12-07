@@ -11,15 +11,31 @@ import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandAttachment;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.core.plugin.api.RelatedCommand;
+import com.nnm.bot.core.plugin.api.RelatedParameter;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
+import com.nnm.bot.core.plugin.constant.CommandPresentationConstants.ParameterType;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.core.plugin.constant.SystemCommandCodes;
 import jakarta.annotation.Resource;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** 查询作品，或在事务外生成单章 PDF 和整部 ZIP 下载链接。 */
 @BotPluginCommand(code = SystemCommandCodes.JM, matchType = MatchType.PREFIX)
 public class JmPlugin extends BotPlugin<String> {
-    private static final String USAGE = "用法：jm <作品号> 查询章节，追加 zip 下载整部，追加章节序号下载单章";
+    private static final String USAGE = """
+        jm <作品号>             查询章节目录
+        jm <作品号> p2          查看第 2 页目录
+        jm <作品号> <章节序号>  下载指定章节
+        jm <作品号> zip         下载整部
+        """;
+    private static final Pattern CATALOG_PAGE = Pattern.compile("p([0-9]{1,9})", Pattern.CASE_INSENSITIVE);
+    private static final Pattern CHAPTER_NUMBER = Pattern.compile("[0-9]{1,9}");
+    private static final RelatedParameter ALBUM_ID = new RelatedParameter("albumId", ParameterType.TOKEN, 16);
+    private static final RelatedParameter PAGE_SELECTOR = new RelatedParameter("page", ParameterType.TOKEN, 10);
 
     /** 执行查询和章节下载，不占用命令扣费事务。 */
     @Resource
@@ -59,19 +75,55 @@ public class JmPlugin extends BotPlugin<String> {
         if (StrUtil.isBlank(arguments))
             return CommandResult.rejected(usage(invocation));
         String[] parts = arguments.strip().split("\\s+");
-        String id = parts[0];
-        if (parts.length == 1)
-            return CommandResult.html(JmComicTemplateScene.CATALOG, null,
-                JmComicCatalogVO.from(downloadService.findAlbum(id)));
-        if (parts.length != 2)
+        if (parts.length > 2)
             return CommandResult.rejected(usage(invocation));
-        String mode = parts[1];
+        if (parts.length == 1)
+            return catalog(parts[0], 1);
+        // p2 和 zip 是可识别的操作。两个数字依次解释为作品号、章节号。
+        boolean modeFirst = CATALOG_PAGE.matcher(parts[0]).matches() || "zip".equalsIgnoreCase(parts[0]);
+        String id = parts[modeFirst ? 1 : 0];
+        String mode = parts[modeFirst ? 0 : 1];
+        Matcher catalogPage = CATALOG_PAGE.matcher(mode);
+        if (catalogPage.matches())
+            return catalog(id, Integer.parseInt(catalogPage.group(1)));
         String traceId = invocation.context().traceId();
         if ("zip".equalsIgnoreCase(mode))
             return albumLink(downloadService.downloadAlbum(id, traceId));
-        if (!mode.matches("[0-9]{1,9}"))
+        if (!CHAPTER_NUMBER.matcher(mode).matches())
             return CommandResult.rejected(usage(invocation));
         return attachment(downloadService.downloadChapter(id, Integer.parseInt(mode), traceId));
+    }
+
+    /**
+     * 用一张图回复当前目录页，前后页以渠道导航块交付。
+     *
+     * @param albumId 用户指定的作品编号
+     * @param page 从 1 开始的目录页码
+     * @return 含当页目录及可用导航的命令结果
+     */
+    private CommandResult catalog(String albumId, int page) {
+        JmComicCatalogVO catalog = JmComicCatalogVO.from(downloadService.findAlbum(albumId), page);
+        List<ReplyBlock> blocks = new ArrayList<>();
+        blocks.add(new ReplyBlock.HtmlData<>(JmComicTemplateScene.CATALOG, catalog));
+        List<RelatedCommand> pages = new ArrayList<>();
+        if (catalog.page() > 1)
+            pages.add(catalogPage(catalog.albumId(), "上一页", catalog.page() - 1));
+        if (catalog.page() < catalog.totalPages())
+            pages.add(catalogPage(catalog.albumId(), "下一页", catalog.page() + 1));
+        if (!pages.isEmpty())
+            blocks.add(navigation(pages));
+        return CommandResult.of(blocks);
+    }
+
+    /**
+     * @param albumId 上游已核对的作品编号
+     * @param label 渠道展示的导航文字
+     * @param page 目标目录页码
+     * @return 对应目录页的快捷入口
+     */
+    private static RelatedCommand catalogPage(String albumId, String label, int page) {
+        return new RelatedCommand(SystemCommandCodes.JM, label, List.of(new RelatedCommand.Argument(ALBUM_ID, albumId),
+            new RelatedCommand.Argument(PAGE_SELECTOR, "p" + page)));
     }
 
     /**

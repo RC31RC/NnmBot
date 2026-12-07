@@ -6,20 +6,17 @@ import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.net.URI;
-import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** 官方 PC 周紫卡统计的来源地址、刷新频率与解析预算。 */
+/** 官方 PC 周紫卡统计的来源地址、开关与解析预算。 */
 @Getter
 @Setter
 @ConfigurationProperties(prefix = "warframe.pull.riven-weekly")
 public class WarframeRivenWeeklyProperties {
     private Map<String, Source> sources = defaultSources();
-    private Duration refreshInterval = Duration.ofHours(4);
-    private Duration retryInterval = Duration.ofMinutes(10);
     private boolean enabled = true;
     private int maxRecords = 20_000;
 
@@ -28,8 +25,7 @@ public class WarframeRivenWeeklyProperties {
      */
     @PostConstruct
     public void validate() {
-        if (sources == null || !sources.keySet().equals(Set.of("pc")) || invalid(refreshInterval)
-            || invalid(retryInterval) || maxRecords < 1 || maxRecords > 100_000) {
+        if (sources == null || !sources.keySet().equals(Set.of("pc")) || maxRecords < 1 || maxRecords > 100_000) {
             throw new IllegalArgumentException("Invalid warframe.pull.riven-weekly configuration");
         }
         sources.forEach((platform, source) -> {
@@ -77,16 +73,6 @@ public class WarframeRivenWeeklyProperties {
         source.urls = List.of(URI.create("https://www-static.warframe.com/repos/weeklyRivensPC.json"));
         sources.put("pc", source);
         return sources;
-    }
-
-    /**
-     * 构造包含明确输入位置的解析失败异常。
-     *
-     * @param value 待处理的字段值。
-     * @return 满足构造包含明确输入位置的解析失败异常时为真，否则为假。
-     */
-    private boolean invalid(Duration value) {
-        return value == null || value.isNegative() || value.isZero();
     }
 
     /** 已登记的官方 PC 接口及按顺序尝试的地址。 */

@@ -23,10 +23,10 @@ public record WarframeRivenInsightsQuery(String weaponEnglishName, String weapon
     /**
      * 保留已经确认的武器与词条，将推断出的等级交给数值计算。
      *
-     * @param observedRank 卡面读取或推断得到的等级
-     * @return 带实际强化等级的查询
+     * @param observedRank 卡面读取或推断得到的等级，无法确认时为空
+     * @return 更新强化等级后的查询
      */
-    public WarframeRivenInsightsQuery withRank(int observedRank) {
+    public WarframeRivenInsightsQuery withRank(Integer observedRank) {
         return new WarframeRivenInsightsQuery(weaponEnglishName, weaponType, marketSlug, recommendationVariantNameEn,
             positive, negative, observedRank);
     }

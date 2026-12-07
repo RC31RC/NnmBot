@@ -117,8 +117,6 @@ public final class RivenAnalysePlugin extends BotPlugin<WarframeRivenInputDTO> {
             text.append("\n类型：").append(result.weaponType());
         }
         text.append("\n卡片等级：").append(result.rank() == null ? "未确认" : result.rank());
-        if (result.rankInferred())
-            text.append("（词条推断）");
         if (CollUtil.isNotEmpty(result.rankCandidates()))
             text.append("，可能为 ").append(result.rankCandidates());
         text.append("\n紫卡段位需求：").append(result.masteryRank() == null ? "未确认" : result.masteryRank());
@@ -198,22 +196,16 @@ public final class RivenAnalysePlugin extends BotPlugin<WarframeRivenInputDTO> {
         }
         DpsVO dps = insights.dps();
         if (dps != null) {
-            text.append("\nWFSim DPS / 配装参考：").append(dps.notice());
-            appendRanking(text, "DPS 正面",
-                dps.positive().stream().map(WarframeRivenInsightsVO.DpsStatVO::name).toList());
-            appendRanking(text, "DPS 负面",
-                dps.negative().stream().map(WarframeRivenInsightsVO.DpsStatVO::name).toList());
-            if (dps.bestBuild() != null) {
-                WarframeRivenInsightsVO.DpsBuildVO best = dps.bestBuild();
-                text.append("\n榜单最佳组合：").append(String.join("、", best.bonuses()));
-                if (!"none".equals(best.malus()))
-                    text.append(" · 负 ").append(best.malus());
-                text.append(String.format(Locale.ROOT, " · %s · %+.2f%%", best.benchmark(), best.gainPercent()));
+            text.append("\nWFSim 第一名：").append(dps.weapon()).append(" · ").append(dps.mode())
+                .append(" · ").append(dps.benchmark()).append(" · ").append(dps.score());
+            text.append("\n正面：").append(String.join("、", dps.bonuses()));
+            if (dps.malus() != null)
+                text.append(" · 负面：").append(dps.malus());
+            if (dps.sampleCount() > 1) {
+                text.append("\n高分配装词条频次（").append(dps.sampleCount()).append(" 套样本）");
+                dps.positive().forEach(stat -> text.append("\n+ ").append(stat.name()).append(" · ").append(stat.appearances()).append(" 次"));
+                dps.negative().forEach(stat -> text.append("\n− ").append(stat.name()).append(" · ").append(stat.appearances()).append(" 次"));
             }
-            dps.effects().forEach(row -> text.append(String.format(Locale.ROOT, "\n%s 对比 %s · 榜单最佳配装评分差 %+.2f%%",
-                row.name(), row.replacement(), row.differencePercent())));
-            dps.rows().forEach(row -> text.append(
-                String.format(Locale.ROOT, "\n%s · %s · %+.2f%%", row.benchmark(), row.mode(), row.gainPercent())));
         }
     }
 

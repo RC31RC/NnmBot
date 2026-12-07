@@ -2,6 +2,7 @@ package com.nnm.bot.warframe.runtime.service.riven.impl;
 
 import com.nnm.bot.warframe.runtime.cache.WarframeRivenSharedCache;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenPriceDayDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenPriceHistoryDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenPriceSampleDTO;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframePricePointVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenPriceTrendVO.HistoryVO;
@@ -9,7 +10,6 @@ import com.nnm.bot.warframe.runtime.service.market.WarframeMarketService;
 import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenPriceHistoryService;
 import jakarta.annotation.Resource;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -46,7 +46,8 @@ public class WarframeRivenPriceHistoryServiceImpl implements WarframeRivenPriceH
     public HistoryVO find(String slug) {
         LocalDate today = warframeRivenSharedCache.refreshDate();
         String platform = marketService.platform();
-        Map<LocalDate, WarframeRivenPriceDayDTO> history = warframeRivenSharedCache.history(priceKey(platform, slug));
+        WarframeRivenPriceHistoryDTO published = warframeRivenSharedCache.priceHistory(priceKey(platform, slug));
+        Map<LocalDate, WarframeRivenPriceDayDTO> history = published.samples();
         LocalDate lastSample = history.keySet().stream().max(LocalDate::compareTo).orElse(today);
         List<LocalDate> days = IntStream.range(0, PRICE_HISTORY_DAYS)
             .mapToObj(lastSample.minusDays(PRICE_HISTORY_DAYS - 1)::plusDays).toList();
@@ -57,8 +58,7 @@ public class WarframeRivenPriceHistoryServiceImpl implements WarframeRivenPriceH
         }).toList();
         List<BigDecimal> values =
             points.stream().map(WarframePricePointVO::average).filter(Objects::nonNull).sorted().toList();
-        BigDecimal average = values.isEmpty() ? null : values.stream().reduce(BigDecimal.ZERO, BigDecimal::add)
-            .divide(BigDecimal.valueOf(values.size()), 2, RoundingMode.HALF_UP);
+        BigDecimal average = published.summary() == null ? null : published.summary().sevenDayAverage();
         WarframeRivenPriceDayDTO latest = history.get(today);
         return new HistoryVO(platform, values.size(), latest == null ? 0 : latest.sampleCount(),
             latest == null ? null : latest.price(), average, values.isEmpty() ? null : values.getLast(),
@@ -79,13 +79,13 @@ public class WarframeRivenPriceHistoryServiceImpl implements WarframeRivenPriceH
     }
 
     /**
-     * 返回{@code median}。
+     * 取最低一口价样本的中位数。
      *
      * @param sample 样本
      * @return Warframe紫卡价格日期
      */
     private static WarframeRivenPriceDayDTO median(WarframeRivenPriceSampleDTO sample) {
-        List<Integer> prices = sample.prices().stream().limit(SAMPLE_LIMIT).toList();
+        List<Integer> prices = sample.prices().stream().sorted().limit(SAMPLE_LIMIT).toList();
         if (prices.size() < MIN_SAMPLE)
             return new WarframeRivenPriceDayDTO(null, prices.size());
         int middle = prices.size() / 2;

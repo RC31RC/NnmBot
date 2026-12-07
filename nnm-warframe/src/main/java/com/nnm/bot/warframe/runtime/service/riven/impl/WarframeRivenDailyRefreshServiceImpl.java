@@ -60,7 +60,6 @@ import static com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstant
 @Slf4j
 public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyRefreshService {
     private static final String RECOMMENDATION_VARIANTS = "riven-recommendation-variants";
-    private static final String DAILY_ROUND = "daily-started";
     private static final Duration HANDOFF_CHECK = Duration.ofSeconds(10);
     private static final String MARKET_WINDOW = "market-window:";
 
@@ -76,7 +75,7 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
     /** 低价窗口中位数计算。 */
     @Resource
     private WarframeRivenPriceHistoryService warframeRivenPriceHistoryService;
-    /** WFSim 武器身份和分卡型榜单。 */
+    /** WFSim 武器身份和跨形态第一名。 */
     @Resource
     private WarframeRivenDpsGuidance wfsim;
     /** RivenLens 独立变体推荐。 */
@@ -102,61 +101,20 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
     private WarframeRivenLensProperties lensProperties;
 
     /**
-     * 补齐尚无已发布结果的武器资料。
-     *
-     * @param shard 分片
-     * @param taskExecutionContext 任务执行上下文
-     * @throws InterruptedException 等待或执行期间线程被中断
-     */
-    @Override
-    public void fillMissing(TaskShard shard, TaskExecutionContext taskExecutionContext) throws InterruptedException {
-        runRounds(shard, taskExecutionContext, false);
-    }
-
-    /**
-     * 按当前轮次刷新分片内需要当日结果的武器资料。
-     *
-     * @param shard 分片
-     * @param context 当前操作使用的任务执行上下文
-     * @throws InterruptedException 等待或执行期间线程被中断
-     */
-    @Override
-    public void refreshDaily(TaskShard shard, TaskExecutionContext context) throws InterruptedException {
-        runRounds(shard, context, true);
-    }
-
-    /**
-     * 读取 Redis 中当前日刷新轮次的开始标记。
-     *
-     * @return 检查通过时返回 true
-     */
-    @Override
-    public boolean currentRoundStarted() {
-        return warframeRivenSharedCache.get(warframeRivenSharedCache.refreshDate(), DAILY_ROUND, Boolean.class)
-            .orElse(false);
-    }
-
-    /**
      * 随轮次边界推进采样计划，执行权限失效时停止续做。
      *
      * @param shard 分片
      * @param context 当前操作使用的任务执行上下文
-     * @param requireCurrentResult 必需当前结果
      * @throws InterruptedException 等待或执行期间线程被中断
      */
-    private void runRounds(TaskShard shard, TaskExecutionContext context, boolean requireCurrentResult)
+    @Override
+    public void refreshCurrentResults(TaskShard shard, TaskExecutionContext context)
         throws InterruptedException {
         LocalDate day = warframeRivenSharedCache.refreshDate();
         while (context.lease().getAsBoolean()) {
             context.assertLease();
             Scope scope = new Scope(TASK_ID, day.toString(), Completion.EXTERNAL);
-            LocalDate roundDate = day;
-            if (requireCurrentResult
-                && shardItems.execute(scope, DAILY_ROUND, context, warframeRivenSharedCache.remaining(roundDate),
-                    claim -> warframeRivenSharedCache.publish(roundDate, DAILY_ROUND, ROUND, true, claim)
-                        ? Outcome.complete() : Outcome.lost()) == Status.LOST)
-                break;
-            boolean completed = refreshRound(shard, context, scope, day, requireCurrentResult ? day : null);
+            boolean completed = refreshRound(shard, context, scope, day);
             LocalDate current = warframeRivenSharedCache.refreshDate();
             if (!current.isAfter(day)) {
                 if (completed)
@@ -175,12 +133,11 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
      * @param context 当前操作使用的任务执行上下文
      * @param scope 作用域
      * @param day 统计、缓存或查询使用的业务日期
-     * @param minimumResultDate 本次操作使用的下限结果{@code Date}
      * @return 检查通过时返回 true
      * @throws InterruptedException 等待或执行期间线程被中断
      */
-    private boolean refreshRound(TaskShard shard, TaskExecutionContext context, Scope scope, LocalDate day,
-        LocalDate minimumResultDate) throws InterruptedException {
+    private boolean refreshRound(TaskShard shard, TaskExecutionContext context, Scope scope, LocalDate day)
+        throws InterruptedException {
         Map<String, Step> plan = new LinkedHashMap<>();
         List<WarframeRivenFamilyDTO> families = weaponCatalog.families();
         Map<String, WarframeRivenWeaponDTO> variants =
@@ -198,14 +155,17 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
         }
         List<String> outputs = plan.entrySet().stream().filter(entry -> entry.getValue().storage() == LATEST)
             .map(Map.Entry::getKey).toList();
-        Set<String> missing = warframeRivenSharedCache.missingPublished(outputs, minimumResultDate);
-        log.info("紫卡刷新检查完成 轮次={} 要求当日结果={} 分片={} 已检查={} 待补={}", day, minimumResultDate != null, shard, outputs.size(),
-            missing.size());
+        Set<String> missing = warframeRivenSharedCache.missingPublished(outputs, day);
+        log.info("紫卡刷新检查完成 轮次={} 分片={} 已检查={} 缺失或过期={}", day, shard, outputs.size(), missing.size());
         if (missing.isEmpty())
             return true;
         Set<String> inputs = new LinkedHashSet<>();
         missing.forEach(key -> inputs.addAll(plan.get(key).requires()));
         Set<String> missingInputs = warframeRivenSharedCache.missingInputs(day, inputs);
+        // 同一市场武器的输出在同一个分片。共享输入保留到轮次结束，独占的高价挂牌在结果落盘时回收。
+        Map<String, Long> marketInputConsumers = plan.values().stream().flatMap(step -> step.requires().stream())
+            .filter(input -> input.startsWith(MARKET_WINDOW))
+            .collect(Collectors.groupingBy(input -> input, Collectors.counting()));
         Set<String> pending = new LinkedHashSet<>(plan.keySet());
         pending.removeIf(key -> !missingInputs.contains(key) && !missing.contains(key));
         Set<String> unavailableInputs = new LinkedHashSet<>();
@@ -238,14 +198,14 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
                 if (!spacing.isZero())
                     permits.put(step.source(), now + spacing.toNanos());
                 Status status = shardItems.execute(scope, key, context, warframeRivenSharedCache.remaining(day),
-                    claim -> loadStep(day, key, step, claim));
+                    claim -> loadStep(day, key, step, claim, marketInputConsumers));
                 switch (status) {
                     case LOST -> {
                         if (!context.lease().getAsBoolean()
                             || !warframeRivenSharedCache.hasPublishAuthority(context.redisShardFence())) {
                             return false;
                         }
-                        // 启动补齐和日刷新可能同时命中一个缺项；执行仍有效时接着处理其他项。
+                        // 分片接管可能先认领了该数据项，当前执行仍有效时接着处理其他项。
                         retry.put(key, now + HANDOFF_CHECK.toNanos());
                     }
                     case COMPLETE -> pending.remove(key);
@@ -274,9 +234,11 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
      * @param key 目标Warframe紫卡日刷新的键
      * @param step {@code step}
      * @param claim {@code claim}
+     * @param marketInputConsumers 高价挂牌输入在当前分片的使用数
      * @return 结果
      */
-    private Outcome loadStep(LocalDate day, String key, Step step, Claim claim) {
+    private Outcome loadStep(LocalDate day, String key, Step step, Claim claim,
+        Map<String, Long> marketInputConsumers) {
         // 如果上次已经落缓存，接管者可直接完成，无需重新请求来源。
         if (warframeRivenSharedCache.available(day, key, step.storage()))
             return Outcome.complete();
@@ -292,8 +254,17 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
         }
         if (result.isEmpty())
             return Outcome.retryAfter(marketProperties.getRefreshRetryDelay());
-        return warframeRivenSharedCache.publish(day, key, step.storage(), result.get(), claim) ? Outcome.complete()
-            : Outcome.lost();
+        boolean published;
+        if (!step.supersededNames().isEmpty()) {
+            published = warframeRivenSharedCache.publishReplacing(day, key, result.get(), claim, step.supersededNames());
+        } else {
+            List<String> consumedInputs = step.requires().stream()
+                .filter(input -> marketInputConsumers.getOrDefault(input, 0L) == 1).toList();
+            published = consumedInputs.isEmpty()
+                ? warframeRivenSharedCache.publish(day, key, step.storage(), result.get(), claim)
+                : warframeRivenSharedCache.publishReleasingInputs(day, key, result.get(), claim, consumedInputs);
+        }
+        return published ? Outcome.complete() : Outcome.lost();
     }
 
     /**
@@ -322,12 +293,9 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
         if (dpsProperties.isEnabled()) {
             String identity = wfsim.identityKey(name);
             plan.putIfAbsent(identity, new Step(Source.WFSIM, List.of(), () -> wfsim.fetchIdentity(name), ROUND));
-            for (String malus : List.of(WarframeRivenDpsGuidance.NO_MALUS, WarframeRivenDpsGuidance.ANY_MALUS)) {
-                plan.putIfAbsent(wfsim.recommendationKey(name, malus), new Step(
-                    Source.WFSIM, List.of(identity), () -> warframeRivenSharedCache.get(day, identity, WeaponDTO.class)
-                        .map(WeaponDTO::id).flatMap(id -> wfsim.fetchRecommendation(id, query.weaponType(), malus)),
-                    LATEST));
-            }
+            plan.putIfAbsent(wfsim.recommendationKey(name), new Step(Source.WFSIM, List.of(identity),
+                () -> warframeRivenSharedCache.get(day, identity, WeaponDTO.class).map(WeaponDTO::id)
+                    .flatMap(id -> wfsim.fetchRecommendation(id, family.rivenType())), LATEST, wfsim.supersededBoards(name)));
         }
         if (!hasMarket)
             return;
@@ -376,6 +344,13 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
     }
 
     /** 可独立认领并写入缓存的一步，来源失败时只保留已完成的其它步骤。 */
-    private record Step(Source source, List<String> requires, Supplier<Optional<?>> load, Storage storage) {
+    /** 单项任务声明资料来源、前置输入、发布方式及可随本结果回收的旧快照。 */
+    private record Step(Source source, List<String> requires, Supplier<Optional<?>> load, Storage storage,
+        List<String> supersededNames) {
+
+        /** 创建没有旧资料需要回收的常规刷新步骤。 */
+        private Step(Source source, List<String> requires, Supplier<Optional<?>> load, Storage storage) {
+            this(source, requires, load, storage, List.of());
+        }
     }
 }

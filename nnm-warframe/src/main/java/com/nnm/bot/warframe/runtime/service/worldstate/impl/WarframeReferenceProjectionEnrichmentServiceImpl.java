@@ -6,7 +6,6 @@ import cn.hutool.core.util.StrUtil;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityMappingScope;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeReferenceResolutionStatus;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeReferenceType;
@@ -38,7 +37,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO.EssenceDTO;
 import java.util.Optional;
 
 /**
@@ -180,14 +178,6 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
             ruleReferences.isEmpty() ? List.of() : safeRules(worldStateRuleService
                 .findTranslations(ruleReferences.stream().map(WarframeReferenceQuery::reference).distinct().toList()));
         final List<WarframeStateTranslationDetailsDTO> calendarRules = containsCalendar ? translations : List.of();
-        boolean containsArbitration =
-            safeOutputs.stream().anyMatch(output -> "arbitration".equals(commandCode(commandCode, output))
-                || "arbitration-table".equals(commandCode(commandCode, output)));
-        if (containsArbitration) {
-            List<WarframeCommunityRecordDTO<EssenceDTO>> essence = communityCatalog.arbitrationEssences();
-            safeOutputs = safeOutputs.stream().map(output -> new WarframeWorldStateCommandVO(output.text(),
-                enrichArbitration(output.data(), essence), output.unresolvedReferences())).toList();
-        }
         if (containsBounties)
             safeOutputs = bountyProjection.enrich(safeOutputs, translations);
         Map<String, String> nightwaveDescriptions = containsNightwave ? stateDescriptions(translations) : Map.of();
@@ -305,57 +295,6 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
      */
     private static List<WarframeStateTranslationDetailsDTO> safeRules(List<WarframeStateTranslationDetailsDTO> rules) {
         return rules == null ? List.of() : rules;
-    }
-
-    /**
-     * 按节点匹配社区仲裁精华资料，并将品质和数量补入仲裁展示字段。
-     *
-     * @param source 已经组装的原始展示字段映射。
-     * @param records 待批量处理的业务记录。
-     * @return 以本方法约定的业务键组织的数据映射。
-     */
-    private Map<String, Object> enrichArbitration(Map<String, Object> source,
-        List<WarframeCommunityRecordDTO<WarframeCommunityRecordDTO.EssenceDTO>> records) {
-        Map<String, Object> result = new LinkedHashMap<>(source);
-        if (source.get("items") instanceof List<?> items) {
-            result.put("items", items.stream().map(item -> {
-                if (!(item instanceof Map<?, ?> map))
-                    return item;
-                Map<String, Object> row = new LinkedHashMap<>();
-                map.forEach((key, value) -> row.put(String.valueOf(key), value));
-                String node = String.valueOf(row.getOrDefault("node", ""));
-                records.stream()
-                    .filter(record -> sameNode(node,
-                        record.details().nodeKey() == null ? record.recordKey() : record.details().nodeKey()))
-                    .map(WarframeCommunityRecordDTO::details).findFirst().ifPresent(details -> {
-                        Integer amount = details.essenceAmount();
-                        String grade =
-                            details.efficiencyGrade() == null ? "" : "（" + details.efficiencyGrade().label() + "）";
-                        if (amount != null) {
-                            row.put("essence", amount + grade);
-                            row.put("essenceAmount", amount);
-                        }
-                        if (details.efficiencyGrade() != null)
-                            row.put("efficiencyGrade", details.efficiencyGrade().code());
-                    });
-                return row;
-            }).toList());
-        }
-        return result;
-    }
-
-    /**
-     * 判断两条数据是否指向同一游戏节点。
-     *
-     * @param left 参与比较的左侧数据。
-     * @param right 参与比较的右侧数据。
-     * @return 满足两条数据是否指向同一游戏节点时为真，否则为假。
-     */
-    private static boolean sameNode(String left, String right) {
-        if (CharSequenceUtil.isBlank(left) || CharSequenceUtil.isBlank(right))
-            return false;
-        // 保留来源的全部节点键；不把不同星球的同名节点模糊合并。
-        return left.equals(right);
     }
 
     /**
@@ -803,7 +742,6 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
             case "警报" -> "alerts";
             case "突击" -> "sorties";
             case "执刑官猎杀" -> "archon-hunts";
-            case "仲裁", "仲裁表" -> "arbitration";
             case "裂隙" -> "fissures";
             case "钢铁裂隙" -> "steel-fissures";
             case "九重天裂隙" -> "void-storms";

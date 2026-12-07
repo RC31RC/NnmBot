@@ -618,16 +618,17 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
     }
 
     /**
-     * 通过当前网关连接发送心跳。
+     * 已鉴权的网关连接按服务端周期发送心跳，握手期间的调度不占用 ACK 等待状态。
      *
      * @param socket 套接字
      */
     private void sendHeartbeat(WebSocket socket) {
         connectionLock.lock();
         try {
-            if (!accepts(socket))
+            if (!accepts(socket) || !ready)
                 return;
             if (!awaitingHeartbeatAck.compareAndSet(false, true)) {
+                log.warn("QQ Gateway 心跳应答超时，正在重连");
                 listener.onFailure(new QqOfficialException(QqOfficialErrorCode.GATEWAY_HEARTBEAT_TIMEOUT));
                 scheduleReconnect();
                 return;

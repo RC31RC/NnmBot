@@ -16,19 +16,18 @@ import com.nnm.bot.warframe.persistent.curated.pojo.query.reference.WarframeWiki
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeWikiSearchService;
 import com.nnm.bot.warframe.persistent.official.constant.OfficialCommandErrorCode;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
+import com.nnm.bot.warframe.constant.WarframeCommandInputConstants.BareNumber;
+import com.nnm.bot.warframe.plugin.WarframeCommandArguments.PagedInput;
 import jakarta.annotation.Resource;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.springframework.web.util.UriUtils;
 
 /** 将 Wiki 候选输出为统一的 Markdown 跳转按钮。 */
 @BotPluginCommand(code = WarframeCommandCodes.WIKI, matchType = MatchType.PREFIX)
 public class WikiPlugin extends BotPlugin<WarframeWikiQuery> {
     private static final String WIKI_ARTICLE_BASE_URL = "https://warframe.huijiwiki.com/wiki/";
-    private static final Pattern CHOICE_SUFFIX = Pattern.compile("\\s+([0-9]+)$");
     // 每个候选占一行，按 QQ 原生键盘的最大行数分页。
     private static final int CANDIDATES_PER_REPLY = 5;
     private static final int MAX_BUTTON_LABEL_LENGTH = 80;
@@ -45,11 +44,11 @@ public class WikiPlugin extends BotPlugin<WarframeWikiQuery> {
     public ReplyBlock.HtmlData<?> usage(CommandInvocation commandInvocation) {
         String matchedCommandAlias = commandInvocation.matchedAlias();
         return ReplyBlock.HtmlData
-            .usage("格式：%s 关键词 [候选序号]，例如：%s 暗影福马 1".formatted(matchedCommandAlias, matchedCommandAlias));
+            .usage("输入关键词和可选的候选序号，例如「%s 暗影福马 2」。".formatted(matchedCommandAlias));
     }
 
     /**
-     * 解析关键词和作为最后一个参数传入的候选序号。
+     * 解析关键词和尾部的候选序号。
      *
      * @param commandInvocation 当前命令的触发上下文
      * @return 本地查询用的关键词及候选位置
@@ -59,11 +58,9 @@ public class WikiPlugin extends BotPlugin<WarframeWikiQuery> {
         String commandArguments = StrUtil.trim(StrUtil.nullToEmpty(commandInvocation.arguments()));
         BusinessAssert.isTrue(commandArguments.length() <= WarframeCommandInputConstants.MAX_QUERY_LENGTH,
             OfficialCommandErrorCode.QUERY_TOO_LONG);
-        Matcher candidateNumberSuffix = CHOICE_SUFFIX.matcher(commandArguments);
-        if (!candidateNumberSuffix.find())
-            return new WarframeWikiQuery(commandArguments, 1);
-        return new WarframeWikiQuery(commandArguments.substring(0, candidateNumberSuffix.start()),
-            WarframeCommandArguments.readPageNumber(candidateNumberSuffix.group(1)));
+        PagedInput parsed = WarframeCommandArguments.page(commandArguments, BareNumber.SUFFIX);
+        BusinessAssert.isTrue(parsed.page() > 0, OfficialCommandErrorCode.WIKI_CHOICE_INVALID);
+        return new WarframeWikiQuery(parsed.keyword(), parsed.page());
     }
 
     /**

@@ -47,6 +47,9 @@ public interface WarframeRivenWeaponService {
      */
     Optional<WarframeRivenWeaponDTO> recommendationVariant(WarframeRivenFamilyDTO family);
 
+    /** @return 全族共用的 DPS 代表，有进阶版时取稳定选出的进阶版。 */
+    String dpsRepresentativeName(WarframeRivenFamilyDTO family);
+
     /**
      * 批量确认适用的资料变体，同一批复用官方装备查询。
      *

@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.WarframeWorldStateCodebookEntryDTO;
 import com.nnm.bot.warframe.persistent.official.service.worldstate.WarframeWorldStateCodebookService;
 import com.nnm.bot.warframe.runtime.config.arbitration.WarframeArbitrationSourceProperties;
+import com.nnm.bot.warframe.runtime.config.arbitration.WarframeArbitrationProperties;
 import com.nnm.bot.warframe.runtime.config.jackson.WarframeInputBinding;
 import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleEntryDTO;
 import com.nnm.bot.warframe.runtime.rawdata.arbitration.ArbitrationScheduleRawData;
@@ -17,7 +18,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -39,6 +39,8 @@ public class WarframeArbitrationScheduleParser {
     private WarframeWorldStateCodebookService codebook;
     @Resource
     private Clock warframeClock;
+    @Resource
+    private WarframeArbitrationProperties arbitrationProperties;
 
     /** 独立绑定器只校验该输入，不影响共用的 HTTP 序列化配置。 */
     private ObjectMapper inputMapper;
@@ -152,9 +154,10 @@ public class WarframeArbitrationScheduleParser {
         return List.copyOf(entries);
     }
 
-    /** @return UTC 今日零点，作为本次数据窗口起点。 */
+    /** @return 仲裁展示时区的今日零点，作为本次数据窗口起点。 */
     private Instant windowStart() {
-        return LocalDate.ofInstant(warframeClock.instant(), ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();
+        return LocalDate.ofInstant(warframeClock.instant(), arbitrationProperties.getZone())
+            .atStartOfDay(arbitrationProperties.getZone()).toInstant();
     }
 
     /**

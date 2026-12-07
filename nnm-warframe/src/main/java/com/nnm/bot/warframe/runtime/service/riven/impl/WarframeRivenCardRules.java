@@ -18,11 +18,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
 /** 把已采纳的分类参数换算为参考范围，并基于已公开配方提供单词条融合估算。 */
 final class WarframeRivenCardRules {
     private static final Set<String> SEARCH_PLACEHOLDERS = Set.of("has", "none");
+    private static final Pattern LEADING_EFFECT_SIGN = Pattern.compile("^[+＋−-]\\s*");
 
     /** 是否可以出现在实际卡面或推荐结果中。 */
     static boolean cardAttribute(WarframeRivenAttributeDTO details) {
@@ -31,7 +33,7 @@ final class WarframeRivenCardRules {
     }
 
     static final int MAX_RANK = 8;
-    private static final int MIN_RANK_EVIDENCE = 2;
+    static final int MIN_RANK_EVIDENCE = 2;
     private static final double EXPORT_PARAMETER_SCALE = 10;
     private static final double NUMBER_TOLERANCE = 0.051;
     private static final double MULTIPLIER_TOLERANCE = 0.0051;
@@ -55,7 +57,13 @@ final class WarframeRivenCardRules {
 
     /** Market 共用词条标识按已确认的武器类别显示对应的实际伤害类型。 */
     static String displayName(String code, String type, String fallback) {
-        return SHARED_DAMAGE.equals(code) && ("melee".equals(type) || "zaw".equals(type)) ? "近战伤害" : fallback;
+        return SHARED_DAMAGE.equals(code) && ("melee".equals(type) || "zaw".equals(type))
+            ? "近战伤害" : unsignedEffectName(fallback);
+    }
+
+    /** 去掉官方译名附带的展示符号，词条的实际方向由卡面数值和属性语义确定。 */
+    static String unsignedEffectName(String effectName) {
+        return LEADING_EFFECT_SIGN.matcher(CharSequenceUtil.trimToEmpty(effectName)).replaceFirst("");
     }
 
     /**
@@ -267,7 +275,7 @@ final class WarframeRivenCardRules {
      * @param definition 定义
      * @return {@code unit}文本
      */
-    private static String unit(WarframeRivenAttributeDTO definition) {
+    static String unit(WarframeRivenAttributeDTO definition) {
         if (definition == null)
             return "unknown";
         return switch (Objects.toString(definition.units(), "")) {
@@ -350,6 +358,6 @@ final class WarframeRivenCardRules {
      */
     private static String name(Map<String, WarframeRivenAttributeDTO> definitions, String code) {
         WarframeRivenAttributeDTO definition = definitions.get(code);
-        return definition == null ? code : definition.effect();
+        return definition == null ? code : unsignedEffectName(definition.effect());
     }
 }

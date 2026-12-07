@@ -78,6 +78,7 @@ import static com.nnm.bot.warframe.runtime.constant.WarframeRivenAnalysisConstan
 public class WarframeMarketServiceImpl implements WarframeMarketService {
     /** 拍卖命令每页最多展示五单，避免 QQ 消息和图片过长。 */
     private static final int AUCTION_PAGE_SIZE = 5;
+    private static final int RIVEN_AUCTION_PAGE_SIZE = 6;
     /** Warframe Market v1 搜索一次暴露的挂牌数量。 */
     private static final int RIVEN_LISTING_WINDOW_LIMIT = 100;
 
@@ -197,8 +198,9 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
                     .comparing(WarframeMarketServiceImpl::auctionPrice, Comparator.nullsLast(Integer::compareTo))
                     .thenComparing(WarframeMarketAuctionEntryDTO::id))
                 .toList();
+            int pageSize = AuctionType.RIVEN.getCode().equals(query.type()) ? RIVEN_AUCTION_PAGE_SIZE : AUCTION_PAGE_SIZE;
             return new WarframeMarketAuctionPageDTO(query.type(), query.weaponName(), query.weaponSlug(),
-                query.positiveStats(), query.negativeStats(), page(auctions, query.page()), query.requireNegative());
+                query.positiveStats(), query.negativeStats(), page(auctions, query.page(), pageSize), query.requireNegative());
         });
     }
 
@@ -566,23 +568,37 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
     public Optional<WarframeMarketStatisticsDTO> fetchStatistics(String slug) {
         if (blank(slug))
             return Optional.empty();
-        return cached(WarframeCacheNames.MARKET_STATISTICS, List.of("statistics", norm(slug)),
-            () -> loadStatistics(norm(slug)));
+        String marketSlug = norm(slug);
+        return cached(WarframeCacheNames.MARKET_STATISTICS, List.of("statistics", marketSlug),
+            () -> loadStatistics(marketSlug, apiClient.fetchMarketStatisticsResult(marketSlug), false));
+    }
+
+    /** {@inheritDoc} 后台只持久化计算结果，避免整批统计挤占实时市场缓存。 */
+    @Override
+    public Optional<WarframeMarketStatisticsDTO> fetchRankingStatistics(String slug) {
+        try {
+            return loadStatistics(slug, apiClient.fetchMarketStatisticsOnce(slug), true);
+        } catch (WarframeMarketDataException invalidResponse) {
+            log.warn("市场成交统计暂不可采纳 商品={}", slug, invalidResponse);
+            return Optional.empty();
+        }
     }
 
     /**
      * 从市场接口读取物品的成交统计。
      *
      * @param slug 市场物品的地址标识。
+     * @param response 已取得的统计响应。
+     * @param requireDailyWindow 排行样本是否必须提供日统计数组。
      * @return 匹配的业务结果；没有有效数据时为空。
      */
-    private Optional<WarframeMarketStatisticsDTO> loadStatistics(String slug) {
-        HttpResult response = apiClient.fetchMarketStatisticsResult(CharSequenceUtil.trim(slug));
+    private Optional<WarframeMarketStatisticsDTO> loadStatistics(String slug, HttpResult response, boolean requireDailyWindow) {
         if (!success(response))
             return Optional.empty();
         MarketResponseRawData<Void> root = readResponse(response, objectMapper.constructType(Void.class), slug);
         PayloadRawData payload = root.getPayload();
-        if (payload == null || payload.getStatisticsClosed() == null)
+        if (payload == null || payload.getStatisticsClosed() == null
+            || (requireDailyWindow && payload.getStatisticsClosed().getDays90() == null))
             return Optional.empty();
         return Optional.of(new WarframeMarketStatisticsDTO(slug, apiClient.configuredMarketPlatform(),
             statisticsRows(payload.getStatisticsClosed().getHours48()),
@@ -599,7 +615,7 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
         return CollUtil.emptyIfNull(values).stream().filter(Objects::nonNull)
             .map(value -> new MarketStatisticDTO(value.getDatetime(), value.getVolume(), value.getOrderType(),
                 value.getMinimum(), value.getMaximum(), value.getAverage(), value.getWeightedAverage(),
-                value.getMedian(), value.getModRank()))
+                value.getMedian(), value.getModRank(), value.getSubtype()))
             .toList();
     }
 
@@ -625,17 +641,6 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
      */
     private <T> Optional<T> cached(String cacheName, Object key, Supplier<Optional<T>> loader) {
         return cacheReader.get(cacheName, key, loader);
-    }
-
-    /**
-     * 对已筛选数据执行分页。
-     *
-     * @param values 待处理的值集合。
-     * @param page 从一开始的页码。
-     * @return 包含当前页记录及总数的分页结果。
-     */
-    private static <T> PageResult<T> page(List<T> values, int page) {
-        return page(values, page, AUCTION_PAGE_SIZE);
     }
 
     /**
@@ -698,7 +703,7 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
         List<AttributeDTO> attributes = CollUtil.isEmpty(item.getAttributes()) ? List.of()
             : item.getAttributes().stream()
                 .map(attribute -> new AttributeDTO(attribute.getUrlName(),
-                    attribute.getValue() == null ? 0 : attribute.getValue().doubleValue(),
+                    attribute.getValue() == null ? null : attribute.getValue().doubleValue(),
                     BooleanUtil.isTrue(attribute.getPositive())))
                 .toList();
         String status = CharSequenceUtil.emptyIfNull(owner.getStatus());

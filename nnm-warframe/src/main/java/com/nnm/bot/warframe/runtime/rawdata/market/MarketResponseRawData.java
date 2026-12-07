@@ -562,6 +562,10 @@ public class MarketResponseRawData<T> {
         @JsonProperty("mod_rank")
         private Integer modRank;
 
+        /** 遗物等商品在本统计分组中的交易规格。 */
+        @JsonProperty("subtype")
+        private String subtype;
+
     }
 
     /** 单条杜卡德金币成交统计。 */

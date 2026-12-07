@@ -11,18 +11,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @Setter
 @ConfigurationProperties("warframe.pull.steam-item-store")
 public class WarframeSteamItemStoreProperties {
-    /** 启用后仅在存在限时促销的世界状态中刷新。 */
+    /** 启用启动采集和每小时 Steam 报价刷新。 */
     private boolean enabled = true;
-    /** 上次成功取价后至少等待 15 分钟再请求。 */
-    private Duration refreshInterval = Duration.ofMinutes(15);
-    /** 报价自成功采集起最长保留 30 分钟。 */
-    private Duration maxAge = Duration.ofMinutes(30);
+    /** 报价保留两小时，以覆盖一次刷新失败。 */
+    private Duration maxAge = Duration.ofHours(2);
 
-    /** 校验轮询间隔为正且有效期能覆盖一次正常刷新。 */
+    /** 校验报价有效期。 */
     @PostConstruct
     public void validate() {
-        if (refreshInterval == null || refreshInterval.isZero() || refreshInterval.isNegative() || maxAge == null
-            || maxAge.compareTo(refreshInterval) <= 0) {
+        if (maxAge == null || maxAge.isZero() || maxAge.isNegative()) {
             throw new IllegalArgumentException("无效的 Steam 商店价格刷新或保留间隔");
         }
     }

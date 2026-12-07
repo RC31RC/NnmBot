@@ -18,32 +18,16 @@ public record RivenDpsMcpResponseRawData(ResultRawData result) {
     public record ContentRawData(String text) {
     }
 
-    /** 武器查询返回 rows，紫卡分析返回 weapon 与 groups。 */
+    /** 武器查找与榜单共用 rows，工具决定每行有哪些字段。 */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record PayloadRawData(Boolean ok, List<WeaponRawData> rows, String weapon, List<GroupRawData> groups) {
+    public record PayloadRawData(Boolean ok, List<RowRawData> rows, String weapon) {
     }
 
-    /** WFSim 的具体武器身份。 */
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    public record WeaponRawData(String id, String name) {
-    }
-
-    /** 每个基准和模式都有各自独立的无紫卡基准。 */
+    /** 武器身份行提供 id、name，榜单行提供排名、形态及紫卡实测结果。 */
     @JsonNaming(SnakeCaseStrategy.class)
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record GroupRawData(String ruler, String rulerId, String mode, ScoreRawData rivenFree,
-        List<BuildRawData> rivens) {
-    }
-
-    /** 同场景的无紫卡基准。 */
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    public record ScoreRawData(Double score) {
-    }
-
-    /** 榜单上的已评分词条组合。 */
-    @JsonNaming(SnakeCaseStrategy.class)
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    public record BuildRawData(Double score, StatIdsRawData statIds, String link) {
+    public record RowRawData(String id, String name, Integer rank, String rulerId, String mode, Boolean riven,
+        Double score, StatIdsRawData rivenStats, String link) {
     }
 
     /** WFSim 词条身份。 */

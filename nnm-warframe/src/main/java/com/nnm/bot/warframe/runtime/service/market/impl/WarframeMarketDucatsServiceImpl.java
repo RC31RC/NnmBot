@@ -15,6 +15,7 @@ import com.nnm.bot.warframe.constant.WarframeCacheNames;
 import com.nnm.bot.warframe.runtime.cache.WarframeCacheReader;
 import com.nnm.bot.warframe.runtime.client.market.WarframeMarketApiClient;
 import com.nnm.bot.warframe.runtime.config.market.WarframeMarketApiProperties;
+import com.nnm.bot.warframe.runtime.mapper.market.WarframeMarketItemMapper;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeDucatRankingVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeDucatRankingVO.ItemVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeDucatRankingVO.PeriodVO;
@@ -116,7 +117,7 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
             if (ducatRawData == null || ducatRawData.getItem() == null || ducatRawData.getDucats() == null
                 || ducatRawData.getRatio() == null || ducatRawData.getRatio().signum() <= 0)
                 continue;
-            rows.add(new ItemVO(ducatRawData.getItem(), "", "", ducatRawData.getDucats(),
+            rows.add(new ItemVO(ducatRawData.getItem(), "", "", null, ducatRawData.getDucats(),
                 ducatRawData.getWeightedPrice(), ducatRawData.getRatio(),
                 ducatRawData.getVolume() == null ? 0 : ducatRawData.getVolume(), ducatRawData.getDatetime()));
         }
@@ -133,7 +134,8 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
         for (WarframeOfficialRecordReadDTO record : officialCatalog.records(WarframeOfficialDataDomain.MARKET_ITEM)) {
             OfficialMarketItemDTO officialMarketItem = (OfficialMarketItemDTO)record.data();
             String name = record.localizedName() == null ? record.officialName() : record.localizedName();
-            values.put(officialMarketItem.getId(), new CatalogItem(name, officialMarketItem.getSlug()));
+            values.put(officialMarketItem.getId(), new CatalogItem(name, officialMarketItem.getSlug(),
+                WarframeMarketItemMapper.adoptedIcon(officialMarketItem)));
         }
         return values;
     }
@@ -149,11 +151,13 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
         CatalogItem catalogItem = catalog.get(item.itemId());
         return new ItemVO(item.itemId(),
             catalogItem == null || catalogItem.name() == null ? "未收录物品" : catalogItem.name(),
-            catalogItem == null ? "" : catalogItem.slug(), item.ducats(), item.weightedPrice(),
+            catalogItem == null ? "" : catalogItem.slug(), catalogItem == null ? null : catalogItem.iconUrl(),
+            item.ducats(), item.weightedPrice(),
             item.ducatsPerPlatinum(), item.volume(), item.statisticsAt());
     }
 
-    private record CatalogItem(String name, String slug) {
+    /** 已采纳市场目录中的展示资料。 */
+    private record CatalogItem(String name, String slug, String iconUrl) {
     }
 
     private record RawPeriod(String name, List<ItemVO> rows) {

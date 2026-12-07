@@ -158,9 +158,19 @@ public class WarframeMarketApiClient {
      */
     public HttpClient.HttpResult fetchMarketStatisticsResult(String slug) {
         return executeV1("/items/" + slug + "/statistics", "statistics " + slug,
-            () -> v1HttpExchange.fetchStatistics(slug, warframeMarketApiProperties.getPlatform(),
-                warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(),
-                authorization()));
+            () -> requestStatistics(slug));
+    }
+
+    /** 单次后台行情请求，失败后由下一轮采样恢复。 */
+    public HttpResult fetchMarketStatisticsOnce(String slug) {
+        String url = buildUrl(warframeMarketApiProperties.getV1BaseUrl(), "/items/" + slug + "/statistics");
+        return logFailures(httpClient.executeGetOnce(url, () -> requestStatistics(slug)), "v1", "statistics " + slug);
+    }
+
+    /** 使用当前平台及语言提交指定商品的统计请求。 */
+    private ResponseEntity<String> requestStatistics(String slug) {
+        return v1HttpExchange.fetchStatistics(slug, warframeMarketApiProperties.getPlatform(),
+            warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(), authorization());
     }
 
     /**

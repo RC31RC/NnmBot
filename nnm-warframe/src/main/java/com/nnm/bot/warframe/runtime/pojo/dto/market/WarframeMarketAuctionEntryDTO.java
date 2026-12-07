@@ -42,6 +42,6 @@ public record WarframeMarketAuctionEntryDTO(@JsonPropertyDescription("拍卖编�
 
     /** 紫卡属性标识和值，保留正负向标记供同一展示对象的不同输出渠道使用。 */
     public record AttributeDTO(@JsonPropertyDescription("词条标识") String urlName,
-        @JsonPropertyDescription("数值") double value, @JsonPropertyDescription("正面词条") boolean positive) {
+        @JsonPropertyDescription("数值") Double value, @JsonPropertyDescription("正面词条") boolean positive) {
     }
 }

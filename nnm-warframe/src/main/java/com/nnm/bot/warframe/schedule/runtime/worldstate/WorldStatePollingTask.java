@@ -14,7 +14,7 @@ public class WorldStatePollingTask {
     /**
      * 拉取并发布本实例的最新世界状态；失败直接抛出，保留服务中上次成功的快照。
      */
-    @Scheduled(initialDelayString = "2m", fixedDelayString = "2m")
+    @Scheduled(initialDelayString = "0s", fixedDelayString = "2m")
     public void refreshWorldState() {
         worldStateService.refresh();
     }

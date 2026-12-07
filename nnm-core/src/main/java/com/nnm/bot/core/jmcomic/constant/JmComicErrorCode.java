@@ -10,6 +10,7 @@ public enum JmComicErrorCode implements ErrorCode {
     INVALID_ALBUM_ID(400, "JM 漫画 ID 格式不正确", HttpStatus.BAD_REQUEST),
     INVALID_CHAPTER_NUMBER(400501, "JM 章节序号须从 1 开始", HttpStatus.BAD_REQUEST),
     CHAPTER_NUMBER_OUT_OF_RANGE(404503, "JM 章节序号超出作品目录范围，请先查询目录", HttpStatus.NOT_FOUND),
+    CATALOG_PAGE_OUT_OF_RANGE(404504, "JM 目录没有这一页，请从第 1 页查询", HttpStatus.NOT_FOUND),
     CHAPTER_PAGE_LIMIT(413, "JM 单章页数超过系统限制", HttpStatus.CONTENT_TOO_LARGE),
     DOWNLOAD_TOO_LARGE(413, "JM 漫画下载内容超过系统限制", HttpStatus.CONTENT_TOO_LARGE),
     DOWNLOAD_QUEUE_INTERRUPTED(502501, "JM 下载任务在排队等待时被中断", HttpStatus.BAD_GATEWAY),

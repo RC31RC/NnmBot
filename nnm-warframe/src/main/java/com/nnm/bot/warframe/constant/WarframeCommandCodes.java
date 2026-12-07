@@ -26,8 +26,6 @@ public final class WarframeCommandCodes {
 
     public static final String ALERTS = "alerts";
     public static final String ARBITRATION = "arbitration";
-    public static final String ARBITRATION_TABLE = "arbitration-table";
-    public static final String TODAY_ARBITRATION = "today-arbitration";
     public static final String EFFICIENT_ARBITRATION = "efficient-arbitration";
     public static final String ARCHON_HUNTS = "archon-hunts";
     public static final String DEEP_ARCHIMEDEAS = "deep-archimedeas";
@@ -61,6 +59,7 @@ public final class WarframeCommandCodes {
     public static final String RELICS = "relics";
     public static final String RIVEN_ANALYSE = "riven-analyse";
     public static final String RIVEN_PRICE_TREND = "riven-price-trend";
+    public static final String RANKING = "warframe-ranking";
     public static final String SILVER_TRASH = "silver-trash";
     public static final String SOLARIS = "solaris";
     public static final String SORTIES = "sorties";
@@ -91,9 +90,7 @@ public final class WarframeCommandCodes {
         ARBITRATION(WarframeCommandCodes.ARBITRATION, "仲裁", 30), ALERTS(WarframeCommandCodes.ALERTS, "警报", 40),
         SORTIES(WarframeCommandCodes.SORTIES, "突击", 41), ARCHON_HUNTS(WarframeCommandCodes.ARCHON_HUNTS, "执刑官猎杀", 42),
         VOID_TRADER(WarframeCommandCodes.VOID_TRADER, "奸商", 43),
-        ARBITRATION_TABLE(WarframeCommandCodes.ARBITRATION_TABLE, "仲裁表", 45),
         DAILY_DEALS(WarframeCommandCodes.DAILY_DEALS, "每日特惠", 46),
-        TODAY_ARBITRATION(WarframeCommandCodes.TODAY_ARBITRATION, "今日仲裁", 46),
         EFFICIENT_ARBITRATION(WarframeCommandCodes.EFFICIENT_ARBITRATION, "高效仲裁", 47),
         INVASIONS(WarframeCommandCodes.INVASIONS, "入侵", 47), FISSURES(WarframeCommandCodes.FISSURES, "裂隙", 48),
         VOID_STORMS(WarframeCommandCodes.VOID_STORMS, "九重天裂隙", 49),
@@ -107,6 +104,7 @@ public final class WarframeCommandCodes {
         HOLDFASTS(WarframeCommandCodes.HOLDFASTS, "扎里曼赏金", 62),
         HEX_BOUNTIES(WarframeCommandCodes.HEX_BOUNTIES, "1999赏金", 63),
         RIVEN_PRICE_TREND(WarframeCommandCodes.RIVEN_PRICE_TREND, "紫卡价格走势", 63),
+        RANKING(WarframeCommandCodes.RANKING, "排行", 64),
         TRANSLATION(WarframeCommandCodes.TRANSLATION, "翻译", 63), EVENTS(WarframeCommandCodes.EVENTS, "活动", 64),
         MARKET_RIVEN(WarframeCommandCodes.MARKET_RIVEN, "紫卡市场", 64),
         MARKET_LICH(WarframeCommandCodes.MARKET_LICH, "玄骸拍卖", 65),
@@ -157,9 +155,10 @@ public final class WarframeCommandCodes {
         public List<CommandTemplateScene> templateScenes() {
             return switch (this) {
                 case MARKET -> List.of(Common.USAGE, Common.PRIMARY, ReplyScene.PRODUCT_TREND);
-                case FORUM_LOADOUT, RIVEN_PRICE_TREND, MARKET_RIVEN, MARKET_LICH ->
+                case FORUM_LOADOUT, RIVEN_PRICE_TREND, MARKET_RIVEN, MARKET_LICH, RANKING ->
                     List.of(Common.USAGE, Common.PRIMARY);
-                case WIKI, SUBSCRIBE, UNSUBSCRIBE -> List.of(Common.USAGE);
+                case SUBSCRIBE -> List.of(Common.USAGE, SubscriptionTemplateScene.NOTIFICATION);
+                case WIKI, UNSUBSCRIBE -> List.of(Common.USAGE);
                 default -> CommandSpecification.super.templateScenes();
             };
         }

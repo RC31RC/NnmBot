@@ -3,7 +3,9 @@ package com.nnm.bot.warframe.persistent.curated.service.watch.impl;
 import cn.hutool.core.text.CharSequenceUtil;
 
 import cn.hutool.core.collection.CollUtil;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeArbitrationEfficiencyGrade;
 import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleEntryDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.BountyCycleJobDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.SyndicateMissionDTO;
 import java.util.Map.Entry;
@@ -24,7 +26,13 @@ import com.nnm.bot.core.group.domain.BotGroupBot;
 import com.nnm.bot.core.group.domain.BotGroupMember;
 import com.nnm.bot.core.group.repository.BotGroupBotRepository;
 import com.nnm.bot.core.group.repository.BotGroupMemberRepository;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants.PartKind;
+import com.nnm.bot.core.messaging.model.BotMessagePart;
+import com.nnm.bot.core.messaging.model.BotProactiveTarget;
 import com.nnm.bot.core.messaging.model.BotProactiveGroupMessage;
+import com.nnm.bot.core.messaging.model.PreparedBotMessage;
+import com.nnm.bot.warframe.runtime.mapper.WarframeTimeDisplay;
+import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeSubscriptionNotificationImageProvider;
 import com.nnm.bot.core.messaging.sender.BotProactiveMessageSenderRouter;
 import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeWorldStateWatchService;
 import com.nnm.bot.warframe.persistent.curated.config.watch.WarframeSubscriptionProperties;
@@ -82,6 +90,7 @@ import java.util.stream.Collectors;
 public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWatchService {
 
     private static final int MAX_LOG_VALUE_LENGTH = 160;
+    private static final String NOTIFICATION_TITLE = "Warframe 蹲任务命中";
     @Resource
     private WarframeGroupWatchRuleService ruleService;
     /** 在同一进程内防止重复处理已认领的事件。 */
@@ -101,6 +110,9 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
     private BotChannelRegistry channelRegistry;
     @Resource
     private BotProactiveMessageSenderRouter messageSenderRouter;
+    /** 为主动通知提供群主题的图片。 */
+    @Resource
+    private WarframeSubscriptionNotificationImageProvider subscriptionNotificationImageProvider;
     @Resource
     private ObjectProvider<ClusterBotRuntime> clusterProvider;
     @Resource
@@ -205,6 +217,11 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
         if (WarframeSubscriptionSpecDTO.WEAPON_BONUS.equals(rule.getWatchKey())) {
             return matchesWeaponBonus(expected, candidate);
         }
+        if (WarframeSubscriptionSpecDTO.ARBITRATION_GRADE.equals(rule.getWatchKey())
+            || WarframeSubscriptionSpecDTO.ARBITRATION_MIN_GRADE.equals(rule.getWatchKey())) {
+            return matchesArbitrationGrade(expected,
+                WarframeSubscriptionSpecDTO.ARBITRATION_MIN_GRADE.equals(rule.getWatchKey()), candidate);
+        }
         if (WarframeSubscriptionSpecDTO.FILTER.equals(rule.getWatchKey())) {
             if ("*".equals(expected))
                 return !Boolean.FALSE.equals(candidate.values().get("defaultMatch"));
@@ -219,6 +236,24 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
         }
         Object actual = valueByKey(candidate.values(), rule.getWatchKey());
         return actual != null && normalize(String.valueOf(actual)).contains(expected);
+    }
+
+    /**
+     * 匹配单一仲裁评级或最低评级。未采纳评级的节点只参与普通节点规则。
+     *
+     * @param requestedCode 规则中的评级编码
+     * @param minimum 是否将更高评级一并纳入
+     * @param candidate 当前通知候选
+     * @return 采纳的社区评级满足规则时为真
+     */
+    private static boolean matchesArbitrationGrade(String requestedCode, boolean minimum, WatchCandidate candidate) {
+        if (candidate.type() != WarframeSubscriptionTopic.ARBITRATION
+            || !(candidate.values().get(WarframeSubscriptionSpecDTO.ARBITRATION_GRADE) instanceof String currentCode))
+            return false;
+        WarframeArbitrationEfficiencyGrade requested = WarframeArbitrationEfficiencyGrade.find(requestedCode);
+        WarframeArbitrationEfficiencyGrade current = WarframeArbitrationEfficiencyGrade.find(currentCode);
+        return requested != null && current != null
+            && (minimum ? current.stars() >= requested.stars() : current == requested);
     }
 
     /**
@@ -284,12 +319,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                 return false;
             remaining = remaining.replace("钢铁", "");
         }
-        Map<String,
-            List<String>> tiers = Map.of("古纪", List.of("lith", "tier1", "古纪", "requiem", "安魂", "omnia", "全能"), "前纪",
-                List.of("meso", "tier2", "前纪"), "中纪", List.of("neo", "tier3", "中纪"), "后纪",
-                List.of("axi", "tier4", "后纪"), "安魂", List.of("requiem", "tier5", "安魂"), "全能",
-                List.of("omnia", "tier6", "全能"));
-        for (Entry<String, List<String>> tier : tiers.entrySet()) {
+        for (Entry<String, List<String>> tier : WarframeSubscriptionTopic.FISSURE_TIERS.entrySet()) {
             if (!remaining.contains(tier.getKey()))
                 continue;
             String actual = normalize(Objects.toString(candidate.values().get("tier"), ""));
@@ -306,10 +336,11 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
         String mission = normalize(Objects.toString(candidate.values().get("missionType"),
             Objects.toString(candidate.values().get("type"), "")));
         // 条件中的星球与任务必须各自连续匹配，不能逐字拼凑出不存在的任务。
-        if (CharSequenceUtil.isNotBlank(mission) && remaining.endsWith(mission)) {
-            String location = remaining.substring(0, remaining.length() - mission.length());
-            return CharSequenceUtil.isEmpty(location) || node.contains(location) || nodeName.contains(location)
-                || system.contains(location) || planet.contains(location);
+        if (CharSequenceUtil.isNotBlank(mission)) {
+            if (remaining.endsWith(mission))
+                remaining = remaining.substring(0, remaining.length() - mission.length());
+            else if (remaining.startsWith(mission))
+                remaining = remaining.substring(mission.length());
         }
         // 九重天按节点名订阅；H2 星云等数字身份不能被拆成单字模糊匹配。
         return node.contains(remaining) || nodeName.contains(remaining) || system.contains(remaining)
@@ -330,23 +361,8 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
         }
         Instant now = warframeClock.instant();
         Instant horizon = now.plus(subscriptionProperties.getAdvanceNotice());
-        // 仲裁由已采纳排期提供；PHP 可能完全不下发 Arbitration。
-        try {
-            ArbitrationScheduleDTO schedule = arbitrationService.query(QueryType.UPCOMING);
-            if (schedule != null) {
-                List<Map<String, Object>> rows = schedule.entries().stream()
-                    .filter(entry -> entry.activation() != null && !entry.activation().isAfter(horizon)
-                        && entry.expiry() != null && entry.expiry().isAfter(now))
-                    .map(entry -> Map.<String, Object>of("id", entry.id(), "node", entry.node(), "missionType",
-                        entry.missionType(), "planet", entry.planet(), "activationInstant",
-                        entry.activation().toString(), "expiryInstant", entry.expiry().toString()))
-                    .toList();
-                projections.add(new TypedProjection(WarframeSubscriptionTopic.ARBITRATION,
-                    new WarframeWorldStateCommandVO("仲裁", Map.of("items", rows))));
-            }
-        } catch (RuntimeException exception) {
-            log.warn("Approved arbitration schedule unavailable for subscription matching", exception);
-        }
+        if (watches(types, WarframeSubscriptionTopic.ARBITRATION))
+            addUpcomingArbitration(projections, now, horizon);
         // 给投影附加原始协议身份，再执行本地化；显示名或剩余分钟变化不改变事件身份。
         projections = projections.stream().filter(projection -> watches(types, projection.type()))
             .map(WarframeWorldStateWatchServiceImpl::withEventKeys).toList();
@@ -368,6 +384,49 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
         }
         return result.stream().filter(candidate -> eligible(candidate, now)).map(this::applyDefaultInvasionFilter)
             .toList();
+    }
+
+    /**
+     * 按提前提醒的时间窗口添加已采纳仲裁排期。排期不可用时其他主题继续匹配。
+     *
+     * @param projections 已收集的通知投影
+     * @param now 本轮检查时间
+     * @param horizon 提前提醒的最晚开始时间
+     */
+    private void addUpcomingArbitration(List<TypedProjection> projections, Instant now, Instant horizon) {
+        // PHP 可能完全不下发仲裁，直接从已采纳排期获取节点及社区评级。
+        try {
+            ArbitrationScheduleDTO schedule = arbitrationService.query(QueryType.UPCOMING);
+            if (schedule == null)
+                return;
+            List<Map<String, Object>> rows = schedule.entries().stream()
+                .filter(entry -> entry.activation() != null && !entry.activation().isAfter(horizon)
+                    && entry.expiry() != null && entry.expiry().isAfter(now))
+                .map(WarframeWorldStateWatchServiceImpl::arbitrationNotificationRow)
+                .toList();
+            projections.add(new TypedProjection(WarframeSubscriptionTopic.ARBITRATION,
+                new WarframeWorldStateCommandVO("仲裁", Map.of("items", rows))));
+        } catch (RuntimeException exception) {
+            log.warn("Approved arbitration schedule unavailable for subscription matching", exception);
+        }
+    }
+
+    /**
+     * @param entry 已在提醒窗口内的仲裁排期
+     * @return 供通知匹配的身份、节点及可选精华评级
+     */
+    private static Map<String, Object> arbitrationNotificationRow(ArbitrationScheduleEntryDTO entry) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", entry.id());
+        row.put("node", entry.node());
+        row.put("missionType", entry.missionType());
+        row.put("planet", entry.planet());
+        row.put("faction", entry.enemy());
+        row.put("activationInstant", entry.activation().toString());
+        row.put("expiryInstant", entry.expiry().toString());
+        row.put(WarframeSubscriptionSpecDTO.ARBITRATION_GRADE, entry.efficiencyGrade());
+        row.put("essenceAmount", entry.essenceAmount());
+        return row;
     }
 
     /**
@@ -599,14 +658,48 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                         case ONEBOT -> member.getQqId();
                         case QQ_OFFICIAL -> member.getMemberOpenid();
                     }).filter(CharSequenceUtil::isNotBlank).distinct().toList();
-                messageSenderRouter.sendGroupText(channel.platform(),
-                    new BotProactiveGroupMessage(channel.instance().botAccountId(), channel.binding().getScopeKey(),
-                        notification.message(activeMembers), mentions));
+                BotProactiveTarget target = new BotProactiveTarget(channel.platform(), channel.instance().botAccountId(),
+                    channel.binding().getScopeKey(), mentions);
+                List<WatchCandidate> candidates = notification.candidates(activeMembers);
+                sendNotification(target, channel.binding().getGroup().getTemplateThemeId(), candidates);
             } catch (RuntimeException exception) {
                 log.warn("Warframe watch notification failed and will not be retried: groupId={}",
                     notification.groupId(), exception);
             }
         }
+    }
+
+    /**
+     * 在提交前准备图片和提醒。缺少模板、渲染或图片素材准备失败时，保留完整文字和同一批被提醒成员。
+     *
+     * @param target 已选定的群组与被提醒成员
+     * @param themeId 群组选择的主题
+     * @param candidates 去重后的命中事件
+     */
+    private void sendNotification(BotProactiveTarget target, long themeId,
+        List<WatchCandidate> candidates) {
+        List<Map<String, Object>> rows = candidates.stream().map(WatchCandidate::displayRow).toList();
+        PreparedBotMessage preparedImage = null;
+        if (messageSenderRouter.target(target).supportsComposition(List.of(PartKind.TEXT, PartKind.IMAGE))) {
+            try {
+                Optional<BotMessagePart.Image> image = subscriptionNotificationImageProvider.render(themeId, rows);
+                if (image.isPresent())
+                    preparedImage = messageSenderRouter.prepare(target,
+                        List.of(new BotMessagePart.Text(NOTIFICATION_TITLE), image.get()));
+            } catch (RuntimeException exception) {
+                log.warn("订阅图片准备失败，使用文字通知", exception);
+            }
+        }
+        if (preparedImage != null) {
+            try (PreparedBotMessage message = preparedImage) {
+                message.send();
+            }
+            return;
+        }
+        String text = NOTIFICATION_TITLE + "\n"
+            + rows.stream().map(WatchCandidate::messageLine).collect(Collectors.joining("\n"));
+        messageSenderRouter.sendGroupText(target.platform(), new BotProactiveGroupMessage(target.botAccountId(),
+            target.conversationId(), text, target.mentionUserIds()));
     }
 
     /**
@@ -921,28 +1014,62 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
             return value.length() <= MAX_LOG_VALUE_LENGTH ? value : value.substring(0, MAX_LOG_VALUE_LENGTH) + "...";
         }
 
-        /**
-         * 构造通知消息的一行展示文本。
-         *
-         * @return 构造通知消息的一行展示文本对应的文本。
-         */
-        private String messageLine() {
-            List<String> parts = new ArrayList<>();
+        /** @return 同时供主动图片和文字回退使用的事件标题、名称和可读字段。 */
+        private Map<String, Object> displayRow() {
+            Map<String, Object> fields = new LinkedHashMap<>();
+            for (Entry<String, String> field : List.of(Map.entry("missionType", "任务"), Map.entry("planet", "星球"),
+                Map.entry("faction", "阵营"), Map.entry("tier", type.isFissure() ? "遗物纪元" : "档位"),
+                Map.entry("location", "地点"),
+                Map.entry("item", "物品"), Map.entry("reward", "奖励"), Map.entry("title", "目标"), Map.entry("name", "名称"),
+                Map.entry("attackerRewards", "进攻方奖励"), Map.entry("defenderRewards", "防守方奖励"),
+                Map.entry("minEnemyLevel", "最低等级"), Map.entry("maxEnemyLevel", "最高等级"))) {
+                Object value = values.get(field.getKey());
+                if (value != null && CharSequenceUtil.isNotBlank(String.valueOf(value)))
+                    fields.put(field.getValue(), value);
+            }
+            if (type.isFissure()) {
+                Object systemName = values.get("systemName");
+                if (systemName != null)
+                    fields.putIfAbsent("星球", systemName);
+                Object baseFaction = values.get("baseFaction");
+                if (baseFaction != null && !fields.containsKey("阵营"))
+                    fields.put("节点阵营", baseFaction);
+            }
+            if (values.get("activationInstant") instanceof String instant && CharSequenceUtil.isNotBlank(instant))
+                fields.put("开始", WarframeTimeDisplay.format(Instant.parse(instant)));
+            Instant expiry = expiry();
+            if (expiry != null)
+                fields.put("截止", WarframeTimeDisplay.format(expiry));
+            if (values.get("remaining") instanceof String remaining && CharSequenceUtil.isNotBlank(remaining))
+                fields.put("剩余", remaining);
+            if (values.get(WarframeSubscriptionSpecDTO.WEAPON_BONUS) instanceof BigDecimal percent)
+                fields.put("武器加成", percent.stripTrailingZeros().toPlainString() + "%");
+            if (type == WarframeSubscriptionTopic.ARBITRATION) {
+                Object grade = values.get(WarframeSubscriptionSpecDTO.ARBITRATION_GRADE);
+                WarframeArbitrationEfficiencyGrade rating =
+                    grade instanceof String code ? WarframeArbitrationEfficiencyGrade.find(code) : null;
+                if (rating != null)
+                    fields.put("评级", rating.label());
+                if (values.get("essenceAmount") instanceof Number amount)
+                    fields.put("社区估值", amount + " 精华/小时（社区估值）");
+            }
             Object node = values.getOrDefault("nodeName", values.get("node"));
-            if (node != null && CharSequenceUtil.isNotBlank(String.valueOf(node)))
-                parts.add(String.valueOf(node));
-            for (String key : List.of("missionType", "item", "reward", "location", "title", "name")) {
-                Object value = values.get(key);
-                if (value != null && CharSequenceUtil.isNotBlank(String.valueOf(value))) {
-                    parts.add(String.valueOf(value));
-                }
-            }
-            Object bonus = values.get(WarframeSubscriptionSpecDTO.WEAPON_BONUS);
-            if (bonus instanceof BigDecimal percent) {
-                parts.add(percent.stripTrailingZeros().toPlainString() + "%");
-            }
-            return "- " + type.getNotificationLabel() + "："
-                + (CollUtil.isEmpty(parts) ? summary() : String.join(" / ", parts));
+            String event = CharSequenceUtil.blankToDefault(Objects.toString(node, ""), type.getNotificationLabel());
+            return Map.of("topic", type.getNotificationLabel(), "event", event, "details", fields);
+        }
+
+        /**
+         * @param row 已规范化的通知展示数据
+         * @return 包含同样信息的纯文字通知行
+         */
+        private static String messageLine(Map<String, Object> row) {
+            Map<?, ?> details = (Map<?, ?>)row.get("details");
+            String text = details.entrySet().stream().map(field -> field.getKey() + " " + field.getValue())
+                .collect(Collectors.joining(" / "));
+            String topic = row.get("topic").toString();
+            String event = row.get("event").toString();
+            String label = topic.equals(event) ? topic : topic + " · " + event;
+            return "- " + label + (text.isEmpty() ? "" : "：" + text);
         }
     }
 
@@ -1004,14 +1131,13 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
          * 组装仍启用的成员对应的通知消息。
          *
          * @param activeMembers 发送前仍启用的成员主键。
-         * @return 组装当前事件对应的通知消息对应的文本。
+         * @return 保留原顺序的去重事件。
          */
-        private String message(List<Long> activeMembers) {
+        private List<WatchCandidate> candidates(List<Long> activeMembers) {
             Map<String, WatchCandidate> unique = new LinkedHashMap<>();
             activeMembers.stream().flatMap(id -> matchesByMember.get(id).stream())
                 .forEach(candidate -> unique.putIfAbsent(candidate.stableKey(), candidate));
-            return "Warframe 蹲任务命中\n"
-                + unique.values().stream().map(WatchCandidate::messageLine).collect(Collectors.joining("\n"));
+            return List.copyOf(unique.values());
         }
     }
 }
