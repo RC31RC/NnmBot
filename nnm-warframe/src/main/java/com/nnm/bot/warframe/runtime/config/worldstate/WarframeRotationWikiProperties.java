@@ -15,6 +15,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class WarframeRotationWikiProperties {
     /** 默认在后台核对英文站的周报。 */
     private boolean enabled = true;
+    /** 关闭后仅处理浏览器导出，后台不再访问英文站。 */
+    private boolean httpEnabled = true;
     /** 英文站源地址，测试可替换为本地服务。 */
     private URI baseUrl = URI.create("https://wiki.warframe.com");
     /** 每个调度周期仅读一个页面，默认相邻请求间隔五分钟。 */

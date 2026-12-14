@@ -40,7 +40,7 @@ public class WarframeRotationWikiSource {
     private static final String CHALLENGE = "challenge";
     private final Map<String, Instant> nextCheck = new HashMap<>();
     /** 同一个文件在未修改时不用每五分钟重新解析。 */
-    private final Map<String, FileTime> loadedFiles = new HashMap<>();
+    private final Map<Path, FileTime> loadedFiles = new HashMap<>();
     private int nextPage;
     private Instant retryAt = Instant.MIN;
     private final Map<String, WikiRotationRawData> reports = new ConcurrentHashMap<>();
@@ -63,9 +63,12 @@ public class WarframeRotationWikiSource {
         if (!properties.isEnabled())
             return;
         Instant started = clock.instant();
-        for (String key : PAGES)
-            readSavedReport(key, started);
-        if (started.isBefore(retryAt))
+        for (String key : PAGES) {
+            String basename = key.replace('/', '_');
+            readSavedReport(key, properties.getReportDirectory().resolve(basename + ".html"), started);
+            readSavedReport(key, properties.getReportDirectory().resolve(basename + ".txt"), started);
+        }
+        if (!properties.isHttpEnabled() || started.isBefore(retryAt))
             return;
         String page = duePage(started);
         if (page == null)
@@ -118,15 +121,14 @@ public class WarframeRotationWikiSource {
     }
 
     /** 仅接收手工保存的公开内容，和 HTTP 响应共用格式、时间及下游身份校验。 */
-    private void readSavedReport(String page, Instant now) {
-        Path file = properties.getReportDirectory().resolve(page.replace('/', '_') + ".html");
+    private void readSavedReport(String page, Path file, Instant now) {
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
-            loadedFiles.remove(page);
+            loadedFiles.remove(file);
             return;
         }
         try {
             FileTime modified = Files.getLastModifiedTime(file, LinkOption.NOFOLLOW_LINKS);
-            if (modified.equals(loadedFiles.get(page)))
+            if (modified.equals(loadedFiles.get(file)))
                 return;
             byte[] bytes;
             try (InputStream input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
@@ -137,7 +139,8 @@ public class WarframeRotationWikiSource {
             WarframeWikiTableParser.read(new String(bytes, StandardCharsets.UTF_8), page, now)
                 .ifPresent(report -> {
                     remember(page, report, now);
-                    loadedFiles.put(page, modified);
+                    loadedFiles.put(file, modified);
+                    log.info("本地轮换页格式与时间校验通过，页面={}，截止={}", page, report.expiry());
                 });
         } catch (IOException | RuntimeException failure) {
             log.debug("本地轮换页读取失败，保留本轮有效上报，页面={}", page, failure);

@@ -73,6 +73,8 @@ warframe:
     # 玩家上报仅在对应轮次有效，查询时不访问外部站点。
     rotation-wiki:
       enabled: ${NNM_WARFRAME_ROTATION_WIKI_ENABLED:true}
+      # 仅从浏览器导出目录读取时关闭 HTTP，保留定时扫描。
+      http-enabled: ${NNM_WARFRAME_ROTATION_WIKI_HTTP_ENABLED:true}
       initial-delay: 30s
       # 每次一页。验证或限流后尊重服务端要求的更长等待时间。
       interval: ${NNM_WARFRAME_ROTATION_WIKI_INTERVAL:5m}
