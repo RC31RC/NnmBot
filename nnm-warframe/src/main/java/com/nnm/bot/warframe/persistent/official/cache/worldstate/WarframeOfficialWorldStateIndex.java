@@ -38,6 +38,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -58,7 +59,9 @@ import java.util.regex.Matcher;
 /** 通过统一类型化查询构建不可变 WorldState 静态代码簿。 */
 @Component
 public class WarframeOfficialWorldStateIndex {
-    private static final Pattern BOUNTY_LEVEL = Pattern.compile("^Level\\s+(\\d{1,3})\\s*-\\s*\\d{1,3}\\b");
+    private static final String GAME_FACTION_LANGUAGE_PREFIX = "/Lotus/Language/Game/Faction_";
+    private static final String FACTION_LANGUAGE_PREFIX = "/Lotus/Language/Factions/Faction_";
+    private static final Pattern BOUNTY_LEVEL = Pattern.compile("^Level\\s+(\\d{1,3})\\s*-\\s*(\\d{1,3})\\b");
 
     @Resource
     private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
@@ -191,14 +194,33 @@ public class WarframeOfficialWorldStateIndex {
      * @return 已找到的语言文本。
      */
     public Map<String, String> language(Collection<String> keys) {
+        Map<String, String> factionKeys = new LinkedHashMap<>();
+        Set<String> lookupKeys = new LinkedHashSet<>(keys);
+        for (String key : keys) {
+            if (CharSequenceUtil.startWithIgnoreCase(key, GAME_FACTION_LANGUAGE_PREFIX)) {
+                String target = FACTION_LANGUAGE_PREFIX + key.substring(GAME_FACTION_LANGUAGE_PREFIX.length());
+                lookupKeys.add(target);
+                factionKeys.put(normalize(key), normalize(target));
+            }
+        }
         Map<String, String> result = new LinkedHashMap<>();
-        warframeOfficialLookupService.records(WarframeOfficialDataDomain.LANGUAGE_STRING, keys).forEach((key, row) -> {
+        warframeOfficialLookupService.records(WarframeOfficialDataDomain.LANGUAGE_STRING, lookupKeys).forEach((key, row) -> {
             OfficialLanguageStringDTO officialLanguageString = (OfficialLanguageStringDTO)row.data();
             String text = english() ? officialLanguageString.getText()
                 : first(officialLanguageString.getZhText(), officialLanguageString.getText());
             if (CharSequenceUtil.isNotBlank(text))
                 result.put(key, text);
         });
+        // 同一阵营的语言定义移至 Factions 目录，保留 Game 原引用，优先使用精确可读译名。
+        factionKeys.forEach((source, target) -> {
+            String translation = result.get(target);
+            if (!WarframeNameNormalizer.isReadableDisplayName(result.get(source))
+                && WarframeNameNormalizer.isReadableDisplayName(translation)) {
+                result.put(source, translation);
+            }
+        });
+        result.keySet().retainAll(keys.stream().filter(CharSequenceUtil::isNotBlank)
+            .map(WarframeOfficialWorldStateIndex::normalize).collect(Collectors.toSet()));
         return Map.copyOf(result);
     }
 
@@ -230,8 +252,12 @@ public class WarframeOfficialWorldStateIndex {
                     if (rewardPool.getGroups() != null)
                         for (StagesGroupsDTO group : rewardPool.getGroups())
                             collectRewards(group, rewards);
-                    values.add(new RewardPool(rewardPool.getPoolId(), name, List.copyOf(rewards),
-                        minimumLevel(rewardPool.getSourceNameEn())));
+                    String sourceName = first(rewardPool.getSourceNameEn(), rewardPool.getSourceName());
+                    Matcher levelRange = sourceName == null ? null : BOUNTY_LEVEL.matcher(sourceName);
+                    boolean hasLevelRange = levelRange != null && levelRange.find();
+                    values.add(new RewardPool(rewardPool.getPoolId(), name, sourceName, List.copyOf(rewards),
+                        hasLevelRange ? Integer.valueOf(levelRange.group(1)) : null,
+                        hasLevelRange ? Integer.valueOf(levelRange.group(2)) : null));
                 }
             }
             values.sort(Comparator.comparing(RewardPool::minLevel, Comparator.nullsLast(Integer::compareTo))
@@ -467,19 +493,6 @@ public class WarframeOfficialWorldStateIndex {
     }
 
     /**
-     * 从奖励池标识末尾提取排序号。
-     *
-     * @param value 待校验或规范化的文本。
-     * @return 奖励池标识末尾的排序号；未提供有效排序号时返回最大整数。
-     */
-    private static Integer minimumLevel(String value) {
-        if (value == null)
-            return null;
-        Matcher match = BOUNTY_LEVEL.matcher(value);
-        return match.find() ? Integer.valueOf(match.group(1)) : null;
-    }
-
-    /**
      * 判断当前代码簿是否使用英文。
      *
      * @return 满足本方法说明的业务条件时返回真，否则返回假。
@@ -548,9 +561,12 @@ public class WarframeOfficialWorldStateIndex {
      *
      * @param id 奖励池标识
      * @param name 奖励池名称
+     * @param sourceName 供业务关联使用的掉落表原始标题
      * @param rewards 候选奖励名称
      * @param minLevel 静态定义的最低敌人等级；未知时为空
+     * @param maxLevel 静态定义的最高敌人等级；未知时为空
      */
-    public record RewardPool(String id, String name, List<WarframeBountyPoolRewardDTO> rewards, Integer minLevel) {
+    public record RewardPool(String id, String name, String sourceName, List<WarframeBountyPoolRewardDTO> rewards,
+        Integer minLevel, Integer maxLevel) {
     }
 }

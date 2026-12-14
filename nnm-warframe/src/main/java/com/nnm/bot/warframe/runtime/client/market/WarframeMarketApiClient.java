@@ -87,19 +87,6 @@ public class WarframeMarketApiClient {
     }
 
     /**
-     * 目录接口固定使用 v2，因为完整物品模型和目录集合只在新协议中定义。
-     *
-     * @param slug 市场物品的地址标识。
-     * @return HTTP结果对象。
-     */
-    public HttpClient.HttpResult fetchMarketItemResult(String slug) {
-        return executeV2("/items/" + slug, "item " + slug,
-            () -> v2HttpExchange.fetchItem(slug, warframeMarketApiProperties.getPlatform(),
-                warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(),
-                authorization()));
-    }
-
-    /**
      * 获取市场物品集合结果。
      *
      * @param slug 市场物品的地址标识。
@@ -161,12 +148,6 @@ public class WarframeMarketApiClient {
             () -> requestStatistics(slug));
     }
 
-    /** 单次后台行情请求，失败后由下一轮采样恢复。 */
-    public HttpResult fetchMarketStatisticsOnce(String slug) {
-        String url = buildUrl(warframeMarketApiProperties.getV1BaseUrl(), "/items/" + slug + "/statistics");
-        return logFailures(httpClient.executeGetOnce(url, () -> requestStatistics(slug)), "v1", "statistics " + slug);
-    }
-
     /** 使用当前平台及语言提交指定商品的统计请求。 */
     private ResponseEntity<String> requestStatistics(String slug) {
         return v1HttpExchange.fetchStatistics(slug, warframeMarketApiProperties.getPlatform(),
@@ -184,8 +165,7 @@ public class WarframeMarketApiClient {
      */
     public HttpClient.HttpResult fetchAuctionSearchResult(String type, String weaponUrlName, List<String> positiveStats,
         List<String> negativeStats) {
-        return searchAuctions(type, weaponUrlName, positiveStats, negativeStats, AuctionPriceSort.LOWEST_FIRST, null,
-            false);
+        return searchAuctions(type, weaponUrlName, positiveStats, negativeStats, AuctionPriceSort.LOWEST_FIRST, null);
     }
 
     /**
@@ -195,7 +175,7 @@ public class WarframeMarketApiClient {
      */
     public HttpResult fetchRivenListingWindow(String weaponSlug, RivenMasteryWindow window) {
         return searchAuctions(AuctionType.RIVEN.getCode(), weaponSlug, List.of(), List.of(),
-            AuctionPriceSort.HIGHEST_FIRST, window, true);
+            AuctionPriceSort.HIGHEST_FIRST, window);
     }
 
     /**
@@ -204,7 +184,7 @@ public class WarframeMarketApiClient {
      */
     public HttpResult fetchRivenLowPriceListings(String weaponSlug) {
         return searchAuctions(AuctionType.RIVEN.getCode(), weaponSlug, List.of(), List.of(),
-            AuctionPriceSort.LOWEST_FIRST, null, true);
+            AuctionPriceSort.LOWEST_FIRST, null);
     }
 
     /**
@@ -216,11 +196,10 @@ public class WarframeMarketApiClient {
      * @param negativeStats 负面属性集合
      * @param sort 排序
      * @param window 窗口
-     * @param singleAttempt {@code single}尝试
      * @return HTTP结果
      */
     private HttpResult searchAuctions(String type, String weaponUrlName, List<String> positiveStats,
-        List<String> negativeStats, AuctionPriceSort sort, RivenMasteryWindow window, boolean singleAttempt) {
+        List<String> negativeStats, AuctionPriceSort sort, RivenMasteryWindow window) {
         String positiveStatsValue = joinStats(positiveStats);
         String negativeStatsValue = joinStats(negativeStats);
         UriComponentsBuilder builder = UriComponentsBuilder.fromUri(warframeMarketApiProperties.getV1BaseUrl())
@@ -244,8 +223,7 @@ public class WarframeMarketApiClient {
             crossplay, warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(),
             authorization(), masteryMin, masteryMax);
         String description = "auction search " + weaponUrlName;
-        return singleAttempt ? logFailures(httpClient.executeGetOnce(url, request), "v1", description)
-            : execute(url, "v1", description, request);
+        return execute(url, "v1", description, request);
     }
 
     /**
@@ -292,7 +270,8 @@ public class WarframeMarketApiClient {
      */
     private HttpClient.HttpResult execute(String url, String version, String description,
         Supplier<ResponseEntity<String>> request) {
-        return logFailures(httpClient.executeGet(url, request), version, description);
+        // 每次实际请求只消耗一次市场配额，后台采样由下一轮恢复。
+        return logFailures(httpClient.executeGetOnce(url, request), version, description);
     }
 
     /**

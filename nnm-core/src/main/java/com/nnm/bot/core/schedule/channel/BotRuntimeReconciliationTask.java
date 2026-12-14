@@ -12,7 +12,7 @@ public class BotRuntimeReconciliationTask {
     private ClusterBotRuntime clusterBotRuntime;
 
     /** 接管当前实例应持有的机器人，并归还已改派的连接。 */
-    @Scheduled(initialDelayString = "10s", fixedDelayString = "10s")
+    @Scheduled(scheduler = "lifecycleScheduler", initialDelayString = "10s", fixedDelayString = "10s")
     public void reconcileBotRuntime() {
         clusterBotRuntime.reconcile();
     }

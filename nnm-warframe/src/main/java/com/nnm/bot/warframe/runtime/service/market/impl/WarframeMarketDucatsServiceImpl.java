@@ -1,5 +1,8 @@
 package com.nnm.bot.warframe.runtime.service.market.impl;
 
+import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.DUCATS_CURRENCY_KEY;
+import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY;
+
 import cn.hutool.core.text.CharSequenceUtil;
 
 import com.nnm.bot.common.error.SystemException;
@@ -15,6 +18,7 @@ import com.nnm.bot.warframe.constant.WarframeCacheNames;
 import com.nnm.bot.warframe.runtime.cache.WarframeCacheReader;
 import com.nnm.bot.warframe.runtime.client.market.WarframeMarketApiClient;
 import com.nnm.bot.warframe.runtime.config.market.WarframeMarketApiProperties;
+import com.nnm.bot.warframe.runtime.mapper.market.WarframeCurrencyIconMapper;
 import com.nnm.bot.warframe.runtime.mapper.market.WarframeMarketItemMapper;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeDucatRankingVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeDucatRankingVO.ItemVO;
@@ -46,6 +50,9 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
     private WarframeOfficialRecordReadService officialCatalog;
     @Resource
     private ObjectMapper jsonObjectMapper;
+    /** 为杜卡德数量和成交价格补充对应的图标。 */
+    @Resource
+    private WarframeCurrencyIconMapper warframeCurrencyIconMapper;
 
     /**
      * 按业务规则生成成交统计排行。
@@ -57,8 +64,7 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
      */
     @Override
     public Optional<WarframeDucatRankingVO> ranking(boolean gold, String keyword, int page) {
-        Optional<List<RawPeriod>> raw = cacheReader.get(WarframeCacheNames.MARKET_STATISTICS,
-            "ducats:" + warframeMarketApiProperties.getPlatform(), this::download);
+        Optional<List<RawPeriod>> raw = periods();
         if (raw.isEmpty())
             return Optional.empty();
         Map<String, CatalogItem> catalog = catalog();
@@ -75,8 +81,23 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
                 .toList();
             periods.add(new PeriodVO(period.name(), items));
         }
-        return Optional
-            .of(new WarframeDucatRankingVO(periods, page, "来源：Warframe Market 成交统计；按加权金币/铂金比值排序，成交均价不代表当前挂单价格。"));
+        return Optional.of(new WarframeDucatRankingVO(periods, page,
+            "来源：Warframe Market 成交统计；按加权金币/铂金比值排序，成交均价不代表当前挂单价格。",
+            warframeCurrencyIconMapper.resolve(DUCATS_CURRENCY_KEY), warframeCurrencyIconMapper.resolve(PLATINUM_CURRENCY_KEY)));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Map<String, ItemVO> dailyQuotes() {
+        Map<String, ItemVO> byId = new LinkedHashMap<>();
+        periods().ifPresent(snapshot -> snapshot.getLast().rows().forEach(row -> byId.putIfAbsent(row.itemId(), row)));
+        return Map.copyOf(byId);
+    }
+
+    /** 排行和批量查价共用一份缓存的市场响应。 */
+    private Optional<List<RawPeriod>> periods() {
+        return cacheReader.get(WarframeCacheNames.MARKET_STATISTICS,
+            "ducats:" + warframeMarketApiProperties.getPlatform(), this::download);
     }
 
     /**

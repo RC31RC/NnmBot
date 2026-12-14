@@ -46,7 +46,7 @@ spring:
     username: postgres
     password: root
     hikari:
-      maximum-pool-size: ${NNM_DB_MAX_POOL_SIZE:5}
+      maximum-pool-size: ${NNM_DB_MAX_POOL_SIZE:100}
       minimum-idle: ${NNM_DB_MIN_IDLE:2}
       connection-timeout: 30000
       idle-timeout: 600000
@@ -129,7 +129,7 @@ rdt:
           password: ${NNM_REDIS_PASSWORD:}
           timeout: 10000
           connectionMinimumIdleSize: 1
-          connectionPoolSize: 12
+          connectionPoolSize: 16
           subscriptionConnectionMinimumIdleSize: 1
           subscriptionConnectionPoolSize: 4
     cache:
@@ -157,11 +157,14 @@ rdt:
     id: ${INSTANCE_ID:nnmbot-1}
     # 节点身份续期独立于机器人 owner lease。
     renew-interval: 10s
+  admission:
+    # 按当前 JVM 进程负载调节新任务准入，可选 SYSTEM 或 MAX。
+    cpu-source: ${NNM_RDT_CPU_SOURCE:PROCESS}
   schedule:
     # 紫卡任务的围栏、认领和业务结果必须在同一个缓存库内原子提交。
     shard-state-on-cache: true
     # 当前 JVM 调度模板的执行预算；不同于命令并发及数据库连接池大小。
-    max-concurrent-tasks: 2
+    max-concurrent-tasks: 4
     # 到期索引每 2 秒检查一次，避免节点数乘任务数形成高频轮询。
     poll-interval: 2s
     # 每个任务执行历史条数
@@ -177,7 +180,7 @@ rdt:
     # 单次 Redis 批量读取的最大消息数。
     read-batch-size: 4
     # 本 JVM 同时占用的阻塞读取连接上限，给租约、锁、调度和业务缓存留出连接。
-    max-blocking-reads: 3
+    max-blocking-reads: 6
     # Redis 队列的集群共享积压上限。
     max-backlog-messages: 2048
     # Redis 队列的集群共享积压字节上限。

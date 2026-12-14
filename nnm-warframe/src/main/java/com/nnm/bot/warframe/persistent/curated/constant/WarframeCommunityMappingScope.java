@@ -2,8 +2,7 @@ package com.nnm.bot.warframe.persistent.curated.constant;
 
 import cn.hutool.core.util.StrUtil;
 import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
-import com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants;
-import java.net.URI;
+import com.nnm.bot.core.plugin.constant.CommandTemplateConstants;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -13,11 +12,12 @@ import java.util.Optional;
 /** 解析使用的字段作用域，按调用入口限定原值及目标的含义。 */
 public enum WarframeCommunityMappingScope {
     MISSION_TYPE("mission-type", false), CIRCUIT("circuit", false), BOUNTY_POOL("bounty-pool", false),
+    BOUNTY_DIFFICULTY("bounty-difficulty", false),
     WORLD_STATE_IMAGE("worldstate-image", false), ITEM_ICON("item-icon", false),
     REWARD_IDENTITY("worldstate-reward", false), ISOLATION_VAULT_REWARD("vault-clear-pool", false),
     ARCHIMEDEA("archimedea", true), BOUNTY_STAGE("bounty_stage", true), BOUNTY_ALLY("bounty_ally", true),
     SORTIE_MODIFIER("sortie_modifier", true), ISOLATION_VAULT_PHASE("isolation_vault_phase", true),
-    RIVEN_WFSIM("riven-wfsim", true);
+    RIVEN_STAT_TYPE("riven-stat-type", true), RIVEN_WFSIM("riven-wfsim", true), RIVEN_ATTRIBUTE_TAG("riven-attribute-tag", true);
 
     private final String code;
     private final boolean displayText;
@@ -74,9 +74,12 @@ public enum WarframeCommunityMappingScope {
             case MISSION_TYPE -> target.matches("MT_[A-Z0-9_]+");
             case CIRCUIT -> target.startsWith("/Lotus/Weapons/");
             case BOUNTY_POOL -> target.startsWith("rewardPools/") || target.startsWith("/Lotus/");
-            case WORLD_STATE_IMAGE -> isAssetPath(target) || isHttpsImageReference(target);
+            case BOUNTY_DIFFICULTY -> target.matches("[1-9][0-9]{0,2}-[1-9][0-9]{0,2}(?:/[1-9][0-9]{0,4})?");
+            case WORLD_STATE_IMAGE -> isAssetPath(target) || CommandTemplateConstants.BUILT_IN_ASSET_URI.matcher(target).matches();
             case ITEM_ICON, REWARD_IDENTITY -> isAssetPath(target);
             case ISOLATION_VAULT_REWARD -> target.matches("[0-9]{1,9}");
+            case RIVEN_STAT_TYPE -> target.matches("rifle|shotgun|pistol|melee|archgun|kitgun|zaw");
+            case RIVEN_ATTRIBUTE_TAG -> target.matches("[A-Za-z][A-Za-z0-9_]*");
             case RIVEN_WFSIM -> target.matches("[a-z0-9_]+");
             default -> true;
         };
@@ -90,19 +93,6 @@ public enum WarframeCommunityMappingScope {
      */
     private static boolean isAssetPath(String target) {
         return target.startsWith("/Lotus/") || target.startsWith("/EE/");
-    }
-
-    /** 配图映射可引用 Warframe 官网静态资源，其他外链不作为受管配图身份。 */
-    private static boolean isHttpsImageReference(String target) {
-        try {
-            URI uri = URI.create(target);
-            return "https".equals(uri.getScheme())
-                && OfficialDataConstants.OFFICIAL_WEBSITE_ASSET_HOST.equalsIgnoreCase(uri.getHost())
-                && uri.getUserInfo() == null && uri.getQuery() == null && uri.getFragment() == null
-                && StrUtil.isNotBlank(uri.getPath()) && (uri.getPort() == -1 || uri.getPort() == 443);
-        } catch (IllegalArgumentException exception) {
-            return false;
-        }
     }
 
     /** @param group 术语分组；@return 分组属于解析映射时为真。 */

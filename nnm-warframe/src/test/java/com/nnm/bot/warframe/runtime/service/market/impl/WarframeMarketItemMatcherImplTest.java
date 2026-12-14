@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.runtime.service.market.impl;
 
+
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemResolutionDTO;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeItemMatchSource;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
@@ -32,7 +33,7 @@ class WarframeMarketItemMatcherImplTest {
         WarframeOfficialLookupService officialLookup = mock(WarframeOfficialLookupService.class);
         WarframeCommunityCatalogService communityCatalog = mock(WarframeCommunityCatalogService.class);
         WarframeItemResolverServiceImpl itemResolver = new WarframeItemResolverServiceImpl();
-        WarframeMarketItemMatcherImpl itemMatcher = new WarframeMarketItemMatcherImpl();
+        WarframeMarketItemMatcherImpl itemMatcher = localMatcher();
         ReflectionTestUtils.setField(itemResolver, "communityCatalogService", communityCatalog);
         ReflectionTestUtils.setField(itemResolver, "officialLookup", officialLookup);
         ReflectionTestUtils.setField(itemMatcher, "officialLookup", officialLookup);
@@ -60,7 +61,7 @@ class WarframeMarketItemMatcherImplTest {
 
     @Test
     void expandsShortPrimeAliasAndPreservesExactSetPart() {
-        WarframeMarketItemMatcherImpl matcher = new WarframeMarketItemMatcherImpl();
+        WarframeMarketItemMatcherImpl matcher = localMatcher();
         WarframeOfficialLookupService lookup = mock(WarframeOfficialLookupService.class);
         WarframeCommunityCatalogService community = mock(WarframeCommunityCatalogService.class);
         WarframeItemResolverServiceImpl resolver = new WarframeItemResolverServiceImpl();
@@ -83,7 +84,7 @@ class WarframeMarketItemMatcherImplTest {
 
     @Test
     void shortFragmentsPreferSetsAndKeepAmbiguousSetMatches() {
-        WarframeMarketItemMatcherImpl matcher = new WarframeMarketItemMatcherImpl();
+        WarframeMarketItemMatcherImpl matcher = localMatcher();
         WarframeOfficialLookupService lookup = mock(WarframeOfficialLookupService.class);
         ReflectionTestUtils.setField(matcher, "officialLookup", lookup);
         WarframeItemResolverService resolver = mock(WarframeItemResolverService.class);
@@ -147,6 +148,12 @@ class WarframeMarketItemMatcherImplTest {
         assertThat(matcher.match("天梯刀", catalog, WeaponNameMatch.EXACT)).isEmpty();
         when(resolver.auctionWeaponSearchTerms("天梯刀")).thenReturn(List.of("Similar"));
         assertThat(matcher.match("天梯刀", catalog, WeaponNameMatch.TYPO)).containsExactly(alternate);
+    }
+
+    /** 默认使用受管商品目录。 */
+    private static WarframeMarketItemMatcherImpl localMatcher() {
+        WarframeMarketItemMatcherImpl matcher = new WarframeMarketItemMatcherImpl();
+        return matcher;
     }
 
     private static WarframeOfficialNameDTO item(String slug, String english, String chinese) {

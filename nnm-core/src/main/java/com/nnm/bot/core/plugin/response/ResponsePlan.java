@@ -49,7 +49,7 @@ public record ResponsePlan(int logicalMessage, int part, List<ReplyBlock> blocks
      */
     public List<BotMessagePart> parts() {
         List<BotMessagePart> parts = new ArrayList<>(blocks.stream().map(block -> switch (block) {
-            case Text text -> (BotMessagePart)new BotMessagePart.Text(text.content());
+            case Text text -> (BotMessagePart)new BotMessagePart.Text(text.content(), text.copyable());
             case Image image -> new BotMessagePart.Image(image.resource().toBotFile());
             case File file -> new BotMessagePart.File(file.resource().toBotFile());
             case Markdown markdown -> plainMarkdown

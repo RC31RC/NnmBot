@@ -1,12 +1,11 @@
 package com.nnm.bot.core.config;
 
 import cn.hutool.core.util.ObjUtil;
+import com.nnm.bot.core.render.config.RenderProperties;
+import java.time.Duration;
 import lombok.Getter;
 import lombok.Setter;
-
 import org.springframework.boot.context.properties.ConfigurationProperties;
-
-import java.time.Duration;
 
 /** 虚拟线程、平台线程、命令入口和计算任务的线程与队列预算。 */
 @ConfigurationProperties(prefix = "nnm.executor")
@@ -93,6 +92,12 @@ public class ExecutorProperties {
         if (ObjUtil.isNull(task.keepAlive) || task.keepAlive.isNegative()) {
             throw new IllegalArgumentException("nnm.executor.platform.task.keep-alive must not be negative");
         }
+        if (platform.adminWorkers < 1 || platform.adminQueueCapacity < 0) {
+            throw new IllegalArgumentException("Invalid nnm.executor.platform admin capacity");
+        }
+        if (platform.scheduler.lifecycleSize < 1 || platform.scheduler.refreshSize < 1) {
+            throw new IllegalArgumentException("Invalid nnm.executor.platform.scheduler capacity");
+        }
         if (platform.scheduler.poolSize < 1) {
             throw new IllegalArgumentException("nnm.executor.platform.scheduler.pool-size must be at least 1");
         }
@@ -129,7 +134,12 @@ public class ExecutorProperties {
     }
 
     /** 平台线程执行器预算。 */
+    @Getter
+    @Setter
     public static class Platform {
+        /** 后台长任务并发和突发提交的队列容量。 */
+        private int adminWorkers = 4;
+        private int adminQueueCapacity = 64;
         private final Task task = new Task();
         private final Scheduler scheduler = new Scheduler();
 
@@ -160,6 +170,16 @@ public class ExecutorProperties {
         private int maxSize = coreSize;
         private int queueCapacity = 4;
         private Duration keepAlive = Duration.ofSeconds(60);
+
+        /** 并行卡片数量同时受平台线程和本机 Chromium 进程预算限制。 */
+        public int renderWorkers(RenderProperties render) {
+            return Math.min(maxSize, render.getPlaywright().getWorkers());
+        }
+
+        /** 渲染运行与等待共享的总许可，底层队列不额外增加业务容量。 */
+        public int imageCapacity() {
+            return Math.addExact(maxSize, queueCapacity);
+        }
 
         /**
          * 读取{@code core}大小。
@@ -235,7 +255,13 @@ public class ExecutorProperties {
     }
 
     /** 本地定时调度线程数。 */
+    @Getter
+    @Setter
     public static class Scheduler {
+        /** 心跳、重连与机器人租约协调的独立线程数。 */
+        private int lifecycleSize = 2;
+        /** 外部数据刷新调度线程数。 */
+        private int refreshSize = 2;
 
         private int poolSize = 2;
 

@@ -1,11 +1,15 @@
 package com.nnm.bot.warframe.runtime.service.riven.impl;
 
-import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.WeaponNameMatch;
 import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.common.validation.BusinessAssert;
+import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenFamilyDTO;
+import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
 import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenWeaponService;
+import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.WeaponNameMatch;
 import com.nnm.bot.warframe.runtime.constant.WarframeRivenErrorCode;
+import com.nnm.bot.warframe.runtime.mapper.market.WarframeMarketItemMapper;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenPriceTrendVO;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketWeaponMatcher;
@@ -14,6 +18,7 @@ import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenPriceHistoryServi
 import jakarta.annotation.Resource;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -32,6 +37,9 @@ public class WarframeRivenPriceTrendServiceImpl implements WarframeRivenPriceTre
     /** 为市场武器的精确游戏路径补齐官方配图与倾向。 */
     @Resource
     private WarframeRivenWeaponService weaponCatalog;
+    /** 使用已经匹配的变体身份获取对应的官方武器介绍。 */
+    @Resource
+    private WarframeOfficialLookupService officialLookup;
 
     /**
      * 查找Warframe紫卡价格趋势。
@@ -64,7 +72,12 @@ public class WarframeRivenPriceTrendServiceImpl implements WarframeRivenPriceTre
             .orElseThrow();
         WarframeRivenFamilyDTO family = families.get(weapon.gameRef());
         String name = CharSequenceUtil.blankToDefault(weapon.displayName(), weapon.slug());
+        String weaponKey = weapon.gameRef().toLowerCase(Locale.ROOT);
+        WarframeOfficialRecordReadDTO equipment = officialLookup.records(WarframeOfficialDataDomain.WEAPON,
+            List.of(weaponKey)).get(weaponKey);
+        String description = CharSequenceUtil.blankToDefault(WarframeMarketItemMapper.gameDescription(equipment),
+            "可用于 " + name + " 的裂罅 MOD。");
         return new WarframeRivenPriceTrendVO(name, weapon.nameEn(), weapon.slug(), family.selected().iconUrl(),
-            family.disposition(), warframeRivenPriceHistoryService.find(weapon.slug()));
+            description, family.disposition(), warframeRivenPriceHistoryService.find(weapon.slug()));
     }
 }

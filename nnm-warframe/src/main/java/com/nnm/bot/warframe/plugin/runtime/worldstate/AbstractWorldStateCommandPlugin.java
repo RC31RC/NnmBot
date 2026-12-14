@@ -30,7 +30,7 @@ public abstract class AbstractWorldStateCommandPlugin extends BotPlugin<Void> {
     @Resource
     private WarframeWorldStateService worldStateService;
 
-    /** 与管理端共用的名称、错误状态和图片补全。 */
+    /** 与管理端共用的引用解析与图片补全。 */
     @Resource
     private WarframeReferenceProjectionEnrichmentService projectionEnricher;
 
@@ -56,11 +56,11 @@ public abstract class AbstractWorldStateCommandPlugin extends BotPlugin<Void> {
             return unavailable("Warframe 世界状态暂时还没有加载，请稍后再试");
         }
         WarframeWorldStateCommandVO warframeWorldStateCommand =
-            projectionEnricher.enrich(handler.apply(state), invocation.commandCode());
+            projectionEnricher.enrichCommand(state, handler.apply(state), invocation.commandCode());
         if (ObjUtil.isNull(warframeWorldStateCommand)) {
             return unavailable("当前没有可用数据");
         }
-        // 引用解析后才选择用户展示字段；不要将抓取元数据及订阅匹配标识交给渲染渠道。
+        // 先统一解析，再从完整投影提取玩家需要的内容。
         return CommandResult.html(WarframeWorldStateDisplayMapper.from(invocation.commandCode(),
             warframeWorldStateCommand.data(), warframeWorldStateCommand.unresolvedReferences()));
     }
@@ -72,7 +72,6 @@ public abstract class AbstractWorldStateCommandPlugin extends BotPlugin<Void> {
      * @return 包含业务状态和待回复内容的命令结果
      */
     private static CommandResult unavailable(String notice) {
-        return CommandResult.htmlWithFallback(new WarframeWorldStateVO(List.of(), notice, List.of(), List.of()),
-            notice);
+        return CommandResult.htmlWithFallback(new WarframeWorldStateVO(List.of(), notice, List.of(), null), notice);
     }
 }

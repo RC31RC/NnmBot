@@ -3,6 +3,7 @@ package com.nnm.bot.warframe.persistent.official.repository.rewards.custom.impl;
 import cn.hutool.core.text.CharSequenceUtil;
 
 import static com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.METADATA_BKEY;
+import com.nnm.bot.warframe.normalization.WarframeRelicName;
 import com.nnm.bot.warframe.persistent.official.repository.rewards.custom.OfficialRelicRepositoryCustom;
 import com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.MaintenanceType;
 import com.nnm.bot.warframe.persistent.official.constant.OfficialQueryAliases;
@@ -42,7 +43,13 @@ public class OfficialRelicRepositoryCustomImpl implements OfficialRelicRepositor
         BooleanExpression preferred = preferred(root, self);
         BooleanExpression predicate = root.enabled.isTrue().and(root.bkey.ne(METADATA_BKEY)).and(preferred);
 
-        if (CharSequenceUtil.isNotBlank(keyword)) {
+        WarframeRelicName exactRelic = WarframeRelicName.from(keyword).orElse(null);
+        if (exactRelic != null) {
+            predicate = predicate.and(root.officialName.equalsIgnoreCase(exactRelic.english())
+                .or(root.nameEn.equalsIgnoreCase(exactRelic.english()))
+                .or(root.localizedName.equalsIgnoreCase(exactRelic.chinese()))
+                .or(root.nameZh.equalsIgnoreCase(exactRelic.chinese())));
+        } else if (CharSequenceUtil.isNotBlank(keyword)) {
             String queryText = CharSequenceUtil.trim(keyword).toLowerCase(Locale.ROOT);
             BooleanExpression rootMatch =
                 root.bkey.containsIgnoreCase(queryText).or(root.officialName.containsIgnoreCase(queryText))

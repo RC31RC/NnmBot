@@ -6,7 +6,10 @@ import cn.hutool.core.util.ObjUtil;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.net.URI;
 import java.time.Duration;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * HTTP 客户端配置，可通过 {@code nnm.system.http.*} 在 application-system.yml 中覆盖。
@@ -47,6 +50,10 @@ public class HttpClientProperties {
     private String traceMdcKey = "traceparent";
     /** 是否发布 HTTP 客户端 Micrometer 指标 */
     private boolean metricsEnabled = true;
+    /** 声明式代理按小写主机名共享最小请求间隔，默认未设置。 */
+    private Map<String, Duration> exchangeRateLimits = Map.of();
+    /** 声明式请求最多等待一次共享许可的时间，默认 1 秒。 */
+    private Duration exchangeRateLimitWait = Duration.ofSeconds(1);
     /**
      * 是否跳过 SSL 证书校验。仅用于定位本地网络或代理证书问题， 正式环境必须保持关闭。
      */
@@ -322,6 +329,26 @@ public class HttpClientProperties {
         this.metricsEnabled = metricsEnabled;
     }
 
+    /** @return 需要共享请求限流的主机及对应的最小发起间隔。 */
+    public Map<String, Duration> getExchangeRateLimits() {
+        return exchangeRateLimits;
+    }
+
+    /** @param exchangeRateLimits 以小写主机名为键的声明式请求间隔。 */
+    public void setExchangeRateLimits(Map<String, Duration> exchangeRateLimits) {
+        this.exchangeRateLimits = Map.copyOf(exchangeRateLimits);
+    }
+
+    /** @return 共享限流许可允许等待的时长。 */
+    public Duration getExchangeRateLimitWait() {
+        return exchangeRateLimitWait;
+    }
+
+    /** @param exchangeRateLimitWait 每次请求的许可等待时长。 */
+    public void setExchangeRateLimitWait(Duration exchangeRateLimitWait) {
+        this.exchangeRateLimitWait = exchangeRateLimitWait;
+    }
+
     /**
      * 判断信任全部证书是否成立。
      *
@@ -354,6 +381,7 @@ public class HttpClientProperties {
                 "nnm.system.http.retry-max-backoff must not be shorter than retry-backoff");
         }
         requireNotNegative(slowRequestThreshold, "nnm.system.http.slow-request-threshold");
+        validateExchangeRateLimits();
         if (maxPayloadLogLength < 128 || maxPayloadLogLength > 65536) {
             throw new IllegalArgumentException("nnm.system.http.max-payload-log-length must be between 128 and 65536");
         }
@@ -368,6 +396,22 @@ public class HttpClientProperties {
         requireText(requestIdMdcKey, "nnm.system.http.request-id-mdc-key");
         requireText(traceHeader, "nnm.system.http.trace-header");
         requireText(traceMdcKey, "nnm.system.http.trace-mdc-key");
+    }
+
+    /** 校验声明式代理的共享限流配置，间隔使用整数毫秒。 */
+    private void validateExchangeRateLimits() {
+        requireNotNegative(exchangeRateLimitWait, "nnm.system.http.exchange-rate-limit-wait");
+        if (exchangeRateLimitWait.compareTo(Duration.ofSeconds(2)) > 0) {
+            throw new IllegalArgumentException("nnm.system.http.exchange-rate-limit-wait must be at most 2s");
+        }
+        exchangeRateLimits.forEach((host, interval) -> {
+            if (!host.equals(host.toLowerCase(Locale.ROOT)) || !host.equals(URI.create("https://" + host).getHost())
+                || interval.compareTo(Duration.ofMillis(1)) < 0 || interval.compareTo(Duration.ofMinutes(1)) > 0
+                || interval.getNano() % 1_000_000 != 0) {
+                throw new IllegalArgumentException(
+                    "nnm.system.http.exchange-rate-limits requires lowercase hosts and intervals of 1ms to 1m");
+            }
+        });
     }
 
     /**

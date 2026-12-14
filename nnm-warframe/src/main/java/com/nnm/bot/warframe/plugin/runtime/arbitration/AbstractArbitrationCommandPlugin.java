@@ -2,17 +2,21 @@ package com.nnm.bot.warframe.plugin.runtime.arbitration;
 
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeArbitrationEfficiencyGrade;
 import com.nnm.bot.warframe.runtime.mapper.WarframeTimeDisplay;
 import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateDisplayMapper;
 import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleEntryDTO;
 import com.nnm.bot.warframe.runtime.service.arbitration.WarframeArbitrationService;
+import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateRecordEnrichmentService;
 import jakarta.annotation.Resource;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** 为两个仲裁插件提供同一套排期展示字段和图片回复。 */
 public abstract class AbstractArbitrationCommandPlugin extends BotPlugin<Void> {
@@ -20,6 +24,10 @@ public abstract class AbstractArbitrationCommandPlugin extends BotPlugin<Void> {
     /** 读取已解析的本地仲裁排期。 */
     @Resource
     protected WarframeArbitrationService arbitrationService;
+
+    /** 让仲裁查询与高效仲裁共用同一份受管标题素材。 */
+    @Resource
+    private WarframeWorldStateRecordEnrichmentService worldStateRecordEnrichmentService;
 
     /**
      * @param entry 有效排期中的一场仲裁
@@ -67,9 +75,16 @@ public abstract class AbstractArbitrationCommandPlugin extends BotPlugin<Void> {
      */
     protected CommandResult result(ArbitrationScheduleDTO schedule, List<Map<String, Object>> rows,
         String detail) {
-        String fetchedAt = WarframeTimeDisplay.format(schedule.fetchedAt());
-        String notice = schedule.notice() + detail + (fetchedAt.isEmpty() ? "" : " 数据存档：" + fetchedAt + "。");
-        return CommandResult.html(WarframeWorldStateDisplayMapper.from("arbitration",
-            Map.of("items", rows, "notice", notice)));
+        String notice = Stream.of(schedule.notice(), detail).filter(text -> text != null && !text.isBlank())
+            .collect(Collectors.joining(" "));
+        Map<String, Object> display = new LinkedHashMap<>();
+        display.put("items", rows);
+        display.put("notice", notice);
+        if (worldStateRecordEnrichmentService != null) {
+            String image = worldStateRecordEnrichmentService.commandImage(WarframeCommandCodes.ARBITRATION);
+            if (image != null)
+                display.put("headerImageUrl", image);
+        }
+        return CommandResult.html(WarframeWorldStateDisplayMapper.from(WarframeCommandCodes.ARBITRATION, display));
     }
 }

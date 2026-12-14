@@ -5,6 +5,7 @@ import cn.hutool.core.text.CharSequenceUtil;
 import jakarta.annotation.PostConstruct;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.net.URI;
+import java.time.Duration;
 
 /** Warframe Market v1/v2 接口配置。 */
 @ConfigurationProperties(prefix = "warframe.pull.market-api")
@@ -14,6 +15,8 @@ public class WarframeMarketApiProperties {
     private String version = "v2";
     private URI v1BaseUrl = URI.create("https://api.warframe.market/v1");
     private URI v2BaseUrl = URI.create("https://api.warframe.market/v2");
+    /** 单次 WM 响应读取时限，单位由配置指定。 */
+    private Duration readTimeout = Duration.ofSeconds(8);
     private String language = "zh-hans";
     private String platform = "pc";
     private String apiKey = "";
@@ -190,6 +193,9 @@ public class WarframeMarketApiProperties {
      */
     @PostConstruct
     public void validate() {
+        if (readTimeout == null || readTimeout.toMillis() < 1) {
+            throw new IllegalArgumentException("warframe.pull.market-api.read-timeout must be positive");
+        }
         if (ducatsLimit < 1 || ducatsLimit > 50) {
             throw new IllegalArgumentException("warframe.pull.market-api.ducats-limit must be between 1 and 50");
         }
@@ -229,5 +235,15 @@ public class WarframeMarketApiProperties {
         if (CharSequenceUtil.isBlank(value)) {
             throw new IllegalArgumentException(name + " must not be blank");
         }
+    }
+
+    /** 获取 WM 单次读取超时。 */
+    public Duration getReadTimeout() {
+        return readTimeout;
+    }
+
+    /** 设置 WM 单次读取超时。 */
+    public void setReadTimeout(Duration readTimeout) {
+        this.readTimeout = readTimeout;
     }
 }

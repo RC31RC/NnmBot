@@ -1,18 +1,21 @@
 package com.nnm.bot.warframe.runtime.constant;
 
-/** bounty-cycle 动态补充协议支持的集团与对应管理分区。 */
+/** 独立赏金的官方集团、展示分区与动态补充源范围。 */
 public final class WarframeBountyCycleConstants {
     /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeBountyCycleConstants() {}
 
-    /** oracle 当前提供任务明细的集团，不把其他集团伪装成已补充。 */
+    /** 各地区按官方集团身份展示，Oracle 只补已有且已验证的分区。 */
     public enum Syndicate {
-        HEX("HexSyndicate", "bounty-cycle-hex", "1999赏金"), ZARIMAN("ZarimanSyndicate", "bounty-cycle-zariman", "扎里曼赏金"),
-        ENTRATI_LAB("EntratiLabSyndicate", "bounty-cycle-cavia", "科维兽赏金");
+        HEX("HexSyndicate", "bounty-cycle-hex", "1999赏金", true),
+        ZARIMAN("ZarimanSyndicate", "bounty-cycle-zariman", "扎里曼赏金", true),
+        ENTRATI_LAB("EntratiLabSyndicate", "bounty-cycle-cavia", "科维兽赏金", true),
+        FORNAX("TauFornaxSyndicate", "bounty-cycle-fornax", "Tau 赏金", false);
 
         private final String code;
         private final String sectionKey;
         private final String title;
+        private final boolean oracleJobs;
 
         /**
          * 初始化集团持有的状态与依赖。
@@ -20,11 +23,13 @@ public final class WarframeBountyCycleConstants {
          * @param code 协议或业务定义中的编码
          * @param sectionKey 分区键
          * @param title 标题
+         * @param oracleJobs Oracle 是否提供该集团的本轮任务明细
          */
-        Syndicate(String code, String sectionKey, String title) {
+        Syndicate(String code, String sectionKey, String title, boolean oracleJobs) {
             this.code = code;
             this.sectionKey = sectionKey;
             this.title = title;
+            this.oracleJobs = oracleJobs;
         }
 
         /** @param code 官方集团代码；@return 属于当前集团时为真。 */
@@ -63,9 +68,15 @@ public final class WarframeBountyCycleConstants {
             return null;
         }
 
-        /** @param code 官方集团代码；@return oracle 已支持时为真。 */
+        /** @param code 官方集团代码；@return 已登记独立赏金分区时为真。 */
         public static boolean supports(String code) {
             return fromCode(code) != null;
+        }
+
+        /** @param code 官方集团代码；@return Oracle 已验证提供任务明细时为真。 */
+        public static boolean supportsOracleJobs(String code) {
+            Syndicate syndicate = fromCode(code);
+            return syndicate != null && syndicate.oracleJobs;
         }
     }
 

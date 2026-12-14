@@ -1202,7 +1202,7 @@ public class HttpClient {
         try {
             Duration exponential = RetryBackoff.exponential(httpClientProperties.getRetryBackoff(),
                 httpClientProperties.getRetryMaxBackoff(), attempt);
-            Duration retryAfter = retryAfter(responseHeaders);
+            Duration retryAfter = retryAfter(responseHeaders, Instant.now());
             if (retryAfter != null && retryAfter.compareTo(httpClientProperties.getRetryMaxBackoff()) > 0) {
                 // 上游要求的等待超出本次同步调用预算时停止重试，不能提前再请求。
                 return false;
@@ -1410,10 +1410,11 @@ public class HttpClient {
     /**
      * 读取服务端提供的重试等待提示。
      *
-     * @param headers 标头
-     * @return 匹配或构造出的结果，无法取得时返回 null
+     * @param headers 响应头
+     * @param now 用于换算绝对重试时刻的当前时间
+     * @return 等待时长，未提供有效值时返回 null
      */
-    private Duration retryAfter(HttpHeaders headers) {
+    private static Duration retryAfter(HttpHeaders headers, Instant now) {
         if (headers == null) {
             return null;
         }
@@ -1430,7 +1431,7 @@ public class HttpClient {
         } catch (NumberFormatException ignored) {
             try {
                 Instant retryAt = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
-                Duration delay = Duration.between(Instant.now(), retryAt);
+                Duration delay = Duration.between(now, retryAt);
                 return delay.isNegative() ? Duration.ZERO : delay;
             } catch (DateTimeParseException ignoredDate) {
                 return null;
@@ -1534,6 +1535,11 @@ public class HttpClient {
      * @param error 请求过程中捕获的异常
      */
     public record HttpResult(int statusCode, String body, HttpHeaders headers, Exception error) {
+
+        /** 单次调用由调度方决定下次访问时间，缺少有效 Retry-After 时返回 null。 */
+        public Duration retryAfter(Instant now) {
+            return HttpClient.retryAfter(headers, now);
+        }
 
         /**
          * 初始化HTTP结果持有的状态与依赖。

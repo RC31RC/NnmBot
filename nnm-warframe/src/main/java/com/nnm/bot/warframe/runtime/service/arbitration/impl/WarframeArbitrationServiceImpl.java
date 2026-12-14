@@ -26,9 +26,11 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -97,20 +99,24 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
             case UPCOMING -> all.stream().limit(warframeArbitrationProperties.getPreviewLimit()).toList();
             default -> all;
         };
-        String notice = "第三方预测排期；以游戏内实际任务为准。";
+        List<String> notices = new ArrayList<>();
         if (fetchedAt != null && !fetchedAt.plus(warframeArbitrationProperties.getStaleAfter()).isAfter(now)) {
-            notice += " 数据已过刷新周期，当前展示最近一次成功获取的本地快照。";
-        }
-        if (requestedDay != null) {
-            notice += " 日期按 " + warframeArbitrationProperties.getZone() + "；缺失时段不补造。";
+            notices.add("排期已超过刷新周期，显示最近的快照。");
         }
         if (CollUtil.isEmpty(entries))
-            notice += " 所查范围没有已收录的匹配任务，不能据此判断游戏内没有任务。";
-        if ((requestedDay != null || query == QueryType.UPCOMING) && !covers(all, from, until)) {
-            notice += " 所查时间范围排期不完整。";
-        }
+            notices.add("所查范围暂无已收录排期。");
+        else if ((requestedDay != null || query == QueryType.UPCOMING) && !covers(all, from, until))
+            notices.add("所查时间范围排期不完整。");
         return new ArbitrationScheduleDTO(withCommunityReferences(entries),
-            notice, fetchedAt, warframeArbitrationProperties.getZone(), now);
+            String.join(" ", notices), fetchedAt, warframeArbitrationProperties.getZone(), now);
+    }
+
+    /** {@inheritDoc} 使用排期刷新时去重的内存词表。 */
+    @Override
+    public boolean recognizesFilterKeywords(List<String> keywords) {
+        Set<String> filterLabels = snapshots.current().filterLabels();
+        return keywords.stream().allMatch(keyword ->
+            filterLabels.stream().anyMatch(label -> CharSequenceUtil.containsIgnoreCase(label, keyword)));
     }
 
     /**

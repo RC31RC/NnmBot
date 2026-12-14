@@ -7,6 +7,7 @@ import java.util.Arrays;
 /** 赏金补充数据的轮次与可用状态。 */
 public enum WarframeBountySupplementStatus {
     OFFICIAL_ONLY("OFFICIAL_ONLY", true, null), OFFICIAL_JOBS_PROVIDED("official_jobs_provided", true, null),
+    OFFICIAL_ROTATION_ONLY("official_rotation_only", true, "已同步官方轮换时间，本轮任务明细暂未公布"),
     EXPIRY_MATCHES_OFFICIAL_PHP("expiry_matches_official_php", true, "社区任务轮次与官方一致；候选奖励不代表本轮必得奖励"),
     EXPIRY_MISMATCH_NOT_MERGED("expiry_mismatch_not_merged", false, "社区任务轮次与官方不符，仅展示官方字段和静态候选池"),
     NO_SUPPLEMENTAL_JOBS("no_supplemental_jobs", false, null),

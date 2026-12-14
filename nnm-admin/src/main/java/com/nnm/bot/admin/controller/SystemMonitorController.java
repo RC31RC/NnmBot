@@ -7,6 +7,8 @@ import com.nnm.bot.admin.pojo.query.system.OperationLogQuery;
 import com.nnm.bot.admin.pojo.vo.system.OperationLogVO;
 import com.nnm.bot.admin.pojo.vo.system.SessionVO;
 import com.nnm.bot.admin.service.system.OnlineSessionService;
+import com.nnm.bot.admin.pojo.vo.system.PerformanceClusterVO;
+import com.nnm.bot.admin.service.system.PerformanceMonitorService;
 import com.nnm.bot.admin.service.system.OperationAuditService;
 import com.nnm.bot.common.response.ApiResponse;
 import com.nnm.bot.common.response.PageResult;
@@ -28,6 +30,18 @@ public class SystemMonitorController {
     private OperationAuditService auditService;
     @Resource
     private OnlineSessionService onlineSessionService;
+    /** 当前集群的实例性能读数。 */
+    @Resource
+    private PerformanceMonitorService performanceMonitor;
+
+    /** 获取集群当前有效的监控快照。 */
+    @PostMapping("/performance/query")
+    @SaCheckPermission("system:performance:view")
+    public ApiResponse<PerformanceClusterVO> performance(
+        @RequestBody(required = false)
+        EmptyDTO ignored) {
+        return ApiResponse.ok(performanceMonitor.cluster());
+    }
 
     /**
      * 返回操作{@code Logs}。

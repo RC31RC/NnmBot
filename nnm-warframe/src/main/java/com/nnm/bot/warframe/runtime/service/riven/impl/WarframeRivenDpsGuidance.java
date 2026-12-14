@@ -1,5 +1,7 @@
 package com.nnm.bot.warframe.runtime.service.riven.impl;
 
+import com.nnm.bot.warframe.runtime.constant.WarframeRivenStatType;
+import com.nnm.bot.warframe.runtime.parser.riven.WarframeRivenAttributeText;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
@@ -124,7 +126,7 @@ class WarframeRivenDpsGuidance {
     }
 
     /** @return 同一基准的第一名及词条摘要，保留足够样本才发布统计。 */
-    Optional<WarframeRivenDpsSnapshotDTO> fetchRecommendation(String weapon, String type) {
+    Optional<WarframeRivenDpsSnapshotDTO> fetchRecommendation(String weapon, WarframeRivenStatType type) {
         if (weapon.isEmpty())
             return Optional.of(new WarframeRivenDpsSnapshotDTO(null, 0, List.of(), List.of()));
         return dpsClient.read(LEADERBOARD_TOOL, Map.of("weapon", weapon, "ruler", dpsProperties.getRuler(),
@@ -163,12 +165,12 @@ class WarframeRivenDpsGuidance {
     }
 
     /** 建立 WFSim 词条与已采纳官方词条编码的映射。 */
-    private Map<String, String> officialCodes(String type) {
+    private Map<String, String> officialCodes(WarframeRivenStatType type) {
         WarframeCommunityMappingScope scope = WarframeCommunityMappingScope.RIVEN_WFSIM;
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings = communityCatalog.mappingTargets();
-        String family = "zaw".equals(type) ? "melee" : type;
+        String family = type.recommendationCode();
         Map<String, String> canonical = new HashMap<>();
-        attributeService.definitions().stream().filter(WarframeRivenCardRules::cardAttribute)
+        attributeService.definitions().stream().filter(WarframeRivenAttributeText::cardAttribute)
             .map(WarframeRivenAttributeDTO::code).sorted().forEach(code -> {
                 String upstream = scope.target(mappings, family + ":" + code).or(() -> scope.target(mappings, code))
                     .orElse(code);

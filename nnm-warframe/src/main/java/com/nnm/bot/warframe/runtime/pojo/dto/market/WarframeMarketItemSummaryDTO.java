@@ -4,10 +4,9 @@ import cn.hutool.core.text.CharSequenceUtil;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemDTO.WarframeMarketItemI18nDTO;
 
-/**
- * 物品详情的展示投影：选择简体中文、英文兜底，不将原始 JSON 和多语言字典传入输出渠道。
- */
+/** 市场物品的本地化名称、配图与交易规格。 */
 public record WarframeMarketItemSummaryDTO(@JsonPropertyDescription("名称") String name,
+    @JsonPropertyDescription("英文名称") String nameEn,
     @JsonPropertyDescription("市场标识") String slug, @JsonPropertyDescription("说明") String description,
     @JsonPropertyDescription("Wiki 链接") String wikiLink, @JsonPropertyDescription("图标") String icon,
     @JsonPropertyDescription("套装所需数量") Integer quantityInSet, @JsonPropertyDescription("杜卡德金币") Integer ducats,
@@ -15,30 +14,22 @@ public record WarframeMarketItemSummaryDTO(@JsonPropertyDescription("名称") St
     @JsonPropertyDescription("段位要求") Integer masteryRank, @JsonPropertyDescription("已入库") Boolean vaulted) {
 
     /**
-     * 将输入对象转换为当前业务数据对象。
+     * 组装物品信息。
      *
-     * @param warframeMarketItem 当前物品或集合成员。
-     * @return 游戏资料市场物品摘要对象。
+     * @param item 当前物品或套装成员
+     * @param description 已采纳 NNM 资料中的说明，可为空
+     * @return 物品展示摘要
      */
-    public static WarframeMarketItemSummaryDTO from(WarframeMarketItemDTO warframeMarketItem) {
-        WarframeMarketItemI18nDTO zh = warframeMarketItem.i18n().get("zh-hans");
-        WarframeMarketItemI18nDTO en = warframeMarketItem.i18n().get("en");
-        return new WarframeMarketItemSummaryDTO(choose(zh == null ? "" : zh.name(), en == null ? "" : en.name()),
-            warframeMarketItem.slug(), choose(zh == null ? "" : zh.description(), en == null ? "" : en.description()),
-            choose(zh == null ? "" : zh.wikiLink(), en == null ? "" : en.wikiLink()),
-            choose(zh == null ? "" : zh.icon(), en == null ? "" : en.icon()), warframeMarketItem.quantityInSet(),
-            warframeMarketItem.ducats(), warframeMarketItem.tradingTax(), warframeMarketItem.maxRank(),
-            warframeMarketItem.reqMasteryRank(), warframeMarketItem.vaulted());
-    }
-
-    /**
-     * 按既定优先级选择可用候选值。
-     *
-     * @param localized 本地化。
-     * @param fallback 缺省。
-     * @return 按既定优先级选择可用候选值对应的文本。
-     */
-    private static String choose(String localized, String fallback) {
-        return CharSequenceUtil.isBlank(localized) ? fallback : localized;
+    public static WarframeMarketItemSummaryDTO from(WarframeMarketItemDTO item, String description) {
+        WarframeMarketItemI18nDTO chinese = item.i18n().get("zh-hans");
+        WarframeMarketItemI18nDTO english = item.i18n().get("en");
+        String englishName = english == null ? null : english.name();
+        String name = CharSequenceUtil.firstNonBlank(chinese == null ? null : chinese.name(), englishName);
+        String wikiLink = CharSequenceUtil.firstNonBlank(chinese == null ? null : chinese.wikiLink(),
+            english == null ? null : english.wikiLink());
+        String icon = CharSequenceUtil.firstNonBlank(chinese == null ? null : chinese.icon(), english == null ? null : english.icon(),
+            chinese == null ? null : chinese.thumb(), english == null ? null : english.thumb());
+        return new WarframeMarketItemSummaryDTO(name, englishName, item.slug(), description, wikiLink, icon,
+            item.quantityInSet(), item.ducats(), item.tradingTax(), item.maxRank(), item.reqMasteryRank(), item.vaulted());
     }
 }

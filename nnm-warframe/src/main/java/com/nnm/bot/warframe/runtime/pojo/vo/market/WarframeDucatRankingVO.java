@@ -1,18 +1,25 @@
 package com.nnm.bot.warframe.runtime.pojo.vo.market;
 
 import cn.hutool.core.collection.CollUtil;
+import com.nnm.bot.core.plugin.annotation.CommandTextHidden;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.stream.Collectors;
 
 /** 杜卡德金币的动态成交统计；身份和名称由已采纳商品目录关联。 */
-public record WarframeDucatRankingVO(List<PeriodVO> periods, int page, String notice) {
+public record WarframeDucatRankingVO(List<PeriodVO> periods, int page, String notice,
+    @CommandTextHidden
+    String ducatsIcon,
+    @CommandTextHidden
+    String platinumIcon) {
     /**
      * 构造杜卡德金币排行展示对象，并保存初始化参数。
      *
      * @param periods 统计时段集合。
      * @param page 从一开始的页码。
      * @param notice 提示。
+     * @param ducatsIcon 杜卡德图标，可为空。
+     * @param platinumIcon 白金图标，可为空。
      */
     public WarframeDucatRankingVO {
         periods = List.copyOf(periods);

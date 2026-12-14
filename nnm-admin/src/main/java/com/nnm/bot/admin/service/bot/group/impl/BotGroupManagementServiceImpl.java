@@ -138,13 +138,14 @@ public class BotGroupManagementServiceImpl implements BotGroupManagementService 
     @Override
     @Transactional
     public long create(BotGroupCreateDTO botGroupCreate) {
+        lockTemplateTheme(botGroupCreate.templateThemeId());
         topologyInvalidator.invalidateAfterCommit();
         groupRepository.lockTopology();
         BotGroup group = new BotGroup();
         group.setName(StrUtil.trim(botGroupCreate.name()));
         group.setDescription(trimToNull(botGroupCreate.description()));
         group.setEnabled(botGroupCreate.enabled());
-        configureTheme(group, botGroupCreate.templateThemeId());
+        group.setTemplateThemeId(botGroupCreate.templateThemeId());
         configureConversation(group, botGroupCreate.oneBotGroupId());
         return groupRepository.save(group).getId();
     }
@@ -174,6 +175,7 @@ public class BotGroupManagementServiceImpl implements BotGroupManagementService 
     @Override
     @Transactional
     public void update(long id, BotGroupUpdateDTO request) {
+        lockTemplateTheme(request.templateThemeId());
         topologyInvalidator.invalidateAfterCommit();
         groupRepository.lockTopology();
         BotGroup group = group(id);
@@ -181,7 +183,7 @@ public class BotGroupManagementServiceImpl implements BotGroupManagementService 
             placementCoordinator == null ? null : placementCoordinator.getIfAvailable();
         Plan plan =
             coordinator == null ? null : coordinator.prepareGroup(id, request.enabled(), request.confirmationToken());
-        configureTheme(group, request.templateThemeId());
+        group.setTemplateThemeId(request.templateThemeId());
         group.setName(StrUtil.trim(request.name()));
         group.setDescription(trimToNull(request.description()));
         group.setEnabled(request.enabled());
@@ -607,16 +609,10 @@ public class BotGroupManagementServiceImpl implements BotGroupManagementService 
         }
     }
 
-    /**
-     * 配置主题。
-     *
-     * @param group 组
-     * @param themeId 主题标识
-     */
-    private void configureTheme(BotGroup group, long themeId) {
-        BusinessAssert.isTrue(templateThemeRepository.existsById(themeId),
+    /** 在群组拓扑写锁之前锁定目标主题，与删除主题使用相同的加锁顺序。 */
+    private void lockTemplateTheme(long themeId) {
+        BusinessAssert.isTrue(templateThemeRepository.lockById(themeId).isPresent(),
             BotManagementErrorCode.TEMPLATE_THEME_NOT_FOUND);
-        group.setTemplateThemeId(themeId);
     }
 
     /**

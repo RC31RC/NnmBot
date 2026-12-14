@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.runtime.service.riven.impl;
 
+import com.nnm.bot.warframe.runtime.constant.WarframeRivenStatType;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeRivenSpliceFamily;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO.RivenSpliceDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketListingDTO;
@@ -47,7 +48,7 @@ final class WarframeRivenMarketFusionEvidence {
      * @param minimumPremiumRatio 下限{@code PremiumRatio}
      * @return 匹配到的属性分数列表
      */
-    static List<StatScore> shortlist(String type, List<StatScore> ranked, Set<String> saleHints,
+    static List<StatScore> shortlist(WarframeRivenStatType type, List<StatScore> ranked, Set<String> saleHints,
         List<RivenSpliceDTO> recipes, List<WarframeRivenMarketListingDTO> listings, Map<String, Integer> fusionTiers,
         double minimumPremiumRatio) {
         int limit = WarframeRivenMarketRanking.DISPLAY_LIMIT;
@@ -107,7 +108,7 @@ final class WarframeRivenMarketFusionEvidence {
      * @param reference RivenLens 变体分档
      * @return 至多补入一个强力融合的前五名单
      */
-    static List<StatScore> admitSupportedStrongFusion(String type, List<StatScore> ranked, List<StatScore> leading,
+    static List<StatScore> admitSupportedStrongFusion(WarframeRivenStatType type, List<StatScore> ranked, List<StatScore> leading,
         List<RivenSpliceDTO> recipes, List<WarframeRivenMarketListingDTO> focused, Set<String> saleHints,
         Evidence reference) {
         WarframeRivenSpliceFamily family = WarframeRivenCardRules.spliceFamily(type);

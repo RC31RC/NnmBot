@@ -120,8 +120,7 @@ class WarframeRivenLensGuidance {
      * @return 对象在相应命名空间下的键
      */
     private static ProfileKey key(WarframeRivenInsightsQuery query, String weapon) {
-        String type = CharSequenceUtil.nullToEmpty(query.weaponType());
-        String weaponClass = "zaw".equals(type) ? "melee" : type;
+        String weaponClass = query.statType().recommendationCode();
         return new ProfileKey(WarframeNameNormalizer.phrase(weapon), weaponClass,
             CharSequenceUtil.isNotBlank(query.recommendationVariantNameEn()));
     }

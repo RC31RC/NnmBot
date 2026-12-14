@@ -9,9 +9,10 @@ import java.util.List;
  * @param selected 本次已确认的具体武器
  * @param compatible 同族可装备该卡的武器
  * @param marketSlug 武器族的唯一 WM 裂罅拍卖标识
- * @param rivenType 已确认的紫卡类别
+ * @param marketRivenType WM 挂牌的原始分类，仅用于市场协议，不能直接选取紫卡系数
+ * @param marketGroup 已确认的市场武器组，例如 archgun
  * @param disposition 具体武器的官方倾向
  */
 public record WarframeRivenFamilyDTO(WarframeRivenWeaponDTO selected, List<WarframeRivenWeaponDTO> compatible,
-    String marketSlug, String rivenType, BigDecimal disposition) {
+    String marketSlug, String marketRivenType, String marketGroup, BigDecimal disposition) {
 }

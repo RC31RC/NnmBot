@@ -6,7 +6,7 @@ import com.nnm.bot.core.plugin.constant.CommandPresentationConstants.Composition
 
 import java.util.List;
 
-/** 通知等多逻辑消息使用的渠道内容；命令结果不经过此多消息模型。 */
+/** 一条逻辑消息的正文、交互操作和投递组合约束。 */
 public record ReplyMessage(List<ReplyBlock> blocks, List<ReplyAction> actions, CompositionPolicy composition) {
     /**
      * 初始化回复消息持有的状态与依赖。

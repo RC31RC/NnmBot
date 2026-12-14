@@ -10,9 +10,7 @@ import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenWeeklyManagementV
 import static com.nnm.bot.warframe.runtime.constant.WarframeRuntimeQueryConstants.*;
 import com.nnm.bot.warframe.runtime.constant.WarframeRivenErrorCode;
 import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY;
-import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityMappingScope;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
-import com.nnm.bot.warframe.persistent.official.service.image.WarframeImageResolver;
 import com.nnm.bot.common.error.BusinessException;
 import cn.hutool.core.collection.CollUtil;
 import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
@@ -75,8 +73,6 @@ public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyServic
     /** 提供已核对的官方币种图标引用。 */
     @Resource
     private WarframeCommunityCatalogService communityCatalog;
-    @Resource
-    private WarframeImageResolver imageResolver;
 
     /**
      * 按给定业务条件查询周紫卡成交统计。
@@ -148,9 +144,7 @@ public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyServic
             itemNameService.resolveAll(snapshot.entries().stream().map(RivenWeeklyEntryDTO::compatibility)
                 .filter(Objects::nonNull).map(WarframeTranslationKey::name).distinct().toList());
         Map<String, WarframeRivenWeaponDTO> weapons = weaponCatalog.index();
-        String platinumIcon = WarframeCommunityMappingScope.WORLD_STATE_IMAGE
-            .target(communityCatalog.mappingTargets(), PLATINUM_CURRENCY_KEY)
-            .map(reference -> imageResolver.resolve(reference, null)).orElse(null);
+        String platinumIcon = communityCatalog.imageUrl(PLATINUM_CURRENCY_KEY);
         List<EntryWithFilter> prepared = snapshot.entries().stream().map(entry -> {
             WarframeReferenceResolutionDTO translated =
                 entry.compatibility() == null ? null : names.get(WarframeTranslationKey.name(entry.compatibility()));

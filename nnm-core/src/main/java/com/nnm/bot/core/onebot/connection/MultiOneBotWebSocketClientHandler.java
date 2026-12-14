@@ -18,7 +18,15 @@ import com.mikuac.shiro.handler.ActionHandler;
 import com.mikuac.shiro.handler.EventHandler;
 import com.mikuac.shiro.properties.WebSocketProperties;
 import com.mikuac.shiro.task.ShiroAsyncTask;
+import com.nnm.bot.core.metrics.BotMetrics;
+import io.micrometer.core.instrument.MeterRegistry;
+import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.RejectedExecutionHandler;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Component;
@@ -48,6 +56,36 @@ public class MultiOneBotWebSocketClientHandler extends WebSocketClientHandler {
     private final ConcurrentMap<String, Set<Long>> sessionAccounts = new ConcurrentHashMap<>();
     @Resource
     private OneBotMessageArrivalCache messageArrivals;
+    /** 只统计 Shiro 执行器实际触发的调用方背压。 */
+    @Resource
+    private MeterRegistry metrics;
+
+    /** 保留 SDK 原有拒绝和关停语义，在初始化后包装默认策略。 */
+    @PostConstruct
+    void observeBackpressure() {
+        ThreadPoolExecutor pool = shiroTaskExecutor.getThreadPoolExecutor();
+        RejectedExecutionHandler previous = pool.getRejectedExecutionHandler();
+        if (previous instanceof ThreadPoolExecutor.CallerRunsPolicy) {
+            pool.setRejectedExecutionHandler((task, executor) -> {
+                try {
+                    if (!executor.isShutdown())
+                        BotMetrics.event(metrics, "onebot.callerRuns");
+                } finally {
+                    previous.rejectedExecution(task, executor);
+                }
+            });
+        }
+    }
+
+    /** 校验同时取出对象树，避免对每个入站包重复解析。非法包仍交给 SDK 走原有处理路径。 */
+    private static JsonObjectWrapper envelope(String payload) {
+        try {
+            JsonNode root = JsonUtils.getObjectMapper().readTree(payload);
+            return root instanceof ObjectNode fields ? new JsonObjectWrapper(fields) : null;
+        } catch (JacksonException invalid) {
+            return null;
+        }
+    }
 
     /**
      * 初始化多项OneBot WebSocket客户端处理器持有的状态与依赖。
@@ -91,8 +129,7 @@ public class MultiOneBotWebSocketClientHandler extends WebSocketClientHandler {
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) {
         long receivedAt = System.currentTimeMillis();
-        JsonObjectWrapper jsonObjectWrapper =
-            JsonUtils.isValid(message.getPayload()) ? JsonObjectWrapper.parseObject(message.getPayload()) : null;
+        JsonObjectWrapper jsonObjectWrapper = envelope(message.getPayload());
         Object selfId = jsonObjectWrapper == null ? null : jsonObjectWrapper.get(Connection.SELF_ID);
         String accountId = selfId == null ? null : selfId.toString();
         if (jsonObjectWrapper != null && accountId != null && "message".equals(jsonObjectWrapper.get("post_type"))

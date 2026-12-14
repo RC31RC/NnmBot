@@ -73,7 +73,8 @@ public class WarframeDescendiaRewardCatalogServiceImpl implements WarframeDescen
         }
         BigDecimal count = countOverride == null ? reward.getItemCount() : BigDecimal.valueOf(countOverride);
         String key = reward.getItemUniqueName();
-        return new RewardOptionDTO(key, first(name, key), icon, count, reward.getDropChancePercent());
+        return new RewardOptionDTO(key, first(name, key), first(reward.getItemNameEn(), reward.getItemName()),
+            icon, count, reward.getDropChancePercent());
     }
 
     /**

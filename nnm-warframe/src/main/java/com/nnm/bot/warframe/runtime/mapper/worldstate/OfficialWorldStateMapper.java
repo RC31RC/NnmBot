@@ -75,6 +75,8 @@ import com.nnm.bot.warframe.runtime.rawdata.worldstate.OfficialWorldStateRawData
 @Slf4j
 @Component
 public class OfficialWorldStateMapper {
+    private static final String NORMAL_CONQUEST_DIFFICULTY = "CD_NORMAL";
+    private static final String ELITE_CONQUEST_DIFFICULTY = "CD_HARD";
 
     /** 官方原始 JSON 的 Jackson 映射器。 */
     @Resource
@@ -227,12 +229,13 @@ public class OfficialWorldStateMapper {
             List<WorldStateDTO.InvasionRewardDTO> attacker = invasionRewards(invasion.getAttackerReward());
             List<WorldStateDTO.InvasionRewardDTO> defender = invasionRewards(invasion.getDefenderReward());
             Double completion = invasion.getCompletion();
-            if (completion == null) {
+            if (completion == null || !Double.isFinite(completion)) {
                 completion = invasionCompletion(invasion);
             }
             result.add(new WorldStateDTO.InvasionDTO(invasion.getId(), invasion.getNode(),
                 invasionRewardSummary(invasion.getAttackerReward(), attacker),
-                invasionRewardSummary(invasion.getDefenderReward(), defender), completion.floatValue(),
+                invasionRewardSummary(invasion.getDefenderReward(), defender),
+                completion == null ? null : (float)Math.clamp(completion, 0, 100),
                 invasion.getActivation(), BooleanUtil.isTrue(invasion.getCompleted()), attacker, defender,
                 invasion.getAttackerFaction(), invasion.getDefenderFaction(), List.of(), List.of()));
         }
@@ -243,13 +246,13 @@ public class OfficialWorldStateMapper {
      * 根据官方入侵净争夺数和阵营规则推导完成百分比。
      *
      * @param invasion 入侵。
-     * @return 当前操作计算或读取的数值。
+     * @return 计算得到的百分比，官方数据缺失时为空。
      */
-    private double invasionCompletion(InvasionRawData invasion) {
+    private Double invasionCompletion(InvasionRawData invasion) {
         Double count = invasion.getCount();
         Double goal = invasion.getGoal();
         if (count == null || goal == null || !Double.isFinite(count) || !Double.isFinite(goal) || goal <= 0) {
-            return 0;
+            return null;
         }
         MissionInfoRawData defender = invasion.getDefenderMissionInfo();
         String faction = defender == null ? "" : Objects.toString(defender.getFaction(), "");
@@ -358,7 +361,8 @@ public class OfficialWorldStateMapper {
         return values(input).stream().map(event -> {
             List<WorldStateDTO.WorldEventRewardDTO> rewards = eventRewards(event.getReward());
             return new WorldStateDTO.WorldEventDTO(event.getId(), event.getDescription(), event.getTooltip(),
-                event.getActivation(), event.getExpiry(), event.getCategory(), event.getNode(), event.getCurrentScore(),
+                event.getActivation(), event.getExpiry(), event.getCategory(), event.getNode(), event.getVictimNode(),
+                event.getCurrentScore(),
                 event.getMaximumScore(), rewards, event.getReward() == null ? null : event.getReward().getCredits());
         }).toList();
     }
@@ -411,7 +415,7 @@ public class OfficialWorldStateMapper {
                 first(values(mission.getNodes())), mission.getActivation(), mission.getExpiry(),
                 values(mission.getJobs()).stream().map(job -> syndicateJob(job, mission)).toList(),
                 values(mission.getNodes()), List.of(), List.of(), WarframeBountySupplementStatus.OFFICIAL_ONLY,
-                List.of()))
+                List.of(), List.of()))
             .toList();
     }
 
@@ -433,9 +437,12 @@ public class OfficialWorldStateMapper {
                 values(syndicateJobRawData.getRewardPool()).stream().filter(CharSequenceUtil::isNotBlank).toList();
         Integer min = syndicateJobRawData.getMinEnemyLevel();
         Integer max = syndicateJobRawData.getMaxEnemyLevel();
-        if (syndicateJobRawData.getEnemyLevels() != null && syndicateJobRawData.getEnemyLevels().size() >= 2) {
-            min = syndicateJobRawData.getEnemyLevels().getFirst();
-            max = syndicateJobRawData.getEnemyLevels().getLast();
+        List<Integer> levels = syndicateJobRawData.getEnemyLevels();
+        if (levels != null && (levels.size() >= 2 || levels.size() == 1 && min == null && max == null)) {
+            if (levels.getFirst() != null)
+                min = levels.getFirst();
+            if (levels.getLast() != null)
+                max = levels.getLast();
         }
         String type = firstNonNull(syndicateJobRawData.getType(), syndicateJobRawData.getJobType());
         return new WorldStateDTO.SyndicateJobDTO(syndicateJobRawData.getJobType(), type, references, rewards, min, max,
@@ -545,19 +552,38 @@ public class OfficialWorldStateMapper {
     }
 
     /**
-     * 选择普通难度配置并映射 Archimedea 的任务规则。
+     * 以普通配置为基础，追加精英模式独有的风险，保留难度归属供两端展示。
      *
      * @param mission 任务。
      * @return 科研任务对象。
      */
     private WorldStateDTO.ArchimedeaMissionDTO archimedeaMission(ConquestMissionRawData mission) {
-        ConquestDifficultyRawData selected = values(mission.getDifficulties()).stream()
-            .filter(difficulty -> "CD_NORMAL".equalsIgnoreCase(difficulty.getType())).findFirst()
-            .orElse(first(values(mission.getDifficulties())));
+        List<ConquestDifficultyRawData> difficulties = values(mission.getDifficulties());
+        ConquestDifficultyRawData base = conquestDifficulty(difficulties, NORMAL_CONQUEST_DIFFICULTY);
+        ConquestDifficultyRawData elite = conquestDifficulty(difficulties, ELITE_CONQUEST_DIFFICULTY);
+        if (base == null && elite == null)
+            base = first(difficulties);
+        List<String> baseRisks = base == null ? values(mission.getRisks()) : values(base.getRisks());
+        List<String> eliteOnlyRisks = elite == null ? List.of() : values(elite.getRisks()).stream()
+            .filter(risk -> !baseRisks.contains(risk)).distinct().toList();
+        List<String> displayedRisks = new ArrayList<>(baseRisks);
+        displayedRisks.addAll(eliteOnlyRisks);
+        String deviation = base != null ? base.getDeviation() : mission.getDeviation();
+        if (deviation == null && elite != null)
+            deviation = elite.getDeviation();
         return new WorldStateDTO.ArchimedeaMissionDTO(mission.getFaction(), mission.getFaction(),
-            mission.getMissionType(), mission.getMissionType(),
-            selected == null ? mission.getDeviation() : selected.getDeviation(),
-            selected == null ? values(mission.getRisks()) : values(selected.getRisks()));
+            mission.getMissionType(), mission.getMissionType(), deviation, displayedRisks, eliteOnlyRisks);
+    }
+
+    /**
+     * @param difficulties 官方提供的难度配置
+     * @param type 难度代码
+     * @return 对应的配置，缺失时返回空值
+     */
+    private static ConquestDifficultyRawData conquestDifficulty(List<ConquestDifficultyRawData> difficulties,
+        String type) {
+        return difficulties.stream().filter(difficulty -> type.equalsIgnoreCase(difficulty.getType()))
+            .findFirst().orElse(null);
     }
 
     /**

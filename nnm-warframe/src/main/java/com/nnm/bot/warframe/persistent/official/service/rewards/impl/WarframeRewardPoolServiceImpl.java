@@ -21,10 +21,19 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficial
 import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialRewardPoolDTO.StagesDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialRewardPoolDTO.StagesItemReferencesDTO;
 
+/** 使用官方轻量索引筛选奖池，再按需读取阶段明细。 */
 @Service
 public class WarframeRewardPoolServiceImpl implements WarframeRewardPoolService {
+    /** 读取当前已采纳的官方记录和名称索引。 */
     @Resource
     private WarframeOfficialLookupService warframeOfficialLookupService;
+
+    /** 只从名称索引取业务键，避免遍历全部奖池明细。 */
+    @Override
+    public List<String> availablePoolKeys() {
+        return warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.REWARD_POOL).items().values()
+            .stream().map(row -> row.bkey()).toList();
+    }
 
     /**
      * 按给定业务条件查询奖励池。

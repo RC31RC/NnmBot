@@ -6,7 +6,8 @@ import java.util.List;
 /** 拍卖展示记录，同时承载紫卡词条及玄骸/姐妹武器的元素、幻纹信息。 */
 public record WarframeMarketAuctionEntryDTO(@JsonPropertyDescription("拍卖编号") String id,
     @JsonPropertyDescription("玩家") String userName, @JsonPropertyDescription("在线状态代码") String status,
-    @JsonPropertyDescription("在线状态") String statusText, @JsonPropertyDescription("起拍价") Integer startingPrice,
+    @JsonPropertyDescription("在线状态") String statusText, @JsonPropertyDescription("市场信誉") Integer reputation,
+    @JsonPropertyDescription("起拍价") Integer startingPrice,
     @JsonPropertyDescription("一口价") Integer buyoutPrice, @JsonPropertyDescription("最高出价") Integer topBid,
     @JsonPropertyDescription("直接出售") boolean directSell, @JsonPropertyDescription("发布时间") String createdAt,
     @JsonPropertyDescription("拍卖物品") AuctionItemDTO item) {

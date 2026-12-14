@@ -64,7 +64,15 @@ public enum BotManagementErrorCode implements ErrorCode {
     COMMAND_NOT_FOUND(404411, "命令不存在", HttpStatus.NOT_FOUND),
     TEMPLATE_THEME_NOT_FOUND(404413, "图片模板主题不存在", HttpStatus.NOT_FOUND),
     TEMPLATE_SCENE_INVALID(400430, "请选择命令声明的模板场景", HttpStatus.BAD_REQUEST),
-    TEMPLATE_THEME_MISMATCH(400431, "请在模板所属的主题中编辑", HttpStatus.BAD_REQUEST);
+    TEMPLATE_THEME_MISMATCH(400431, "请在模板所属的主题中编辑", HttpStatus.BAD_REQUEST),
+    TEMPLATE_THEME_REPLACEMENT_INVALID(400432, "请选择另一个模板主题", HttpStatus.BAD_REQUEST),
+    TEMPLATE_REPLACEMENT_INVALID(400433, "请选择同一主题、同一命令场景下的停用模板", HttpStatus.BAD_REQUEST),
+    TEMPLATE_ASSET_SIZE_INVALID(400434, "模板图片需在 256 KiB 以内且不能为空", HttpStatus.BAD_REQUEST),
+    TEMPLATE_ASSET_FORMAT_INVALID(400435, "模板素材仅支持可读取的 PNG 或 JPEG 图片", HttpStatus.BAD_REQUEST),
+    TEMPLATE_ASSET_DIMENSIONS_INVALID(400436, "模板图片宽和高均不可超过 1024 像素", HttpStatus.BAD_REQUEST),
+    TEMPLATE_DEFAULT_THEME_DELETE_FORBIDDEN(409420, "默认模板主题不能删除", HttpStatus.CONFLICT),
+    TEMPLATE_THEME_REPLACEMENT_INCOMPLETE(409421, "替换主题缺少当前群组使用的命令场景模板", HttpStatus.CONFLICT),
+    TEMPLATE_REPLACEMENT_REQUIRED(409422, "当前模板仍在使用，请先选择同一命令场景的替换模板", HttpStatus.CONFLICT);
 
     private final int code;
     private final String message;

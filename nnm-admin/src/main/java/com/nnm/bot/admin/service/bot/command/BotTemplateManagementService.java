@@ -18,6 +18,9 @@ public interface BotTemplateManagementService {
     /** 更新指定主题的信息。 */
     void updateTheme(long id, BotTemplateThemeSaveDTO request);
 
+    /** 将使用者迁到另一主题后删除指定主题及其全部模板。 */
+    void deleteTheme(long id, long replacementThemeId);
+
     /** @return 每套主题及其全部模板，包含空主题与停用模板 */
     List<BotTemplateThemeTemplatesDTO> list();
 
@@ -27,6 +30,6 @@ public interface BotTemplateManagementService {
     /** 修改指定模板的 HTML、启用状态及命令场景。 */
     void update(long id, BotTemplateSaveDTO request);
 
-    /** 删除指定模板；对应的场景此后走纯文本降级。 */
-    void delete(long id);
+    /** 删除指定模板；使用中的场景先切换到提供的同场景模板。 */
+    void delete(long id, Long replacementTemplateId);
 }

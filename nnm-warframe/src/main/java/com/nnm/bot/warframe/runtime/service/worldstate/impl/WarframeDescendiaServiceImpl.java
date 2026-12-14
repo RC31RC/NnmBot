@@ -1,12 +1,16 @@
 package com.nnm.bot.warframe.runtime.service.worldstate.impl;
 
+import java.math.BigDecimal;
+import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiRotationRawData.Reward;
+import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiRotationRawData;
+import com.nnm.bot.warframe.runtime.client.worldstate.WarframeRotationWikiSource;
 import cn.hutool.core.util.StrUtil;
 import com.nnm.bot.common.validation.BusinessAssert;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.worldstate.DescendiaRewardGroupDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.worldstate.DescendiaRewardGroupDTO.RewardOptionDTO;
 import com.nnm.bot.warframe.persistent.curated.service.worldstate.WarframeDescendiaRewardCatalogService;
 import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateErrorCode;
-import com.nnm.bot.warframe.runtime.event.WarframeRuntimeConfirmationPublisher;
+import com.nnm.bot.warframe.runtime.cache.WarframeRotationConfirmationCache;
 import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateProjector;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaRewardSelectionDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
@@ -15,18 +19,18 @@ import com.nnm.bot.warframe.runtime.service.worldstate.WarframeDescendiaService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateService;
 import jakarta.annotation.Resource;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.locks.ReentrantLock;
 import org.springframework.stereotype.Service;
 
 import static com.nnm.bot.warframe.runtime.service.worldstate.impl.WarframeWorldStateProjectionFields.toStringKeys;
 
-/** 单 JVM 内按官方周次保存人工确认，与刷新快照独立更新并共用同一周次身份。 */
+/** 按官方周次读取共享的人工确认，并与当前有效挑战合并。 */
 @Service
 public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
     /** 楼层到官方掉落池的静态资料。 */
@@ -37,16 +41,16 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
     @Resource
     private WarframeWorldStateService worldState;
 
-    /** 广播人工确认，使其他实例同步当前周的内存投影。 */
+    /** 按周次读取和写入各实例共用的奖励确认。 */
     @Resource
-    private WarframeRuntimeConfirmationPublisher confirmationPublisher;
+    private WarframeRotationConfirmationCache confirmationCache;
+
+    /** 同周同难度的玩家上报，不能替换人工选择。 */
+    @Resource
+    private WarframeRotationWikiSource wikiSource;
 
     private static final String NORMAL = "normal";
     private static final String STEEL_PATH = "steelPath";
-    private final Map<Floor, String> selections = new LinkedHashMap<>();
-    /** 保护本实例当前周次的人工确认快照。 */
-    private final ReentrantLock selectionLock = new ReentrantLock();
-    private String selectedWeek;
 
     /**
      * 返回投影。
@@ -62,7 +66,10 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
             return projected;
         Map<String, Object> week = toStringKeys(weeks.getFirst());
         String weekKey = key(week);
-        Map<Floor, String> confirmed = confirmed(weekKey);
+        Map<String, String> confirmed = confirmationCache.descendiaSelections(weekKey);
+        Map<Integer, WikiRotationRawData.Floor> reports = weekKey == null ? Map.of()
+            : wikiSource.descendia(Instant.parse(week.get("expiryInstant").toString()))
+                .map(WikiRotationRawData::floors).orElse(Map.of());
         Map<Floor, DescendiaRewardGroupDTO> groups = new LinkedHashMap<>();
         for (DescendiaRewardGroupDTO group : warframeDescendiaRewardCatalogService.findAll())
             groups.put(new Floor(group.floor(), group.difficulty()), group);
@@ -74,8 +81,11 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
         week.put("challenges", rows(week.get("challenges")).stream().map(challenge -> {
             Map<String, Object> entry = toStringKeys(challenge);
             if (challenge.get("index") instanceof Number index) {
-                attach(entry, "normalReward", new Floor(index.intValue(), NORMAL), groups, confirmed);
-                attach(entry, "steelPathReward", new Floor(index.intValue(), STEEL_PATH), groups, confirmed);
+                WikiRotationRawData.Floor report = reports.get(index.intValue());
+                attach(entry, "normalReward", new Floor(index.intValue(), NORMAL), groups, confirmed,
+                    report == null ? null : report.normal());
+                attach(entry, "steelPathReward", new Floor(index.intValue(), STEEL_PATH), groups, confirmed,
+                    report == null ? null : report.steelPath());
                 addConfirmed(confirmedLines, index, "普通", entry.get("normalReward"));
                 addConfirmed(confirmedLines, index, "钢铁", entry.get("steelPathReward"));
             }
@@ -128,74 +138,10 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
                 && (selection.optionKey() == null
                     || group.options().stream().anyMatch(option -> optionKey(option).equals(selection.optionKey()))),
             WarframeWorldStateErrorCode.DESCENDIA_REWARD_INVALID);
-        save(week, new Floor(selection.floor(), selection.difficulty()), selection.optionKey());
-        confirmationPublisher.publishDescendiaSelection(selection);
-    }
-
-    /**
-     * 应用远端选项。
-     *
-     * @param selection 选项
-     */
-    @Override
-    public void applyRemoteSelection(DescendiaRewardSelectionDTO selection) {
-        if (selection == null || selection.floor() == null
-            || !(NORMAL.equals(selection.difficulty()) || STEEL_PATH.equals(selection.difficulty())))
-            return;
-        Map<?, ?> current = activeWeek(worldState.getCurrentState());
-        String week = current == null ? null : key(current);
-        if (week == null || !week.equals(selection.week()))
-            return;
-        DescendiaRewardGroupDTO group = warframeDescendiaRewardCatalogService.findAll().stream()
-            .filter(item -> item.floor() == selection.floor() && item.difficulty().equals(selection.difficulty()))
-            .findFirst().orElse(null);
-        boolean valid = rows(current.get("challenges")).stream()
-            .anyMatch(item -> item.get("index") instanceof Number index && index.intValue() == selection.floor())
-            && group != null && !group.guaranteed() && (selection.optionKey() == null
-                || group.options().stream().anyMatch(option -> optionKey(option).equals(selection.optionKey())));
-        if (valid)
-            save(week, new Floor(selection.floor(), selection.difficulty()), selection.optionKey());
-    }
-
-    /**
-     * 保存Warframe沉沦之地。
-     *
-     * @param week {@code week}
-     * @param floor 楼层
-     * @param option 选项
-     */
-    private void save(String week, Floor floor, String option) {
-        selectionLock.lock();
-        try {
-            Map<?, ?> current = activeWeek(worldState.getCurrentState());
-            BusinessAssert.isTrue(current != null && week.equals(key(current)),
-                WarframeWorldStateErrorCode.DESCENDIA_WEEK_CHANGED);
-            if (!week.equals(selectedWeek)) {
-                selections.clear();
-                selectedWeek = week;
-            }
-            if (option == null)
-                selections.remove(floor);
-            else
-                selections.put(floor, option);
-        } finally {
-            selectionLock.unlock();
-        }
-    }
-
-    /**
-     * 返回{@code confirmed}。
-     *
-     * @param week {@code week}
-     * @return 按键组织的字符串映射
-     */
-    private Map<Floor, String> confirmed(String week) {
-        selectionLock.lock();
-        try {
-            return week != null && week.equals(selectedWeek) ? Map.copyOf(selections) : Map.of();
-        } finally {
-            selectionLock.unlock();
-        }
+        Map<?, ?> latest = activeWeek(worldState.getCurrentState());
+        BusinessAssert.isTrue(latest != null && week.equals(key(latest)),
+            WarframeWorldStateErrorCode.DESCENDIA_WEEK_CHANGED);
+        confirmationCache.saveDescendiaSelection(selection, Instant.parse((String)latest.get("expiryInstant")));
     }
 
     /**
@@ -240,13 +186,20 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
      * @param field 字段
      * @param floor 楼层
      * @param groups 群组集合
-     * @param confirmed {@code confirmed}
+     * @param confirmed 人工选择
+     * @param report 英文站该层该难度的奖励
      */
     private static void attach(Map<String, Object> challenge, String field, Floor floor,
-        Map<Floor, DescendiaRewardGroupDTO> groups, Map<Floor, String> confirmed) {
+        Map<Floor, DescendiaRewardGroupDTO> groups, Map<String, String> confirmed, Reward report) {
         DescendiaRewardGroupDTO group = groups.get(floor);
         if (group == null)
             return;
+        String selectedOption = confirmed.get(WarframeRotationConfirmationCache.descendiaField(floor.number(),
+            floor.difficulty()));
+        List<RewardOptionDTO> matched = report == null || selectedOption != null || group.guaranteed() ? List.of()
+            : group.options().stream().filter(option -> report.name().equalsIgnoreCase(option.nameEn())
+                && Objects.requireNonNullElse(option.count(), BigDecimal.ONE)
+                    .compareTo(BigDecimal.valueOf(report.count())) == 0).toList();
         LinkedHashMap<String, Object> reward = new LinkedHashMap<String, Object>();
         reward.put("label", group.label());
         reward.put("guaranteed", group.guaranteed());
@@ -261,7 +214,8 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
             linkedHashMap.put("imageUrl", option.imageUrl());
             linkedHashMap.put("count", option.count());
             linkedHashMap.put("chancePercent", option.chancePercent());
-            linkedHashMap.put("confirmed", !group.guaranteed() && identity.equals(confirmed.get(floor)));
+            linkedHashMap.put("reported", matched.size() == 1 && matched.getFirst().equals(option));
+            linkedHashMap.put("confirmed", !group.guaranteed() && identity.equals(selectedOption));
             return linkedHashMap;
         }).toList());
         challenge.put(field, reward);

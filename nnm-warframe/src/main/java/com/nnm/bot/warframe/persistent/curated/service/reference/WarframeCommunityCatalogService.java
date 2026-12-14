@@ -6,7 +6,16 @@ import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommun
 import java.util.List;
 import java.util.Map;
 
+/** 从已采纳资料查询社区别名、解析映射与图片。 */
 public interface WarframeCommunityCatalogService {
+    /** 读取唯一的配图地址，缺失或存在多个目标时返回空。 */
+    default String imageUrl(String role) {
+        return imageUrl(mappingTargets(), role);
+    }
+
+    /** 同一批展示共用一份映射快照，避免刷新期间混用版本。 */
+    String imageUrl(Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings, String role);
+
     /**
      * 读取社区人工维护的物品别名。
      *

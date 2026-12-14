@@ -1,6 +1,9 @@
 package com.nnm.bot.warframe.plugin.runtime.riven;
 
+import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY;
+
 import cn.hutool.core.text.CharSequenceUtil;
+import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
@@ -10,6 +13,8 @@ import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.plugin.runtime.market.WarframePriceTrendChart;
 import com.nnm.bot.warframe.plugin.runtime.market.WarframePriceTrendChart.ChartedVO;
+import com.nnm.bot.warframe.runtime.constant.WarframeRivenErrorCode;
+import com.nnm.bot.warframe.runtime.mapper.market.WarframeCurrencyIconMapper;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenPriceTrendVO;
 import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenPriceTrendService;
 import jakarta.annotation.Resource;
@@ -21,6 +26,9 @@ public final class RivenPriceTrendPlugin extends BotPlugin<String> {
     /** 按拍卖武器身份取得价格资料。 */
     @Resource
     private WarframeRivenPriceTrendService trendService;
+    /** 解析价格图表和摘要使用的白金图标。 */
+    @Resource
+    private WarframeCurrencyIconMapper warframeCurrencyIconMapper;
 
     /**
      * 提供命令的使用说明回复块。
@@ -32,6 +40,12 @@ public final class RivenPriceTrendPlugin extends BotPlugin<String> {
     public ReplyBlock.HtmlData<?> usage(CommandInvocation invocation) {
         return ReplyBlock.HtmlData
             .usage("格式：%s 武器名称，例如：%s 翁".formatted(invocation.matchedAlias(), invocation.matchedAlias()));
+    }
+
+    /** {@inheritDoc} 结果模板展示当前触发词的简短示例。 */
+    @Override
+    public String resultUsage(CommandInvocation invocation) {
+        return "「%1$s 翁」「%1$s 伯斯顿」".formatted(invocation.matchedAlias());
     }
 
     /**
@@ -55,9 +69,18 @@ public final class RivenPriceTrendPlugin extends BotPlugin<String> {
     @Override
     public CommandResult handle(CommandInvocation invocation, String arguments) {
         if (CharSequenceUtil.isBlank(arguments))
-            return CommandResult.rejected(usage(invocation));
-        WarframeRivenPriceTrendVO warframeRivenPriceTrend = trendService.find(arguments.strip());
+            return null;
+        WarframeRivenPriceTrendVO warframeRivenPriceTrend;
+        try {
+            warframeRivenPriceTrend = trendService.find(arguments.strip());
+        } catch (BusinessException failure) {
+            if (failure.getCode() == WarframeRivenErrorCode.WEAPON_NOT_FOUND.getCode()
+                || failure.getCode() == WarframeRivenErrorCode.WEAPON_AMBIGUOUS.getCode())
+                return null;
+            throw failure;
+        }
         String chart = WarframePriceTrendChart.dataUri(warframeRivenPriceTrend.history().points(), Duration.ofDays(1));
-        return CommandResult.html(new ChartedVO<>(warframeRivenPriceTrend, chart));
+        return CommandResult.html(new ChartedVO<>(warframeRivenPriceTrend, chart,
+            warframeCurrencyIconMapper.resolve(PLATINUM_CURRENCY_KEY)));
     }
 }

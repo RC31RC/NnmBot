@@ -14,7 +14,7 @@ public class WarframeOfficialApplyPollTask {
     private WarframeOfficialApplyWorkService warframeOfficialApplyWorkService;
 
     /** 轮询并处理当前实例可认领的官方数据审批工作项。 */
-    @Scheduled(initialDelayString = "#{@warframeOfficialImportProperties.applyPollInterval.toString()}",
+    @Scheduled(scheduler = "officialApplyScheduler", initialDelayString = "#{@warframeOfficialImportProperties.applyPollInterval.toString()}",
         fixedDelayString = "#{@warframeOfficialImportProperties.applyPollInterval.toString()}")
     public void processOfficialApprovalWork() {
         try {

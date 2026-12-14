@@ -2,6 +2,7 @@ package com.nnm.bot.warframe.runtime.config.worldstate;
 
 import jakarta.annotation.PostConstruct;
 import java.net.URI;
+import java.time.Duration;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -11,6 +12,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @Setter
 @ConfigurationProperties(prefix = "warframe.pull.invasion-missions")
 public class WarframeInvasionProperties {
+    /** 可选上游单次读取时间上限，默认五秒。 */
+    private Duration readTimeout = Duration.ofSeconds(5);
     private boolean enabled = true;
     private URI url = URI.create("https://oracle.browse.wf/invasions");
     private long maxBytes = 1_048_576L;
@@ -18,7 +21,7 @@ public class WarframeInvasionProperties {
     /** 校验独立补充源配置，不能因此放宽官方 PHP 请求限制。 */
     @PostConstruct
     public void validate() {
-        if (url == null || url.getHost() == null || !"https".equalsIgnoreCase(url.getScheme()) || maxBytes <= 0
+        if (url == null || url.getHost() == null || !"https".equalsIgnoreCase(url.getScheme()) || readTimeout == null || !readTimeout.isPositive() || maxBytes <= 0
             || maxBytes > 8_388_608L)
             throw new IllegalArgumentException("Invalid warframe.pull.invasion-missions configuration");
     }

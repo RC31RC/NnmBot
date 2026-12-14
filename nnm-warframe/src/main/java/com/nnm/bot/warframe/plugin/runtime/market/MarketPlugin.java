@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.plugin.runtime.market;
 
+
 import cn.hutool.core.text.CharSequenceUtil;
 
 import com.nnm.bot.common.error.BusinessException;
@@ -11,8 +12,8 @@ import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.api.RelatedCommand;
-import com.nnm.bot.core.messaging.model.BotMarkdownMessage;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
+import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
 import com.nnm.bot.warframe.constant.WarframeCommandInputConstants.BareNumber;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments.PagedInput;
@@ -30,6 +31,7 @@ import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.TrendWindow
 import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketProductTrendQuery;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketProductTrendVO;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketProductTrendService;
+import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateRecordEnrichmentService;
 import com.nnm.bot.warframe.plugin.runtime.market.WarframePriceTrendChart.ChartedVO;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -52,9 +54,18 @@ public class MarketPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO>
      */
     @Override
     public ReplyBlock.HtmlData<?> usage(CommandInvocation invocation) {
-        return ReplyBlock.HtmlData.usage(
-            "输入物品名称和可选的页码、平台、买家或卖家、满级。例如「%s 卖家 拉特昂 2」。"
-                .formatted(invocation.matchedAlias()) + "查走势可用「商品走势 48H 拉特昂」。");
+        if ("商品走势".equals(invocation.matchedAlias()))
+            return ReplyBlock.HtmlData.usage("「商品走势 物品名」默认查看 90 天成交，输入「商品走势 48H 拉特昂」查看近期走势。");
+        return ReplyBlock.HtmlData.usage("「%s 物品名」同时查询买卖双方。可选买家、卖家、满级、平台和页码。"
+            .formatted(invocation.matchedAlias()));
+    }
+
+    /** {@inheritDoc} 商品走势展示时间窗口和等级选项，订单保留卖家与走势入口。 */
+    @Override
+    public String resultUsage(CommandInvocation invocation) {
+        if (parse(invocation).trend() != null)
+            return "「商品走势 48H 拉特昂」「商品走势 满级 次要·爆发 90天」";
+        return "「wm 卖家 拉特昂 2」\n「商品走势 48H 拉特昂」";
     }
 
     /**
@@ -69,6 +80,8 @@ public class MarketPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO>
     }
 
     private static final Set<String> PLATFORMS = Set.of("pc", "ps4", "xbox", "switch", "mobile");
+    private static final Pattern TRAILING_TEXT_MENTIONS =
+        Pattern.compile("(?U)(?<!\\S)@[^\\s@]+(?:\\s+@[^\\s@]+)*$");
 
     /** 使用已采纳的市场目录解析商品及别名。 */
     @Resource
@@ -81,6 +94,10 @@ public class MarketPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO>
     @Resource
     private WarframeMarketProductTrendService trendService;
 
+    /** 从受管图标映射获取市场标题底纹。 */
+    @Resource
+    private WarframeWorldStateRecordEnrichmentService recordEnricher;
+
     /**
      * 执行市场插件命令，并组装可供回复层投递的数据。
      *
@@ -90,34 +107,41 @@ public class MarketPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO>
      */
     @Override
     public CommandResult handle(CommandInvocation invocation, WarframeMarketCommandDTO parsed) {
-        if (CharSequenceUtil.isBlank(parsed.itemInput())) {
-            return CommandResult.rejected(usage(invocation));
-        }
+        if (CharSequenceUtil.isBlank(parsed.itemInput())
+            || parsed.itemInput().length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH)
+            return null;
         List<WarframeMarketItemMatchDTO> matches = itemMatcher.match(parsed.itemInput());
-        if (matches.size() > 1) {
-            return CommandResult
-                .rejected("物品名称存在多个候选，请输入更完整的名称：" + String.join("、", matches.stream().limit(MAX_CANDIDATES)
-                    .map(WarframeMarketItemMatchDTO::item)
-                    .map(row -> CharSequenceUtil.blankToDefault(row.localizedName(), row.officialName())).toList()));
-        }
+        if (matches.size() > 1)
+            return null;
         String slug;
         if (matches.isEmpty()) {
             // 明确的 Market slug 可以直接查询尚未被本地快照采纳的商品。
             String explicit = parsed.itemInput().strip().toLowerCase(Locale.ROOT).replaceAll("\\s+", "_");
             if (!explicit.matches("[a-z0-9]+(?:_[a-z0-9]+)+"))
-                return CommandResult.rejected("没有找到对应的 Warframe Market 物品，请输入物品名称或 Market URL 名称");
+                return null;
             slug = explicit;
         } else {
             WarframeOfficialNameDTO warframeOfficialName = matches.getFirst().item();
             slug = CharSequenceUtil.blankToDefault(warframeOfficialName.marketSlug(), warframeOfficialName.bkey());
         }
+        try {
+            return queryProduct(invocation.commandCode(), parsed, slug);
+        } catch (BusinessException failure) {
+            if (failure.getCode() == MarketErrorCode.ITEM_NOT_FOUND.getCode())
+                return null;
+            throw failure;
+        }
+    }
+
+    /** 以解析后的商品标识执行走势或订单查询，附上当前页可用的购买指令和导航。 */
+    private CommandResult queryProduct(String commandCode, WarframeMarketCommandDTO parsed, String slug) {
         if (parsed.trend() != null) {
             WarframeMarketProductTrendVO trend =
                 trendService.find(new WarframeMarketProductTrendQuery(slug, parsed.maxLevel(), parsed.trend()))
                     .orElseThrow(() -> new BusinessException(MarketErrorCode.STATISTICS_UNAVAILABLE));
             Duration interval = parsed.trend() == TrendWindow.HOURS_48 ? Duration.ofHours(1) : Duration.ofDays(1);
             return CommandResult.html(ReplyScene.PRODUCT_TREND, null,
-                new ChartedVO<>(trend, WarframePriceTrendChart.dataUri(trend.points(), interval)));
+                new ChartedVO<>(trend, WarframePriceTrendChart.dataUri(trend.points(), interval), platinumIcon()));
         }
         WarframeMarketOrderQuery query = new WarframeMarketOrderQuery(parsed.itemInput(), slug, parsed.platform(),
             parsed.filter(), parsed.maxLevel(), parsed.page(), false);
@@ -125,18 +149,21 @@ public class MarketPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO>
         if (orders.isEmpty())
             return CommandResult.rejected("暂时无法获取市场订单，请稍后再试");
         WarframeMarketOrderPageDTO warframeMarketOrderPage = orders.get();
-        WarframeMarketOrderVO display = WarframeMarketOrderVO.from(warframeMarketOrderPage);
-        StringBuilder markdown =
-            new StringBuilder("### ").append(display.itemName()).append("\n").append(display.pagination());
-        if (CharSequenceUtil.isNotBlank(display.filter()))
-            markdown.append("\n筛选：").append(display.filter());
-        if (CharSequenceUtil.isNotBlank(display.lowestSellPrice()))
-            markdown.append("\n最低售价：").append(display.lowestSellPrice());
-        if (CharSequenceUtil.isNotBlank(display.highestBuyPrice()))
-            markdown.append("\n最高收购价：").append(display.highestBuyPrice());
-        return CommandResult.of(List.of(new ReplyBlock.HtmlData<>(display),
-            new ReplyBlock.Markdown(BotMarkdownMessage.content(markdown.toString()), null),
-            navigation(orderLinks(invocation.commandCode(), query, warframeMarketOrderPage))));
+        if (warframeMarketOrderPage.orders().isEmpty())
+            return null;
+        WarframeMarketOrderVO display = WarframeMarketOrderVO.from(warframeMarketOrderPage, platinumIcon(),
+            warframeMarketOrderPage.exchangeDucats() == null ? null : ducatsIcon(),
+            reputationIcon(), recordEnricher.commandImage(WarframeCommandCodes.MARKET));
+        List<ReplyBlock> blocks = new ArrayList<>();
+        blocks.add(new ReplyBlock.HtmlData<>(display));
+        OrderFilter contactSide = parsed.filter() == OrderFilter.BUY ? OrderFilter.BUY : OrderFilter.SELL;
+        warframeMarketOrderPage.orders().stream()
+            .filter(order -> contactSide.accepts(order.orderType())
+                && CharSequenceUtil.isNotBlank(order.userName()) && order.platinum() > 0)
+            .findFirst().ifPresent(order -> blocks.add(new ReplyBlock.Text(
+                MarketTradeWhisper.order(display.itemName(), warframeMarketOrderPage.item(), order, contactSide), true)));
+        blocks.add(navigation(orderLinks(commandCode, query, warframeMarketOrderPage)));
+        return CommandResult.of(blocks);
     }
 
     /**
@@ -180,7 +207,7 @@ public class MarketPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO>
      * @return Warframe Market命令
      */
     private static WarframeMarketCommandDTO parseQuery(String raw, boolean trendAlias) {
-        String arguments = CharSequenceUtil.trimToEmpty(raw);
+        String arguments = TRAILING_TEXT_MENTIONS.matcher(CharSequenceUtil.trimToEmpty(raw)).replaceFirst("").strip();
         String shortWindow = "(?:48\\s*(?:h|小时|时)|近期)";
         boolean isTrend = trendAlias || List.of(arguments.split("\\s+")).contains("走势");
         TrendWindow trend = null;

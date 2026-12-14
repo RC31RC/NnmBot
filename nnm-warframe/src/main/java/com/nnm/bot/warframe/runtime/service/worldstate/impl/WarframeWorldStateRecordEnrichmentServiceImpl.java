@@ -1,8 +1,11 @@
 package com.nnm.bot.warframe.runtime.service.worldstate.impl;
 
+import java.math.BigDecimal;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.items.OfficialFusionBundlesDTO;
 import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY;
 
 import static com.nnm.bot.warframe.normalization.WarframeNameNormalizer.hasChinese;
+import static com.nnm.bot.warframe.normalization.WarframeNameNormalizer.isReadableDisplayName;
 import static com.nnm.bot.warframe.runtime.service.worldstate.impl.WarframeWorldStateProjectionFields.first;
 import static com.nnm.bot.warframe.runtime.service.worldstate.impl.WarframeWorldStateProjectionFields.normalize;
 import static com.nnm.bot.warframe.runtime.service.worldstate.impl.WarframeWorldStateProjectionFields.putIfAbsent;
@@ -22,6 +25,7 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.items.OfficialRewardPac
 import com.nnm.bot.warframe.persistent.official.pojo.dto.items.OfficialSkinDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialRegionDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.OfficialBossDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.OfficialFissureModifierDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.progression.OfficialNightwaveDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.reference.OfficialLanguageStringDTO;
 import com.nnm.bot.warframe.persistent.official.service.worldstate.WarframeWorldStateCodebookService;
@@ -63,7 +67,7 @@ import java.util.Map.Entry;
 @Slf4j
 public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWorldStateRecordEnrichmentService {
     private static final Set<String> ITEM_FIELDS = Set.of("item", "itemKey", "reward", "uniqueName");
-    private static final Set<String> CIRCUIT_TITLES = Set.of("普通回廊", "灵化轮换");
+    private static final Set<String> CIRCUIT_TITLES = Set.of("回廊", "普通回廊", "灵化轮换");
     private static final Set<String> NIGHTWAVE_TITLES = Set.of("电波", "午夜电波");
     private static final String NIGHTWAVE_PREFIX = "challenges/";
     private static final String SHARD_SELECTION_NOTE = "仅展示官方静态候选，实际源力石由账号与结算规则决定";
@@ -71,9 +75,16 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         WarframeOfficialDataDomain> STATIC_REFERENCES = Map.of("syndicate", WarframeOfficialDataDomain.SYNDICATE,
             "boss", WarframeOfficialDataDomain.BOSS, "faction", WarframeOfficialDataDomain.FACTION, "missionType",
             WarframeOfficialDataDomain.MISSION_TYPE, "modifier", WarframeOfficialDataDomain.FISSURE_MODIFIER,
-            "upgradeType", WarframeOfficialDataDomain.UPGRADE_TYPE);
+            "tierKey", WarframeOfficialDataDomain.FISSURE_MODIFIER, "upgradeType",
+            WarframeOfficialDataDomain.UPGRADE_TYPE);
     private static final String SYNDICATE_MISSIONS_TITLE = "集团任务";
-    private static final String WORKSHOP_PATH_SEGMENT = "/steamworkshop/";
+    private static final String COMMAND_IMAGE_ROLE_PREFIX = "command:";
+    private static final String FISSURE_IMAGE_ROLE_PREFIX = "fissure-tier:";
+    private static final String OMNIA_FISSURE_TIER = "VoidT6";
+    private static final List<String> OMNIA_COMPATIBLE_RELIC_TIERS = List.of("VoidT1", "VoidT2", "VoidT3", "VoidT4");
+    private static final String LANGUAGE_ROOT = "/Lotus/Language/";
+    private static final String STAR_CHART_FACTION_KEY_PREFIX = LANGUAGE_ROOT + "Game/Faction_";
+    private static final String FACTION_LANGUAGE_KEY_PREFIX = LANGUAGE_ROOT + "Factions/Faction_";
     private static final Pattern CREATOR_CREDIT =
         Pattern.compile("(?i)\\b(?:designed|created) by \\S|由\\s*[^。\\r\\n]{1,120}设计");
     private static final CurrencyImage CREDITS_IMAGE = new CurrencyImage("credit-bundle", "creditsImageUrl");
@@ -144,13 +155,25 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
             if ("新闻".equals(output.data().get("title")) && output.data().get("items") instanceof Collection<?> rows) {
                 for (Object row : rows) {
                     if (row instanceof Map<?, ?> map && map.get("title") instanceof String title
-                        && title.startsWith("/Lotus/Language/")) {
+                        && title.startsWith(LANGUAGE_ROOT)) {
                         referenceKeys.computeIfAbsent(WarframeOfficialDataDomain.LANGUAGE_STRING,
                             ignored -> new LinkedHashSet<>()).add(title);
                     }
                 }
             }
         });
+        Set<String> nodeKeys = new LinkedHashSet<>();
+        originals.forEach(output -> collectNodes(output.data(), nodeKeys));
+        Map<String, WarframeOfficialRecordReadDTO> nodes =
+            nodeKeys.isEmpty() ? Map.of() : officialLookup.records(WarframeOfficialDataDomain.REGION, nodeKeys);
+        for (WarframeOfficialRecordReadDTO node : nodes.values()) {
+            if (node.data() instanceof OfficialRegionDTO region) {
+                String key = factionLanguageKey(first(region.getFactionNameZh(), region.getFactionName()));
+                if (key != null)
+                    referenceKeys.computeIfAbsent(WarframeOfficialDataDomain.LANGUAGE_STRING,
+                        ignored -> new LinkedHashSet<>()).add(key);
+            }
+        }
         Map<WarframeOfficialDataDomain, Map<String, WarframeOfficialRecordReadDTO>> references =
             new EnumMap<>(WarframeOfficialDataDomain.class);
         referenceKeys.forEach((domain, values) -> {
@@ -159,23 +182,20 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         });
         WarframeWorldStateActivityProjection activities =
             new WarframeWorldStateActivityProjection(originals, officialLookup, codebookService);
-        Set<String> nodeKeys = new LinkedHashSet<>();
-        originals.forEach(output -> collectNodes(output.data(), nodeKeys));
         boolean hasCycles =
             imageResolver != null && originals.stream().anyMatch(output -> "平原".equals(output.data().get("title")));
+        Set<String> fissureTiers = imageResolver == null ? Set.of() : fissureTiers(originals);
         Set<CurrencyImage> requestedCurrencyImages = new LinkedHashSet<>();
         if (imageResolver != null)
             displays.forEach(output -> collectCurrencyImages(output.data(), requestedCurrencyImages));
         boolean needsAssets =
-            hasCycles || !requestedCurrencyImages.isEmpty() || !keys.isEmpty() || !unkeyedItems.isEmpty();
+            hasCycles || !fissureTiers.isEmpty() || !requestedCurrencyImages.isEmpty() || !keys.isEmpty()
+                || !unkeyedItems.isEmpty();
         if (!needsAssets && !activities.requested() && nodeKeys.isEmpty() && referenceKeys.isEmpty()) {
             return displays;
         }
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> assetMappings =
             needsAssets ? readAssetMappings() : Map.of();
-        String creditsIcon = imageResolver == null ? null : approvedImage(assetMappings, CREDITS_IMAGE.role());
-        Map<String, WarframeOfficialRecordReadDTO> nodes =
-            nodeKeys.isEmpty() ? Map.of() : officialLookup.records(WarframeOfficialDataDomain.REGION, nodeKeys);
         Map<String, List<WarframeOfficialNameDTO>> matches = new LinkedHashMap<>();
         for (WarframeOfficialDataDomain domain : WarframeOfficialDataDomain.values()) {
             if (keys.isEmpty() || domain == WarframeOfficialDataDomain.REGION
@@ -209,6 +229,7 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
             }
         });
         Map<String, RecordPresentation> presentations = new LinkedHashMap<>();
+        Map<String, BigDecimal> fusionPoints = new LinkedHashMap<>();
         matches.forEach((key, names) -> {
             if (names.stream().map(WarframeOfficialNameDTO::bkey).distinct().count() != 1) {
                 return;
@@ -220,6 +241,10 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
                 if (record == null) {
                     continue;
                 }
+                // 中文名称不含包内点数，保留同批已采纳的数量，避免由英文名称猜测。
+                if (record.data() instanceof OfficialFusionBundlesDTO bundle && bundle.getFusionPoints() != null
+                    && bundle.getFusionPoints().signum() > 0)
+                    fusionPoints.put(key, bundle.getFusionPoints());
                 String image = adoptedIcon(record);
                 String description = first(record.description(), record.longDescription());
                 if (image != null && image.startsWith("https://")) {
@@ -244,11 +269,15 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
                 }
             }
         }
+        // 仅在兑换金额或现金匣确实需要配图时，读取受管的官方文本图标目录。
+        String creditsIcon = imageResolver != null
+            && (requestedCurrencyImages.contains(CREDITS_IMAGE) || !creditBundles.isEmpty())
+                ? communityCatalog.imageUrl(assetMappings, CREDITS_IMAGE.role()) : null;
         if (imageResolver != null && !creditBundles.isEmpty()) {
             // 仅给真实存在于已采纳 CREDIT_BUNDLE 表、且本身仍缺图的现金商品补通用图标。
             Map<String, WarframeOfficialRecordReadDTO> bundles = officialLookup
                 .records(WarframeOfficialDataDomain.CREDIT_BUNDLE, new LinkedHashSet<>(creditBundles.values()));
-            if (bundles != null && StrUtil.startWith(creditsIcon, "https://")) {
+            if (bundles != null && creditsIcon != null) {
                 creditBundles.forEach((key, candidate) -> {
                     if (!bundles.containsKey(normalize(candidate)))
                         return;
@@ -263,15 +292,24 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         addPackageIcons(keys, presentations);
         Map<CurrencyImage, String> currencyIcons = new LinkedHashMap<>();
         requestedCurrencyImages.forEach(image -> {
-            String url = image.equals(CREDITS_IMAGE) ? creditsIcon : approvedImage(assetMappings, image.role());
-            if (StrUtil.startWith(url, "https://"))
+            String url = image.equals(CREDITS_IMAGE) ? creditsIcon : communityCatalog.imageUrl(assetMappings, image.role());
+            if (url != null)
                 currencyIcons.put(image, url);
         });
-        Map<String, String> tennoGenNames = flashSaleCreatorItems(originals);
+        Map<String, String> steamCandidateNames = flashSaleSteamCandidates(originals);
         WarframeWorldStatePriceProjection prices =
             new WarframeWorldStatePriceProjection(creditsIcon, currencyIcons.get(PLATINUM_IMAGE),
-                tennoGenNames.keySet(), tennoGenNames.isEmpty() ? Map.of() : steamPrices.prices(tennoGenNames));
-        PresentationAssets assets = new PresentationAssets(presentations, currencyIcons, prices);
+                steamCandidateNames.isEmpty() ? Map.of() : steamPrices.prices(steamCandidateNames));
+        Map<String, String> fissureIcons = new LinkedHashMap<>();
+        for (String tier : fissureTiers) {
+            String url = communityCatalog.imageUrl(assetMappings, FISSURE_IMAGE_ROLE_PREFIX + tier);
+            if (url != null)
+                fissureIcons.put(tier, url);
+        }
+        List<String> omniaRelicIcons = fissureTiers.contains(OMNIA_FISSURE_TIER) && !fissureIcons.containsKey(OMNIA_FISSURE_TIER)
+            ? approvedOmniaRelicIcons(assetMappings, fissureIcons) : List.of();
+        PresentationAssets assets = new PresentationAssets(presentations, fusionPoints, currencyIcons, fissureIcons, omniaRelicIcons,
+            prices);
         List<WarframeWorldStateCommandVO> result = new ArrayList<>(displays.size());
         for (int index = 0; index < displays.size(); index++) {
             WarframeWorldStateCommandVO display = displays.get(index);
@@ -290,12 +328,11 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
     }
 
     /**
-     * 返回{@code flash}销售{@code Creator}条目集合。
-     *
-     * @param originals {@code originals}
-     * @return 按键组织的字符串映射
+     * 从工坊路径或商品说明收集需要核对 Steam 报价的外观。
+     * @param originals 仍保留官方物品路径的限时促销投影
+     * @return 物品路径到 Steam 目录查询用的英文名
      */
-    private Map<String, String> flashSaleCreatorItems(List<WarframeWorldStateCommandVO> originals) {
+    private Map<String, String> flashSaleSteamCandidates(List<WarframeWorldStateCommandVO> originals) {
         Set<String> keys = new LinkedHashSet<>();
         for (WarframeWorldStateCommandVO original : originals) {
             if (!WarframeFlashSaleConstants.SECTION_TITLE.equals(original.data().get("title"))
@@ -312,9 +349,9 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         keys.forEach(key -> candidates.addAll(WarframeOfficialReferenceKeys.candidates(key)));
         Map<String, WarframeOfficialRecordReadDTO> skins =
             officialLookup.records(WarframeOfficialDataDomain.SKIN, candidates);
-        Map<String, String> creatorItems = new LinkedHashMap<>();
+        Map<String, String> steamCandidateNames = new LinkedHashMap<>();
         for (String key : keys) {
-            boolean workshop = normalize(key).contains(WORKSHOP_PATH_SEGMENT);
+            boolean workshop = WarframeWorldStatePriceProjection.isSteamWorkshopItem(key);
             List<WarframeOfficialRecordReadDTO> matches = WarframeOfficialReferenceKeys.candidates(key).stream()
                 .map(candidate -> skins.get(normalize(candidate))).filter(Objects::nonNull).distinct().toList();
             if (matches.size() == 1) {
@@ -325,13 +362,13 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
                     && (isCreatorCredit(skin.getDescriptionEn()) || isCreatorCredit(skin.getDescriptionZh())))) {
                     String englishName =
                         skin == null ? record.officialName() : first(skin.getNameEn(), record.officialName());
-                    creatorItems.put(key, CharSequenceUtil.emptyIfNull(englishName));
+                    steamCandidateNames.put(key, CharSequenceUtil.emptyIfNull(englishName));
                 }
             } else if (workshop) {
-                creatorItems.put(key, "");
+                steamCandidateNames.put(key, "");
             }
         }
-        return Map.copyOf(creatorItems);
+        return Map.copyOf(steamCandidateNames);
     }
 
     /**
@@ -570,16 +607,42 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         return row.get(field) instanceof Number amount && amount.doubleValue() > 0;
     }
 
-    /**
-     * 返回已审核图像。
-     *
-     * @param mappings 映射集合
-     * @param role 角色
-     * @return 已审核图像文本
-     */
-    private String approvedImage(Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings, String role) {
-        return WarframeCommunityMappingScope.WORLD_STATE_IMAGE.target(mappings, role)
-            .map(reference -> imageResolver.resolve(reference, null)).orElse(null);
+    /** 无独立全能图标时，使用完整的四个兼容遗物纪元图标组合。 */
+    private List<String> approvedOmniaRelicIcons(Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings,
+        Map<String, String> fissureIcons) {
+        List<String> relicIcons = OMNIA_COMPATIBLE_RELIC_TIERS.stream().map(tier -> fissureIcons.containsKey(tier)
+            ? fissureIcons.get(tier) : communityCatalog.imageUrl(mappings, FISSURE_IMAGE_ROLE_PREFIX + tier))
+            .filter(url -> url != null).toList();
+        return relicIcons.size() == OMNIA_COMPATIBLE_RELIC_TIERS.size() ? relicIcons : List.of();
+    }
+
+    /** 以命令编码读取标题配图，复用世界状态的受管素材目录。 */
+    @Override
+    public String commandImage(String commandCode) {
+        return communityCatalog.imageUrl(readAssetMappings(), COMMAND_IMAGE_ROLE_PREFIX + commandCode);
+    }
+
+    /** @param faction 官方星图阵营名称或语言键；@return 语言字典中的完整引用。 */
+    private static String factionLanguageKey(String faction) {
+        if (!StrUtil.startWith(faction, LANGUAGE_ROOT))
+            return null;
+        // 当前星图仍在 Game 目录引用阵营语言键，实际条目收在官方语言表的 Factions 目录。
+        return faction.startsWith(STAR_CHART_FACTION_KEY_PREFIX)
+            ? FACTION_LANGUAGE_KEY_PREFIX + faction.substring(STAR_CHART_FACTION_KEY_PREFIX.length()) : faction;
+    }
+
+    /** 收集投影中的原始裂隙纪元，按纪元解析素材，避免同场次重复查找。 */
+    private static Set<String> fissureTiers(List<WarframeWorldStateCommandVO> outputs) {
+        Set<String> tiers = new LinkedHashSet<>();
+        for (WarframeWorldStateCommandVO output : outputs) {
+            if (!(output.data().get("items") instanceof List<?> items))
+                continue;
+            for (Object item : items) {
+                if (item instanceof Map<?, ?> row && row.get("tierKey") instanceof String tier)
+                    tiers.add(tier);
+            }
+        }
+        return tiers;
     }
 
     /**
@@ -602,8 +665,8 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
             }
             Map<String, Object> item = toStringKeys(source);
             if (item.get("cycleKey") instanceof String key) {
-                String image = approvedImage(mappings, key);
-                if (StrUtil.startWith(image, "https://"))
+                String image = communityCatalog.imageUrl(mappings, key);
+                if (image != null)
                     item.put("imageUrl", image);
             }
             items.add(Collections.unmodifiableMap(item));
@@ -772,6 +835,8 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
                 if ("itemKey".equals(key) && record.name() != null
                     && Objects.equals(copy.get("displayName"), reference))
                     copy.put("displayName", record.name());
+                if ("1999日历".equals(section) && "item".equals(key) && assets.fusionPoints().containsKey(reference))
+                    copy.put("fusionPoints", assets.fusionPoints().get(reference));
                 if (record.imageUrl() != null && (copy.get("imageUrl") == null || "".equals(copy.get("imageUrl")))) {
                     copy.put("imageUrl", record.imageUrl());
                     if (!record.imageLayers().isEmpty())
@@ -782,6 +847,18 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
                     copy.put("description", record.description());
                 }
             }
+        }
+        if (original.get("tierKey") instanceof String tier) {
+            WarframeOfficialRecordReadDTO record = references.getOrDefault(WarframeOfficialDataDomain.FISSURE_MODIFIER,
+                Map.of()).get(normalize(tier));
+            if (record != null && record.data() instanceof OfficialFissureModifierDTO modifier
+                && hasChinese(modifier.getNameZh())) {
+                copy.put("tier", modifier.getNameZh());
+                handledReferenceFields.add(path + ".tier");
+            }
+            putIfAbsent(copy, "tierImageUrl", assets.fissureIcons().get(tier));
+            if (OMNIA_FISSURE_TIER.equals(tier) && !assets.omniaRelicIcons().isEmpty())
+                copy.putIfAbsent("tierCompositeImageUrls", assets.omniaRelicIcons());
         }
         if (!assets.currencyIcons().isEmpty()) {
             CURRENCY_IMAGES.forEach((amountField, image) -> {
@@ -803,8 +880,11 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
             WarframeOfficialRecordReadDTO record = references.getOrDefault(domain, Map.of()).get(normalize(reference));
             if (record == null)
                 return;
-            String name = first(record.localizedName(), record.officialName());
-            if (name != null && !hasChinese(text(copy.get(field))))
+            // 阵营等记录的名称可能仍是语言路径，不能覆盖代码簿已解析的可读译名。
+            String name = isReadableDisplayName(record.localizedName()) ? record.localizedName() : record.officialName();
+            String currentName = text(copy.get(field));
+            if (isReadableDisplayName(name) && (!isReadableDisplayName(currentName)
+                || (hasChinese(name) && !hasChinese(currentName))))
                 copy.put(field, name);
             String description = first(record.description(), record.longDescription());
             putIfAbsent(copy, field + "Description", description);
@@ -828,7 +908,7 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
             }
         });
         if ("新闻".equals(section) && original.get("title") instanceof String title
-            && title.startsWith("/Lotus/Language/")) {
+            && title.startsWith(LANGUAGE_ROOT)) {
             WarframeOfficialRecordReadDTO row =
                 references.getOrDefault(WarframeOfficialDataDomain.LANGUAGE_STRING, Map.of()).get(normalize(title));
             if (row != null && row.data() instanceof OfficialLanguageStringDTO language
@@ -865,6 +945,13 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
             WarframeOfficialRecordReadDTO record = nodes.get(normalize(node));
             if (record != null && record.data() instanceof OfficialRegionDTO region) {
                 putIfAbsent(copy, "systemName", first(region.getZhSystemName(), region.getSystemName()));
+                // 星图基础等级独立展示，避免把普通节点等级用作特殊模式的实际敌人等级。
+                if (region.getMinEnemyLevel() != null && region.getMinEnemyLevel().signum() > 0
+                    && region.getMaxEnemyLevel() != null && region.getMaxEnemyLevel().compareTo(region.getMinEnemyLevel()) >= 0) {
+                    String minimum = region.getMinEnemyLevel().stripTrailingZeros().toPlainString();
+                    String maximum = region.getMaxEnemyLevel().stripTrailingZeros().toPlainString();
+                    putIfAbsent(copy, "nodeLevel", minimum.equals(maximum) ? minimum : minimum + "–" + maximum);
+                }
                 if (SYNDICATE_MISSIONS_TITLE.equals(section)) {
                     String name = first(region.getZhName(), region.getNameEn(), region.getName());
                     if (name != null) {
@@ -880,7 +967,15 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
                         first(region.getMissionNameZh(), region.getMissionTypeNameZh(), region.getMissionTypeName()));
                 }
                 if (original.get("faction") == null) {
-                    putIfAbsent(copy, "baseFaction", first(region.getFactionNameZh(), region.getFactionName()));
+                    String faction = first(region.getFactionNameZh(), region.getFactionName());
+                    String key = factionLanguageKey(faction);
+                    if (key != null) {
+                        WarframeOfficialRecordReadDTO language = references
+                            .getOrDefault(WarframeOfficialDataDomain.LANGUAGE_STRING, Map.of()).get(normalize(key));
+                        if (language != null && language.data() instanceof OfficialLanguageStringDTO translation)
+                            faction = first(translation.getZhText(), translation.getText(), faction);
+                    }
+                    putIfAbsent(copy, "baseFaction", faction);
                 }
             }
         }
@@ -945,8 +1040,9 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
     private record CurrencyImage(String role, String outputField) {
     }
 
-    private record PresentationAssets(Map<String, RecordPresentation> items, Map<CurrencyImage, String> currencyIcons,
-        WarframeWorldStatePriceProjection prices) {
+    private record PresentationAssets(Map<String, RecordPresentation> items, Map<String, BigDecimal> fusionPoints,
+        Map<CurrencyImage, String> currencyIcons,
+        Map<String, String> fissureIcons, List<String> omniaRelicIcons, WarframeWorldStatePriceProjection prices) {
     }
 
     private record RecordPresentation(String name, String imageUrl, String description, List<String> imageLayers) {

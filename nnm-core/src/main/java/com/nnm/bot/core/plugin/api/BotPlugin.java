@@ -10,6 +10,21 @@ import java.util.List;
 public abstract class BotPlugin<A> {
 
     /**
+     * 在前缀命令占用队列前，仅根据文本或内存状态校验参数是否属于本命令。
+     *
+     * @param arguments 已从触发词后提取的文本
+     * @return 是否接管这条消息
+     */
+    public boolean acceptsArguments(String arguments) {
+        return true;
+    }
+
+    /** @return 是否可以用直接发送或引用的图片作为命令输入 */
+    public boolean acceptsImageInput() {
+        return false;
+    }
+
+    /**
      * 在命令事务外解析文本及所需附件。
      *
      * @param invocation 已准入的命令及消息上下文
@@ -30,6 +45,17 @@ public abstract class BotPlugin<A> {
     }
 
     /**
+     * 提供正常结果图片底部的简短用法。可空参数的命令可单独提供图内说明。
+     *
+     * @param invocation 用于示例的命令与触发词
+     * @return 适合显示在结果里的说明
+     */
+    public String resultUsage(CommandInvocation invocation) {
+        ReplyBlock.HtmlData<?> instructions = usage(invocation);
+        return instructions == null ? null : instructions.plainText();
+    }
+
+    /**
      * 将同一回复的分页或其他关联操作组合成一个导航块。
      *
      * @param commands 按展示顺序排列的目标命令及参数
@@ -44,7 +70,7 @@ public abstract class BotPlugin<A> {
      *
      * @param invocation 当前命令调用
      * @param input 已解析或绑定的参数
-     * @return 尚未渲染和发送的逻辑回复
+     * @return 尚未渲染和发送的逻辑回复，静默结束时返回 null
      */
     public abstract CommandResult handle(CommandInvocation invocation, A input);
 }

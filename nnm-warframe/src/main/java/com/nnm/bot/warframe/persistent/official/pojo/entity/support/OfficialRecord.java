@@ -98,24 +98,13 @@ public abstract class OfficialRecord extends OfficialRow {
     /** 清理业务检索字段首尾空白，统一可选字段的空值表示。 */
     private void normalize() {
         bkey = CharSequenceUtil.trim(bkey);
-        officialName = trimToNull(officialName);
-        localizedName = trimToNull(localizedName);
-        parentName = trimToNull(parentName);
-        productCategory = trimToNull(productCategory);
-        description = trimToNull(description);
-        longDescription = trimToNull(longDescription);
-        wikiSlug = trimToNull(wikiSlug);
-        marketSlug = trimToNull(marketSlug);
-    }
-
-    /**
-     * 清理文本；仅含空白时返回空值。
-     *
-     * @param value 待校验或规范化的文本。
-     * @return 裁剪文本首尾空白，并将空白结果统一为缺省值对应的文本。
-     */
-    private static String trimToNull(String value) {
-        String trimmed = CharSequenceUtil.trim(value);
-        return CharSequenceUtil.isBlank(trimmed) ? null : trimmed;
+        officialName = CharSequenceUtil.trimToNull(officialName);
+        localizedName = CharSequenceUtil.trimToNull(localizedName);
+        parentName = CharSequenceUtil.trimToNull(parentName);
+        productCategory = CharSequenceUtil.trimToNull(productCategory);
+        description = CharSequenceUtil.trimToNull(description);
+        longDescription = CharSequenceUtil.trimToNull(longDescription);
+        wikiSlug = CharSequenceUtil.trimToNull(wikiSlug);
+        marketSlug = CharSequenceUtil.trimToNull(marketSlug);
     }
 }

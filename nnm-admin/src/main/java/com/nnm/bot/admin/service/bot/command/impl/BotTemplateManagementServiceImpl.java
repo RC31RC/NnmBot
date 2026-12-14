@@ -16,6 +16,9 @@ import com.nnm.bot.admin.repository.bot.command.BotTemplateThemeRepository;
 import com.nnm.bot.admin.service.bot.command.BotTemplateManagementService;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.validation.BusinessAssert;
+import com.nnm.bot.core.channel.topology.BotTopologyInvalidator;
+import com.nnm.bot.core.group.domain.BotGroup;
+import com.nnm.bot.core.group.repository.BotGroupRepository;
 import com.nnm.bot.core.plugin.constant.CommandTemplateConstants;
 import com.nnm.bot.core.plugin.registry.CommandRegistry;
 import jakarta.annotation.Resource;
@@ -39,6 +42,12 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
     private BotCommandRepository commandRepository;
     @Resource
     private CommandRegistry commandRegistry;
+    /** 迁移主题绑定并与群组拓扑写入保持串行。 */
+    @Resource
+    private BotGroupRepository groupRepository;
+    /** 群组主题发生变更后通知各实例重新读取路由。 */
+    @Resource
+    private BotTopologyInvalidator topologyInvalidator;
 
     /**
      * 返回符合当前条件的{@code themes}集合。
@@ -47,9 +56,7 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
      */
     @Override
     public List<BotTemplateThemeDTO> themes() {
-        return themeRepository.findAllByOrderByIdAsc().stream().map(theme -> new BotTemplateThemeDTO(theme.getId(),
-            theme.getName(), theme.getDescription(), theme.getId() == CommandTemplateConstants.DEFAULT_THEME_ID))
-            .toList();
+        return themeRepository.findThemeSummaries(CommandTemplateConstants.DEFAULT_THEME_ID);
     }
 
     /**
@@ -77,6 +84,31 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
     public void updateTheme(long id, BotTemplateThemeSaveDTO request) {
         BotTemplateTheme theme = requireTheme(id);
         applyTheme(theme, request);
+    }
+
+    /** {@inheritDoc} 先锁主题后锁群组，覆盖并发分配和跨主题删除。 */
+    @Override
+    @Transactional
+    public void deleteTheme(long id, long replacementThemeId) {
+        BusinessAssert.isTrue(id != CommandTemplateConstants.DEFAULT_THEME_ID,
+            BotManagementErrorCode.TEMPLATE_DEFAULT_THEME_DELETE_FORBIDDEN);
+        BusinessAssert.isTrue(id != replacementThemeId, BotManagementErrorCode.TEMPLATE_THEME_REPLACEMENT_INVALID);
+        BotTemplateTheme firstTheme = requireTheme(Math.min(id, replacementThemeId));
+        BotTemplateTheme secondTheme = requireTheme(Math.max(id, replacementThemeId));
+        BotTemplateTheme sourceTheme = id < replacementThemeId ? firstTheme : secondTheme;
+        List<BotGroup> affectedGroups = groupRepository.lockTopology().stream()
+            .filter(group -> group.getTemplateThemeId() == id).toList();
+        if (!affectedGroups.isEmpty()) {
+            BusinessAssert.isFalse(templateRepository.hasUncoveredActiveScenes(id, replacementThemeId),
+                BotManagementErrorCode.TEMPLATE_THEME_REPLACEMENT_INCOMPLETE);
+            affectedGroups.forEach(group -> group.setTemplateThemeId(replacementThemeId));
+            groupRepository.flush();
+            topologyInvalidator.invalidateAfterCommit();
+        } else {
+            topologyInvalidator.invalidateTemplatesAfterCommit();
+        }
+        templateRepository.deleteForTheme(id);
+        themeRepository.delete(sourceTheme);
     }
 
     /**
@@ -111,7 +143,9 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
         BotCommandTemplate template = new BotCommandTemplate();
         template.setThemeId(botTemplateSave.themeId());
         applyTemplate(template, botTemplateSave);
-        return templateRepository.save(template).getId();
+        long id = templateRepository.save(template).getId();
+        topologyInvalidator.invalidateTemplatesAfterCommit();
+        return id;
     }
 
     /**
@@ -128,17 +162,44 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
         BusinessAssert.isTrue(template.getThemeId() == request.themeId(),
             BotManagementErrorCode.TEMPLATE_THEME_MISMATCH);
         applyTemplate(template, request);
+        topologyInvalidator.invalidateTemplatesAfterCommit();
     }
 
     /**
-     * 删除机器人模板管理。
+     * 删除模板，必要时先原子切换命令场景。默认主题还服务于私聊等未绑定群组的回复。
      *
      * @param id 目标机器人模板管理的标识
+     * @param replacementTemplateId 同一主题和命令场景的停用模板，未指定时为 null
      */
     @Override
     @Transactional
-    public void delete(long id) {
-        templateRepository.delete(template(id));
+    public void delete(long id, Long replacementTemplateId) {
+        long themeId = templateRepository.findThemeIdById(id)
+            .orElseThrow(() -> new BusinessException(BotManagementErrorCode.TEMPLATE_NOT_FOUND));
+        requireTheme(themeId);
+        BotCommandTemplate template = template(id);
+        if (replacementTemplateId == null) {
+            BusinessAssert.isFalse(template.isEnabled() && (themeId == CommandTemplateConstants.DEFAULT_THEME_ID
+                || groupRepository.existsByTemplateThemeId(themeId)), BotManagementErrorCode.TEMPLATE_REPLACEMENT_REQUIRED);
+        } else {
+            replaceScene(template, replacementTemplateId);
+        }
+        templateRepository.delete(template);
+        topologyInvalidator.invalidateTemplatesAfterCommit();
+    }
+
+    /** 在同一事务内让替换模板接管唯一启用场景。 */
+    private void replaceScene(BotCommandTemplate template, long replacementTemplateId) {
+        BotCommandTemplate replacement = template(replacementTemplateId);
+        BusinessAssert.isTrue(template.isEnabled() && !replacement.isEnabled()
+            && replacement.getThemeId() == template.getThemeId()
+            && Objects.equals(replacement.getCommandId(), template.getCommandId())
+            && Objects.equals(replacement.getScene(), template.getScene()), BotManagementErrorCode.TEMPLATE_REPLACEMENT_INVALID);
+        // 同一场景只允许一个启用模板，先释放唯一约束，再切换，最后清理原记录。
+        template.setEnabled(false);
+        templateRepository.flush();
+        replacement.setEnabled(true);
+        templateRepository.flush();
     }
 
     /**

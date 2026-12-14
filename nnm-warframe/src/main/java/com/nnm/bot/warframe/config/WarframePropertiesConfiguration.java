@@ -14,6 +14,7 @@ import com.nnm.bot.warframe.runtime.config.riven.WarframeRivenWeeklyProperties;
 import com.nnm.bot.warframe.runtime.config.riven.WarframeRivenDpsProperties;
 import com.nnm.bot.warframe.runtime.config.riven.WarframeRivenMarketProperties;
 import com.nnm.bot.warframe.runtime.config.riven.WarframeRivenLensProperties;
+import com.nnm.bot.warframe.runtime.config.twitch.WarframeTwitchDropsProperties;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeBountyCycleProperties;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeInvasionProperties;
 import com.nnm.bot.warframe.runtime.config.kuva.WarframeKuvaMissionProperties;
@@ -89,6 +90,12 @@ public class WarframePropertiesConfiguration {
     @Bean
     public WarframeMarketApiProperties warframeMarketApiProperties() {
         return new WarframeMarketApiProperties();
+    }
+
+    /** @return Twitch 掉宝公开目录连接及刷新预算。 */
+    @Bean
+    public WarframeTwitchDropsProperties warframeTwitchDropsProperties() {
+        return new WarframeTwitchDropsProperties();
     }
 
     /**

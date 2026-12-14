@@ -1,11 +1,15 @@
 package com.nnm.bot.warframe.runtime.service.worldstate;
 
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateCommandVO;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
 import java.util.Collection;
 import java.util.List;
 
 /** 统一解析世界状态引用，并补全管理端与命令共用的展示资料。 */
 public interface WarframeReferenceProjectionEnrichmentService {
+    /** 解析指定快照的公共命令，允许复用同一版本下已查库的资料。 */
+    WarframeWorldStateCommandVO enrichCommand(WorldStateDTO state, WarframeWorldStateCommandVO raw, String code);
+
     /**
      * 结合已采纳静态资料补全运行时数据。
      *

@@ -3,7 +3,6 @@ package com.nnm.bot.core.plugin.response;
 import cn.hutool.core.collection.CollUtil;
 import com.nnm.bot.core.config.ReplyProperties;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
-import com.nnm.bot.core.messaging.model.BotMarkdownMessage;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.api.ReplyAction;
@@ -14,16 +13,22 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
-/** 将导航块就地转换为供回复规划使用的 Markdown；可选导航失败时保留业务内容。 */
+/** 按命令配置解析可用的关联操作，交给回复规划选择按钮或文字。 */
 @Slf4j
 @Component
 public class RelatedActionAppender {
-    private static final int BUTTONS_PER_ROW = 5;
+    /** 一条消息可编排的按钮总数上限。 */
     private static final int MAX_BUTTONS = 25;
+
+    /** 为当前命令提供已通过权限校验的关联操作。 */
     @Resource
     private ObjectProvider<CommandRelatedActionProvider> objectProvider;
+
+    /** 限制一条命令回复的操作数量。 */
     @Resource
     private ReplyProperties limits;
 
@@ -42,9 +47,9 @@ public class RelatedActionAppender {
     }
 
     /**
-     * 解析命令结果。
+     * 将导航替换成可由回复规划器编排的操作，可选导航失败时保留业务正文。
      *
-     * @param origin 源站
+     * @param origin 命令来源及发起者上下文
      * @param runtimeCommand 运行时命令
      * @param commandResult 命令结果
      * @return 包含业务状态和待回复内容的命令结果
@@ -56,13 +61,14 @@ public class RelatedActionAppender {
         List<ReplyBlock> blocks = new ArrayList<>(commandResult.blocks().size());
         int existingButtons = commandResult.blocks().stream().filter(ReplyBlock.Markdown.class::isInstance)
             .map(ReplyBlock.Markdown.class::cast).mapToInt(block -> block.message().buttons().size()).sum();
-        int available = Math.max(0, limits.getMaxActions() - existingButtons);
+        int available = Math.max(0, Math.min(limits.getMaxActions(), MAX_BUTTONS) - existingButtons);
+        Map<String, ReplyAction> resolved = new LinkedHashMap<>();
         for (ReplyBlock block : commandResult.blocks()) {
             if (!(block instanceof ReplyBlock.Navigation navigation)) {
                 blocks.add(block);
                 continue;
             }
-            if (actionProvider == null || !commandResult.successful() || available == 0)
+            if (actionProvider == null || !commandResult.successful() || resolved.size() >= available)
                 continue;
             List<ReplyAction> actions;
             try {
@@ -72,19 +78,22 @@ public class RelatedActionAppender {
                 log.warn("关联命令解析失败 command={}", runtimeCommand.descriptor().code(), exception);
                 continue;
             }
-            List<BotMarkdownMessage.Button> buttons = new ArrayList<>();
+            List<ReplyAction> resolvedNavigation = new ArrayList<>();
             for (ReplyAction action : CollUtil.emptyIfNull(actions)) {
-                if (buttons.size() == available || buttons.size() == MAX_BUTTONS)
+                if (resolved.size() >= available)
                     break;
-                if (buttons.stream().noneMatch(button -> button.value().equals(action.value())))
-                    buttons.add(new BotMarkdownMessage.Button(action.label(), action.value(),
-                        action instanceof ReplyAction.Link, buttons.size() / BUTTONS_PER_ROW));
+                if (resolved.putIfAbsent(action.value(), action) == null)
+                    resolvedNavigation.add(action);
             }
-            if (!buttons.isEmpty()) {
-                blocks.add(new ReplyBlock.Markdown(BotMarkdownMessage.content("相关查询").withButtons(buttons), null));
-                available -= buttons.size();
-            }
+            if (!resolvedNavigation.isEmpty())
+                blocks.add(new ReplyBlock.Actions(resolvedNavigation));
         }
-        return blocks.isEmpty() ? CommandResult.text("暂无可用的导航") : commandResult.withBlocks(blocks);
+        if (blocks.isEmpty())
+            return commandResult.withBlocks(List.of(new ReplyBlock.Text("暂无可用的导航")));
+        if (blocks.stream().allMatch(ReplyBlock.Actions.class::isInstance)) {
+            return commandResult.withBlocks(resolved.values().stream()
+                .<ReplyBlock>map(action -> new ReplyBlock.Text(action.text())).toList());
+        }
+        return commandResult.withBlocks(blocks);
     }
 }

@@ -7,11 +7,15 @@ import com.nnm.bot.core.mq.messagedescriptor.topology.BotTopologyRefreshMessageD
 import com.nnm.bot.core.mq.consumerdescriptor.topology.BotTopologyRefreshConsumerDescriptor;
 import io.github.rdt.queue.RdtMessageConsumer;
 import io.github.rdt.spring.annotation.RdtQueueListener;
+import com.nnm.bot.core.plugin.response.CommandTemplateCache;
 import jakarta.annotation.Resource;
 
 /** 接收集群拓扑版本广播并触发本节点快照刷新。 */
 @RdtQueueListener(topic = BotTopologyRefreshMessageDescriptor.TOPIC, group = BotTopologyRefreshConsumerDescriptor.GROUP)
 public class BotTopologyRefreshConsumer implements RdtMessageConsumer<BotTopologyRefreshMessage> {
+    /** 配置提交或收到跨节点广播后切换模板缓存版本。 */
+    @Resource
+    private CommandTemplateCache templateCache;
     @Resource
     private BotTopologyStore botTopologyStore;
 
@@ -22,6 +26,7 @@ public class BotTopologyRefreshConsumer implements RdtMessageConsumer<BotTopolog
      */
     @Override
     public void consume(BotTopologyRefreshMessage message) {
+        templateCache.invalidate();
         String version = message.payload();
         botTopologyStore.refreshIfChanged(version);
     }

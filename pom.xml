@@ -27,6 +27,20 @@
         <module>nnm-app</module>
     </modules>
 
+    <!-- 同级源码联调时直接使用当前 RDT，避免本地旧 SNAPSHOT 缺少唤醒接口。 -->
+    <profiles>
+        <profile>
+            <id>local-rdt</id>
+            <activation>
+                <file><exists>../redis-distributed-toolkit/rdt-spring-boot-starter/pom.xml</exists></file>
+            </activation>
+            <modules>
+                <module>../redis-distributed-toolkit/rdt-core</module>
+                <module>../redis-distributed-toolkit/rdt-spring-boot-starter</module>
+            </modules>
+        </profile>
+    </profiles>
+
     <properties>
         <java.version>21</java.version>
         <openfeign-querydsl.version>7.7</openfeign-querydsl.version>

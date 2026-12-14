@@ -10,7 +10,7 @@ public interface OcrService {
      * @return 合并文本及逐行识别结果
      */
     default OcrTextResult recognize(byte[] image) {
-        return recognize(image, new OcrProfile(candidate -> 0, Integer.MAX_VALUE, 0));
+        return recognize(image, new OcrProfile(candidate -> 0, Integer.MAX_VALUE, 0, false));
     }
 
     /**

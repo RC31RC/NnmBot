@@ -2,8 +2,6 @@ package com.nnm.bot.warframe.plugin.runtime.riven;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.text.CharSequenceUtil;
-import com.nnm.bot.common.config.ocr.OcrProperties;
-import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.ocr.OcrService;
 import com.nnm.bot.common.ocr.OcrTextResult;
 import com.nnm.bot.core.messaging.service.MessageInputService;
@@ -15,7 +13,6 @@ import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.runtime.constant.WarframeRivenAnalysisConstants.ReferenceRangeStatus;
-import com.nnm.bot.warframe.runtime.constant.WarframeRivenErrorCode;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenInputDTO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenAnalysisVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO.DpsVO;
@@ -41,9 +38,6 @@ public final class RivenAnalysePlugin extends BotPlugin<WarframeRivenInputDTO> {
     /** 图片识别入口；不在插件中重复实现下载与 OCR。 */
     @Resource
     private OcrService ocrService;
-    /** 按同一配置限制消息图片读取与 OCR 输入。 */
-    @Resource
-    private OcrProperties ocrProperties;
     /** 图片与文本共用的结构化分析服务。 */
     @Resource
     private WarframeRivenAnalysisService rivenAnalysisService;
@@ -59,6 +53,18 @@ public final class RivenAnalysePlugin extends BotPlugin<WarframeRivenInputDTO> {
         return ReplyBlock.HtmlData.usage("发送「%s」并附上或引用紫卡截图，也可以在命令后输入卡面文字。".formatted(invocation.matchedAlias()));
     }
 
+    /** {@inheritDoc} 结果模板展示当前触发词的简短示例。 */
+    @Override
+    public String resultUsage(CommandInvocation invocation) {
+        return "「%1$s 伯斯顿 +99.7%% 多重射击 +105.2%% 火焰伤害」".formatted(invocation.matchedAlias());
+    }
+
+    /** {@inheritDoc} 允许无文本的紫卡截图和截图引用。 */
+    @Override
+    public boolean acceptsImageInput() {
+        return true;
+    }
+
     /**
      * 返回解析。
      *
@@ -68,17 +74,14 @@ public final class RivenAnalysePlugin extends BotPlugin<WarframeRivenInputDTO> {
     @Override
     public WarframeRivenInputDTO parse(CommandInvocation invocation) {
         long started = System.nanoTime();
-        Optional<byte[]> image = messageInputs.readFirstImage(invocation, ocrProperties.getMaxInputBytes());
+        Optional<byte[]> image = messageInputs.readFirstImage(invocation);
         if (image.isPresent()) {
             long downloaded = System.nanoTime();
             OcrTextResult recognition = ocrService.recognize(image.get(), rivenAnalysisService.ocrProfile());
             log.info("紫卡图片预处理完成 trace={} 读取耗时ms={} OCR耗时ms={} 行数={}", invocation.context().traceId(),
                 TimeUnit.NANOSECONDS.toMillis(downloaded - started),
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - downloaded), recognition.lines().size());
-            if (CharSequenceUtil.isBlank(recognition.text())) {
-                throw new BusinessException(WarframeRivenErrorCode.INPUT_UNREADABLE);
-            }
-            return new WarframeRivenInputDTO(null, recognition);
+            return CharSequenceUtil.isBlank(recognition.text()) ? null : new WarframeRivenInputDTO(null, recognition);
         }
         return new WarframeRivenInputDTO(invocation.arguments(), null);
     }
@@ -94,10 +97,13 @@ public final class RivenAnalysePlugin extends BotPlugin<WarframeRivenInputDTO> {
     public CommandResult handle(CommandInvocation invocation, WarframeRivenInputDTO warframeRivenInput) {
         if (warframeRivenInput == null
             || (warframeRivenInput.recognition() == null && CharSequenceUtil.isBlank(warframeRivenInput.text())))
-            return CommandResult.rejected(usage(invocation));
+            return null;
         WarframeRivenAnalysisVO warframeRivenAnalysis =
             warframeRivenInput.recognition() == null ? rivenAnalysisService.analyze(warframeRivenInput.text())
                 : rivenAnalysisService.analyze(warframeRivenInput.recognition());
+        if (CharSequenceUtil.isBlank(warframeRivenAnalysis.weaponName()) && warframeRivenAnalysis.weaponCandidates().isEmpty()
+            && warframeRivenAnalysis.attributes().isEmpty() && !warframeRivenAnalysis.negativeAny())
+            return null;
         return CommandResult.htmlWithFallback(warframeRivenAnalysis, format(warframeRivenAnalysis));
     }
 
@@ -186,7 +192,7 @@ public final class RivenAnalysePlugin extends BotPlugin<WarframeRivenInputDTO> {
         }
         appendGuidance(text, insights.guidance());
         if (!insights.splices().isEmpty()) {
-            text.append("\n融合预览（单词条估算）：");
+            text.append("\n融合预览（按卡面词条估算）：");
             insights.splices().stream().limit(6).forEach(row -> {
                 text.append("\n").append(row.source()).append(" + ").append(row.partner()).append(" → ")
                     .append(row.target());

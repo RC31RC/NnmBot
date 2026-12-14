@@ -11,7 +11,7 @@ public record WarframeMarketOrderEntryDTO(@JsonPropertyDescription("订单编号
     @JsonPropertyDescription("物品变体") String subtype, @JsonPropertyDescription("等级") Integer rank,
     @JsonPropertyDescription("剩余次数") Integer charges, @JsonPropertyDescription("琥珀星数量") Integer amberStars,
     @JsonPropertyDescription("青蓝星数量") Integer cyanStars, @JsonPropertyDescription("在线状态代码") String status,
-    @JsonPropertyDescription("在线状态") String statusText) {
+    @JsonPropertyDescription("在线状态") String statusText, @JsonPropertyDescription("订单更新时间") String updatedAt) {
 
     /**
      * 将输入对象转换为当前业务数据对象。
@@ -23,6 +23,6 @@ public record WarframeMarketOrderEntryDTO(@JsonPropertyDescription("订单编号
         String statusText = PresenceStatus.fromCode(order.status()).displayText(order.status());
         return new WarframeMarketOrderEntryDTO(order.id(), order.orderType(), order.userName(), order.reputation(),
             order.platinum(), order.quantity(), order.perTrade(), order.subtype(), order.rank(), order.charges(),
-            order.amberStars(), order.cyanStars(), order.status(), statusText);
+            order.amberStars(), order.cyanStars(), order.status(), statusText, order.updatedAt());
     }
 }

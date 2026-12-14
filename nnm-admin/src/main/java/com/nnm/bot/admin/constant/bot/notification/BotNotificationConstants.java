@@ -5,6 +5,9 @@ public final class BotNotificationConstants {
     /** 此类型通过静态成员使用，无需创建实例。 */
     private BotNotificationConstants() {}
 
+    /** 预约唤醒和周期补偿共用同一任务，沿用相同的暂停和认领语义。 */
+    public static final String DISPATCH_TASK = "bot-notification-jobs";
+
     public enum JobStatus {
         SCHEDULED, SUBMITTING, RUNNING, CANCEL_REQUESTED, COMPLETED, CANCELLED, FAILED, UNKNOWN;
 

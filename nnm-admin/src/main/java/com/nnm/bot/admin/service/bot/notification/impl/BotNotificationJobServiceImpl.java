@@ -1,5 +1,6 @@
 package com.nnm.bot.admin.service.bot.notification.impl;
 
+import com.nnm.bot.admin.constant.bot.notification.BotNotificationConstants;
 import com.nnm.bot.admin.constant.bot.notification.BotNotificationConstants.GroupDeliveryStatus;
 import com.nnm.bot.admin.constant.bot.BotManagementErrorCode;
 import com.nnm.bot.admin.pojo.dto.bot.notification.BotGroupNotificationReportDTO;
@@ -24,13 +25,19 @@ import com.nnm.bot.core.channel.notification.store.NotificationResourceStorage;
 import com.nnm.bot.core.config.BotNotificationProperties;
 import com.nnm.bot.core.plugin.constant.CommandDeliveryConstants.DeliveryStatus;
 import com.nnm.bot.core.task.service.AdminTaskCoordination;
+import io.github.rdt.schedule.ScheduledTaskTemplate;
 import jakarta.annotation.Resource;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** 协调异步群发任务的提交、认领、取消和状态推进。 */
 @Slf4j
@@ -38,6 +45,9 @@ import org.springframework.stereotype.Service;
 public class BotNotificationJobServiceImpl implements BotNotificationJobService {
     private static final List<JobStatus> ACTIVE =
         List.of(JobStatus.SCHEDULED, JobStatus.SUBMITTING, JobStatus.RUNNING, JobStatus.CANCEL_REQUESTED);
+    /** 分布式调度未启用时不创建额外的本地派发器。 */
+    @Resource
+    private ObjectProvider<ScheduledTaskTemplate> schedulers;
     @Resource
     private BotNotificationJobRepository botNotificationJobRepository;
     @Resource
@@ -110,6 +120,8 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
                 throw failure;
             }
         });
+        if (botGroupNotification.scheduledAt() != null && botNotificationJob.getStatus() == JobStatus.SCHEDULED)
+            wakeAfterCommit(botNotificationJob.getScheduledAt());
         auditSafely(ownerId, "BOT_NOTIFICATION_SUBMIT", botNotificationJob.getId(),
             "提交通知任务 status=" + botNotificationJob.getStatus() + " scheduledAt=" + botNotificationJob.getScheduledAt()
                 + " groups=" + botGroupNotification.groupIds() + " " + contentSummary(botGroupNotification)
@@ -154,6 +166,39 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
         return item(result);
     }
 
+    /** 数据库提交后再唤醒，避免其他实例先读取到未提交的空结果。 */
+    private void wakeAfterCommit(Instant scheduledAt) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            wake(scheduledAt);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            /** 提交失败或回滚时不产生调度提示。 */
+            @Override
+            public void afterCommit() {
+                wake(scheduledAt);
+            }
+        });
+    }
+
+    /** 唤醒只提前检查，实际投递以数据库状态和行锁为准。 */
+    private void wake(Instant scheduledAt) {
+        try {
+            ScheduledTaskTemplate scheduler = schedulers.getIfAvailable();
+            if (scheduler != null && !scheduler.wakeAt(BotNotificationConstants.DISPATCH_TASK, scheduledAt))
+                log.warn("预约通知唤醒未生效，等待周期补偿");
+        } catch (RuntimeException failure) {
+            log.warn("预约通知唤醒失败，保留数据库记录并等待周期补偿", failure);
+        }
+    }
+
+    /** 重启后从数据库恢复最近的预约时间，各实例的提示由 RDT 合并。 */
+    @EventListener(ApplicationReadyEvent.class)
+    public void restoreSchedule() {
+        if (schedulers.getIfAvailable() != null)
+            botNotificationJobRepository.earliestScheduledAt(JobStatus.SCHEDULED).ifPresent(this::wake);
+    }
+
     /** 认领已到触发时间的预约通知并逐项派发。 */
     @Override
     public void dispatchDue() {
@@ -166,6 +211,8 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
                 log.error("Notification due dispatch failed id={}", job.getId(), failure);
             }
         }
+        // 多个预约共用一个最早时间。取消、批量派发或个别认领失败后重新读取下一批。
+        restoreSchedule();
         for (BotNotificationJob job : botNotificationJobRepository.findTop50ByStatusInAndUpdatedAtBefore(
             List.of(JobStatus.SUBMITTING, JobStatus.RUNNING, JobStatus.CANCEL_REQUESTED),
             now.minus(notificationJobProperties.getStaleTimeout()))) {

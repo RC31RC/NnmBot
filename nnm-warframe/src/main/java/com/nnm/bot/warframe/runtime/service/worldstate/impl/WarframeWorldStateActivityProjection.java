@@ -42,6 +42,7 @@ final class WarframeWorldStateActivityProjection {
     private static final String CONQUEST_CONDITIONS = "conquests/conditions/";
     private static final String CONQUEST_CONDITION_NAME = "/Lotus/Language/Conquest/Condition_";
     private static final String CONQUEST_CONDITION_DESCRIPTION_SUFFIX = "_Desc";
+    private static final String ELITE_ONLY_RISK_SUFFIX = "（仅精英）";
     private static final Pattern CONQUEST_CONDITION_CODE = Pattern.compile("[A-Za-z0-9]+(?:_[A-Za-z0-9]+)*");
     private static final String CONQUEST_MODIFIERS = "conquests/personalModifiers/";
     private static final String CONQUEST_MODIFIER_NAME = "/Lotus/Language/Conquest/PersonalMod_";
@@ -361,10 +362,12 @@ final class WarframeWorldStateActivityProjection {
             }
             if (variant != null && variant.description() != null)
                 display.put("deviationDescription", variant.description());
-            applyList(display, "risks", CONQUEST_CONDITIONS, original.get("risks"), activities, path,
+            Collection<?> eliteOnlyRisks = original.get("eliteOnlyRisks") instanceof Collection<?> risks
+                ? risks : List.of();
+            applyList(display, "risks", CONQUEST_CONDITIONS, original.get("risks"), eliteOnlyRisks, activities, path,
                 handledReferenceFields);
-            applyList(display, "personalModifiers", CONQUEST_MODIFIERS, original.get("personalModifiers"), activities,
-                path, handledReferenceFields);
+            applyList(display, "personalModifiers", CONQUEST_MODIFIERS, original.get("personalModifiers"), List.of(),
+                activities, path, handledReferenceFields);
         } else if (DESCENT_TITLE.equals(section)) {
             String mode = descentModeKey(original.get("type"));
             ActivityPresentation directMode = activities.get(normalize(mode));
@@ -506,12 +509,14 @@ final class WarframeWorldStateActivityProjection {
      * @param field 条件字段。
      * @param prefix 活动定义分组。
      * @param original 原始条件列表。
+     * @param eliteOnlyRisks 需要在展示名称上标出精英模式的风险原始键。
      * @param activities 仅本次查询命中的已采纳活动记录。
      * @param path 当前记录在投影中的路径。
      * @param handledReferenceFields 本轮已解析或已由所属资料域诊断的字段。
      */
     private static void applyList(Map<String, Object> display, String field, String prefix, Object original,
-        Map<String, ActivityPresentation> activities, String path, Set<String> handledReferenceFields) {
+        Collection<?> eliteOnlyRisks, Map<String, ActivityPresentation> activities, String path,
+        Set<String> handledReferenceFields) {
         if (!(original instanceof List<?> values))
             return;
         Map<String, Object> descriptions = new LinkedHashMap<>();
@@ -539,7 +544,10 @@ final class WarframeWorldStateActivityProjection {
         List<Map<String, Object>> details = new ArrayList<>();
         for (int index = 0; index < values.size(); index++) {
             Map<String, Object> detail = new LinkedHashMap<>();
-            detail.put("name", names.get(index));
+            Object conditionName = names.get(index);
+            if (values.get(index) instanceof String key && eliteOnlyRisks.contains(key))
+                conditionName = conditionName + ELITE_ONLY_RISK_SUFFIX;
+            detail.put("name", conditionName);
             if (descriptions.get(values.get(index)) instanceof String template) {
                 if (template.contains(CONQUEST_VALUE_TOKEN))
                     detail.put("descriptionTemplate", template);

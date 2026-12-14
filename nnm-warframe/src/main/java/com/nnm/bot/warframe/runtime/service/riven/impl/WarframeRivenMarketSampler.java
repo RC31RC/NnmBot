@@ -34,11 +34,11 @@ final class WarframeRivenMarketSampler {
                 .thenComparing(WarframeRivenMarketListingDTO::id)).toList();
         boolean complete = lower.isPresent() && upper.isPresent();
         if (ordered.isEmpty())
-            return new WarframeRivenMarketSampleDTO(complete, 0, 0, List.of());
+            return new WarframeRivenMarketSampleDTO(complete, 0, 0, List.of(), List.of());
         // 两个分位都以合并去重后的原始样本计算，保留临界同价的挂牌。
         int floor = priceFloor(ordered, pricePercentile);
         int reorderFloor = Math.max(floor, priceFloor(ordered, reorderPercentile));
-        return new WarframeRivenMarketSampleDTO(complete, floor, reorderFloor,
+        return new WarframeRivenMarketSampleDTO(complete, floor, reorderFloor, ordered,
             ordered.stream().filter(row -> row.price() >= floor).toList());
     }
 

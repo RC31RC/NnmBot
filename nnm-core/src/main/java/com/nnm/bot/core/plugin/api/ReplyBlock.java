@@ -17,11 +17,17 @@ import java.util.Objects;
 /** 命令回复在平台编译前使用的不可变逻辑内容块。 */
 public sealed interface ReplyBlock {
     /** 普通文本内容。 */
-    record Text(String content) implements ReplyBlock {
+    record Text(String content, boolean copyable) implements ReplyBlock {
+        /** 普通正文可以与图片、按钮一起呈现。 */
+        public Text(String content) {
+            this(content, false);
+        }
+
         /**
          * 初始化文本持有的状态与依赖。
          *
          * @param content 内容
+         * @param copyable 文本需要逐字复制时保留其字面含义
          */
         public Text {
             Objects.requireNonNull(content, "content");
@@ -39,6 +45,18 @@ public sealed interface ReplyBlock {
          */
         public Navigation {
             commands = List.copyOf(commands);
+        }
+    }
+
+    /** 已鉴权的关联操作，编排时随正文生成按钮或可用的文字命令。 */
+    record Actions(List<ReplyAction> items) implements ReplyBlock {
+        /**
+         * 保存通过配置和权限检查的操作。
+         *
+         * @param items 按展示顺序排列的操作
+         */
+        public Actions {
+            items = List.copyOf(items);
         }
     }
 

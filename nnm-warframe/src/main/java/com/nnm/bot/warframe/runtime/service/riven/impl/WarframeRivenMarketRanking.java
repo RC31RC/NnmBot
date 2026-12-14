@@ -11,6 +11,10 @@ import java.util.function.Function;
 import java.util.function.IntPredicate;
 import java.util.function.ToDoubleBiFunction;
 import java.util.function.ToDoubleFunction;
+import java.util.stream.Collectors;
+
+import static com.nnm.bot.warframe.runtime.constant.WarframeRivenAnalysisConstants.MAX_POSITIVE_STATS;
+import static com.nnm.bot.warframe.runtime.service.riven.impl.WarframeRivenMarketSampler.MIN_LISTINGS;
 
 /** 用高价挂牌的支持度与同组报价给词条排序。 */
 final class WarframeRivenMarketRanking {
@@ -22,6 +26,42 @@ final class WarframeRivenMarketRanking {
 
     /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeRivenMarketRanking() {}
+
+    /**
+     * 从价格筛选前的三正一负挂牌中确认唯一最常见的组合，并按词条共同出现的强度排列。
+     *
+     * @param listings 合并去重后的有效挂牌
+     * @return 最常见组合的三个词条，样本不足或并列时为空
+     */
+    static List<String> recurrentPositiveCombination(List<WarframeRivenMarketListingDTO> listings) {
+        List<WarframeRivenMarketListingDTO> fullCards = listings.stream()
+            .filter(row -> row.positive().size() == MAX_POSITIVE_STATS && row.negative().size() == 1).toList();
+        List<List<WarframeRivenMarketListingDTO>> combinations = fullCards.stream()
+            .collect(Collectors.groupingBy(WarframeRivenMarketListingDTO::positive)).values().stream()
+            .sorted(Comparator.<List<WarframeRivenMarketListingDTO>>comparingInt(List::size).reversed()).toList();
+        if (combinations.isEmpty())
+            return List.of();
+        List<WarframeRivenMarketListingDTO> leading = combinations.getFirst();
+        if (leading.size() < MIN_LISTINGS || (combinations.size() > 1 && leading.size() == combinations.get(1).size())
+            || leading.stream().map(WarframeRivenMarketListingDTO::negative).distinct().limit(2).count() < 2)
+            return List.of();
+
+        List<String> codes = leading.getFirst().positive().stream().sorted().toList();
+        Map<String, Long> support = codes.stream().collect(Collectors.toMap(Function.identity(),
+            code -> fullCards.stream().filter(row -> row.positive().contains(code)).count()));
+        List<List<String>> pairs = List.of(List.of(codes.get(0), codes.get(1)), List.of(codes.get(0), codes.get(2)),
+            List.of(codes.get(1), codes.get(2)));
+        // 共现率相对各自的普及度，避免通用词条仅凭总出现次数盖过最能代表该组合的一对。
+        List<String> strongestPair = pairs.stream().max(Comparator.comparingDouble(pair -> {
+            long together = fullCards.stream().filter(row -> row.positive().containsAll(pair)).count();
+            return (double)together / (support.get(pair.getFirst()) * support.get(pair.getLast()));
+        })).orElseThrow();
+        List<String> ordered = new ArrayList<>(strongestPair.stream()
+            .sorted(Comparator.<String>comparingLong(support::get).reversed().thenComparing(Comparator.naturalOrder()))
+            .toList());
+        codes.stream().filter(code -> !strongestPair.contains(code)).forEach(ordered::add);
+        return List.copyOf(ordered);
+    }
 
     /**
      * 返回符合当前条件的正面集合。

@@ -29,13 +29,8 @@
   "gameCode" : "warframe",
   "matchType" : "EXACT"
 }, {
-  "code" : "circuit-hard",
-  "name" : "灵化轮换",
-  "gameCode" : "warframe",
-  "matchType" : "EXACT"
-}, {
-  "code" : "circuit-normal",
-  "name" : "普通回环",
+  "code" : "circuit",
+  "name" : "回廊",
   "gameCode" : "warframe",
   "matchType" : "EXACT"
 }, {
@@ -154,6 +149,11 @@
   "gameCode" : "warframe",
   "matchType" : "PREFIX"
 }, {
+  "code" : "market-batch-price",
+  "name" : "查价",
+  "gameCode" : "warframe",
+  "matchType" : "PREFIX"
+}, {
   "code" : "market-lich",
   "name" : "玄骸拍卖",
   "gameCode" : "warframe",
@@ -191,6 +191,11 @@
 }, {
   "code" : "riven-price-trend",
   "name" : "紫卡价格走势",
+  "gameCode" : "warframe",
+  "matchType" : "PREFIX"
+}, {
+  "code" : "riven-splice",
+  "name" : "紫卡融合",
   "gameCode" : "warframe",
   "matchType" : "PREFIX"
 }, {
@@ -249,6 +254,11 @@
   "gameCode" : "warframe",
   "matchType" : "EXACT"
 }, {
+  "code" : "tau-bounties",
+  "name" : "Tau 赏金",
+  "gameCode" : "warframe",
+  "matchType" : "EXACT"
+}, {
   "code" : "temporary-activities",
   "name" : "社区活动与寻呼机",
   "gameCode" : "warframe",
@@ -258,6 +268,11 @@
   "name" : "翻译",
   "gameCode" : "warframe",
   "matchType" : "PREFIX"
+}, {
+  "code" : "twitch-drops",
+  "name" : "Twitch 掉宝",
+  "gameCode" : "warframe",
+  "matchType" : "EXACT"
 }, {
   "code" : "unsubscribe",
   "name" : "取消订阅",
@@ -291,6 +306,11 @@
 }, {
   "code" : "weapon-vendors",
   "name" : "玄骸武器",
+  "gameCode" : "warframe",
+  "matchType" : "EXACT"
+}, {
+  "code" : "weekly-rewards",
+  "name" : "Tenno大学习",
   "gameCode" : "warframe",
   "matchType" : "EXACT"
 }, {

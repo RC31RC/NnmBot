@@ -1,9 +1,13 @@
 package com.nnm.bot.warframe.runtime.mapper.worldstate;
 
+import static com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateResolutionMapper.isProtocolLabel;
+
 import cn.hutool.core.text.CharSequenceUtil;
 
 import cn.hutool.core.collection.CollUtil;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
+import com.nnm.bot.warframe.runtime.mapper.WarframeTimeDisplay;
+import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateResolutionVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WarframeWorldStateUnresolvedReferenceDTO;
 import com.nnm.bot.warframe.runtime.constant.WarframeBountySupplementStatus;
@@ -44,10 +48,14 @@ import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.Vari
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.VaultProductVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.VaultTraderVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.WorldStateEntryVO;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.Collections;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -60,6 +68,8 @@ import java.util.ArrayList;
  */
 public final class WarframeWorldStateDisplayMapper {
     private static final Pattern INTERNAL_REWARD_REFERENCE = Pattern.compile("/[^,，\\s]+");
+    private static final Pattern BOUNTY_JOB_REWARD = Pattern.compile("items\\[\\d+\\]\\.jobs\\[\\d+\\]\\.rewards\\[\\d+\\]");
+    private static final Set<String> TEMPLATE_FALLBACKS = Set.of("itemKey", "nodeKey", "missionTypeKey", "displayName");
 
     /**
      * 禁止实例化，仅通过本类的静态方法使用此能力。
@@ -67,7 +77,7 @@ public final class WarframeWorldStateDisplayMapper {
     private WarframeWorldStateDisplayMapper() {}
 
     /**
-     * 将当前动态数据转换为玩家可见内容，未命中的引用保留原值；未完全解析时附带待确认状态。
+     * 将当前动态数据转换为玩家可见内容。
      *
      * @param command 命令。
      * @param data 已解析的当前动态数据。
@@ -78,7 +88,7 @@ public final class WarframeWorldStateDisplayMapper {
     }
 
     /**
-     * 在保留字段级未完成状态的同时转换玩家命令展示数据。
+     * 使用字段级诊断隐藏原始协议代码，保留已经解析的其余内容。
      *
      * @param command 命令。
      * @param data 最终解析投影。
@@ -87,14 +97,21 @@ public final class WarframeWorldStateDisplayMapper {
      */
     public static WarframeWorldStateVO from(String command, Map<String, Object> data,
         List<WarframeWorldStateUnresolvedReferenceDTO> unresolved) {
-        Map<String, Object> cleanData = sanitize(data);
+        return from(command, data, unresolved, Instant.now());
+    }
+
+    /** 在拆分文字和模板字段前统一计算倒计时，嵌套任务和同一张卡片的两份数据共用查询时刻。 */
+    static WarframeWorldStateVO from(String command, Map<String, Object> data,
+        List<WarframeWorldStateUnresolvedReferenceDTO> unresolved, Instant now) {
+        Map<String, Object> playerData = playerFields(data == null ? Map.of() : data, unresolved, now);
+        Map<String, Object> cleanData = sanitize(playerData);
         List<Map<?, ?>> rows = rows(cleanData.get("items"));
         if (WarframeCommandCodes.INVASIONS.equals(command))
             rows = rows.stream().filter(row -> !Boolean.TRUE.equals(row.get("completed"))).toList();
         List<?> items = switch (command) {
             case "alerts" -> map(rows,
                 row -> new AlertVO(readable(text(row, "node"), "未知节点"), readable(text(row, "mission"), "未知任务"),
-                    readable(text(row, "faction"), "未知阵营"), level(row), reward(row, "reward", "rewardItems"),
+                    text(row, "faction"), level(row), reward(row, "reward", "rewardItems"),
                     text(row, "expiry"), text(row, "remaining")));
             case "sorties", "archon-hunts" -> map(rows,
                 row -> new SortieVO(readable(text(row, "boss"), "未知目标"), text(row, "expiry"), text(row, "remaining"),
@@ -127,22 +144,25 @@ public final class WarframeWorldStateDisplayMapper {
             case "daily-deals" -> map(rows, row -> new DealVO(readable(text(row, "item"), "未知物品"),
                 text(row, "discount"), prices(row), text(row, "stock"), text(row, "sold"), text(row, "remaining")));
             case "invasions" -> map(rows,
-                row -> new InvasionVO(readable(text(row, "node"), "未知节点"), text(row, "completion"),
+                row -> new InvasionVO(readable(text(row, "node"), "未知节点"),
+                    row.get("completion") instanceof Number completion ? completion.floatValue() : null,
                     reward(row, "attackerReward", "attackerRewards"), reward(row, "defenderReward", "defenderRewards"),
                     String.join("、", values(row.get("attackerMissions")).stream().map(Object::toString).toList()),
                     String.join("、", values(row.get("defenderMissions")).stream().map(Object::toString).toList())));
             case "steel-path" -> map(rows,
                 row -> new OfferingVO(text(row, "node"),
                     readable(first(text(row, "reward"), text(row, "item")), "未知奖励"), text(row, "price"),
-                    text(row, "offeringStatus"), text(row, "expiry"), text(row, "remaining")));
-            case "ostrons", "solaris", "entrati", "cavia", "holdfasts", "hex-bounties", "syndicate-missions" -> map(
+                    text(row, "offeringStatus"), text(row, "expiry"), text(row, "remaining"), text(row, "nextAppearance")));
+            case "ostrons", "solaris", "entrati", "cavia", "holdfasts", "hex-bounties",
+                WarframeCommandCodes.TAU_BOUNTIES, "syndicate-missions" -> map(
                 rows,
                 row -> new BountyVO(readable(text(row, "syndicate"), "未知集团"), nodes(row), text(row, "expiry"),
                     text(row, "remaining"), map(rows(row.get("jobs")), WarframeWorldStateDisplayMapper::job),
                     map(rows(row.get("supplementalJobs")),
                         job -> new SupplementalBountyVO(readable(text(job, "nodeName"), "未收录节点"),
                             readable(text(job, "missionType"), "未收录任务"), readable(text(job, "challengeName"), "未收录条件"),
-                            readable(text(job, "challengeDescription"), null), readable(text(job, "allyName"), null))),
+                            readable(text(job, "challengeDescription"), null), readable(text(job, "allyName"), null),
+                            difficultyLevel(job.get("normal")), difficultyLevel(job.get("steelPath")))),
                     map(rows(row.get("staticRewardPools")), pool -> new BountyRewardPoolVO(
                         readable(text(pool, "name"), "静态赏金池"),
                         rows(pool.get("rewards")).stream()
@@ -164,8 +184,8 @@ public final class WarframeWorldStateDisplayMapper {
                 row -> new ClanInitiativeVO(text(row, "week"), readable(text(row, "location"), "未知区域"),
                     map(rows(row.get("rewards")), reward -> new ClanRewardVO(readable(text(reward, "item"), "未知奖励"),
                         text(reward, "count"), text(reward, "points"), text(reward, "claimed")))));
-            case "circuit-normal", "circuit-hard" ->
-                map(rows, row -> new CircuitRewardVO(readable(text(row, "item"), "未知选项")));
+            case WarframeCommandCodes.CIRCUIT ->
+                map(rows, row -> new CircuitRewardVO(readable(text(row, "item"), "未知选项"), circuitPeriod(row)));
             case WarframeCommandCodes.CALENDAR_1999 ->
                 map(rows, row -> new CalendarDayVO(text(row, "date"), calendarEvents(row)));
             case "vault-trader" -> map(rows,
@@ -182,7 +202,7 @@ public final class WarframeWorldStateDisplayMapper {
                         text(row, "expiry"), text(row, "remaining"), text(row, "typeDescription"),
                         researchConditionText(row, "personalModifierDetails", "personalModifiers"),
                         map(rows(row.get("missions")),
-                            mission -> new ArchimedeaMissionVO(readable(text(mission, "faction"), "未知阵营"),
+                            mission -> new ArchimedeaMissionVO(text(mission, "faction"),
                                 readable(first(text(mission, "missionType"), text(mission, "missionTypeKey")), "未知任务"),
                                 first(text(mission, "missionTypeDescription"), text(mission, "description")),
                                 readable(text(mission, "deviation"), "未知偏差"), text(mission, "deviationDescription"),
@@ -213,18 +233,107 @@ public final class WarframeWorldStateDisplayMapper {
             default -> throw new IllegalArgumentException("Missing world state display: " + command);
         };
         // 图片需要保留管理页面使用的时点、图层和嵌套奖励字段。
-        List<Map<?, ?>> visualItems =
-            data == null ? List.of() : rows(WarframeWorldStateMarkupCleaner.cleanValue(data.get("items")));
-        if (WarframeCommandCodes.OSTRONS.equals(command) || WarframeCommandCodes.SOLARIS.equals(command)
-            || WarframeCommandCodes.ENTRATI.equals(command))
-            visualItems = WarframeBountyRewardSummaryMapper.summarize(visualItems);
+        List<Map<?, ?>> visualItems = rows(WarframeWorldStateMarkupCleaner.cleanValue(playerData.get("items")));
+        visualItems = switch (command) {
+            case WarframeCommandCodes.OSTRONS, WarframeCommandCodes.SOLARIS, WarframeCommandCodes.ENTRATI,
+                WarframeCommandCodes.CAVIA, WarframeCommandCodes.HOLDFASTS, WarframeCommandCodes.HEX_BOUNTIES,
+                WarframeCommandCodes.SYNDICATE_MISSIONS -> WarframeBountyRewardSummaryMapper.summarize(visualItems);
+            case WarframeCommandCodes.TAU_BOUNTIES -> WarframeBountyRewardSummaryMapper.summarizeFornax(visualItems);
+            default -> visualItems;
+        };
         if (WarframeCommandCodes.INVASIONS.equals(command))
             visualItems = visualItems.stream().filter(row -> !Boolean.TRUE.equals(row.get("completed"))).toList();
         if (WarframeCommandCodes.DESCENTS.equals(command))
             visualItems = visualItems.stream().map(WarframeWorldStateDisplayMapper::confirmedDescentVisual).toList();
         return new WarframeWorldStateVO(items,
             first(text(cleanData, "notice"), Boolean.TRUE.equals(cleanData.get("stale")) ? "上游刷新暂未成功，当前为缓存数据" : null),
-            WarframeWorldStateResolutionMapper.pending(cleanData, unresolved), visualItems);
+            visualItems, text(cleanData, "headerImageUrl"));
+    }
+
+    /** 使用管理端同一批未完成引用精确定位字段，避免误删其他行的同名展示文本。 */
+    private static Map<String, Object> playerFields(Map<String, Object> data,
+        List<WarframeWorldStateUnresolvedReferenceDTO> unresolved, Instant now) {
+        Map<String, List<WarframeWorldStateResolutionVO>> pending =
+            WarframeWorldStateResolutionMapper.pending(data, unresolved).stream()
+                .collect(Collectors.groupingBy(WarframeWorldStateResolutionVO::fieldPath));
+        Map<String, Object> result = new LinkedHashMap<>(data);
+        result.put("items", playerValue(data.get("items"), "items", pending, now));
+        return result;
+    }
+
+    /** 按字段保留阵营诊断，其余模板沿用各自的协议值过滤规则。 */
+    private static Object playerValue(Object value, String path,
+        Map<String, List<WarframeWorldStateResolutionVO>> pending, Instant now) {
+        if (value instanceof Map<?, ?> row) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            row.forEach((key, field) -> {
+                String name = String.valueOf(key);
+                // 赏金摘要按物品原键去重并兜底显示，译名缺失时仍需保留本轮的物品身份。
+                if ("itemKey".equals(name) && field instanceof String && BOUNTY_JOB_REWARD.matcher(path).matches()) {
+                    result.put(name, field);
+                    return;
+                }
+                if (TEMPLATE_FALLBACKS.contains(name) && field instanceof String label && isProtocolLabel(label)
+                    && !("itemKey".equals(name) && readableItem(row)))
+                    return;
+                Object visible = playerValue(resolvedRewardSummary(row, name, field), path + "." + name, pending, now);
+                if (visible != null)
+                    result.put(name, visible);
+            });
+            if (result.get("remaining") instanceof String && result.get("expiryInstant") instanceof String expiry
+                && !expiry.isBlank()) {
+                try {
+                    result.put("remaining", WarframeTimeDisplay.commandCountdown(now, Instant.parse(expiry)));
+                } catch (DateTimeParseException ignored) {
+                    // 缺少可验证的截止时刻时保留投影原文，不从本地化文本反推时间。
+                }
+            }
+            return Collections.unmodifiableMap(result);
+        }
+        if (value instanceof List<?> entries) {
+            List<Object> result = new ArrayList<>(entries.size());
+            for (int index = 0; index < entries.size(); index++) {
+                Object visible = playerValue(entries.get(index), path + "[" + index + "]", pending, now);
+                if (visible != null)
+                    result.add(visible);
+            }
+            return List.copyOf(result);
+        }
+        if (!(value instanceof String text) || !pending.containsKey(path))
+            return value;
+        List<WarframeWorldStateResolutionVO> issues = pending.get(path);
+        if (path.endsWith(".faction") || path.endsWith(".attackerFaction") || path.endsWith(".defenderFaction"))
+            return issues.stream().map(WarframeWorldStateDisplayMapper::factionDetail).collect(Collectors.joining("、"));
+        Set<String> hiddenValues = issues.stream().map(WarframeWorldStateResolutionVO::reference)
+            .filter(WarframeWorldStateResolutionMapper::isProtocolLabel).collect(Collectors.toSet());
+        String cleaned = WarframeWorldStateMarkupCleaner.clean(text);
+        if (hiddenValues.stream().noneMatch(cleaned::contains))
+            return text;
+        String visible = Arrays.stream(cleaned.split("[,，、]")).map(String::strip)
+            .filter(part -> !part.isEmpty() && hiddenValues.stream().noneMatch(part::contains))
+            .collect(Collectors.joining("、"));
+        return CharSequenceUtil.blankToDefault(visible, null);
+    }
+
+    /** 将真实未命中或多候选的阵营原值和审核状态放回对应任务行。 */
+    private static String factionDetail(WarframeWorldStateResolutionVO issue) {
+        String resolved = CharSequenceUtil.isBlank(issue.resolvedValue()) ? "" : issue.resolvedValue() + " · ";
+        String candidates = issue.candidates().isEmpty() ? "" : " · 候选 " + String.join("、", issue.candidates());
+        return resolved + issue.reference() + "（" + issue.statusLabel() + candidates + "）";
+    }
+
+    /** 只把已知可读奖励的物品键用于卡片内去重。 */
+    private static boolean readableItem(Map<?, ?> row) {
+        return Stream.of(text(row, "displayName"), text(row, "item")).filter(Objects::nonNull)
+            .anyMatch(name -> !isProtocolLabel(name));
+    }
+
+    /** 为文字降级补充奖励轮次及社区预计标记。 */
+    private static String circuitPeriod(Map<?, ?> row) {
+        String route = Boolean.TRUE.equals(row.get("incarnon")) ? "灵化武器" : "战甲";
+        if (!Boolean.TRUE.equals(row.get("next")))
+            return "本周" + route;
+        return "下周" + route + (Boolean.TRUE.equals(row.get("estimated")) ? "（预计）" : "");
     }
 
     /** 在文字回复中也把每个科研条件和对应说明放在一起。 */
@@ -293,7 +402,8 @@ public final class WarframeWorldStateDisplayMapper {
         return confirmedDescentOptions(group).stream().map(option -> {
             String name = text(option, "name");
             String count = text(option, "count");
-            return name + (count != null && !"1".equals(count) ? " × " + count : "");
+            return name + (count != null && !"1".equals(count) ? " × " + count : "")
+                + (Boolean.TRUE.equals(option.get("reported")) ? "（社区上报）" : "");
         }).findFirst().orElse(null);
     }
 
@@ -307,7 +417,8 @@ public final class WarframeWorldStateDisplayMapper {
         List<Map<?, ?>> options = rows(group.get("options"));
         if (Boolean.TRUE.equals(group.get("guaranteed")) && options.size() == 1)
             return options;
-        return options.stream().filter(option -> Boolean.TRUE.equals(option.get("confirmed"))).toList();
+        return options.stream().filter(option -> Boolean.TRUE.equals(option.get("confirmed"))
+            || Boolean.TRUE.equals(option.get("reported"))).toList();
     }
 
     /**
@@ -435,7 +546,12 @@ public final class WarframeWorldStateDisplayMapper {
     private static String level(Map<?, ?> row) {
         String min = text(row, "minEnemyLevel");
         String max = text(row, "maxEnemyLevel");
-        return min != null && max != null ? min + "-" + max : first(min, max);
+        return min != null && max != null && !min.equals(max) ? min + "-" + max : first(min, max);
+    }
+
+    /** 将补充任务某种难度的等级区间转成文字，缺少难度时不生成字段。 */
+    private static String difficultyLevel(Object difficulty) {
+        return difficulty instanceof Map<?, ?> row ? level(row) : null;
     }
 
     /**
@@ -490,7 +606,7 @@ public final class WarframeWorldStateDisplayMapper {
     }
 
     /**
-     * 递归处理展示字段；未命中的原始引用仍作为字段值展示。
+     * 递归清除文字降级用不到的匹配字段与时间戳。
      *
      * @param value 展示字段值。
      * @param field 字段名。

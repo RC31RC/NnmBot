@@ -11,7 +11,7 @@ public record WarframeRivenInsightsVO(String englishName, String layout, Double 
     public record WeaponVO(String name, String englishName, @CommandTextHidden String iconUrl) {
     }
 
-    /** 官方配方，数值是在保留已知单条词条浮动时得到的参考估算。 */
+    /** 官方配方，按卡面已知原料中较高的原始浮动估算成品数值。 */
     public record SpliceVO(String source, String partner, String target, boolean partnerOnCard, Double estimate,
         String unit, String grade) {
     }

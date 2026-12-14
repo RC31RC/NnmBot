@@ -9,9 +9,9 @@ import java.util.Optional;
 public interface WarframeSubscriptionNotificationImageProvider {
 
     /**
-     * @param themeId 群组选择的主题
+     * @param groupId 被通知的逻辑群组标识
      * @param events 订阅命中的玩家可见字段，顺序与文字通知相同
      * @return 一张可附加到通知的图片，主题未配置时为空
      */
-    Optional<Image> render(long themeId, List<Map<String, Object>> events);
+    Optional<Image> render(long groupId, List<Map<String, Object>> events);
 }

@@ -10,8 +10,13 @@ import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.api.RelatedCommand;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
+import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.WeaponNameMatch;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.AuctionType;
+import com.nnm.bot.warframe.runtime.mapper.market.WarframeMarketItemMapper;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionInputDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionPageDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
@@ -21,6 +26,8 @@ import com.nnm.bot.warframe.runtime.service.market.WarframeMarketService;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketWeaponMatcher;
 import jakarta.annotation.Resource;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 /** 查询 Warframe Market 的玄骸武器拍卖，不把紫卡词条语法带入玄骸命令。 */
@@ -38,6 +45,12 @@ public final class MarketLichPlugin extends AbstractMarketPlugin<WarframeMarketA
         return ReplyBlock.HtmlData.usage("输入武器名称和可选页码，例如「%s 赤毒布拉玛 2」。".formatted(invocation.matchedAlias()));
     }
 
+    /** {@inheritDoc} 结果模板展示当前触发词的简短示例。 */
+    @Override
+    public String resultUsage(CommandInvocation invocation) {
+        return "「%1$s 赤毒布拉玛 2」".formatted(invocation.matchedAlias());
+    }
+
     private static final String AUCTION_TYPE = AuctionType.LICH.getCode();
 
     /** 市场目录和拍卖请求由统一市场服务负责。 */
@@ -46,6 +59,9 @@ public final class MarketLichPlugin extends AbstractMarketPlugin<WarframeMarketA
     /** 将简称或错字限定到当前玄骸拍卖目录。 */
     @Resource
     private WarframeMarketWeaponMatcher weaponMatcher;
+    /** 按市场条目已确认的武器路径读取游戏物品图与说明。 */
+    @Resource
+    private WarframeOfficialLookupService officialLookup;
 
     /**
      * 解析武器名称和尾部页码。
@@ -55,7 +71,7 @@ public final class MarketLichPlugin extends AbstractMarketPlugin<WarframeMarketA
      */
     @Override
     public WarframeMarketAuctionInputDTO parse(CommandInvocation invocation) {
-        return auctionInput(invocation.arguments(), usage(invocation).plainText());
+        return auctionInput(invocation.arguments());
     }
 
     /**
@@ -67,20 +83,15 @@ public final class MarketLichPlugin extends AbstractMarketPlugin<WarframeMarketA
      */
     @Override
     public CommandResult handle(CommandInvocation invocation, WarframeMarketAuctionInputDTO parsed) {
-        if (CharSequenceUtil.isNotBlank(parsed.error()))
-            return CommandResult.rejected(parsed.error());
+        if (parsed == null)
+            return null;
         String input = String.join(" ", parsed.tokens());
-        if (CharSequenceUtil.isBlank(input))
-            return CommandResult.rejected(usage(invocation));
         List<WarframeMarketAuctionWeaponDTO> weapons = marketService.fetchAuctionWeapons(AUCTION_TYPE);
         if (CollUtil.isEmpty(weapons))
             return CommandResult.rejected("暂时无法获取玄骸拍卖武器目录，请稍后再试");
         List<WarframeMarketAuctionWeaponDTO> candidates = weaponMatcher.match(input, weapons, WeaponNameMatch.TYPO);
-        if (candidates.isEmpty())
-            return CommandResult.rejected("没有找到对应的玄骸拍卖武器，请检查武器名称");
-        if (candidates.size() > 1)
-            return CommandResult.rejected("武器名称存在多个候选：" + String.join("、",
-                candidates.stream().limit(MAX_CANDIDATES).map(WarframeMarketAuctionWeaponDTO::displayName).toList()));
+        if (candidates.size() != 1)
+            return null;
         WarframeMarketAuctionWeaponDTO weapon = candidates.getFirst();
         Optional<WarframeMarketAuctionPageDTO> auctions =
             marketService.queryAuctions(new WarframeMarketAuctionQuery(AUCTION_TYPE, weapon.displayName(),
@@ -88,7 +99,17 @@ public final class MarketLichPlugin extends AbstractMarketPlugin<WarframeMarketA
         if (auctions.isEmpty())
             return CommandResult.rejected("暂时无法获取玄骸拍卖数据，请稍后再试");
         WarframeMarketAuctionPageDTO warframeMarketAuctionPage = auctions.get();
-        WarframeMarketAuctionVO display = WarframeMarketAuctionVO.from(warframeMarketAuctionPage, null, value -> value);
+        if (warframeMarketAuctionPage.auctions().records().isEmpty())
+            return null;
+        String weaponKey = CharSequenceUtil.trimToEmpty(weapon.gameRef()).toLowerCase(Locale.ROOT);
+        WarframeOfficialRecordReadDTO equipment = weaponKey.isEmpty() ? null
+            : officialLookup.records(WarframeOfficialDataDomain.WEAPON, List.of(weaponKey)).get(weaponKey);
+        String icon = equipment == null ? null : WarframeOfficialValues.iconUrl(equipment.data());
+        String description = CharSequenceUtil.blankToDefault(WarframeMarketItemMapper.gameDescription(equipment),
+            "玄骸武器 · 挂牌的元素和加成以对应订单为准。");
+        WarframeMarketAuctionVO display = WarframeMarketAuctionVO.from(warframeMarketAuctionPage, icon, platinumIcon(),
+            null, null, description,
+            value -> value, Map.of());
         StringBuilder markdown =
             new StringBuilder("### ").append(display.weapon()).append(" · ").append(display.pagination());
         if (CharSequenceUtil.isNotBlank(display.notice()))

@@ -10,8 +10,15 @@ import io.github.rdt.spring.annotation.RdtScheduled;
 import jakarta.annotation.Resource;
 import java.time.Duration;
 
-/** 定时按集群单实例轮转商品目录，命令执行时使用已采好的价格。 */
-@RdtScheduled(id = "warframe-market-ranking-refresh", cron = "0 15 8 * * *", zone = "Asia/Shanghai", startupDelay = "30s")
+import static com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.MARKET_HISTORY_ZONE_ID;
+import static com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.RANKING_DAILY_CRON;
+
+/**
+ * 定时按集群单实例轮转商品目录，命令执行时使用已采好的价格。
+ * 日排程使用独立任务 ID，旧半小时排程有待续执行时仍可注册。两者由采样服务按平台互斥。
+ */
+@RdtScheduled(id = "warframe-market-ranking-daily", cron = RANKING_DAILY_CRON, zone = MARKET_HISTORY_ZONE_ID,
+    startupDelay = "30s")
 public class WarframeMarketRankingRefreshTask implements RdtScheduledTask {
     private static final Duration BATCH_TIMEOUT = Duration.ofHours(3);
 
@@ -19,7 +26,7 @@ public class WarframeMarketRankingRefreshTask implements RdtScheduledTask {
     @Resource
     private WarframeRankingService warframeRankingService;
 
-    /** 在 UTC 日统计关闭后每日执行，离线错过时只补一轮。 */
+    /** 每日采样与启动补跑复用同一请求预算，到期商品按上次尝试时间续采。 */
     @Override
     public TaskDescriptor descriptor() {
         return new TaskDescriptor() {

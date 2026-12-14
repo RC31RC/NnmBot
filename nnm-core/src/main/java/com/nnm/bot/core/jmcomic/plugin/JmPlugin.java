@@ -1,6 +1,8 @@
 package com.nnm.bot.core.jmcomic.plugin;
 
 import cn.hutool.core.util.StrUtil;
+import com.nnm.bot.common.error.BusinessException;
+import com.nnm.bot.core.jmcomic.constant.JmComicErrorCode;
 import com.nnm.bot.core.jmcomic.model.JmComicCatalogVO;
 import com.nnm.bot.core.jmcomic.model.JmComicDocument;
 import com.nnm.bot.core.jmcomic.model.JmComicDownloadLinkVO;
@@ -52,6 +54,12 @@ public class JmPlugin extends BotPlugin<String> {
         return ReplyBlock.HtmlData.usage(USAGE);
     }
 
+    /** {@inheritDoc} 结果模板展示当前触发词的简短示例。 */
+    @Override
+    public String resultUsage(CommandInvocation invocation) {
+        return "「%1$s 作品号 p2」「%1$s 作品号 3」「%1$s 作品号 zip」".formatted(invocation.matchedAlias());
+    }
+
     /**
      * 返回解析。
      *
@@ -73,10 +81,25 @@ public class JmPlugin extends BotPlugin<String> {
     @Override
     public CommandResult handle(CommandInvocation invocation, String arguments) {
         if (StrUtil.isBlank(arguments))
-            return CommandResult.rejected(usage(invocation));
+            return null;
         String[] parts = arguments.strip().split("\\s+");
         if (parts.length > 2)
-            return CommandResult.rejected(usage(invocation));
+            return null;
+        try {
+            return query(parts, invocation.context().traceId());
+        } catch (BusinessException failure) {
+            int code = failure.getCode();
+            if (code == JmComicErrorCode.INVALID_ALBUM_ID.getCode()
+                || code == JmComicErrorCode.INVALID_CHAPTER_NUMBER.getCode()
+                || code == JmComicErrorCode.CHAPTER_NUMBER_OUT_OF_RANGE.getCode()
+                || code == JmComicErrorCode.CATALOG_PAGE_OUT_OF_RANGE.getCode())
+                return null;
+            throw failure;
+        }
+    }
+
+    /** 按已拆分的作品号及可选操作读取目录或生成下载链接。 */
+    private CommandResult query(String[] parts, String traceId) {
         if (parts.length == 1)
             return catalog(parts[0], 1);
         // p2 和 zip 是可识别的操作。两个数字依次解释为作品号、章节号。
@@ -86,11 +109,10 @@ public class JmPlugin extends BotPlugin<String> {
         Matcher catalogPage = CATALOG_PAGE.matcher(mode);
         if (catalogPage.matches())
             return catalog(id, Integer.parseInt(catalogPage.group(1)));
-        String traceId = invocation.context().traceId();
         if ("zip".equalsIgnoreCase(mode))
             return albumLink(downloadService.downloadAlbum(id, traceId));
         if (!CHAPTER_NUMBER.matcher(mode).matches())
-            return CommandResult.rejected(usage(invocation));
+            return null;
         return attachment(downloadService.downloadChapter(id, Integer.parseInt(mode), traceId));
     }
 

@@ -14,7 +14,13 @@ public enum WarframeRivenErrorCode implements ErrorCode {
     WEEKLY_QUERY_INVALID(400194, "无效的裂罅周统计平台或页码", HttpStatus.BAD_REQUEST),
     WEAPON_CATALOG_UNAVAILABLE(503190, "紫卡拍卖武器目录暂不可用，请稍后再试", HttpStatus.SERVICE_UNAVAILABLE),
     WEAPON_NOT_FOUND(404190, "紫卡拍卖目录中没有找到这件武器，请检查武器名称", HttpStatus.NOT_FOUND),
-    WEAPON_AMBIGUOUS(409190, "名称对应多个紫卡拍卖武器，请输入完整武器名称", HttpStatus.CONFLICT);
+    WEAPON_AMBIGUOUS(409190, "名称对应多个紫卡拍卖武器，请输入完整武器名称", HttpStatus.CONFLICT),
+    SPLICE_WEAPON_QUERY_INVALID(400957, "请输入一把武器的名称，例如「rh 战争之剑」", HttpStatus.BAD_REQUEST),
+    SPLICE_LAYOUT_INVALID(400958, "请只指定一种卡型（3+1、3+0、2+1、2+0），例如「rh 宝拉 2+1」", HttpStatus.BAD_REQUEST),
+    SPLICE_WEAPON_NOT_FOUND(404957, "没有找到这把紫卡武器，请检查武器名称", HttpStatus.NOT_FOUND),
+    SPLICE_WEAPON_AMBIGUOUS(409957, "名称对应不同的紫卡武器，请输入完整武器名称", HttpStatus.CONFLICT),
+    SPLICE_CATALOG_UNAVAILABLE(503957, "紫卡融合资料暂不可用，请稍后再试", HttpStatus.SERVICE_UNAVAILABLE),
+    SPLICE_WEAPON_TYPE_UNAVAILABLE(422957, "暂无法确认这把武器适用的紫卡类别", HttpStatus.UNPROCESSABLE_ENTITY);
 
     private final int code;
     private final String message;

@@ -4,6 +4,7 @@ import cn.hutool.core.text.CharSequenceUtil;
 
 import static com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.OFFICIAL_SOURCE_CODE;
 import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
+import com.nnm.bot.warframe.normalization.WarframeRelicName;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialRelicDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.WarframeRelicDetailsDTO;
@@ -46,6 +47,7 @@ public class WarframeRelicServiceImpl implements WarframeRelicService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<WarframeRelicDetailsDTO> findDetails(String keyword) {
         String query = keyword == null ? "" : CharSequenceUtil.trim(keyword);
+        boolean exactRelic = WarframeRelicName.from(query).isPresent();
         List<WarframeRelicDetailsDTO> result = new ArrayList<>();
         List<Long> candidateIds = relics.findPreferredRelicIds(query);
         Map<Long, WarframeOfficialRecordReadDTO> loaded =
@@ -74,7 +76,7 @@ public class WarframeRelicServiceImpl implements WarframeRelicService {
                 String label = name(root);
                 RelicDTO relic = new RelicDTO(root.bkey(), label, value.getVaultedAt() == null ? null : true, quality,
                     first(value.getIcon()), first(value.getIconUrl()), OFFICIAL_SOURCE_CODE);
-                if (selection.matches(root, query)
+                if (exactRelic || selection.matches(root, query)
                     || rewards.stream().anyMatch(row -> CharSequenceUtil.containsIgnoreCase(row.rewardName(), query))
                     || drops.stream().anyMatch(row -> CharSequenceUtil.containsIgnoreCase(row.locationText(), query))) {
                     result.add(new WarframeRelicDetailsDTO(relic, rewards, drops));

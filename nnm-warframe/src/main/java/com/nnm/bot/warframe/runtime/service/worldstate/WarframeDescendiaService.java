@@ -18,11 +18,4 @@ public interface WarframeDescendiaService {
      * @throws BusinessException 周次已变更或候选已不可用时拒绝写入。
      */
     void confirm(DescendiaRewardSelectionDTO selection);
-
-    /**
-     * 应用其他实例广播的本周确认，不再次广播。
-     *
-     * @param selection 其他实例已确认的楼层奖励。
-     */
-    void applyRemoteSelection(DescendiaRewardSelectionDTO selection);
 }

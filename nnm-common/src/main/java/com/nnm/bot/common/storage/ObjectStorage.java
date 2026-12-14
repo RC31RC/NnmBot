@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 /** 持久化身份只有 object key；bucket 和服务地址由当前环境配置决定。 */
@@ -29,6 +30,9 @@ public interface ObjectStorage {
      * @return 对象元数据或空值
      */
     Optional<StoredObject> stat(String objectId);
+
+    /** 列出前缀的直接子对象，只读取对象键、大小和修改时间。 */
+    List<ObjectEntry> listDirectory(String prefix);
 
     /**
      * 打开对象内容流，调用方负责关闭。
@@ -85,5 +89,9 @@ public interface ObjectStorage {
      * @param contentType MIME 类型
      */
     record StoredObject(String id, long size, String contentType) {
+    }
+
+    /** 目录列表返回的对象信息，大小以字节计。 */
+    record ObjectEntry(String id, long size, Instant modifiedAt) {
     }
 }

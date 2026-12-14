@@ -1,8 +1,9 @@
 package com.nnm.bot.warframe.runtime.pojo.vo.riven;
 
+import com.nnm.bot.core.plugin.annotation.CommandTextHidden;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenAttributeDTO;
 import com.nnm.bot.warframe.runtime.constant.WarframeRivenAnalysisConstants.ReferenceRangeStatus;
 import java.util.List;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenAttributeDTO;
 
 /**
  * 紫卡结构化分析结果；不确定字段必须显式返回。
@@ -24,12 +25,15 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenA
  * @param missingFields 待确认字段编码
  * @param referenceRanges 按已采纳参数计算的范围和参考评级
  * @param insights 兼容武器、配方及外部参考
+ * @param headerImageUrl 紫卡命令使用的受管图标
  */
 public record WarframeRivenAnalysisVO(String rawText, List<String> rawLines, String weaponName, String weaponType,
     List<String> weaponCandidates, boolean weaponConfirmed, Integer rank, boolean rankInferred,
     List<Integer> rankCandidates, Integer masteryRank,
     List<AttributeVO> attributes, boolean negativeAny, List<TrendVO> trends, List<LineAnalysisVO> lineAnalyses,
-    List<String> missingFields, List<ReferenceRangeVO> referenceRanges, WarframeRivenInsightsVO insights) {
+    List<String> missingFields, List<ReferenceRangeVO> referenceRanges, WarframeRivenInsightsVO insights,
+    @CommandTextHidden
+    String headerImageUrl) {
 
     /**
      * 防御性复制结果，避免异步渲染过程中被外部修改。
@@ -51,6 +55,7 @@ public record WarframeRivenAnalysisVO(String rawText, List<String> rawLines, Str
      * @param missingFields 缺失字段集合。
      * @param referenceRanges 数值范围和参考评级。
      * @param insights 适用武器、配方和外部参考。
+     * @param headerImageUrl 供图片标题使用的受管素材，可为空。
      */
     public WarframeRivenAnalysisVO {
         rawText = rawText == null ? "" : rawText;
@@ -161,13 +166,15 @@ public record WarframeRivenAnalysisVO(String rawText, List<String> rawLines, Str
      * @param maxRankValue 按当前等级折算出的满级词条值
      * @param lower 满级区间数学意义的下限，未知为 null
      * @param upper 满级区间数学意义的上限，未知为 null
-     * @param deviationPercent 相对区间中值的幅度偏差，不是品质等级
+     * @param deviationPercent 相对中值的品质偏差百分比；正面增益越强越高，负面扣减越强越低
      * @param status IN_RANGE / OUT_OF_RANGE / UNAVAILABLE，仅与本参考区间比较
      * @param reason 未计算原因编码
      * @param ruleVersion 明确的参考规则版本，不冒充游戏当前版本
      * @param weaponKey 完整武器路径，用于确认武器类别
      * @param weaponSource 武器类别所取完整记录的来源码
      * @param baselineSource 属性基准的来源码
+     * @param rollPosition 从低品质到高品质的进度，范围为 0 到 1
+     * @param grade 参考评级，仅在数值命中参考区间时提供
      */
     public record ReferenceRangeVO(String code, String displayName, String units, Double maxRankValue,
         Double lower, Double upper,

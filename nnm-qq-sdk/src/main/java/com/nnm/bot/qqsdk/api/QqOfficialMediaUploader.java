@@ -1,14 +1,16 @@
 package com.nnm.bot.qqsdk.api;
 
 import com.nnm.bot.qqsdk.api.dto.QqOfficialApiRequestDTO;
+import com.nnm.bot.qqsdk.api.dto.QqOfficialApiResponseDTO.FilePartDTO;
+import com.nnm.bot.qqsdk.api.dto.QqOfficialApiResponseDTO.FilePrepareDTO;
+import com.nnm.bot.qqsdk.api.dto.QqOfficialApiResponseDTO.FileUploadDTO;
 import com.nnm.bot.qqsdk.api.dto.QqOfficialApiResponseDTO;
+import com.nnm.bot.qqsdk.constant.QqOfficialApiEndpoint;
 import com.nnm.bot.qqsdk.constant.QqOfficialChatType;
 import com.nnm.bot.qqsdk.constant.QqOfficialErrorCode;
-import com.nnm.bot.qqsdk.constant.QqOfficialApiEndpoint;
-import java.util.Map;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.FilterInputStream;
 import java.net.URI;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -16,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -24,11 +27,9 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
-import lombok.extern.slf4j.Slf4j;
-import com.nnm.bot.qqsdk.api.dto.QqOfficialApiResponseDTO.FilePartDTO;
-import com.nnm.bot.qqsdk.api.dto.QqOfficialApiResponseDTO.FilePrepareDTO;
-import com.nnm.bot.qqsdk.api.dto.QqOfficialApiResponseDTO.FileUploadDTO;
+import java.util.function.LongConsumer;
 import java.util.function.Supplier;
+import lombok.extern.slf4j.Slf4j;
 
 /** 一个 QQ 账号的分片协议和接口限速。分片执行器在账号间共享。 */
 @Slf4j
@@ -47,6 +48,8 @@ public final class QqOfficialMediaUploader {
     private final BooleanSupplier ownership;
     /** 进程内共享的有界网络工作池。 */
     private final Executor partExecutor;
+    /** 上报实际限流等待，不依赖业务监控框架。 */
+    private final LongConsumer throttleWait;
     /** 单次提交的分片数量还受平台返回的并发度约束。 */
     private final int partWorkers;
     /** 分别记录申请和确认接口下一次可用的限速时刻。 */
@@ -61,9 +64,10 @@ public final class QqOfficialMediaUploader {
      * @param ownership 外部连接有效性检查
      * @param partExecutor 调用方管理的有界执行器
      * @param partWorkers 分片批次的最大并行数
+     * @param throttleWait 等待限流许可后的耗时回调，单位为纳秒
      */
     public QqOfficialMediaUploader(QqOfficialTransport httpClient, QqOfficialEndpointClient api,
-        BooleanSupplier ownership, Executor partExecutor, int partWorkers) {
+        BooleanSupplier ownership, Executor partExecutor, int partWorkers, LongConsumer throttleWait) {
         if (partWorkers < 1) {
             throw new IllegalArgumentException("QQ 分片并行数必须为正数");
         }
@@ -72,6 +76,7 @@ public final class QqOfficialMediaUploader {
         this.ownership = Objects.requireNonNull(ownership);
         this.partExecutor = Objects.requireNonNull(partExecutor);
         this.partWorkers = partWorkers;
+        this.throttleWait = Objects.requireNonNull(throttleWait);
     }
 
     /**
@@ -322,6 +327,7 @@ public final class QqOfficialMediaUploader {
             return;
         try {
             TimeUnit.NANOSECONDS.sleep(slot - now);
+            throttleWait.accept(System.nanoTime() - now);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new QqOfficialException(QqOfficialErrorCode.FILE_UPLOAD_BUSY, exception);
@@ -343,7 +349,8 @@ public final class QqOfficialMediaUploader {
     private FileMetadata inspectFile(QqOfficialUploadFile file, long expectedSize) throws IOException {
         MessageDigest md5 = newDigest("MD5");
         MessageDigest sha1 = newDigest("SHA-1");
-        MessageDigest md5First10m = newDigest("MD5");
+        // 普通命令卡片完全落在协议前缀内，可直接复用全文件摘要。
+        MessageDigest md5First10m = expectedSize > MAX_MD5_PREFIX_BYTES ? newDigest("MD5") : null;
         int prefixRemaining = MAX_MD5_PREFIX_BYTES;
         long actualSize = 0;
         byte[] buffer = new byte[FILE_BUFFER_BYTES];
@@ -359,7 +366,7 @@ public final class QqOfficialMediaUploader {
                 }
                 md5.update(buffer, 0, read);
                 sha1.update(buffer, 0, read);
-                if (prefixRemaining > 0) {
+                if (md5First10m != null && prefixRemaining > 0) {
                     int prefixRead = Math.min(prefixRemaining, read);
                     md5First10m.update(buffer, 0, prefixRead);
                     prefixRemaining -= prefixRead;
@@ -369,7 +376,9 @@ public final class QqOfficialMediaUploader {
         if (actualSize != expectedSize) {
             throw new IOException("文件在摘要计算期间发生变化");
         }
-        return new FileMetadata(actualSize, hex(md5.digest()), hex(sha1.digest()), hex(md5First10m.digest()));
+        String fullDigest = hex(md5.digest());
+        return new FileMetadata(actualSize, fullDigest, hex(sha1.digest()),
+            md5First10m == null ? fullDigest : hex(md5First10m.digest()));
     }
 
     /**
@@ -397,7 +406,7 @@ public final class QqOfficialMediaUploader {
     }
 
     /**
-     * 返回{@code post}。
+     * 准备请求与实际提交前分别校验连接归属。
      *
      * @param endpoint 端点
      * @param target 目标

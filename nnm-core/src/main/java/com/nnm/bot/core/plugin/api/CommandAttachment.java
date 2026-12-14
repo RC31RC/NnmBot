@@ -14,7 +14,6 @@ import com.nnm.bot.core.messaging.model.BotFile;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import org.springframework.util.FileSystemUtils;
 
 /**
@@ -27,7 +26,7 @@ public final class CommandAttachment implements AutoCloseable {
     /** 文件 MIME 类型。 */
     private final String contentType;
     /** 小附件的内存内容。 */
-    private final byte[] content;
+    private final BotFile file;
     /** 大附件的本地文件路径。 */
     private final Path path;
     /** 发送结束后递归清理的临时目录。 */
@@ -78,7 +77,8 @@ public final class CommandAttachment implements AutoCloseable {
         }
         this.fileName = CharSequenceUtil.trim(fileName);
         this.contentType = CharSequenceUtil.trim(contentType).toLowerCase();
-        this.content = hasContent ? Arrays.copyOf(content, content.length) : null;
+        this.file = hasContent ? new BotFile(this.fileName, this.contentType, content)
+            : new BotFile(this.fileName, this.contentType, normalizedPath);
         this.path = normalizedPath;
         this.cleanupRoot = normalizedRoot;
     }
@@ -120,10 +120,10 @@ public final class CommandAttachment implements AutoCloseable {
      * @return 可消费的正文
      */
     public byte[] content() {
-        if (ObjUtil.isNull(this.content)) {
+        if (pathBacked()) {
             throw new IllegalStateException("attachment content is path-backed");
         }
-        return Arrays.copyOf(this.content, this.content.length);
+        return file.content();
     }
 
     /**
@@ -150,8 +150,8 @@ public final class CommandAttachment implements AutoCloseable {
      * @return 机器人文件
      */
     public BotFile toBotFile() {
-        return this.pathBacked() ? new BotFile(this.fileName, this.contentType, this.path)
-            : new BotFile(this.fileName, this.contentType, this.content);
+        // 文件只在构造时接收一次防御性副本，元数据校验与发送共用只读资源。
+        return file;
     }
 
     /** 释放命令附件持有的资源。 */

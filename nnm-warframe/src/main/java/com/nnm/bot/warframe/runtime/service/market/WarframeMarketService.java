@@ -52,12 +52,11 @@ public interface WarframeMarketService {
     Optional<WarframeMarketOrderSnapshotDTO> fetchOrders(String itemUrlName, String platform);
 
     /**
-     * 取得市场物品的完整目录详情。
-     *
-     * @param slug 市场物品的地址标识。
-     * @return 市场物品的非受管详情；没有匹配数据时返回空结果。
+     * 从已采纳的 NNM 目录读取商品展示资料。有强化等级的商品优先使用已确认的满级效果。
+     * @param slug 市场商品标识
+     * @return 已采纳的商品展示资料，目录未命中时为空
      */
-    Optional<WarframeMarketItemDTO> fetchItem(String slug);
+    Optional<WarframeMarketItemDTO> itemDetails(String slug);
 
     /**
      * 取得市场套装及其部件详情。
@@ -109,7 +108,12 @@ public interface WarframeMarketService {
      */
     Optional<WarframeMarketStatisticsDTO> fetchStatistics(String slug);
 
-    /** 后台行情采样只尝试一次，不为整批商品重复重试或缓存完整输送数据。 */
+    /**
+     * 后台行情采样只尝试一次，上游明确限流时抛出统计限流业务异常。
+     *
+     * @param slug 已采纳的市场商品编码
+     * @return 可用的统计窗口，其他上游故障时为空
+     */
     Optional<WarframeMarketStatisticsDTO> fetchRankingStatistics(String slug);
 
     /** @return 当前配置的市场平台。 */

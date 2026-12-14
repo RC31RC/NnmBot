@@ -3,15 +3,16 @@ package com.nnm.bot.warframe.plugin.runtime.market;
 import cn.hutool.core.text.CharSequenceUtil;
 
 import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
-import com.nnm.bot.warframe.persistent.official.constant.OfficialCommandErrorCode;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
 import com.nnm.bot.warframe.constant.WarframeCommandInputConstants.BareNumber;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments.PagedInput;
+import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeDucatRankingVO;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketDucatsService;
 import jakarta.annotation.Resource;
+import java.util.Optional;
 
 abstract class AbstractDucatsPlugin extends BotPlugin<String> {
     /**
@@ -28,6 +29,12 @@ abstract class AbstractDucatsPlugin extends BotPlugin<String> {
     @Resource
     private WarframeMarketDucatsService ducatsService;
 
+    /** {@inheritDoc} */
+    @Override
+    public String resultUsage(CommandInvocation invocation) {
+        return "「%1$s 2」「%1$s Prime 2」".formatted(invocation.matchedAlias());
+    }
+
     /**
      * 按业务规则生成成交统计排行。
      *
@@ -38,14 +45,15 @@ abstract class AbstractDucatsPlugin extends BotPlugin<String> {
     protected CommandResult ranking(boolean gold, String arguments) {
         PagedInput parsed = WarframeCommandArguments.page(arguments, BareNumber.SUFFIX_OR_SINGLE);
         String keyword = parsed.keyword();
-        if (parsed.page() < 1) {
-            return CommandResult.rejected("页码必须为正整数，可直接输入命令和页码，例如「金垃圾 2」。");
-        }
-        if (keyword.length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH)
-            return CommandResult.rejected(OfficialCommandErrorCode.QUERY_TOO_LONG.getMessage());
+        if (parsed.page() < 1 || keyword.length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH)
+            return null;
+        Optional<WarframeDucatRankingVO> statistics = ducatsService.ranking(gold, keyword, parsed.page());
+        if (statistics.isEmpty())
+            return CommandResult.text("市场成交统计暂时不可用，请稍后重试");
+        WarframeDucatRankingVO ranking = statistics.get();
+        if (CharSequenceUtil.isNotBlank(arguments) && ranking.periods().stream().allMatch(period -> period.items().isEmpty()))
+            return null;
         String title = gold ? "金垃圾" : "银垃圾";
-        return ducatsService.ranking(gold, keyword, parsed.page())
-            .map(value -> CommandResult.htmlWithFallback(value, title + "\n" + value.summary()))
-            .orElseGet(() -> CommandResult.text("市场成交统计暂时不可用，请稍后重试"));
+        return CommandResult.htmlWithFallback(ranking, title + "\n" + ranking.summary());
     }
 }

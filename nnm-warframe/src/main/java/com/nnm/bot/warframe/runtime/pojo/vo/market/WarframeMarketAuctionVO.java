@@ -7,7 +7,9 @@ import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionPageDTO
 import com.nnm.bot.common.response.PageResult;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
+import com.nnm.bot.core.plugin.annotation.CommandTextHidden;
 import com.nnm.bot.core.plugin.annotation.CommandTextInline;
+import com.nnm.bot.warframe.runtime.mapper.market.WarframeMarketItemMapper;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionEntryDTO.AuctionItemDTO;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,46 +21,54 @@ import java.util.regex.Pattern;
 @JsonInclude(JsonInclude.Include.NON_EMPTY)
 public record WarframeMarketAuctionVO(@JsonPropertyDescription("武器") String weapon,
     @JsonPropertyDescription("武器图标") String iconUrl, @JsonPropertyDescription("分页") String pagination,
-    @JsonPropertyDescription("筛选") String filter, @JsonPropertyDescription("拍卖") List<AuctionVO> auctions,
-    @JsonPropertyDescription("提示") String notice) {
+    @JsonPropertyDescription("拍卖") List<AuctionVO> auctions,
+    @JsonPropertyDescription("提示") String notice,
+    @CommandTextHidden
+    String platinumIcon,
+    @CommandTextHidden
+    String headerImageUrl,
+    @CommandTextHidden
+    String reputationIcon,
+    @CommandTextHidden
+    String itemDescription) {
 
     /**
-     * 将输入对象转换为当前业务数据对象。
+     * 组装拍卖报价、币种图标及已复核词条，未复核的订单保留挂牌原值。
      *
      * @param warframeMarketAuctionPage 当前正在组装的业务结果。
      * @param iconUrl 已确认武器的图标地址，可为空。
+     * @param platinumIcon 已采纳的白金图标，可为空。
+     * @param headerImageUrl 命令类别的已入库图标，可为空。
+     * @param reputationIcon 已入库的市场信誉图标，可为空。
+     * @param itemDescription 已匹配的官方武器简介，可为空。
      * @param attributeName 属性名称。
+     * @param reviews 当前页已复核的词条。
      * @return 市场拍卖查询的分页展示结果。
      */
     public static WarframeMarketAuctionVO from(WarframeMarketAuctionPageDTO warframeMarketAuctionPage, String iconUrl,
-        Function<String, String> attributeName) {
-        return from(warframeMarketAuctionPage, iconUrl, attributeName, Map.of());
-    }
-
-    /** 将已复核的词条附加到当前页订单，未复核的订单仍保留挂牌原值。 */
-    public static WarframeMarketAuctionVO from(WarframeMarketAuctionPageDTO warframeMarketAuctionPage, String iconUrl,
+        String platinumIcon, String headerImageUrl, String reputationIcon, String itemDescription,
         Function<String, String> attributeName, Map<String, AuctionReviewVO> reviews) {
         PageResult<WarframeMarketAuctionEntryDTO> page = warframeMarketAuctionPage.auctions();
-        List<String> filters = new ArrayList<>();
-        warframeMarketAuctionPage.positiveStats().forEach(stat -> filters.add("正面 " + AuctionStatVO.normalizeName(attributeName.apply(stat))));
-        warframeMarketAuctionPage.negativeStats().forEach(stat -> filters.add("负面 " + AuctionStatVO.normalizeName(attributeName.apply(stat))));
-        if (warframeMarketAuctionPage.requireNegative())
-            filters.add("必须有负面词条");
         return new WarframeMarketAuctionVO(warframeMarketAuctionPage.weapon(), iconUrl,
             page.current() + "/" + Math.max(1, (int)Math.ceil((double)page.total() / Math.max(1, page.size())))
                 + " 页，共 " + page.total() + " 单",
-            String.join("，", filters),
             page.records().stream().map(auction -> AuctionVO.from(auction, attributeName,
                 auction.id() == null ? null : reviews.get(auction.id()))).toList(),
-            CollUtil.isEmpty(page.records()) ? "当前页没有符合条件的拍卖" : null);
+            CollUtil.isEmpty(page.records()) ? "当前页没有符合条件的拍卖" : null, platinumIcon, headerImageUrl,
+            reputationIcon, WarframeMarketItemMapper.cardDescription(itemDescription));
     }
 
     @CommandTextInline
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     public record AuctionVO(@JsonPropertyDescription("玩家") String userName,
-        @JsonPropertyDescription("状态") String status, @JsonPropertyDescription("起拍") String startingPrice,
+        @JsonPropertyDescription("状态") String status, @JsonPropertyDescription("市场信誉") Integer reputation,
+        @JsonPropertyDescription("起拍") String startingPrice,
         @JsonPropertyDescription("一口价") String buyoutPrice, @JsonPropertyDescription("最高出价") String topBid,
         @JsonPropertyDescription("名称") String name, @JsonPropertyDescription("规格") String specifications,
+        @JsonPropertyDescription("段位")
+        Integer masteryRank,
+        @JsonPropertyDescription("极性")
+        String polarity,
         @JsonPropertyDescription("词条") List<AuctionStatVO> attributes) {
 
         /**
@@ -81,10 +91,6 @@ public record WarframeMarketAuctionVO(@JsonPropertyDescription("武器") String 
                     specs.add("词条按 " + review.inferredRank() + " 级估算");
                 if (auctionItem.reRolls() != null)
                     specs.add("洗练 " + auctionItem.reRolls());
-                if (auctionItem.masteryLevel() != null)
-                    specs.add("段位 " + auctionItem.masteryLevel());
-                if (CharSequenceUtil.isNotBlank(auctionItem.polarity()))
-                    specs.add("极性 " + auctionItem.polarity());
                 if (CharSequenceUtil.isNotBlank(auctionItem.element()))
                     specs.add("元素 " + auctionItem.element());
                 if (auctionItem.damage() != null)
@@ -98,9 +104,10 @@ public record WarframeMarketAuctionVO(@JsonPropertyDescription("武器") String 
                         AuctionStatVO.normalizeName(attributeName.apply(attribute.urlName())), attribute.value(), null,
                         !attribute.positive(), null, null, false)).toList();
             }
-            return new AuctionVO(auction.userName(), auction.statusText(), price(auction.startingPrice()),
+            return new AuctionVO(auction.userName(), auction.statusText(), auction.reputation(), price(auction.startingPrice()),
                 price(auction.buyoutPrice()), price(auction.topBid()), auctionItem == null ? null : auctionItem.name(),
-                String.join("，", specs), stats);
+                String.join("，", specs), auctionItem == null ? null : auctionItem.masteryLevel(),
+                auctionItem == null ? null : auctionItem.polarity(), stats);
         }
 
         /**

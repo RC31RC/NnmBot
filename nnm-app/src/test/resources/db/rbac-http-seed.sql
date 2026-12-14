@@ -74,6 +74,8 @@ FROM (
             TRUE, FALSE, TRUE, FALSE, FALSE, NULL, NULL, NULL, FALSE, TRUE),
         ('System', 'Menus', 'menu', '/system/menu', 'menus.system.menu', 'ri:menu-line', 24,
             TRUE, FALSE, FALSE, FALSE, FALSE, NULL, NULL, NULL, TRUE, TRUE),
+        ('System', 'SystemPerformance', 'performance', '/system/performance', '性能监控', 'ri:pulse-line', 95,
+            TRUE, FALSE, FALSE, FALSE, FALSE, NULL, NULL, NULL, TRUE, TRUE),
         ('System', 'OperationLog', 'audit', '/system/audit', 'menus.system.audit', 'ri:file-list-3-line', 25,
             TRUE, FALSE, FALSE, FALSE, FALSE, NULL, NULL, NULL, TRUE, TRUE),
         ('System', 'OnlineSession', 'session', '/system/session', 'menus.system.session', 'ri:computer-line', 26,
@@ -174,6 +176,7 @@ FROM (
         ('system:menu:create', '创建菜单', 'Menus'),
         ('system:menu:update', '修改菜单', 'Menus'),
         ('system:menu:delete', '删除菜单', 'Menus'),
+        ('system:performance:view', '查看性能监控', 'SystemPerformance'),
         ('system:audit:view', '查看操作日志', 'OperationLog'),
         ('system:session:view', '查看在线会话', 'OnlineSession'),
         ('system:session:kickout', '强制下线', 'OnlineSession'),
@@ -207,7 +210,7 @@ SELECT role.id, menu.id
 FROM sys_role role
 CROSS JOIN sys_menu menu
 WHERE role.code = 'R_ADMIN'
-  AND menu.name NOT IN ('Role', 'Menus', 'OperationLog', 'OnlineSession', 'PermissionPageVisibility', 'AdminNoticePublisher');
+  AND menu.name NOT IN ('Role', 'Menus', 'SystemPerformance', 'OperationLog', 'OnlineSession', 'PermissionPageVisibility', 'AdminNoticePublisher');
 
 INSERT INTO sys_role_permission (role_id, permission_id)
 SELECT role.id, permission.id
@@ -220,6 +223,7 @@ WHERE role.code = 'R_ADMIN'
           permission.code NOT LIKE 'system:role:%'
           AND permission.code NOT LIKE 'system:menu:%'
           AND permission.code NOT LIKE 'system:audit:%'
+          AND permission.code <> 'system:performance:view'
           AND permission.code NOT LIKE 'system:session:%'
           AND permission.code <> 'system:notification:publish'
       )

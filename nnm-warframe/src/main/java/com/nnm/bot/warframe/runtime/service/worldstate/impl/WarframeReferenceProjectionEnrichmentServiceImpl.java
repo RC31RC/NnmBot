@@ -17,6 +17,8 @@ import com.nnm.bot.warframe.persistent.official.service.worldstate.WarframeWorld
 import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeRewardSummaryFormatter;
 import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateResolutionStatus;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateCommandVO;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
+import com.nnm.bot.warframe.runtime.cache.worldstate.WorldStateProjectionCache;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WarframeWorldStateUnresolvedReferenceDTO;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeReferenceProjectionEnrichmentService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateRecordEnrichmentService;
@@ -45,6 +47,16 @@ import java.util.Optional;
 @Service
 @Slf4j
 public class WarframeReferenceProjectionEnrichmentServiceImpl implements WarframeReferenceProjectionEnrichmentService {
+    /** 只供世界状态命令复用的静态引用解析。 */
+    @Resource
+    private WorldStateProjectionCache projections;
+
+    /** 按当前官方快照隔离解析结果，展示时间由调用方实时换算。 */
+    @Override
+    public WarframeWorldStateCommandVO enrichCommand(WorldStateDTO state, WarframeWorldStateCommandVO raw, String code) {
+        return projections.resolve(code, state, raw, () -> enrich(raw, code));
+    }
+
 
     private static final Set<String> REFERENCE_KEYS = Set.of("item", "reward", "rewarditems", "attackerreward",
         "defenderreward", "attackerrewards", "defenderrewards", "node", "nodes", "location", "boss", "type", "mission",
@@ -127,7 +139,19 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         // 保留原始标识供图片和物品元数据查库，本地化结果用于最终展示。
         List<WarframeWorldStateCommandVO> displays = enrichAll(outputs, code);
         // 直接构造的解析器单元测试没有 Spring 协作依赖，生产容器始终注入完整展示增强器。
-        return recordEnricher == null ? displays : recordEnricher.enrich(outputs, displays);
+        if (recordEnricher == null) {
+            return displays;
+        }
+        List<WarframeWorldStateCommandVO> enriched = recordEnricher.enrich(outputs, displays);
+        String headerImageUrl = StrUtil.isBlank(code) ? null : recordEnricher.commandImage(code);
+        if (headerImageUrl == null) {
+            return enriched;
+        }
+        return enriched.stream().map(output -> {
+            Map<String, Object> fields = new LinkedHashMap<>(output.data());
+            fields.put("headerImageUrl", headerImageUrl);
+            return new WarframeWorldStateCommandVO(output.text(), fields, output.unresolvedReferences());
+        }).toList();
     }
 
     /**
@@ -157,10 +181,10 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
             return List.of();
         }
         if (safeOutputs.stream()
-            .anyMatch(output -> WarframeCommandCodes.CIRCUIT_HARD.equals(commandCode(commandCode, output)))) {
+            .anyMatch(output -> WarframeCommandCodes.CIRCUIT.equals(commandCode(commandCode, output)))) {
             Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings = communityCatalog.mappingTargets();
             safeOutputs = safeOutputs.stream()
-                .map(output -> WarframeCommandCodes.CIRCUIT_HARD.equals(commandCode(commandCode, output))
+                .map(output -> WarframeCommandCodes.CIRCUIT.equals(commandCode(commandCode, output))
                     ? circuitIdentities(output, mappings) : output)
                 .toList();
         }
@@ -211,7 +235,9 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
             return output;
         Map<String, Object> data = new LinkedHashMap<>(output.data());
         data.put("items", items.stream().map(value -> {
-            if (!(value instanceof Map<?, ?> row) || !(row.get("item") instanceof String name) || name.startsWith("/"))
+            // 合并卡中战甲不参与武器别名映射，管理端单独的灵化栏目只含武器。
+            if (!(value instanceof Map<?, ?> row) || Boolean.FALSE.equals(row.get("incarnon"))
+                || !(row.get("item") instanceof String name) || name.startsWith("/"))
                 return value;
             Optional<String> target = WarframeCommunityMappingScope.CIRCUIT.target(mappings, name)
                 .filter(path -> path.startsWith("/Lotus/Weapons/"));
@@ -417,7 +443,7 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         if (value instanceof Map<?, ?> map) {
             map.forEach((key, entry) -> {
                 String field = String.valueOf(key);
-                if (!hasResolvedReferenceKey(map, field, entry))
+                if (!alreadyResolvedReference(map, field, entry))
                     collect(entry, field, references);
             });
             return;
@@ -454,7 +480,7 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         source.forEach((keyValue, value) -> {
             String key = String.valueOf(keyValue);
             String childPath = CharSequenceUtil.isBlank(path) ? key : path + "." + key;
-            if (hasResolvedReferenceKey(source, key, value)) {
+            if (alreadyResolvedReference(source, key, value)) {
                 result.put(key, value);
                 return;
             }
@@ -605,8 +631,10 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
             if (resolution == null) {
                 return value;
             }
-            if (resolution.resolved())
+            if (resolution.resolved()) {
+                unresolved.removeIf(previous -> path.equals(previous.fieldPath()) && reference.equals(previous.reference()));
                 return resolution.displayName();
+            }
             unresolved.add(new WarframeWorldStateUnresolvedReferenceDTO(commandCode, path, reference,
                 unresolvedStatus(resolution.status()), resolution.candidates()));
         }
@@ -652,24 +680,21 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
     }
 
     /**
-     * 判断是否存在{@code Resolved}引用键。
+     * 保留来源已确认的显示名称，其他字段只有在携带已解析引用键时才跳过查表。
      *
      * @param row 数据行
      * @param field 字段
      * @param value 本次操作接收的值
-     * @return 是否存在{@code Resolved}引用键
+     * @return 当前值可直接用于展示时为真
      */
-    private static boolean hasResolvedReferenceKey(Map<?, ?> row, String field, Object value) {
+    private static boolean alreadyResolvedReference(Map<?, ?> row, String field, Object value) {
         if (!(value instanceof String display) || CharSequenceUtil.isBlank(display) || isInternalReference(display))
-            return false;
-        Object reference = row.get(field + "Key");
-        if (!(reference instanceof String key) || CharSequenceUtil.isBlank(key))
             return false;
         Object status = row.get(field + "ResolutionStatus");
         if (status instanceof String code
             && WarframeWorldStateResolutionStatus.fromCode(code) == WarframeWorldStateResolutionStatus.DIRECT)
             return true;
-        if (!isInternalReference(key))
+        if (!(row.get(field + "Key") instanceof String key) || !isInternalReference(key))
             return false;
         return !(status instanceof String code && !CharSequenceUtil.isBlank(code)
             && !WarframeWorldStateResolutionStatus.isResolvedReference(code));
@@ -693,9 +718,11 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
      * @return 游戏资料引用类型对象。
      */
     private static WarframeReferenceType typeHint(String fieldName, String reference) {
+        String normalized = CharSequenceUtil.emptyIfNull(fieldName).toLowerCase(Locale.ROOT);
+        if ("faction".equals(normalized) || "attackerfaction".equals(normalized) || "defenderfaction".equals(normalized))
+            return WarframeReferenceType.FACTION;
         if (StrUtil.startWithIgnoreCase(reference, LANGUAGE_KEY_PREFIX))
             return WarframeReferenceType.LANGUAGE_STRING;
-        String normalized = CharSequenceUtil.emptyIfNull(fieldName).toLowerCase(Locale.ROOT);
         return switch (normalized) {
             case "node", "nodes", "location", "lastdiscoveredlocation" -> WarframeReferenceType.NODE;
             case "type", "mission", "missiontype", "attackermissions", "defendermissions" ->
@@ -706,7 +733,6 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
             case "tier" -> WarframeReferenceType.FISSURE_TIER;
             case "boss" -> WarframeReferenceType.SORTIE_BOSS;
             case "syndicate" -> WarframeReferenceType.SYNDICATE;
-            case "faction", "attackerfaction", "defenderfaction" -> WarframeReferenceType.FACTION;
             case "upgradetype" -> WarframeReferenceType.UPGRADE_TYPE;
             case "operationtype" -> WarframeReferenceType.OPERATION_TYPE;
             case "agenttype" -> WarframeReferenceType.PERSISTENT_ENEMY;
@@ -761,7 +787,7 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
             case "科研" -> RESEARCH_PROJECTION_CODE;
             case "深层科研" -> WarframeCommandCodes.DEEP_ARCHIMEDEAS;
             case "时光科研" -> WarframeCommandCodes.HEX_ARCHIMEDEAS;
-            case "灵化轮换" -> WarframeCommandCodes.CIRCUIT_HARD;
+            case "回廊", "灵化轮换" -> WarframeCommandCodes.CIRCUIT;
             default -> title;
         };
     }

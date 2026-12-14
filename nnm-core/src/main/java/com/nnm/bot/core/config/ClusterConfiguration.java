@@ -28,7 +28,14 @@ public class ClusterConfiguration {
         return () -> sources.stream().filter(HikariDataSource.class::isInstance).map(HikariDataSource.class::cast)
             .mapToDouble(source -> {
                 HikariPoolMXBean pool = source.getHikariPoolMXBean();
-                return pool == null ? -1 : (double)pool.getActiveConnections() / source.getMaximumPoolSize();
+                if (pool == null) {
+                    return -1;
+                }
+                // 数据库端可能先达到连接上限，持续有等待者也应触发 RDT 避让。
+                if (pool.getThreadsAwaitingConnection() > 0) {
+                    return 1;
+                }
+                return (double)pool.getActiveConnections() / source.getMaximumPoolSize();
             }).max().orElse(-1);
     }
 

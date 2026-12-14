@@ -15,7 +15,8 @@ public final class RelicsPlugin extends AbstractRelicPlugin {
      * 根据命令参数调用业务服务并组装命令结果。
      *
      * @param invocation 命令执行上下文，包含用户、作用域和已匹配参数。
-     * @return 命令处理结果，包含文本、展示对象或明确的输入错误。
+     * @param parsed 已解析的遗物查询。
+     * @return 有数据时的展示结果或输入错误，空结果返回 null。
      */
     @Override
     public CommandResult handle(CommandInvocation invocation, WarframeRelicCommandDTO parsed) {

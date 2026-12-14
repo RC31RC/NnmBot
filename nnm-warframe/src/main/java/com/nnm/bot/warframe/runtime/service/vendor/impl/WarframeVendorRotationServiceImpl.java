@@ -1,5 +1,9 @@
 package com.nnm.bot.warframe.runtime.service.vendor.impl;
 
+import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWeeklyRewardsVO.RewardVO;
+import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiRotationRawData.Reward;
+import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiRotationRawData;
+import com.nnm.bot.warframe.runtime.client.worldstate.WarframeRotationWikiSource;
 import cn.hutool.core.util.StrUtil;
 import com.nnm.bot.common.validation.BusinessAssert;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
@@ -13,7 +17,7 @@ import com.nnm.bot.warframe.runtime.constant.WarframeWeaponVendor;
 import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateErrorCode;
 import com.nnm.bot.warframe.runtime.mapper.WarframeTimeDisplay;
 import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateProjector;
-import com.nnm.bot.warframe.runtime.event.WarframeRuntimeConfirmationPublisher;
+import com.nnm.bot.warframe.runtime.cache.WarframeRotationConfirmationCache;
 import com.nnm.bot.warframe.runtime.pojo.dto.vendor.WarframeVendorObservationDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
 import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO;
@@ -30,7 +34,6 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -38,7 +41,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.concurrent.locks.ReentrantLock;
 import org.springframework.stereotype.Service;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialVendorDTO.ItemsItemPricesItemReferencesDTO;
@@ -46,12 +48,19 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialVendorDTO
 /** 官方商品顺序和分组按采用版本读取，人工加成只保留当前四日窗口。 */
 @Service
 public class WarframeVendorRotationServiceImpl implements WarframeVendorRotationService {
+    private static final String ACRITHIS_VENDOR = "/Lotus/Types/Game/VendorManifests/Duviri/AcrithisVendorManifest";
+    private static final BigDecimal WEEK_HOURS = BigDecimal.valueOf(168);
+    /** 查询后台已校验轮次的玩家上报，人工结果优先。 */
+    @Resource
+    private WarframeRotationWikiSource wikiSource;
+
     private static final String STEEL_VENDOR = "/Lotus/Types/Game/VendorManifests/Hubs/TeshinHardModeVendorManifest";
     // WFCD 2020-11-16 周的起始商品，只标定 Vendor 序列的起点。
     private static final Instant STEEL_ANCHOR = Instant.parse("2020-11-16T00:00:00Z");
     private static final String STEEL_ANCHOR_ITEM = "/Lotus/StoreItems/Types/Recipes/Components/UmbraFormaBlueprint";
     private static final int STEEL_ROTATION_LENGTH = 8;
     private static final int WEEK_DAYS = 7;
+    private static final String CURRENT_STEEL_OFFER = "本周轮换";
     private static final int WEAPON_ROTATION_DAYS = 4;
     private static final BigDecimal MIN_BONUS = BigDecimal.valueOf(25);
     private static final BigDecimal MAX_BONUS = BigDecimal.valueOf(60);
@@ -64,13 +73,9 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
     @Resource(name = "warframeClock")
     private Clock clock;
 
-    /** 广播人工确认，使其他实例同步当前轮次的内存投影。 */
+    /** 按轮次读取和写入各实例共用的人工确认。 */
     @Resource
-    private WarframeRuntimeConfirmationPublisher confirmationPublisher;
-
-    private final Map<WarframeWeaponVendor, Observations> observations = new EnumMap<>(WarframeWeaponVendor.class);
-    /** 保护本实例人工确认快照，避免并发确认与读取交叉修改。 */
-    private final ReentrantLock observationLock = new ReentrantLock();
+    private WarframeRotationConfirmationCache confirmationCache;
 
     /**
      * 返回钢铁之路。
@@ -105,41 +110,114 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
         List<Map<String, Object>> cycle = new ArrayList<>();
         for (int i = 0; i < ordered.size(); i++)
             cycle.add(steelItem(ordered.get(i), i + 1, null));
+        Instant now = clock.instant();
+        Instant nextWeek;
+        int currentIndex;
         Map<String, Object> current;
         if (suppliedItems.isEmpty()) {
-            long week = elapsedWindows(STEEL_ANCHOR, clock.instant(), WEEK_DAYS);
-            int index = Math.floorMod(week, ordered.size());
+            long week = elapsedWindows(STEEL_ANCHOR, now, WEEK_DAYS);
+            currentIndex = Math.floorMod(week, ordered.size());
             Instant start = STEEL_ANCHOR.plus(week * WEEK_DAYS, ChronoUnit.DAYS);
-            Instant expiry = start.plus(WEEK_DAYS, ChronoUnit.DAYS);
-            current = new LinkedHashMap<>(cycle.get(index));
+            nextWeek = start.plus(WEEK_DAYS, ChronoUnit.DAYS);
+            current = new LinkedHashMap<>();
             current.put("activationInstant", start.toString());
             current.put("activation", WarframeTimeDisplay.format(start));
-            current.put("expiryInstant", expiry.toString());
-            current.put("expiry", WarframeTimeDisplay.format(expiry));
+            current.put("expiryInstant", nextWeek.toString());
+            current.put("expiry", WarframeTimeDisplay.format(nextWeek));
             current.put("rotationNotice", "按官方商人顺序与周次锚点计算");
         } else {
             // 快照决定当前商品及时间，Vendor 仅按完整身份补价格和图片。
             current = new LinkedHashMap<>(suppliedItems.getFirst());
-            String rewardKey = Objects.toString(current.get("reward"), "");
-            cycle.stream()
-                .filter(row -> WarframeOfficialReferenceKeys.candidates(rewardKey).stream()
-                    .anyMatch(key -> WarframeOfficialReferenceKeys.candidates((String)row.get("rewardKey")).stream()
-                        .anyMatch(key::equalsIgnoreCase)))
-                .findFirst().ifPresent(current::putAll);
+            currentIndex = matchingSteelIndex(ordered, Objects.toString(current.get("reward"), ""));
+            nextWeek = current.get("expiryInstant") instanceof String expiry && !expiry.isBlank()
+                ? Instant.parse(expiry) : null;
+        }
+        boolean hasNextWeek = nextWeek != null && nextWeek.isAfter(now);
+        if (currentIndex >= 0) {
+            cycle.get(currentIndex).put("offeringStatus", CURRENT_STEEL_OFFER);
+            if (hasNextWeek) {
+                for (int index = 0; index < cycle.size(); index++) {
+                    int weeksAfterNext = Math.floorMod(index - currentIndex - 1, cycle.size());
+                    putNextSteelAppearance(cycle.get(index), nextWeek.plus((long)weeksAfterNext * WEEK_DAYS,
+                        ChronoUnit.DAYS));
+                }
+            }
+            current.putAll(cycle.get(currentIndex));
         }
         current.put("rotation", cycle);
-        current.put("offeringStatus", "本周轮换");
+        current.put("offeringStatus", CURRENT_STEEL_OFFER);
         List<Map<String, Object>> rows = new ArrayList<>();
         rows.add(current);
         for (Product item : fixed) {
             Map<String, Object> offer = steelItem(item, null, "每周固定");
             offer.put("expiryInstant", current.get("expiryInstant"));
             offer.put("expiry", current.get("expiry"));
+            if (hasNextWeek)
+                putNextSteelAppearance(offer, nextWeek);
             rows.add(offer);
         }
         linkedHashMap.put("items", rows);
         linkedHashMap.put("itemCount", rows.size());
         return new WarframeWorldStateCommandVO("本周钢铁奖励：" + current.get("reward"), linkedHashMap);
+    }
+
+    /** 按完整官方商品身份匹配轮换位置，未命中或存在多个候选时不能推算档期。 */
+    private static int matchingSteelIndex(List<Product> ordered, String rewardKey) {
+        List<String> identities = WarframeOfficialReferenceKeys.candidates(rewardKey);
+        int match = -1;
+        for (int index = 0; index < ordered.size(); index++) {
+            List<String> candidateKeys = WarframeOfficialReferenceKeys.candidates(ordered.get(index).key());
+            if (identities.stream().noneMatch(key -> candidateKeys.stream().anyMatch(key::equalsIgnoreCase)))
+                continue;
+            if (match >= 0)
+                return -1;
+            match = index;
+        }
+        return match;
+    }
+
+    /** 保留可比较的上架瞬间，并向图片提供北京时间。 */
+    private static void putNextSteelAppearance(Map<String, Object> row, Instant nextAppearance) {
+        row.put("nextAppearanceInstant", nextAppearance.toString());
+        row.put("nextAppearance", WarframeTimeDisplay.format(nextAppearance));
+    }
+
+    /** 言录使上报可省略蓝图后缀，仅在周商品池内比较，成品和蓝图并存时仍须拒绝歧义。 */
+    private static boolean matchesOffering(String name, String officialName) {
+        return name.equalsIgnoreCase(officialName) || (name + " Blueprint").equalsIgnoreCase(officialName);
+    }
+
+    /** 上报必须整组命中本地周商品，每个名称和数量仅能确定一件。 */
+    @Override
+    public List<RewardVO> acrithis() {
+        WikiRotationRawData report = wikiSource.acrithis().orElse(null);
+        if (report == null)
+            return List.of();
+        OfficialVendorDTO manifest = vendor(ACRITHIS_VENDOR);
+        List<ItemsDTO> weekly = items(manifest).stream().filter(row -> row.getDurationHours() != null
+            && WEEK_HOURS.compareTo(row.getDurationHours()) == 0).toList();
+        if (weekly.isEmpty() || manifest.getNumItemsPerBin() == null)
+            return List.of();
+        BigDecimal bin = weekly.getFirst().getBin();
+        if (bin == null || bin.signum() < 0 || bin.stripTrailingZeros().scale() > 0
+            || bin.compareTo(BigDecimal.valueOf(manifest.getNumItemsPerBin().size())) >= 0
+            || weekly.stream().anyMatch(row -> !bin.equals(row.getBin()))
+            || manifest.getNumItemsPerBin().get(bin.intValue()) == null
+            || BigDecimal.valueOf(report.offers().size()).compareTo(manifest.getNumItemsPerBin().get(bin.intValue())) != 0)
+            return List.of();
+        List<Product> products = weekly.stream().map(WarframeVendorRotationServiceImpl::product).toList();
+        Map<String, RewardVO> rewards = new LinkedHashMap<>();
+        for (Reward offer : report.offers()) {
+            List<Product> matched = products.stream().filter(row -> matchesOffering(offer.name(), row.english())
+                && row.quantity() != null && row.quantity().compareTo(BigDecimal.valueOf(offer.count())) == 0).toList();
+            if (matched.size() != 1)
+                return List.of();
+            Product item = matched.getFirst();
+            if (rewards.putIfAbsent(item.key(), new RewardVO(item.name(), item.image(),
+                offer.count() > 1 ? "×" + offer.count() : "")) != null)
+                return List.of();
+        }
+        return List.copyOf(rewards.values());
     }
 
     /**
@@ -171,27 +249,13 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
             WarframeWorldStateErrorCode.VENDOR_ROUND_CHANGED);
         BusinessAssert.isTrue(hasWeapon(observationInput.vendor(), rotation, observation.weaponKey()),
             WarframeWorldStateErrorCode.VENDOR_OBSERVATION_INVALID);
-        save(observationInput.vendor(), rotation, observation.weaponKey(), observationInput.bonus());
-        confirmationPublisher.publishVendorObservation(observation);
+        BusinessAssert.isTrue(weaponRound(observationInput.vendor(), clock.instant()).equals(rotation),
+            WarframeWorldStateErrorCode.VENDOR_ROUND_CHANGED);
+        Bonus bonus = observationInput.bonus();
+        confirmationCache.saveVendorObservation(new WarframeVendorObservationDTO(observationInput.vendor().name(),
+            rotation.id(), observation.weaponKey(), bonus == null ? null : bonus.element().name(),
+            bonus == null ? null : bonus.percentage()), rotation.expiry());
         return weapons();
-    }
-
-    /**
-     * 应用远端观察记录。
-     *
-     * @param observation 观察记录
-     */
-    @Override
-    public void applyRemoteObservation(WarframeVendorObservationDTO observation) {
-        if (observation == null)
-            return;
-        ObservationInput input = validateRemoteObservation(observation);
-        if (input == null)
-            return;
-        Rotation rotation = weaponRound(input.vendor(), clock.instant());
-        if (!rotation.id().equals(observation.round()) || !hasWeapon(input.vendor(), rotation, observation.weaponKey()))
-            return;
-        save(input.vendor(), rotation, observation.weaponKey(), input.bonus());
     }
 
     /**
@@ -209,21 +273,6 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
         BusinessAssert.isTrue(vendor != null && (clear || validBonus(element, percentage)),
             WarframeWorldStateErrorCode.VENDOR_OBSERVATION_INVALID);
         return new ObservationInput(vendor, clear ? null : new Bonus(element, percentage));
-    }
-
-    /**
-     * 校验远端观察记录。
-     *
-     * @param observation 观察记录
-     * @return 观察记录输入
-     */
-    private ObservationInput validateRemoteObservation(WarframeVendorObservationDTO observation) {
-        WarframeWeaponVendor vendor = WarframeWeaponVendor.find(observation.vendor());
-        WarframeValenceElement element = WarframeValenceElement.find(observation.element());
-        BigDecimal percentage = observation.bonusPercent();
-        boolean clear = observation.element() == null && percentage == null;
-        return vendor != null && (clear || validBonus(element, percentage))
-            ? new ObservationInput(vendor, clear ? null : new Bonus(element, percentage)) : null;
     }
 
     /**
@@ -252,50 +301,6 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
     }
 
     /**
-     * 保存Warframe商人轮换。
-     *
-     * @param vendor 商人
-     * @param rotation 轮换
-     * @param weapon 武器
-     * @param bonus 加成
-     */
-    private void save(WarframeWeaponVendor vendor, Rotation rotation, String weapon, Bonus bonus) {
-        observationLock.lock();
-        try {
-            BusinessAssert.isTrue(weaponRound(vendor, clock.instant()).equals(rotation),
-                WarframeWorldStateErrorCode.VENDOR_ROUND_CHANGED);
-            Observations current = observations.get(vendor);
-            if (current == null || !rotation.equals(current.rotation())) {
-                current = new Observations(rotation, new LinkedHashMap<>());
-                observations.put(vendor, current);
-            }
-            if (bonus == null)
-                current.weapons().remove(weapon);
-            else
-                current.weapons().put(weapon, bonus);
-        } finally {
-            observationLock.unlock();
-        }
-    }
-
-    /**
-     * 返回观察记录。
-     *
-     * @param vendor 商人
-     * @param rotation 轮换
-     * @return 按键组织的加成映射
-     */
-    private Map<String, Bonus> observations(WarframeWeaponVendor vendor, Rotation rotation) {
-        observationLock.lock();
-        try {
-            Observations current = observations.get(vendor);
-            return current != null && rotation.equals(current.rotation()) ? Map.copyOf(current.weapons()) : Map.of();
-        } finally {
-            observationLock.unlock();
-        }
-    }
-
-    /**
      * 返回武器。
      *
      * @param vendor 商人
@@ -311,16 +316,38 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
             || !entries.stream().map(ItemsDTO::getBin).filter(Objects::nonNull).map(BigDecimal::stripTrailingZeros)
                 .collect(Collectors.toSet()).equals(Set.of(BigDecimal.ZERO, BigDecimal.ONE))))
             return new VendorVO(vendor.name(), vendor.getLabel(), rotation.id(), rotation.expiry(), null, List.of());
-        Map<String, Bonus> bonuses = observations(vendor, rotation);
-        List<WeaponVO> weapons = entries.stream()
+        Map<String, WarframeVendorObservationDTO> bonuses = confirmationCache.vendorObservations(vendor.name(), rotation.id());
+        String batch = grouped ? (bin == 0 ? "B" : "A") : null;
+        List<Product> active = entries.stream()
             .filter(item -> !grouped || item.getBin() != null && item.getBin().compareTo(BigDecimal.valueOf(bin)) == 0)
-            .map(WarframeVendorRotationServiceImpl::product).map(item -> {
-                Bonus bonus = bonuses.get(item.key());
-                return new WeaponVO(item.key(), item.name(), item.image(), item.displayPrices(),
-                    bonus == null ? null : bonus.element().name(), bonus == null ? null : bonus.percentage());
-            }).toList();
-        return new VendorVO(vendor.name(), vendor.getLabel(), rotation.id(), rotation.expiry(),
-            grouped ? (bin == 0 ? "B" : "A") : null, weapons);
+            .map(WarframeVendorRotationServiceImpl::product).toList();
+        Map<String, Bonus> reported = wikiSource.weapons(vendor, rotation.expiry(), batch)
+            .map(report -> reportedBonuses(report, active)).orElse(Map.of());
+        List<WeaponVO> weapons = active.stream().map(item -> {
+            WarframeVendorObservationDTO manual = bonuses.get(item.key());
+            Bonus bonus = manual == null ? reported.get(item.key())
+                : new Bonus(WarframeValenceElement.find(manual.element()), manual.bonusPercent());
+            return new WeaponVO(item.key(), item.name(), item.image(), item.displayPrices(),
+                bonus == null ? null : bonus.element().name(), bonus == null ? null : bonus.percentage(),
+                bonus == null ? null : manual == null ? "社区上报" : "人工确认");
+        }).toList();
+        return new VendorVO(vendor.name(), vendor.getLabel(), rotation.id(), rotation.expiry(), batch, weapons);
+    }
+
+    /** 整组核对本地商品身份，不能用行号匹配，也不能将其他批次的加成套给本轮。 */
+    private static Map<String, Bonus> reportedBonuses(WikiRotationRawData report, List<Product> active) {
+        if (report.bonuses().size() != active.size())
+            return Map.of();
+        Map<String, Bonus> bonuses = new LinkedHashMap<>();
+        for (WikiRotationRawData.Bonus row : report.bonuses()) {
+            List<Product> matched = active.stream().filter(item -> row.name().equalsIgnoreCase(item.english())
+                || row.name().equals(item.name())).toList();
+            WarframeValenceElement element = WarframeValenceElement.find(row.element());
+            if (matched.size() != 1 || !validBonus(element, row.percent())
+                || bonuses.putIfAbsent(matched.getFirst().key(), new Bonus(element, row.percent())) != null)
+                return Map.of();
+        }
+        return Map.copyOf(bonuses);
     }
 
     /**
@@ -372,7 +399,8 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
                 return new Price(amount.getItemType(), currency, amount.getItemCount(),
                     text == null ? null : text.getIconUrl());
             }).filter(amount -> StrUtil.isNotBlank(amount.name())).toList();
-        return new Product(key, name, reference == null ? null : reference.getIconUrl(), prices, entry.getQuantity(),
+        return new Product(key, name, reference == null ? null : first(reference.getNameEn(), reference.getName()),
+            reference == null ? null : reference.getIconUrl(), prices, entry.getQuantity(),
             entry.getPurchaseLimit());
     }
 
@@ -475,7 +503,7 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
     }
 
     /** Vendor 中确认的商品。 */
-    private record Product(String key, String name, String image, List<Price> prices, BigDecimal quantity,
+    private record Product(String key, String name, String english, String image, List<Price> prices, BigDecimal quantity,
         BigDecimal purchaseLimit) {
         /**
          * 整理展示用的价格。
@@ -484,7 +512,7 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
          */
         List<WarframeWorldPriceVO> displayPrices() {
             return prices.stream()
-                .map(price -> WarframeWorldPriceVO.of(price.key(), price.count(), price.image(), price.name()))
+                .map(price -> WarframeWorldPriceVO.of(price.key(), price.count(), price.image(), price.name(), null))
                 .toList();
         }
     }
@@ -512,10 +540,6 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
         Instant expiry() {
             return start.plus(WEAPON_ROTATION_DAYS, ChronoUnit.DAYS);
         }
-    }
-
-    /** 一个商人的单轮填报。 */
-    private record Observations(Rotation rotation, Map<String, Bonus> weapons) {
     }
 
     /** 人工观察的元素与加成。 */

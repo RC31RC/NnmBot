@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.plugin.runtime.market;
 
+import com.nnm.bot.warframe.runtime.mapper.market.WarframeCurrencyIconMapper;
 import com.nnm.bot.core.plugin.api.CommandInput;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -15,6 +16,7 @@ import com.nnm.bot.warframe.plugin.CommandReplyTestData;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketAuctionVO;
 import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketAuctionQuery;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionPageDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionEntryDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionInputDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
 import com.nnm.bot.warframe.runtime.service.market.impl.WarframeRivenAuctionInputServiceImpl;
@@ -64,6 +66,7 @@ class MarketRivenPluginTest {
 
     @BeforeEach
     void setUp() {
+        ReflectionTestUtils.setField(plugin, "warframeCurrencyIconMapper", mock(WarframeCurrencyIconMapper.class));
         ReflectionTestUtils.setField(plugin, "marketService", service);
         ReflectionTestUtils.setField(matcher, "itemResolver", resolver);
         ReflectionTestUtils.setField(plugin, "rivenAuctionInputService", rivenAuctionInputService);
@@ -84,7 +87,7 @@ class MarketRivenPluginTest {
         when(service.queryAuctions(any())).thenAnswer(invocation -> {
             WarframeMarketAuctionQuery query = invocation.getArgument(0);
             return Optional.of(new WarframeMarketAuctionPageDTO(query.type(), query.weaponName(), query.weaponSlug(),
-                query.positiveStats(), query.negativeStats(), PageResult.of(List.of(), query.page(), 10, 0),
+                query.positiveStats(), query.negativeStats(), PageResult.of(List.of(seller("Seller", 75)), query.page(), 10, 30),
                 query.requireNegative()));
         });
     }
@@ -103,13 +106,13 @@ class MarketRivenPluginTest {
     }
 
     @Test
-    void ambiguousFragmentsReturnCandidatesInSlugOrder() throws Exception {
+    void ambiguousFragmentsDoNotTriggerAnAuctionReply() throws Exception {
         when(service.fetchAuctionWeapons("riven"))
             .thenReturn(List.of(item("sample", "Sample", "努倭微波枪"), item("nukor", "Nukor", "努寇微波枪")));
 
         CommandResult result = runCommand(invocation("微波枪"));
 
-        assertThat(CommandReplyTestData.text(result)).contains("努寇微波枪、努倭微波枪");
+        assertThat(result).isNull();
         verify(service, never()).queryAuctions(any());
     }
 
@@ -172,13 +175,13 @@ class MarketRivenPluginTest {
     }
 
     @Test
-    void equallyLikelyTyposKeepBothCandidatesInSlugOrder() throws Exception {
+    void equallyLikelyTyposDoNotTriggerAnAuctionReply() throws Exception {
         when(service.fetchAuctionWeapons("riven"))
             .thenReturn(List.of(item("sample", "Sample", "努倭微波枪"), item("nukor", "Nukor", "努寇微波枪")));
 
         CommandResult result = runCommand(invocation("努倭寇微波枪 多重 负任意 3"));
 
-        assertThat(CommandReplyTestData.text(result)).contains("努寇微波枪、努倭微波枪");
+        assertThat(result).isNull();
         verify(service, never()).queryAuctions(any());
     }
 
@@ -190,17 +193,19 @@ class MarketRivenPluginTest {
         assertThat(captureQuery().weaponSlug()).isEqualTo("okina");
 
         WarframeRivenPriceTrendServiceImpl prices = new WarframeRivenPriceTrendServiceImpl();
+        ReflectionTestUtils.setField(prices, "officialLookup", mock(WarframeOfficialLookupService.class));
         ReflectionTestUtils.setField(prices, "weaponMatcher", matcher);
         WarframeRivenWeaponService catalog = mock(WarframeRivenWeaponService.class);
         WarframeRivenWeaponDTO okina = new WarframeRivenWeaponDTO("/okina", "翁", "Okina", null);
         when(catalog.families())
-            .thenReturn(List.of(new WarframeRivenFamilyDTO(okina, List.of(okina), "okina", "melee", null)));
+            .thenReturn(List.of(new WarframeRivenFamilyDTO(okina, List.of(okina), "okina", "melee", "melee", null)));
         ReflectionTestUtils.setField(prices, "weaponCatalog", catalog);
         WarframeRivenPriceHistoryService history = mock(WarframeRivenPriceHistoryService.class);
         when(history.find("okina")).thenReturn(new HistoryVO("pc", 0, 0, null, null, null, null, List.of(), false));
         ReflectionTestUtils.setField(prices, "warframeRivenPriceHistoryService", history);
         RivenPriceTrendPlugin trend = new RivenPriceTrendPlugin();
         ReflectionTestUtils.setField(trend, "trendService", prices);
+        ReflectionTestUtils.setField(trend, "warframeCurrencyIconMapper", mock(WarframeCurrencyIconMapper.class));
 
         String linkedSlug = links(auction).getLast().arguments().getFirst().value();
         for (String input : List.of("翁", linkedSlug)) {
@@ -211,6 +216,7 @@ class MarketRivenPluginTest {
                 view -> assertThat(view.data()).isInstanceOfSatisfying(WarframeRivenPriceTrendVO.class, data -> {
                     assertThat(data.marketSlug()).isEqualTo("okina");
                     assertThat(data.weaponName()).isEqualTo("翁");
+                    assertThat(data.description()).isEqualTo("可用于 翁 的裂罅 MOD。");
                     assertThat(data.history().points()).isEmpty();
                     assertThat(data.history().platform()).isEqualTo("pc");
                 }));
@@ -239,8 +245,7 @@ class MarketRivenPluginTest {
         when(community.rivenAliases()).thenReturn(aliases);
         when(service.fetchAuctionWeapons("riven")).thenReturn(List.of(item("latron", "Latron")));
         when(resolver.auctionWeaponSearchTerms("拉特昂")).thenReturn(List.of("Latron"));
-        assertThat(CommandReplyTestData.text(runCommand(invocation("拉特昂 多重 暴击 爆伤 负任意")))).contains("无法识别词条")
-            .contains("暴击");
+        assertThat(runCommand(invocation("拉特昂 多重 暴击 爆伤 负任意"))).isNull();
         verify(service, never()).queryAuctions(any());
 
         aliases.add(attribute("暴击", "critical_chance"));
@@ -265,12 +270,13 @@ class MarketRivenPluginTest {
     }
 
     @Test
-    void combinesOneHtmlPayloadWithSummaryAndSingleNavigationBlock() throws Exception {
+    void combinesOneImageWithFirstBuyoutWhisperAndNavigation() throws Exception {
         when(service.fetchAuctionWeapons("riven")).thenReturn(List.of(item("latron", "Latron")));
         doAnswer(invocation -> {
             WarframeMarketAuctionQuery query = invocation.getArgument(0);
             return Optional.of(new WarframeMarketAuctionPageDTO(query.type(), query.weaponName(), query.weaponSlug(),
-                query.positiveStats(), query.negativeStats(), PageResult.of(List.of(), query.page(), 10, 60),
+                query.positiveStats(), query.negativeStats(), PageResult.of(List.of(seller("AuctionOnly", null),
+                    seller("FirstSeller", 75), seller("SecondSeller", 90)), query.page(), 10, 60),
                 query.requireNegative()));
         }).when(service).queryAuctions(any());
 
@@ -278,7 +284,8 @@ class MarketRivenPluginTest {
 
         assertThat(result.blocks()).hasSize(3);
         assertThat(result.blocks().getFirst()).isInstanceOf(ReplyBlock.HtmlData.class);
-        assertThat(result.blocks().get(1)).isInstanceOf(ReplyBlock.Markdown.class);
+        assertThat(result.blocks().get(1)).isEqualTo(new ReplyBlock.Text(
+            "/w FirstSeller Hi! I want to buy: \"Latron Riven\" for 75 platinum. (warframe.market)", true));
         assertThat(result.blocks().getLast()).isInstanceOf(ReplyBlock.Navigation.class);
         List<RelatedCommand> commands = links(result);
         assertThat(commands).extracting(RelatedCommand::title).containsExactly("上一页（第 1 页）", "第 3 页", "第 4 页", "第 5 页",
@@ -352,7 +359,7 @@ class MarketRivenPluginTest {
         when(community.rivenAliases()).thenReturn(
             List.of(attribute("Critical", "critical_damage"), attribute("Critical Chance", "critical_damage")));
 
-        assertThat(CommandReplyTestData.text(runCommand(invocation("latron Critical Chance")))).contains("词条存在多个候选");
+        assertThat(runCommand(invocation("latron Critical Chance"))).isNull();
         verify(service, never()).queryAuctions(any());
     }
 
@@ -365,12 +372,10 @@ class MarketRivenPluginTest {
 
         for (String condition : List.of("Critical Chance Critical Chance", "Critical Chance 负Critical Chance",
             "负Critical Chance 负Weapon Recoil", "Critical Chance Critical Damage Multishot Weapon Recoil")) {
-            assertThat(CommandReplyTestData.text(runCommand(invocation("latron " + condition)))).as(condition)
-                .contains("最多指定三个不同正面词条和一个负面词条");
+            assertThat(runCommand(invocation("latron " + condition))).as(condition).isNull();
         }
         for (String condition : List.of("Critical", "Critical Chance unknown", "负面", "负 负任意")) {
-            assertThat(CommandReplyTestData.text(runCommand(invocation("latron " + condition)))).as(condition)
-                .isNotBlank();
+            assertThat(runCommand(invocation("latron " + condition))).as(condition).isNull();
         }
         verify(service, never()).queryAuctions(any());
     }
@@ -409,18 +414,40 @@ class MarketRivenPluginTest {
         assertThat(captureQuery().requireNegative()).isTrue();
     }
 
+    /** 中文武器及词条通过 wr 筛选，市场卡片只接收武器名和报价。 */
     @Test
-    void parsesCompleteChineseWeaponAndThreePositiveStatsWithAnyNegative() throws Exception {
-        when(service.fetchAuctionWeapons("riven")).thenReturn(List.of(item("latron", "Latron")));
-        when(resolver.auctionWeaponSearchTerms("拉特昂")).thenReturn(List.of("Latron"));
+    void parsesBurstonWithWeakPointDamageAndAnyNegative() throws Exception {
+        when(service.fetchAuctionWeapons("riven")).thenReturn(List.of(item("burston", "Burston", "伯斯顿")));
+        when(definitions.definitions()).thenReturn(List.of(definition("multishot", "多重射击"),
+            definition("weak_point_damage", "弱点伤害"), definition("critical_damage", "暴击伤害")));
 
-        runCommand(invocation("拉特昂 多重 暴击 爆伤 负任意"));
+        CommandResult result = runCommand(new CommandInvocation(mock(BotMessageContext.class), "market-riven",
+            "wr", "伯斯顿 弱点伤害 多重 爆伤 有负"));
 
         WarframeMarketAuctionQuery query = captureQuery();
-        assertThat(query.weaponSlug()).isEqualTo("latron");
-        assertThat(query.positiveStats()).containsExactly("critical_chance", "critical_damage", "multishot");
+        assertThat(query.weaponSlug()).isEqualTo("burston");
+        assertThat(query.positiveStats()).containsExactly("critical_damage", "multishot", "weak_point_damage");
         assertThat(query.negativeStats()).isEmpty();
         assertThat(query.requireNegative()).isTrue();
+        assertThat(CommandReplyTestData.data(result)).isInstanceOfSatisfying(WarframeMarketAuctionVO.class,
+            auction -> assertThat(auction.weapon()).isEqualTo("伯斯顿"));
+    }
+
+    /** 连写的「有负」也维持武器、正面词条与任意负面的边界。 */
+    @Test
+    void recognizesAnyNegativeWhenJoinedToTheWeaponOrAttributes() throws Exception {
+        WarframeMarketAuctionWeaponDTO burston = item("burston", "Burston", "伯斯顿");
+
+        assertThat(rivenAuctionInputService.parse(List.of("伯斯顿有负"), List.of(burston)))
+            .isInstanceOfSatisfying(ResolvedDTO.class, criteria -> {
+                assertThat(criteria.positiveStats()).isEmpty();
+                assertThat(criteria.requireNegative()).isTrue();
+            });
+        assertThat(rivenAuctionInputService.parse(List.of("伯斯顿多重有负"), List.of(burston)))
+            .isInstanceOfSatisfying(ResolvedDTO.class, criteria -> {
+                assertThat(criteria.positiveStats()).containsExactly("multishot");
+                assertThat(criteria.requireNegative()).isTrue();
+            });
     }
 
     @Test
@@ -458,27 +485,78 @@ class MarketRivenPluginTest {
     void compoundAliasIsNotHardcoded() throws Exception {
         when(service.fetchAuctionWeapons("riven")).thenReturn(List.of(item("latron", "Latron")));
         when(community.rivenAliases()).thenReturn(List.of(attribute("多重", "multishot")));
-        assertThat(CommandReplyTestData.text(runCommand(invocation("latron 多双爆")))).contains("无法识别词条");
+        assertThat(runCommand(invocation("latron 多双爆"))).isNull();
         verify(service, never()).queryAuctions(any());
     }
 
     @Test
     void handlesJoinedAttributesAndRejectsInvalidCombinations() throws Exception {
         when(service.fetchAuctionWeapons("riven")).thenReturn(List.of(item("latron", "Latron")));
-        runCommand(invocation("latron 多重暴击爆伤 负任意"));
-        assertThat(captureQuery().positiveStats()).containsExactly("critical_chance", "critical_damage", "multishot");
+        runCommand(invocation("latron 多重暴击爆伤负任意"));
+        WarframeMarketAuctionQuery query = captureQuery();
+        assertThat(query.positiveStats()).containsExactly("critical_chance", "critical_damage", "multishot");
+        assertThat(query.requireNegative()).isTrue();
         clearInvocations(service);
-        for (String conditions : List.of("多重 多重", "多重 负多重", "负多双爆", "基双爆 多重", "负")) {
-            assertThat(CommandReplyTestData.text(runCommand(invocation("latron " + conditions)))).isNotBlank();
+        for (String conditions : List.of("多重 多重", "多重 负多重", "负多双爆", "基双爆 多重", "负", "暴击负后坐力负爆伤")) {
+            assertThat(runCommand(invocation("latron " + conditions))).isNull();
         }
         verify(service, never()).queryAuctions(any());
+    }
+
+    /** 守望者的连写输入与分开书写应得到同一组正负词条。 */
+    @Test
+    void joinedNegativeMatchesSpacedFiltersForVectis() throws Exception {
+        when(service.fetchAuctionWeapons("riven")).thenReturn(List.of(item("vectis", "Vectis", "守望者")));
+        when(definitions.definitions()).thenReturn(List.of(definition("base_damage_/_melee_damage", "伤害"),
+            definition("critical_chance", "+暴击几率"), definition("critical_damage", "暴击伤害"),
+            definition("status_duration", "触发时间"), definition("multishot", "多重射击")));
+        when(community.rivenAliases()).thenReturn(List.of(attribute("爆率", "critical_chance"),
+            attribute("爆伤", "critical_damage"), attribute("触发时间", "status_duration"),
+            attribute("基伤", "base_damage_/_melee_damage"),
+            attribute("多双爆", "multishot,critical_chance,critical_damage")));
+
+        for (String input : List.of("守望者 伤害爆率爆伤负触发时间", "守望者 伤害爆率爆伤负面触发时间",
+            "守望者 伤害 爆率 爆伤 负 触发时间", "守望者伤害爆率爆伤负触发时间", "守望者基伤爆率 爆伤 负触发时间")) {
+            clearInvocations(service);
+            assertThat(runCommand(invocation(input))).as(input).isNotNull();
+            WarframeMarketAuctionQuery query = captureQuery();
+            assertThat(query.weaponSlug()).isEqualTo("vectis");
+            assertThat(query.positiveStats()).containsExactly("base_damage_/_melee_damage", "critical_chance",
+                "critical_damage");
+            assertThat(query.negativeStats()).containsExactly("status_duration");
+            assertThat(query.requireNegative()).isFalse();
+        }
+        clearInvocations(service);
+        assertThat(runCommand(invocation("守望者 多双爆负触发时间"))).isNotNull();
+        WarframeMarketAuctionQuery query = captureQuery();
+        assertThat(query.positiveStats()).containsExactly("critical_chance", "critical_damage", "multishot");
+        assertThat(query.negativeStats()).containsExactly("status_duration");
+    }
+
+    /** 枪械和近战使用同一个市场伤害筛选编码。 */
+    @Test
+    void damageAliasesUseSharedMarketCodeForGunsAndMelee() throws Exception {
+        when(service.fetchAuctionWeapons("riven"))
+            .thenReturn(List.of(item("vectis", "Vectis", "守望者"), item("orthos", "Orthos", "欧特鲁斯")));
+        when(definitions.definitions()).thenReturn(List.of(definition("base_damage_/_melee_damage", "伤害")));
+        when(community.rivenAliases()).thenReturn(List.of(attribute("基伤", "base_damage_/_melee_damage")));
+
+        for (String weapon : List.of("vectis", "orthos")) {
+            for (String alias : List.of("伤害", "基伤")) {
+                clearInvocations(service);
+                assertThat(runCommand(invocation(weapon + " " + alias))).isNotNull();
+                WarframeMarketAuctionQuery query = captureQuery();
+                assertThat(query.weaponSlug()).isEqualTo(weapon);
+                assertThat(query.positiveStats()).containsExactly("base_damage_/_melee_damage");
+            }
+        }
     }
 
     @Test
     void unknownWeaponOrAttributeNeverReachesAuctionApi() throws Exception {
         when(service.fetchAuctionWeapons("riven")).thenReturn(List.of(item("latron", "Latron")));
 
-        assertThat(CommandReplyTestData.text(runCommand(invocation("latron 错误词条")))).contains("检查");
+        assertThat(runCommand(invocation("latron 错误词条"))).isNull();
         verify(service, never()).queryAuctions(any());
     }
 
@@ -491,12 +569,12 @@ class MarketRivenPluginTest {
     }
 
     @Test
-    void ambiguousAttributeRequiresClarification() throws Exception {
+    void ambiguousAttributeDoesNotTriggerAnAuctionReply() throws Exception {
         when(service.fetchAuctionWeapons("riven")).thenReturn(List.of(item("latron", "Latron")));
         when(community.rivenAliases())
             .thenReturn(List.of(attribute("暴击", "critical_chance"), attribute("暴击", "critical_damage")));
 
-        assertThat(CommandReplyTestData.text(runCommand(invocation("latron 暴击")))).contains("词条存在多个候选");
+        assertThat(runCommand(invocation("latron 暴击"))).isNull();
         verify(service, never()).queryAuctions(any());
     }
 
@@ -511,8 +589,7 @@ class MarketRivenPluginTest {
 
         for (String condition : List.of("未知", "错误组合", "仅搜索", "有占位", "无占位", "搜索组合", "unknown", "search_stat", "has",
             "none")) {
-            assertThat(CommandReplyTestData.text(runCommand(invocation("latron " + condition)))).as(condition)
-                .contains("无法识别词条");
+            assertThat(runCommand(invocation("latron " + condition))).as(condition).isNull();
         }
         verify(service, never()).queryAuctions(any());
     }
@@ -522,7 +599,7 @@ class MarketRivenPluginTest {
         when(service.fetchAuctionWeapons("riven")).thenReturn(List.of(item("latron", "Latron")));
         when(definitions.definitions()).thenReturn(List.of());
 
-        assertThat(CommandReplyTestData.text(runCommand(invocation("latron 多重")))).contains("无法识别词条");
+        assertThat(runCommand(invocation("latron 多重"))).isNull();
         verify(service, never()).queryAuctions(any());
     }
 
@@ -558,6 +635,12 @@ class MarketRivenPluginTest {
 
     private static CommandInvocation invocation(String input) {
         return new CommandInvocation(mock(BotMessageContext.class), "market-riven", "zk", input);
+    }
+
+    /** 构造普通拍卖或可一口价买入的挂牌。 */
+    private static WarframeMarketAuctionEntryDTO seller(String name, Integer buyout) {
+        return new WarframeMarketAuctionEntryDTO(name, name, "ingame", "游戏中", 12, 25, buyout, null,
+            buyout != null, null, null);
     }
 
     private static WarframeCommunityRecordDTO<WarframeCommunityRecordDTO.RivenAliasDTO> attribute(String name,

@@ -1,5 +1,8 @@
 package com.nnm.bot.warframe.runtime.service.worldstate.impl;
 
+import com.nnm.bot.core.metrics.BotMetrics;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
 import cn.hutool.core.util.StrUtil;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -12,7 +15,7 @@ import com.nnm.bot.warframe.runtime.client.worldstate.WarframeWorldStateApiClien
 import com.nnm.bot.warframe.runtime.event.worldstate.WorldStateUpdatedEvent;
 import com.nnm.bot.warframe.runtime.mapper.worldstate.OfficialWorldStateMapper;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
-import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.InvasionDTO;
+import com.nnm.bot.warframe.runtime.config.worldstate.WarframeBountyCycleProperties;
 import com.nnm.bot.warframe.runtime.rawdata.worldstate.OfficialWorldStateRawData;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeBountyCycleService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeInvasionEnrichmentService;
@@ -24,7 +27,10 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.stereotype.Service;
-import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.CancellationException;
+import java.util.function.Supplier;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -35,6 +41,10 @@ import java.util.concurrent.locks.ReentrantLock;
 @Slf4j
 @Service
 public class WarframeWorldStateServiceImpl implements WarframeWorldStateService {
+    /** 可选的本机运行指标。 */
+    @Autowired(required = false)
+    private MeterRegistry metrics;
+
     private final ReentrantLock refreshLock = new ReentrantLock();
 
     /** 发布单实例内的世界状态更新事件，不承担 MQ 投递。 */
@@ -61,6 +71,9 @@ public class WarframeWorldStateServiceImpl implements WarframeWorldStateService 
     /** 独立运行入侵读取，避免刷新从自己的执行器提交再阻塞等待。 */
     @Resource(name = "worldStateSupplementExecutor")
     private AsyncTaskExecutor supplementExecutor;
+    /** 可选来源的共同截止时间。 */
+    @Resource
+    private WarframeBountyCycleProperties supplementProperties;
     /** 最近一次完整的本机快照，所有分区必须一起替换。 */
     private final AtomicReference<WorldStateRuntimeSnapshot> currentSnapshot = new AtomicReference<>();
 
@@ -136,45 +149,54 @@ public class WarframeWorldStateServiceImpl implements WarframeWorldStateService 
         }
     }
 
-    /** 两个分区读取同一官方轮次；汇合时只应用入侵分区，保留已补全的赏金。 */
+    /** 两个补充任务使用相同的官方快照与截止时间，互不覆盖，独立降级。 */
     private WorldStateDTO enrich(WorldStateDTO official) {
-        if (official.invasions().isEmpty()) {
-            return bountyCycleService.enrich(official);
-        }
-        Future<List<InvasionDTO>> invasion;
+        long deadline = System.nanoTime() + supplementProperties.getSupplementTimeout().toNanos();
+        Future<WorldStateDTO> bounty = submit("bounty", () -> bountyCycleService.enrich(official));
+        Future<WorldStateDTO> invasion = official.invasions().isEmpty() ? null
+            : submit("invasion", () -> invasionEnrichmentService.enrich(official));
         try {
-            invasion = supplementExecutor.submit(() -> invasionEnrichmentService.enrich(official).invasions());
-        } catch (TaskRejectedException rejected) {
-            log.debug("入侵补充执行器繁忙，按顺序完成本轮补充", rejected);
-            return invasionEnrichmentService.enrich(bountyCycleService.enrich(official));
-        }
-        try {
-            WorldStateDTO bounties = bountyCycleService.enrich(official);
-            List<InvasionDTO> updated = awaitInvasions(invasion, official.invasions());
-            return updated == official.invasions() ? bounties : bounties.withInvasions(updated);
+            WorldStateDTO updated = await(bounty, official, deadline, "bounty");
+            WorldStateDTO extra = await(invasion, official, deadline, "invasion");
+            return extra == official ? updated : updated.withInvasions(extra.invasions());
         } finally {
-            if (!invasion.isDone()) {
+            if (bounty != null && !bounty.isDone())
+                bounty.cancel(true);
+            if (invasion != null && !invasion.isDone())
                 invasion.cancel(true);
-            }
         }
     }
 
-    /**
-     * 在本轮补充预算内等待入侵任务补充结果。
-     *
-     * @param invasion 入侵
-     * @param official 官方
-     * @return 匹配到的入侵DTO列表
-     */
-    private List<InvasionDTO> awaitInvasions(Future<List<InvasionDTO>> invasion, List<InvasionDTO> official) {
+    /** 上一轮任务未退出时跳过饱和的补充源，不能让刷新线程接手网络请求。 */
+    private Future<WorldStateDTO> submit(String section, Supplier<WorldStateDTO> loader) {
         try {
-            return invasion.get();
+            return supplementExecutor.submit(() -> {
+                long started = System.nanoTime();
+                try {
+                    return loader.get();
+                } finally {
+                    BotMetrics.duration(metrics, section, System.nanoTime() - started);
+                }
+            });
+        } catch (TaskRejectedException rejected) {
+            BotMetrics.event(metrics, section + ".rejected");
+            return null;
+        }
+    }
+
+    /** 预算用尽仍可接收已完成分区。刷新本身被中断时保留中断语义。 */
+    private WorldStateDTO await(Future<WorldStateDTO> task, WorldStateDTO official, long deadline, String section) {
+        if (task == null)
+            return official;
+        try {
+            return task.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new SystemException(WarframeManagementErrorCode.WORLD_STATE_REFRESH_FAILED, "等待世界状态补充时被中断",
                 interrupted);
-        } catch (ExecutionException failure) {
-            log.warn("入侵分区补充失败，使用本轮官方入侵", failure.getCause());
+        } catch (TimeoutException | CancellationException | ExecutionException failure) {
+            BotMetrics.event(metrics, section + (failure instanceof TimeoutException ? ".timeout" : ".failed"));
+            log.warn("世界状态分区 {} 补充失败，保留本轮官方结果", section, failure);
             return official;
         }
     }

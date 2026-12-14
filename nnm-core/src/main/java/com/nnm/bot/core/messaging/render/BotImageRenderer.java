@@ -11,12 +11,15 @@ import java.util.Map;
  */
 public interface BotImageRenderer {
 
+    /** 在调用线程生成有大小上限的渲染快照。 */
+    RenderInput snapshot(Map<String, Object> data);
+
     /**
-     * 渲染数据库 HTML。超长模板可按内容顺序返回多张图片。
+     * 使用已冻结的展示数据渲染数据库 HTML。
      *
      * @param html 数据库中的模板
      * @param data 模板展示变量
-     * @return 一张或多张按顺序发送的图片
+     * @return 一张图片及其素材完整性
      */
-    RenderedCommandImage renderHtml(String html, Map<String, Object> data);
+    RenderedCommandImage renderHtml(String html, RenderInput data);
 }

@@ -1,6 +1,7 @@
 package com.nnm.bot.core.plugin;
 
 import com.nnm.bot.common.error.BusinessException;
+import com.nnm.bot.common.digest.Sha256;
 import com.nnm.bot.common.error.ExceptionCause;
 import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.common.http.ExternalHttpException;
@@ -12,13 +13,18 @@ import com.nnm.bot.qqsdk.api.QqOfficialException;
 import com.nnm.bot.qqsdk.api.QqOfficialHttpException;
 import java.util.regex.Pattern;
 
-/** 将命令失败压缩成可查询的短诊断，保留业务错误码和上游 HTTP 状态。 */
+/** 将命令入参、消息回执和失败压缩成可查询的短诊断。 */
 public final class CommandLog {
     private static final int MAX_CAUSE_DEPTH = 8;
     private static final Pattern LOG_CONTROL_CHARACTERS = Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+");
 
     /** 此类型通过静态成员使用，无需创建实例。 */
     private CommandLog() {}
+
+    /** 以稳定摘要关联消息回执，日志只保留诊断所需的短键。 */
+    public static String receiptKey(String messageId) {
+        return messageId == null || messageId.isBlank() ? "-" : Sha256.hex(messageId).substring(0, 16);
+    }
 
     /**
      * 记录命令匹配实际交给插件的文本参数，保留短诊断并隐藏绑定身份和 URL 凭据。

@@ -15,11 +15,12 @@ import java.util.Map;
 import lombok.Getter;
 
 /**
- * 遗物与各精炼等级的奖励和来源。按遗物身份查询内容或反查部件，保留各稀有度的概率。 接收独立官方 JSON 的业务字段。由生成器和契约测试共同维护。
+ * 遗物与各精炼等级的奖励和来源。按遗物身份查询内容或反查部件，保留各稀有度的概率。
+ * 接收独立官方 JSON 的业务字段。由生成器和契约测试共同维护。
  */
 @Getter
-@JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE, isGetterVisibility = JsonAutoDetect.Visibility.NONE,
-    setterVisibility = JsonAutoDetect.Visibility.NONE)
+@JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
+        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
 public class OfficialRelicDTO extends OfficialObjectDTO implements OfficialRecordDTO {
     /** 图标状态；保留该字段的原始类型与缺省状态。 */
     @JsonProperty("iconStatus")
@@ -246,14 +247,14 @@ public class OfficialRelicDTO extends OfficialObjectDTO implements OfficialRecor
         markPresent("quality__relicSourceRows");
     }
 
-    /** 数据质量统计的未解析的掉落记录数；保留该字段的原始类型与缺省状态。 */
+    /** 数据质量统计的未解析掉落记录数；保留该字段的原始类型与缺省状态。 */
     @JsonProperty("quality__unresolvedDropRows")
     private BigDecimal qualityUnresolvedDropRows;
 
     /**
-     * 记录数据质量统计的未解析的掉落记录数是否出现，同时区分未提供与显式空值。
+     * 记录数据质量统计的未解析掉落记录数是否出现，同时区分未提供与显式空值。
      *
-     * @param value 数据质量统计的未解析的掉落记录数，保留协议中的显式空值。
+     * @param value 数据质量统计的未解析掉落记录数，保留协议中的显式空值。
      */
     @JsonSetter("quality__unresolvedDropRows")
     public void setQualityUnresolvedDropRows(BigDecimal value) {
@@ -351,18 +352,17 @@ public class OfficialRelicDTO extends OfficialObjectDTO implements OfficialRecor
         markPresent("uniqueName");
     }
 
-    /** 未解析的掉落记录数；保留该字段的原始类型与缺省状态。 */
+    /** 未确认奖励身份的原始掉落记录列表；保留该字段的原始类型与缺省状态。 */
     @JsonProperty("unresolvedDropRows")
-    @JsonDeserialize(contentUsing = OfficialNullDeserializer.class)
-    private List<Void> unresolvedDropRows;
+    private List<UnresolvedDropRowsDTO> unresolvedDropRows;
 
     /**
-     * 记录未解析的掉落记录数是否出现，同时区分未提供与显式空值。
+     * 记录未确认奖励身份的原始掉落记录列表是否出现，同时区分未提供与显式空值。
      *
-     * @param value 未解析的掉落记录数，保留协议中的显式空值。
+     * @param value 未确认奖励身份的原始掉落记录列表，保留协议中的显式空值。
      */
     @JsonSetter("unresolvedDropRows")
-    public void setUnresolvedDropRows(List<Void> value) {
+    public void setUnresolvedDropRows(List<UnresolvedDropRowsDTO> value) {
         this.unresolvedDropRows = value;
         markPresent("unresolvedDropRows");
     }
@@ -390,8 +390,7 @@ public class OfficialRelicDTO extends OfficialObjectDTO implements OfficialRecor
      */
     @Override
     public OfficialRecordHeaderDTO header() {
-        return new OfficialRecordHeaderDTO(OfficialInputText.first(nameEn, name), OfficialInputText.first(nameZh), null,
-            null, null);
+        return new OfficialRecordHeaderDTO(OfficialInputText.first(nameEn, name), OfficialInputText.first(nameZh), null, null, null);
     }
 
     /**
@@ -407,7 +406,7 @@ public class OfficialRelicDTO extends OfficialObjectDTO implements OfficialRecor
     /** 官方嵌套对象 LocationsDTO 的固定字段。 */
     @Getter
     @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
-        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
     public static class LocationsDTO extends OfficialObjectDTO {
         /** 获取地点列表的启动概率；保留该字段的原始类型与缺省状态。 */
         @JsonProperty("activationProbability")
@@ -594,7 +593,7 @@ public class OfficialRelicDTO extends OfficialObjectDTO implements OfficialRecor
     /** 官方嵌套对象 MarketListingsDTO 的固定字段。 */
     @Getter
     @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
-        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
     public static class MarketListingsDTO extends OfficialObjectDTO {
         /** 关联市场商品列表的游戏引用；保留该字段的原始类型与缺省状态。 */
         @JsonProperty("gameRef")
@@ -721,7 +720,7 @@ public class OfficialRelicDTO extends OfficialObjectDTO implements OfficialRecor
     /** 官方嵌套对象 StatesKeyItemReferencesRotationsDTO 的固定字段。 */
     @Getter
     @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
-        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
     public static class StatesKeyItemReferencesRotationsDTO extends OfficialObjectDTO {
         /** 状态集合的物品引用的轮次的物品的领域；保留该字段的原始类型与缺省状态。 */
         @JsonProperty("item__domain")
@@ -893,7 +892,7 @@ public class OfficialRelicDTO extends OfficialObjectDTO implements OfficialRecor
     /** 官方嵌套对象 StatesKeyItemReferencesDTO 的固定字段。 */
     @Getter
     @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
-        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
     public static class StatesKeyItemReferencesDTO extends OfficialObjectDTO {
         /** 状态集合的物品引用的字段；保留该字段的原始类型与缺省状态。 */
         @JsonProperty("field")
@@ -1005,7 +1004,7 @@ public class OfficialRelicDTO extends OfficialObjectDTO implements OfficialRecor
     /** 官方嵌套对象 StatesKeyRewardsDropTableEntriesDTO 的固定字段。 */
     @Getter
     @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
-        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
     public static class StatesKeyRewardsDropTableEntriesDTO extends OfficialObjectDTO {
         /** 状态集合的奖励的掉落表条目的分类；保留该字段的原始类型与缺省状态。 */
         @JsonProperty("category")
@@ -1238,7 +1237,7 @@ public class OfficialRelicDTO extends OfficialObjectDTO implements OfficialRecor
     /** 官方嵌套对象 StatesKeyRewardsItemReferencesDTO 的固定字段。 */
     @Getter
     @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
-        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
     public static class StatesKeyRewardsItemReferencesDTO extends OfficialObjectDTO {
         /** 状态集合的奖励的物品引用的领域；保留该字段的原始类型与缺省状态。 */
         @JsonProperty("domain")
@@ -1380,7 +1379,7 @@ public class OfficialRelicDTO extends OfficialObjectDTO implements OfficialRecor
     /** 官方嵌套对象 StatesKeyRewardsDTO 的固定字段。 */
     @Getter
     @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
-        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
     public static class StatesKeyRewardsDTO extends OfficialObjectDTO {
         /** 状态集合的奖励的掉落几率百分比；保留该字段的原始类型与缺省状态。 */
         @JsonProperty("dropChancePercent")
@@ -1639,10 +1638,272 @@ public class OfficialRelicDTO extends OfficialObjectDTO implements OfficialRecor
 
     }
 
+    /** 官方嵌套对象 StatesKeyUnresolvedDropRewardsDTO 的固定字段。 */
+    @Getter
+    @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+    public static class StatesKeyUnresolvedDropRewardsDTO extends OfficialObjectDTO {
+        /** 状态集合的未解析的掉落奖励列表的分类；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("category")
+        private String category;
+
+        /**
+         * 记录状态集合的未解析的掉落奖励列表的分类是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 状态集合的未解析的掉落奖励列表的分类，保留协议中的显式空值。
+         */
+        @JsonSetter("category")
+        public void setCategory(String value) {
+            this.category = value;
+            markPresent("category");
+        }
+
+        /** 状态集合的未解析的掉落奖励列表的几率解析状态；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("chanceResolution")
+        private String chanceResolution;
+
+        /**
+         * 记录状态集合的未解析的掉落奖励列表的几率解析状态是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 状态集合的未解析的掉落奖励列表的几率解析状态，保留协议中的显式空值。
+         */
+        @JsonSetter("chanceResolution")
+        public void setChanceResolution(String value) {
+            this.chanceResolution = value;
+            markPresent("chanceResolution");
+        }
+
+        /** 状态集合的未解析的掉落奖励列表的掉落几率百分比；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("dropChancePercent")
+        private BigDecimal dropChancePercent;
+
+        /**
+         * 记录状态集合的未解析的掉落奖励列表的掉落几率百分比是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 状态集合的未解析的掉落奖励列表的掉落几率百分比，保留协议中的显式空值。
+         */
+        @JsonSetter("dropChancePercent")
+        public void setDropChancePercent(BigDecimal value) {
+            this.dropChancePercent = value;
+            markPresent("dropChancePercent");
+        }
+
+        /** 状态集合的未解析的掉落奖励列表的分组列表；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("groups")
+        private List<String> groups;
+
+        /**
+         * 记录状态集合的未解析的掉落奖励列表的分组列表是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 状态集合的未解析的掉落奖励列表的分组列表，保留协议中的显式空值。
+         */
+        @JsonSetter("groups")
+        public void setGroups(List<String> value) {
+            this.groups = value;
+            markPresent("groups");
+        }
+
+        /** 状态集合的未解析的掉落奖励列表的物品的图标状态；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("item__iconStatus")
+        private String itemIconStatus;
+
+        /**
+         * 记录状态集合的未解析的掉落奖励列表的物品的图标状态是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 状态集合的未解析的掉落奖励列表的物品的图标状态，保留协议中的显式空值。
+         */
+        @JsonSetter("item__iconStatus")
+        public void setItemIconStatus(String value) {
+            this.itemIconStatus = value;
+            markPresent("item__iconStatus");
+        }
+
+        /** 状态集合的未解析的掉落奖励列表的物品的图标地址；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("item__iconUrl")
+        private String itemIconUrl;
+
+        /**
+         * 记录状态集合的未解析的掉落奖励列表的物品的图标地址是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 状态集合的未解析的掉落奖励列表的物品的图标地址，保留协议中的显式空值。
+         */
+        @JsonSetter("item__iconUrl")
+        public void setItemIconUrl(String value) {
+            this.itemIconUrl = value;
+            markPresent("item__iconUrl");
+        }
+
+        /** 状态集合的未解析的掉落奖励列表的物品的物品数量；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("item__itemCount")
+        private BigDecimal itemItemCount;
+
+        /**
+         * 记录状态集合的未解析的掉落奖励列表的物品的物品数量是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 状态集合的未解析的掉落奖励列表的物品的物品数量，保留协议中的显式空值。
+         */
+        @JsonSetter("item__itemCount")
+        public void setItemItemCount(BigDecimal value) {
+            this.itemItemCount = value;
+            markPresent("item__itemCount");
+        }
+
+        /** 状态集合的未解析的掉落奖励列表的物品的名称；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("item__name")
+        private String itemName;
+
+        /**
+         * 记录状态集合的未解析的掉落奖励列表的物品的名称是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 状态集合的未解析的掉落奖励列表的物品的名称，保留协议中的显式空值。
+         */
+        @JsonSetter("item__name")
+        public void setItemName(String value) {
+            this.itemName = value;
+            markPresent("item__name");
+        }
+
+        /** 状态集合的未解析的掉落奖励列表的物品的英文名称；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("item__nameEn")
+        private String itemNameEn;
+
+        /**
+         * 记录状态集合的未解析的掉落奖励列表的物品的英文名称是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 状态集合的未解析的掉落奖励列表的物品的英文名称，保留协议中的显式空值。
+         */
+        @JsonSetter("item__nameEn")
+        public void setItemNameEn(String value) {
+            this.itemNameEn = value;
+            markPresent("item__nameEn");
+        }
+
+        /** 状态集合的未解析的掉落奖励列表的物品的中文名称；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("item__nameZh")
+        private String itemNameZh;
+
+        /**
+         * 记录状态集合的未解析的掉落奖励列表的物品的中文名称是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 状态集合的未解析的掉落奖励列表的物品的中文名称，保留协议中的显式空值。
+         */
+        @JsonSetter("item__nameZh")
+        public void setItemNameZh(String value) {
+            this.itemNameZh = value;
+            markPresent("item__nameZh");
+        }
+
+        /** 状态集合的未解析的掉落奖励列表的物品的解析状态；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("item__resolution")
+        private String itemResolution;
+
+        /**
+         * 记录状态集合的未解析的掉落奖励列表的物品的解析状态是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 状态集合的未解析的掉落奖励列表的物品的解析状态，保留协议中的显式空值。
+         */
+        @JsonSetter("item__resolution")
+        public void setItemResolution(String value) {
+            this.itemResolution = value;
+            markPresent("item__resolution");
+        }
+
+        /** 状态集合的未解析的掉落奖励列表的物品的唯一标识；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("item__uniqueName")
+        private String itemUniqueName;
+
+        /**
+         * 记录状态集合的未解析的掉落奖励列表的物品的唯一标识是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 状态集合的未解析的掉落奖励列表的物品的唯一标识，保留协议中的显式空值。
+         */
+        @JsonSetter("item__uniqueName")
+        public void setItemUniqueName(String value) {
+            this.itemUniqueName = value;
+            markPresent("item__uniqueName");
+        }
+
+        /** 状态集合的未解析的掉落奖励列表的概率；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("probability")
+        private BigDecimal probability;
+
+        /**
+         * 记录状态集合的未解析的掉落奖励列表的概率是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 状态集合的未解析的掉落奖励列表的概率，保留协议中的显式空值。
+         */
+        @JsonSetter("probability")
+        public void setProbability(BigDecimal value) {
+            this.probability = value;
+            markPresent("probability");
+        }
+
+        /** 状态集合的未解析的掉落奖励列表的稀有度；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("rarity")
+        private String rarity;
+
+        /**
+         * 记录状态集合的未解析的掉落奖励列表的稀有度是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 状态集合的未解析的掉落奖励列表的稀有度，保留协议中的显式空值。
+         */
+        @JsonSetter("rarity")
+        public void setRarity(String value) {
+            this.rarity = value;
+            markPresent("rarity");
+        }
+
+        /** 状态集合的未解析的掉落奖励列表的解析状态；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("resolution")
+        private String resolution;
+
+        /**
+         * 记录状态集合的未解析的掉落奖励列表的解析状态是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 状态集合的未解析的掉落奖励列表的解析状态，保留协议中的显式空值。
+         */
+        @JsonSetter("resolution")
+        public void setResolution(String value) {
+            this.resolution = value;
+            markPresent("resolution");
+        }
+
+        /** 状态集合的未解析的掉落奖励列表的来源信息；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("source")
+        private String source;
+
+        /**
+         * 记录状态集合的未解析的掉落奖励列表的来源信息是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 状态集合的未解析的掉落奖励列表的来源信息，保留协议中的显式空值。
+         */
+        @JsonSetter("source")
+        public void setSource(String value) {
+            this.source = value;
+            markPresent("source");
+        }
+
+        /** 状态集合的未解析的掉落奖励列表的官方掉落表的原始概率文本；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("sourceChanceText")
+        private String sourceChanceText;
+
+        /**
+         * 记录状态集合的未解析的掉落奖励列表的官方掉落表的原始概率文本是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 状态集合的未解析的掉落奖励列表的官方掉落表的原始概率文本，保留协议中的显式空值。
+         */
+        @JsonSetter("sourceChanceText")
+        public void setSourceChanceText(String value) {
+            this.sourceChanceText = value;
+            markPresent("sourceChanceText");
+        }
+
+    }
+
     /** 官方嵌套对象 StatesKeyDTO 的固定字段。 */
     @Getter
     @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
-        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
     public static class StatesKeyDTO extends OfficialObjectDTO {
         /** 状态集合的分类；保留该字段的原始类型与缺省状态。 */
         @JsonProperty("category")
@@ -1931,8 +2192,7 @@ public class OfficialRelicDTO extends OfficialObjectDTO implements OfficialRecor
 
         /** 状态集合的未解析的掉落奖励列表；保留该字段的原始类型与缺省状态。 */
         @JsonProperty("unresolvedDropRewards")
-        @JsonDeserialize(contentUsing = OfficialNullDeserializer.class)
-        private List<Void> unresolvedDropRewards;
+        private List<StatesKeyUnresolvedDropRewardsDTO> unresolvedDropRewards;
 
         /**
          * 记录状态集合的未解析的掉落奖励列表是否出现，同时区分未提供与显式空值。
@@ -1940,7 +2200,7 @@ public class OfficialRelicDTO extends OfficialObjectDTO implements OfficialRecor
          * @param value 状态集合的未解析的掉落奖励列表，保留协议中的显式空值。
          */
         @JsonSetter("unresolvedDropRewards")
-        public void setUnresolvedDropRewards(List<Void> value) {
+        public void setUnresolvedDropRewards(List<StatesKeyUnresolvedDropRewardsDTO> value) {
             this.unresolvedDropRewards = value;
             markPresent("unresolvedDropRewards");
         }
@@ -1958,6 +2218,313 @@ public class OfficialRelicDTO extends OfficialObjectDTO implements OfficialRecor
         public void setVaultedAt(BigDecimal value) {
             this.vaultedAt = value;
             markPresent("vaultedAt");
+        }
+
+    }
+
+    /** 官方嵌套对象 UnresolvedDropRowsDTO 的固定字段。 */
+    @Getter
+    @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+    public static class UnresolvedDropRowsDTO extends OfficialObjectDTO {
+        /** 未确认奖励身份的原始掉落记录列表的可能对应的遗物官方标识列表；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("candidateRelicIds")
+        private List<String> candidateRelicIds;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的可能对应的遗物官方标识列表是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的可能对应的遗物官方标识列表，保留协议中的显式空值。
+         */
+        @JsonSetter("candidateRelicIds")
+        public void setCandidateRelicIds(List<String> value) {
+            this.candidateRelicIds = value;
+            markPresent("candidateRelicIds");
+        }
+
+        /** 未确认奖励身份的原始掉落记录列表的分类；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("category")
+        private String category;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的分类是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的分类，保留协议中的显式空值。
+         */
+        @JsonSetter("category")
+        public void setCategory(String value) {
+            this.category = value;
+            markPresent("category");
+        }
+
+        /** 未确认奖励身份的原始掉落记录列表的几率解析状态；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("chanceResolution")
+        private String chanceResolution;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的几率解析状态是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的几率解析状态，保留协议中的显式空值。
+         */
+        @JsonSetter("chanceResolution")
+        public void setChanceResolution(String value) {
+            this.chanceResolution = value;
+            markPresent("chanceResolution");
+        }
+
+        /** 未确认奖励身份的原始掉落记录列表的掉落几率百分比；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("dropChancePercent")
+        private BigDecimal dropChancePercent;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的掉落几率百分比是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的掉落几率百分比，保留协议中的显式空值。
+         */
+        @JsonSetter("dropChancePercent")
+        public void setDropChancePercent(BigDecimal value) {
+            this.dropChancePercent = value;
+            markPresent("dropChancePercent");
+        }
+
+        /** 未确认奖励身份的原始掉落记录列表的分组列表；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("groups")
+        private List<String> groups;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的分组列表是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的分组列表，保留协议中的显式空值。
+         */
+        @JsonSetter("groups")
+        public void setGroups(List<String> value) {
+            this.groups = value;
+            markPresent("groups");
+        }
+
+        /** 未确认奖励身份的原始掉落记录列表的物品的图标状态；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("item__iconStatus")
+        private String itemIconStatus;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的物品的图标状态是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的物品的图标状态，保留协议中的显式空值。
+         */
+        @JsonSetter("item__iconStatus")
+        public void setItemIconStatus(String value) {
+            this.itemIconStatus = value;
+            markPresent("item__iconStatus");
+        }
+
+        /** 未确认奖励身份的原始掉落记录列表的物品的图标地址；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("item__iconUrl")
+        private String itemIconUrl;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的物品的图标地址是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的物品的图标地址，保留协议中的显式空值。
+         */
+        @JsonSetter("item__iconUrl")
+        public void setItemIconUrl(String value) {
+            this.itemIconUrl = value;
+            markPresent("item__iconUrl");
+        }
+
+        /** 未确认奖励身份的原始掉落记录列表的物品的物品数量；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("item__itemCount")
+        private BigDecimal itemItemCount;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的物品的物品数量是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的物品的物品数量，保留协议中的显式空值。
+         */
+        @JsonSetter("item__itemCount")
+        public void setItemItemCount(BigDecimal value) {
+            this.itemItemCount = value;
+            markPresent("item__itemCount");
+        }
+
+        /** 未确认奖励身份的原始掉落记录列表的物品的名称；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("item__name")
+        private String itemName;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的物品的名称是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的物品的名称，保留协议中的显式空值。
+         */
+        @JsonSetter("item__name")
+        public void setItemName(String value) {
+            this.itemName = value;
+            markPresent("item__name");
+        }
+
+        /** 未确认奖励身份的原始掉落记录列表的物品的英文名称；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("item__nameEn")
+        private String itemNameEn;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的物品的英文名称是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的物品的英文名称，保留协议中的显式空值。
+         */
+        @JsonSetter("item__nameEn")
+        public void setItemNameEn(String value) {
+            this.itemNameEn = value;
+            markPresent("item__nameEn");
+        }
+
+        /** 未确认奖励身份的原始掉落记录列表的物品的中文名称；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("item__nameZh")
+        private String itemNameZh;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的物品的中文名称是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的物品的中文名称，保留协议中的显式空值。
+         */
+        @JsonSetter("item__nameZh")
+        public void setItemNameZh(String value) {
+            this.itemNameZh = value;
+            markPresent("item__nameZh");
+        }
+
+        /** 未确认奖励身份的原始掉落记录列表的物品的解析状态；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("item__resolution")
+        private String itemResolution;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的物品的解析状态是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的物品的解析状态，保留协议中的显式空值。
+         */
+        @JsonSetter("item__resolution")
+        public void setItemResolution(String value) {
+            this.itemResolution = value;
+            markPresent("item__resolution");
+        }
+
+        /** 未确认奖励身份的原始掉落记录列表的物品的唯一标识；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("item__uniqueName")
+        private String itemUniqueName;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的物品的唯一标识是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的物品的唯一标识，保留协议中的显式空值。
+         */
+        @JsonSetter("item__uniqueName")
+        public void setItemUniqueName(String value) {
+            this.itemUniqueName = value;
+            markPresent("item__uniqueName");
+        }
+
+        /** 未确认奖励身份的原始掉落记录列表的概率；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("probability")
+        private BigDecimal probability;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的概率是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的概率，保留协议中的显式空值。
+         */
+        @JsonSetter("probability")
+        public void setProbability(BigDecimal value) {
+            this.probability = value;
+            markPresent("probability");
+        }
+
+        /** 未确认奖励身份的原始掉落记录列表的稀有度；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("rarity")
+        private String rarity;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的稀有度是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的稀有度，保留协议中的显式空值。
+         */
+        @JsonSetter("rarity")
+        public void setRarity(String value) {
+            this.rarity = value;
+            markPresent("rarity");
+        }
+
+        /** 未确认奖励身份的原始掉落记录列表的精炼等级；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("refinement")
+        private String refinement;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的精炼等级是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的精炼等级，保留协议中的显式空值。
+         */
+        @JsonSetter("refinement")
+        public void setRefinement(String value) {
+            this.refinement = value;
+            markPresent("refinement");
+        }
+
+        /** 未确认奖励身份的原始掉落记录列表的解析状态；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("resolution")
+        private String resolution;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的解析状态是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的解析状态，保留协议中的显式空值。
+         */
+        @JsonSetter("resolution")
+        public void setResolution(String value) {
+            this.resolution = value;
+            markPresent("resolution");
+        }
+
+        /** 未确认奖励身份的原始掉落记录列表的来源信息；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("source")
+        private String source;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的来源信息是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的来源信息，保留协议中的显式空值。
+         */
+        @JsonSetter("source")
+        public void setSource(String value) {
+            this.source = value;
+            markPresent("source");
+        }
+
+        /** 未确认奖励身份的原始掉落记录列表的官方掉落表的原始概率文本；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("sourceChanceText")
+        private String sourceChanceText;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的官方掉落表的原始概率文本是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的官方掉落表的原始概率文本，保留协议中的显式空值。
+         */
+        @JsonSetter("sourceChanceText")
+        public void setSourceChanceText(String value) {
+            this.sourceChanceText = value;
+            markPresent("sourceChanceText");
+        }
+
+        /** 未确认奖励身份的原始掉落记录列表的官方掉落表中的遗物原名；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("sourceRelicName")
+        private String sourceRelicName;
+
+        /**
+         * 记录未确认奖励身份的原始掉落记录列表的官方掉落表中的遗物原名是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 未确认奖励身份的原始掉落记录列表的官方掉落表中的遗物原名，保留协议中的显式空值。
+         */
+        @JsonSetter("sourceRelicName")
+        public void setSourceRelicName(String value) {
+            this.sourceRelicName = value;
+            markPresent("sourceRelicName");
         }
 
     }

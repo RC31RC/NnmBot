@@ -1,6 +1,7 @@
 package com.nnm.bot.warframe.runtime.pojo.dto.arbitration;
 
 import java.time.Instant;
+import java.util.stream.Stream;
 
 /**
  * 仲裁运行时解析与内存查询共用的不可变排期行。
@@ -20,6 +21,13 @@ import java.time.Instant;
 public record ArbitrationScheduleEntryDTO(String id, Instant activation, Instant expiry, String node,
     String missionType, String enemy, String planet, String boundsJson, String nodeReference, Integer essenceAmount,
     String efficiencyGrade) {
+
+    /**
+     * @return 仲裁命令允许检索的节点、任务、阵营和星球显示名
+     */
+    public Stream<String> filterLabels() {
+        return Stream.of(node, missionType, enemy, planet);
+    }
 
     /**
      * 添加当前节点的社区参考信息，不改变原始排期字段。

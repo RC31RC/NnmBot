@@ -7,6 +7,8 @@ import cn.hutool.core.collection.CollUtil;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeCircuitRotationTrack;
+import com.nnm.bot.warframe.persistent.curated.service.worldstate.WarframeCircuitRotationService;
 import com.nnm.bot.warframe.runtime.cache.worldstate.WorldStateRuntimeSnapshot;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeDescendiaService;
 import com.nnm.bot.warframe.runtime.service.vendor.WarframeVendorRotationService;
@@ -110,6 +112,9 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
     /** 统一提供钢铁商人本周商品及玄骸武器轮换。 */
     @Resource
     private WarframeVendorRotationService vendorRotation;
+    /** 官方未提供下周时，对齐社区回廊轮换。 */
+    @Resource
+    private WarframeCircuitRotationService circuitRotation;
 
     /**
      * 组装当前世界状态管理视图。
@@ -474,8 +479,10 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
             new SectionProjection("construction-progress", WarframeWorldStateProjector.constructionProgress(state)),
             new SectionProjection("sentient-outposts", WarframeWorldStateProjector.sentientOutposts(state)),
             new SectionProjection("clan-initiative", WarframeWorldStateProjector.clanInitiatives(state)),
-            new SectionProjection("circuit-normal", WarframeWorldStateProjector.circuit(state, false)),
-            new SectionProjection("circuit-hard", WarframeWorldStateProjector.circuit(state, true)),
+            new SectionProjection("circuit-normal", WarframeWorldStateProjector.circuit(state,
+                WarframeCircuitRotationTrack.NORMAL, circuitRotation::nextItems)),
+            new SectionProjection("circuit-hard", WarframeWorldStateProjector.circuit(state,
+                WarframeCircuitRotationTrack.HARD, circuitRotation::nextItems)),
             new SectionProjection("calendar", WarframeWorldStateProjector.calendar(state)),
             new SectionProjection("vault-trader", WarframeWorldStateProjector.vaultTrader(state)),
             new SectionProjection(WarframeCommandCodes.SYNDICATE_MISSIONS,

@@ -10,11 +10,20 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-/** 各 JVM 本地 cache2k 区域的容量（条）和写入过期时间，默认值适用于 4GB 部署预算。 */
+/** 各 JVM 本地 cache2k 区域的容量（条）和写入过期时间。 */
 @ConfigurationProperties(prefix = "warframe.cache")
 public class WarframeCacheProperties {
 
     private final CacheRegion metadata = new CacheRegion(64, Duration.ofHours(6));
+    /** 成图缓存权重预算，按编码后图片字节计量。 */
+    private int imageCacheBytes = 32 * 1024 * 1024;
+    private final CacheRegion projections = new CacheRegion(16, Duration.ofSeconds(30));
+
+    /** 获取同一快照内的引用解析缓存配置。 */
+    public CacheRegion getProjections() {
+        return projections;
+    }
+
     private final CacheRegion worldStateImages = new CacheRegion(32, Duration.ofHours(26));
     private final CacheRegion marketStatistics = new CacheRegion(64, Duration.ofHours(1));
     private final CacheRegion datasetSnapshots = new CacheRegion(4, Duration.ofHours(8));
@@ -104,12 +113,26 @@ public class WarframeCacheProperties {
         return worldStateImages;
     }
 
+    /** 返回成图缓存字节预算。 */
+    public int getImageCacheBytes() {
+        return imageCacheBytes;
+    }
+
+    /** 设置单节点缓存预算。 */
+    public void setImageCacheBytes(int imageCacheBytes) {
+        this.imageCacheBytes = imageCacheBytes;
+    }
+
     /**
      * 校验当前配置或输入是否满足业务约束。
      */
     @PostConstruct
     public void validate() {
         validate(metadata, "warframe.cache.metadata", true);
+        if (imageCacheBytes < 1) {
+            throw new IllegalArgumentException("warframe.cache.image-cache-bytes must be positive");
+        }
+        validate(projections, "warframe.cache.projections", true);
         validate(worldStateImages, "warframe.cache.world-state-images", true);
         validate(marketStatistics, "warframe.cache.market-statistics", true);
         validate(datasetSnapshots, "warframe.cache.dataset-snapshots", true);

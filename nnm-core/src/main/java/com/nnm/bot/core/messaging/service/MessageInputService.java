@@ -7,11 +7,10 @@ import java.util.Optional;
 public interface MessageInputService {
 
     /**
-     * 通过原接收渠道读取随消息发送或明确引用的第一张图片。
+     * 通过原接收渠道读取随消息发送或明确引用的第一张图片，统一使用 OCR 输入大小上限。
      *
      * @param invocation 已匹配且取得执行权的命令
-     * @param maxBytes 读取字节数上限
      * @return 图片内容，没有图且没有显式引用时为空
      */
-    Optional<byte[]> readFirstImage(CommandInvocation invocation, long maxBytes);
+    Optional<byte[]> readFirstImage(CommandInvocation invocation);
 }

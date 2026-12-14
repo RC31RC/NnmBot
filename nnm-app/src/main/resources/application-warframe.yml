@@ -2,6 +2,12 @@
 # 通用网络超时、重试及响应限制在 nnm.system.http，对象存储连接在 storage。
 # 官方仓库、协议地址及轮换锚点使用各属性类的默认值，有明确需要时再覆盖。
 warframe:
+  cache:
+    # 普通成图默认最长保留 26 小时。含倒计时的成图按最短显示周期（秒或分钟）提前回收。
+    world-state-images:
+      capacity: ${NNM_IMAGE_CACHE_ENTRIES:32}
+      expire-after-write: ${NNM_IMAGE_CACHE_TTL:26h}
+    image-cache-bytes: ${NNM_IMAGE_CACHE_BYTES:33554432}
   forum:
     # 机器人回复中公开文章链接的前端地址。
     public-base-url: ${NNM_WARFRAME_FORUM_PUBLIC_BASE_URL:http://localhost:3006}
@@ -49,6 +55,7 @@ warframe:
       max-apply-attempts: 3
 
     market-api:
+      read-timeout: ${NNM_MARKET_READ_TIMEOUT:8s}
       # 普通订单协议版本，使用 v2 或 v1。拍卖和统计按各自的接口协议调用。
       version: ${NNM_WARFRAME_MARKET_API_VERSION:v2}
       api-key: ${NNM_WARFRAME_MARKET_API_KEY:}
@@ -63,9 +70,20 @@ warframe:
       # 控制北京时间每天 04:00 的刷新，启动缺项补齐始终保留。
       daily-refresh-enabled: ${NNM_WARFRAME_RIVEN_DAILY_REFRESH_ENABLED:true}
 
+    # 玩家上报仅在对应轮次有效，查询时不访问外部站点。
+    rotation-wiki:
+      enabled: ${NNM_WARFRAME_ROTATION_WIKI_ENABLED:true}
+      initial-delay: 30s
+      # 每次一页。验证或限流后尊重服务端要求的更长等待时间。
+      interval: ${NNM_WARFRAME_ROTATION_WIKI_INTERVAL:5m}
+      blocked-delay: ${NNM_WARFRAME_ROTATION_WIKI_BLOCKED_DELAY:1h}
+      # 有效上报的更正检查间隔，换轮后立即恢复常规轮询。
+      report-interval: ${NNM_WARFRAME_ROTATION_WIKI_REPORT_INTERVAL:12h}
+      report-directory: ${NNM_WARFRAME_ROTATION_WIKI_REPORT_DIRECTORY:data/rotation-wiki}
     # 赏金轮换补充，仅使用通过身份及轮次校验的数据，失败时保留官方快照。
     bounty-cycle:
       enabled: ${NNM_WARFRAME_BOUNTY_CYCLE_ENABLED:true}
+      fornax-wiki-enabled: ${NNM_WARFRAME_FORNAX_WIKI_ENABLED:true}
       max-bytes: 1048576
     # 入侵补充默认启用，仅补双方任务类型。可通过 warframe.pull.invasion-missions 覆盖。
 

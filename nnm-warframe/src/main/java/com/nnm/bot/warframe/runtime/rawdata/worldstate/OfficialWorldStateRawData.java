@@ -726,6 +726,11 @@ public class OfficialWorldStateRawData {
         @JsonAlias({"node", "location"})
         private String node;
 
+        /** 袭击活动明确受威胁的星图节点，与临时活动入口分开。 */
+        @JsonProperty("VictimNode")
+        @JsonAlias("victimNode")
+        private String victimNode;
+
         /** 当前活动进度。 */
         @JsonProperty("Count")
         @JsonAlias({"currentScore", "healthPct", "count"})

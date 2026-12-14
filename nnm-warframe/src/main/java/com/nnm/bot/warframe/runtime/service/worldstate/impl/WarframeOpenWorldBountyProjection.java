@@ -20,7 +20,10 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
@@ -32,6 +35,9 @@ import static com.nnm.bot.warframe.runtime.service.worldstate.impl.WarframeWorld
 /** 用当轮赏金的协议身份关联静态定义、阶段候选和奖励池，保留三者各自的确定性。 */
 @Component
 final class WarframeOpenWorldBountyProjection {
+    /** 完整目录和档位共同确定对照组，仅轮换字母可变。 */
+    private static final Pattern ROTATION_POOL = Pattern.compile("^(/.+/[^/]+Table)[A-Z]Rewards$", Pattern.CASE_INSENSITIVE);
+
     /** 按完整任务路径批量取得已采纳的赏金和阶段定义。 */
     @Resource
     private WarframeBountyDefinitionService bountyDefinitionService;
@@ -68,7 +74,9 @@ final class WarframeOpenWorldBountyProjection {
             .flatMap(region -> rows(region.get("jobs")).stream()).toList();
         List<String> jobKeys =
             jobs.stream().map(job -> text(job.get("jobType"))).filter(StrUtil::isNotBlank).distinct().toList();
-        List<String> poolKeys = jobs.stream().flatMap(job -> poolReferences(job).stream()).distinct().toList();
+        Map<String, List<String>> rotations = comparisonPools(jobs);
+        List<String> poolKeys = jobs.stream().flatMap(job -> poolReferences(job).stream())
+            .flatMap(key -> rotations.getOrDefault(normalize(key), List.of(key)).stream()).distinct().toList();
         LinkedHashMap<String, WarframeBountyDefinitionDetailsDTO> definitions =
             new LinkedHashMap<>(bountyDefinitionService.findAll(jobKeys));
         List<String> stageKeys = definitions.values().stream().flatMap(definition -> definition.stages().stream())
@@ -92,7 +100,7 @@ final class WarframeOpenWorldBountyProjection {
                 Map<String, Object> copy = toStringKeys(region);
                 if (region.containsKey("jobs"))
                     copy.put("jobs", rows(region.get("jobs")).stream()
-                        .map(job -> projectJob(job, definitions, rules, pools, vaults)).toList());
+                        .map(job -> projectJob(job, definitions, rules, pools, rotations, vaults)).toList());
                 return copy;
             }).toList());
             return new WarframeWorldStateCommandVO(output.text(), display, output.unresolvedReferences());
@@ -100,19 +108,20 @@ final class WarframeOpenWorldBountyProjection {
     }
 
     /**
-     * 投影作业。
+     * 按当前快照引用装配任务及奖励，其他轮次只参与固定物品判定。
      *
      * @param input 输入
      * @param definitions 定义
      * @param rules 规则集合
-     * @param pools {@code pools}
-     * @param vaults {@code vaults}
+     * @param pools 本批涉及的官方奖池明细。
+     * @param rotations 当前池对应的同档轮次。
+     * @param vaults 隔离库的受管阶段与奖励映射。
      * @return 按键组织的对象映射
      */
     private static Map<String, Object> projectJob(Map<?, ?> input,
         Map<String, WarframeBountyDefinitionDetailsDTO> definitions,
         Map<String, WarframeStateTranslationDetailsDTO> rules, Map<String, List<EntryVO>> pools,
-        Map<WarframeCommunityMappingScope, Map<String, List<String>>> vaults) {
+        Map<String, List<String>> rotations, Map<WarframeCommunityMappingScope, Map<String, List<String>>> vaults) {
         Map<String, Object> job = toStringKeys(input);
         String jobKey = text(job.remove("jobType"));
         WarframeBountyDefinitionDetailsDTO definition = jobKey == null ? null : definitions.get(jobKey);
@@ -128,7 +137,7 @@ final class WarframeOpenWorldBountyProjection {
             ? groups.stream().flatMap(group -> rows(group.get("rewards")).stream()).toList() : directRewards;
         job.put("rewards", rewards);
         if (!missingPools.isEmpty() && directRewards.isEmpty())
-            job.put("rewardNotice", "以下奖池尚未收录：" + String.join("、", missingPools));
+            job.put("rewardNotice", "未找到对应掉落资料：" + String.join("、", missingPools));
         Map<Integer, List<Map<String, Object>>> buckets = new LinkedHashMap<>();
         // 仅有一个确切的入库奖池时，分组序号才可用于分配阶段。
         if (poolKeys.size() == 1 && directRewards.isEmpty()) {
@@ -136,12 +145,15 @@ final class WarframeOpenWorldBountyProjection {
                 buckets.put((Integer)group.get("group") - 1, rows(group.get("rewards")));
         }
         String poolKey = poolKeys.size() == 1 ? poolKeys.getFirst() : null;
-        if (Boolean.TRUE.equals(job.get("isVault"))) {
+        boolean vault = Boolean.TRUE.equals(job.get("isVault"));
+        if (vault)
             projectVault(job, poolKey, buckets, vaults);
+        if (poolKey != null && directRewards.isEmpty())
+            markFixedRewards(job, rotations.getOrDefault(normalize(poolKey), List.of()), pools, vaults);
+        if (vault)
             return job;
-        }
         if (poolKeys.isEmpty() && directRewards.isEmpty())
-            job.putIfAbsent("rewardNotice", "上游未提供本轮奖池");
+            job.putIfAbsent("rewardNotice", "上游未提供本轮掉落资料");
         WarframeBountyRewardPhase.rotation(poolKey).ifPresent(rotation -> job.put("rewardRotation", rotation));
         List<?> standing = list(job.get("standingStages"));
         boolean phaseRewards = !Boolean.TRUE.equals(job.get("endless"))
@@ -171,6 +183,89 @@ final class WarframeOpenWorldBountyProjection {
         if (!stages.isEmpty())
             job.put("stages", stages);
         return job;
+    }
+
+    /** 按本批单池引用匹配官方目录中的同档轮次。直接奖励和并列引用没有单一轮换身份。 */
+    private Map<String, List<String>> comparisonPools(List<Map<String, Object>> jobs) {
+        Set<String> active = new LinkedHashSet<>();
+        Map<String, List<String>> families = new LinkedHashMap<>();
+        for (Map<String, Object> job : jobs) {
+            List<String> keys = poolReferences(job);
+            if (keys.size() != 1 || !list(job.get("rewards")).isEmpty())
+                continue;
+            String key = normalize(keys.getFirst());
+            Matcher match = ROTATION_POOL.matcher(key);
+            if (match.matches()) {
+                active.add(key);
+                families.computeIfAbsent(match.group(1), ignored -> new ArrayList<>());
+            }
+        }
+        if (active.isEmpty())
+            return Map.of();
+        for (String key : rewardPoolService.availablePoolKeys()) {
+            Matcher match = ROTATION_POOL.matcher(normalize(key));
+            List<String> family = match.matches() ? families.get(match.group(1)) : null;
+            if (family != null)
+                family.add(key);
+        }
+        Map<String, List<String>> comparisons = new LinkedHashMap<>();
+        for (List<String> family : families.values()) {
+            if (family.size() < 2)
+                continue;
+            family.sort(String.CASE_INSENSITIVE_ORDER);
+            for (String key : family) {
+                if (active.contains(normalize(key)))
+                    comparisons.put(normalize(key), family);
+            }
+        }
+        return comparisons;
+    }
+
+    /**
+     * 核对同档各轮的物品交集。标记卡片和管理页可省略的项，原始阶段和奖励明细仍可核查。
+     * 隔离库各轮分别使用已核实的完成分组，缺池、缺组或身份不完整时保留全表。
+     */
+    private static void markFixedRewards(Map<String, Object> job, List<String> rotations, Map<String, List<EntryVO>> pools,
+        Map<WarframeCommunityMappingScope, Map<String, List<String>>> vaults) {
+        if (rotations.size() < 2)
+            return;
+        boolean vault = Boolean.TRUE.equals(job.get("isVault"));
+        Set<Integer> stages = pools.getOrDefault(normalize(rotations.getFirst()), List.of()).stream()
+            .map(EntryVO::stage).collect(Collectors.toSet());
+        Set<String> shared = new LinkedHashSet<>();
+        Set<String> all = new LinkedHashSet<>();
+        for (String key : rotations) {
+            List<EntryVO> entries = pools.getOrDefault(normalize(key), List.of());
+            if (entries.isEmpty() || !stages.equals(entries.stream().map(EntryVO::stage).collect(Collectors.toSet())))
+                return;
+            Integer completion = vault ? completionBucket(key, vaults) : null;
+            if (vault && completion == null)
+                return;
+            Set<String> items = entries.stream().filter(entry -> !vault || completion.equals(entry.stage()))
+                .map(EntryVO::itemKey).collect(Collectors.toSet());
+            if (items.isEmpty() || items.stream().anyMatch(StrUtil::isBlank))
+                return;
+            if (all.isEmpty())
+                shared.addAll(items);
+            else
+                shared.retainAll(items);
+            all.addAll(items);
+        }
+        if (all.equals(shared))
+            return;
+        job.put("rotationOnly", true);
+        List<Map<String, Object>> rewards = rows(job.get("rewards"));
+        for (Map<String, Object> reward : rewards) {
+            if (shared.contains(reward.get("itemKey")))
+                reward.put("fixedAcrossRotations", true);
+        }
+        job.put("rewards", rewards);
+    }
+
+    /** 读取受管映射中的普通隔离库完成分组下标。 */
+    private static Integer completionBucket(String key, Map<WarframeCommunityMappingScope, Map<String, List<String>>> vaults) {
+        return WarframeCommunityMappingScope.ISOLATION_VAULT_REWARD.target(vaults, key).filter(NumberUtil::isInteger)
+            .map(Integer::valueOf).orElse(null);
     }
 
     /**
@@ -285,9 +380,7 @@ final class WarframeOpenWorldBountyProjection {
             job.put("locationTagKey", location);
             job.put("locationTagResolutionStatus", WarframeWorldStateResolutionStatus.DIRECT.code());
         }
-        List<Map<String, Object>> completion =
-            WarframeCommunityMappingScope.ISOLATION_VAULT_REWARD.target(vaults, poolKey).filter(NumberUtil::isInteger)
-                .map(Integer::valueOf).map(buckets::get).orElse(List.of());
+        List<Map<String, Object>> completion = buckets.getOrDefault(completionBucket(poolKey, vaults), List.of());
         // 命令与可视化共用已核实的完成奖池；xpAmounts 和协议原数组保留在原始快照。
         job.put("rewards", completion);
         job.remove("standingStages");

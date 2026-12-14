@@ -1,5 +1,7 @@
 package com.nnm.bot.warframe.runtime.config;
 
+import com.nnm.bot.core.messaging.render.RenderedCommandImage;
+import com.nnm.bot.warframe.runtime.cache.worldstate.WorldStateCommandImageCache;
 import com.nnm.bot.warframe.runtime.config.cache.WarframeCacheProperties;
 import com.nnm.bot.warframe.runtime.config.cache.WarframeCacheProperties.CacheRegion;
 import com.nnm.bot.warframe.constant.WarframeCacheNames;
@@ -33,7 +35,7 @@ public class WarframeCacheConfiguration {
             .addCaches(builder -> region(builder, WarframeCacheNames.METADATA, properties.getMetadata()),
                 builder -> region(builder, WarframeCacheNames.MARKET_STATISTICS, properties.getMarketStatistics()),
                 builder -> region(builder, WarframeCacheNames.RIVEN_WEEKLY, properties.getRivenWeekly()),
-                builder -> region(builder, WarframeCacheNames.WORLD_STATE_IMAGES, properties.getWorldStateImages()));
+                builder -> imageRegion(builder, properties));
         for (WarframeOfficialDataDomain domain : WarframeOfficialDataDomain.values()) {
             if (domain == WarframeOfficialDataDomain.OTHER)
                 continue;
@@ -55,6 +57,18 @@ public class WarframeCacheConfiguration {
         }
         cacheManager.setAllowUnknownCache(false);
         return cacheManager;
+    }
+
+    /** 小图按最小权重计费以限制条数，大图按实际编码字节计费。 */
+    private Cache2kBuilder<?, ?> imageRegion(Cache2kBuilder<?, ?> builder, WarframeCacheProperties properties) {
+        CacheRegion images = properties.getWorldStateImages();
+        int budget = properties.getImageCacheBytes();
+        int minimumWeight = Math.ceilDiv(budget, images.getCapacity());
+        return builder.name(WarframeCacheNames.WORLD_STATE_IMAGES).expireAfterWrite(images.getExpireAfterWrite())
+            .expiryPolicy((key, image, start, previous) -> WorldStateCommandImageCache.expiryTime(key, start))
+            // 小容量成图集中计算权重，避免按 CPU 划分多个小分区后提前驱逐大图。
+            .strictEviction(true).maximumWeight(budget)
+            .weigher((key, value) -> Math.max(minimumWeight, ((RenderedCommandImage)value).content().length));
     }
 
     /**

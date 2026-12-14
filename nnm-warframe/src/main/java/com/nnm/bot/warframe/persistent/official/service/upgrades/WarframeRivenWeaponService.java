@@ -30,6 +30,9 @@ public interface WarframeRivenWeaponService {
      */
     List<String> ocrCandidates(List<String> headers);
 
+    /** 返回卡名中间漏一字或错读一个同音汉字的官方候选，供卡面证据进一步核对。 */
+    List<WarframeRivenWeaponDTO> titleCorrectionCandidates(String header);
+
     /**
      * 由已确认的官方装备路径查询紫卡适用武器及唯一市场身份。
      *

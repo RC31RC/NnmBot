@@ -30,7 +30,10 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.stereotype.Service;
@@ -48,8 +51,12 @@ public class RedisAdminTaskService implements AdminTaskService {
     @Resource
     private ClusterProperties clusterProperties;
     /** 执行已经取得调度资格的管理任务。 */
-    @Resource(name = "applicationTaskExecutor")
-    private Executor applicationTaskExecutor;
+    @Resource(name = "adminTaskExecutor")
+    private Executor adminTaskExecutor;
+    /** 慢客户端只占写入额度，进度轮询继续运行。 */
+    @Resource(name = "botStatusSseExecutor")
+    private Executor progressWriter;
+    private final ConcurrentHashMap<UUID, ProgressGroup> progressGroups = new ConcurrentHashMap<>();
     @Resource(name = "taskScheduler")
     private ThreadPoolTaskScheduler threadPoolTaskScheduler;
     // 独立模块可订阅终态以持久化通知；不让 core 反向依赖 admin。
@@ -71,7 +78,7 @@ public class RedisAdminTaskService implements AdminTaskService {
             || work == null) {
             throw new IllegalArgumentException("Task type, permission and work are required");
         }
-        // 在分布式锁之外提交，有界执行器可能阻塞提交线程。
+        // 预留成功后再提交，拒绝时将已发布的任务转为明确失败。
         Reservation reservation = coordination.reserve(type, () -> {
             Optional<UUID> active = findActive(type);
             if (active.isPresent())
@@ -86,7 +93,11 @@ public class RedisAdminTaskService implements AdminTaskService {
         });
         if (reservation.created()) {
             try {
-                applicationTaskExecutor.execute(() -> execute(reservation.id(), work));
+                adminTaskExecutor.execute(() -> execute(reservation.id(), work));
+            } catch (RejectedExecutionException rejected) {
+                BusinessException busy = new BusinessException(CommonErrorCode.TASK_LIMIT_REACHED);
+                fail(reservation.id(), busy);
+                throw busy;
             } catch (RuntimeException exception) {
                 log.warn("管理端任务提交失败, type={}, taskId={}, mode=redis", type, reservation.id(), exception);
                 fail(reservation.id(), exception);
@@ -170,16 +181,19 @@ public class RedisAdminTaskService implements AdminTaskService {
     public TaskSubscription subscribe(UUID id, Consumer<AdminTaskDTO> listener) {
         if (listener == null)
             throw new IllegalArgumentException("listener is required");
-        if (find(id).isEmpty())
-            throw new BusinessException(AdminTaskErrorCode.EXPIRED);
+        AdminTaskDTO initial = find(id).orElseThrow(() -> new BusinessException(AdminTaskErrorCode.EXPIRED));
         if (subscribers.incrementAndGet() > clusterProperties.maxTaskSubscriptions()) {
             subscribers.decrementAndGet();
             throw new BusinessException(CommonErrorCode.TASK_LIMIT_REACHED);
         }
         ProgressSubscription subscription = new ProgressSubscription(id, listener);
         try {
-            subscription.poll();
-            subscription.start();
+            progressGroups.compute(id, (taskId, group) -> {
+                ProgressGroup current = group == null ? new ProgressGroup(taskId) : group;
+                current.listeners.add(subscription);
+                return current;
+            });
+            subscription.offer(initial);
             return subscription::close;
         } catch (RuntimeException exception) {
             subscription.close();
@@ -232,6 +246,9 @@ public class RedisAdminTaskService implements AdminTaskService {
         StoredTask task = load(id).orElseThrow();
         try {
             coordination.execute(task.event().taskType(), () -> {
+                if (find(id).filter(RedisAdminTaskService::isActiveTask).isEmpty()) {
+                    return null;
+                }
                 checkCancelled(id);
                 update(id, AdminTaskStatus.RUNNING, "RUNNING", "任务开始执行", 0, 0, null, null, null);
                 Object result = work.execute((stage, message, current, total) -> {
@@ -447,74 +464,88 @@ public class RedisAdminTaskService implements AdminTaskService {
     private record Reservation(UUID id, boolean created) {
     }
 
-    private final class ProgressSubscription {
-        private final ReentrantLock subscriptionLock = new ReentrantLock();
+    /** 同一节点的多个页面共用一次任务读取。注册和最后一次取消按任务 ID 串行化。 */
+    private final class ProgressGroup {
+        private final UUID id;
+        private final CopyOnWriteArrayList<ProgressSubscription> listeners = new CopyOnWriteArrayList<>();
+        private final ScheduledFuture<?> future;
 
+        /** 首次事件由订阅入口提供，首次轮询延后一个间隔。 */
+        private ProgressGroup(UUID id) {
+            this.id = id;
+            Duration interval = clusterProperties.taskPollInterval();
+            future = threadPoolTaskScheduler.scheduleWithFixedDelay(this::poll, Instant.now().plus(interval), interval);
+        }
+
+        /** 短时读取失败保留订阅，快照过期时释放订阅。 */
+        private void poll() {
+            try {
+                find(id).ifPresentOrElse(event -> listeners.forEach(listener -> listener.offer(event)),
+                    () -> listeners.forEach(ProgressSubscription::close));
+            } catch (RuntimeException failure) {
+                log.debug("任务进度读取失败, taskId={}", id, failure);
+            }
+        }
+    }
+
+    /** 每个连接只允许一次在途写入，慢连接恢复后从最新快照继续。 */
+    private final class ProgressSubscription {
         private final UUID id;
         private final Consumer<AdminTaskDTO> listener;
-        private long sequence = -1;
-        private boolean closed;
-        private ScheduledFuture<?> future;
+        private final AtomicBoolean closed = new AtomicBoolean();
+        private final AtomicBoolean writing = new AtomicBoolean();
+        private volatile long sequence = -1;
 
-        /**
-         * 初始化进度订阅持有的状态与依赖。
-         *
-         * @param id 当前业务对象的唯一标识
-         * @param listener 监听器
-         */
+        /** 绑定当前任务和连接的发送回调。 */
         private ProgressSubscription(UUID id, Consumer<AdminTaskDTO> listener) {
             this.id = id;
             this.listener = listener;
         }
 
-        /** 启动进度订阅。 */
-        private void start() {
-            subscriptionLock.lock();
+        /** 写入池满时保留旧序号，下轮轮询仍会补发最新状态和终态。 */
+        private void offer(AdminTaskDTO event) {
+            if (closed.get() || event.sequence() <= sequence || !writing.compareAndSet(false, true)) {
+                return;
+            }
             try {
-                if (!closed)
-                    future = threadPoolTaskScheduler.scheduleWithFixedDelay(this::poll,
-                        clusterProperties.taskPollInterval());
-            } finally {
-                subscriptionLock.unlock();
+                progressWriter.execute(() -> deliver(event));
+            } catch (RejectedExecutionException busy) {
+                writing.set(false);
             }
         }
 
-        /** 处理{@code poll}相关状态。 */
-        private void poll() {
-            subscriptionLock.lock();
+        /** 初次快照和轮询可能交错，写入前再次核对序号。 */
+        private void deliver(AdminTaskDTO event) {
             try {
-                if (closed)
-                    return;
-                try {
-                    find(id).ifPresent(event -> {
-                        if (event.sequence() > sequence) {
-                            sequence = event.sequence();
-                            listener.accept(event);
-                        }
-                        if (!isActiveTask(event))
-                            close();
-                    });
-                } catch (RuntimeException exception) {
-                    log.debug("Task progress polling failed: {}", id, exception);
+                if (!closed.get() && event.sequence() > sequence) {
+                    listener.accept(event);
+                    sequence = event.sequence();
+                    if (!isActiveTask(event)) {
+                        close();
+                    }
                 }
+            } catch (RuntimeException failure) {
+                log.debug("任务进度发送失败, taskId={}", id, failure);
+                close();
             } finally {
-                subscriptionLock.unlock();
+                writing.set(false);
             }
         }
 
-        /** 关闭进度订阅，释放监听或订阅资源。 */
+        /** 最后一个连接关闭时移除定时器，重复清理只归还一次订阅名额。 */
         private void close() {
-            subscriptionLock.lock();
-            try {
-                if (closed)
-                    return;
-                closed = true;
-                if (future != null)
-                    future.cancel(false);
-                subscribers.decrementAndGet();
-            } finally {
-                subscriptionLock.unlock();
+            if (!closed.compareAndSet(false, true)) {
+                return;
             }
+            subscribers.decrementAndGet();
+            progressGroups.computeIfPresent(id, (taskId, group) -> {
+                group.listeners.remove(this);
+                if (group.listeners.isEmpty()) {
+                    group.future.cancel(false);
+                    return null;
+                }
+                return group;
+            });
         }
     }
 }

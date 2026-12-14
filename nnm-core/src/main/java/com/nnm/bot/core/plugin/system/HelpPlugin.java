@@ -6,19 +6,20 @@ import com.nnm.bot.core.plugin.constant.SystemCommandCodes;
 
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
-import com.nnm.bot.core.plugin.api.CommandDescriptor;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.core.plugin.api.CommandTrigger;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 import com.nnm.bot.core.plugin.registry.CommandRegistry;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import jakarta.annotation.Resource;
 import org.springframework.beans.factory.ObjectProvider;
 
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /** 根据当前启用配置生成可见命令列表。 */
 @BotPluginCommand(code = SystemCommandCodes.HELP, matchType = MatchType.EXACT)
@@ -37,35 +38,29 @@ public class HelpPlugin extends BotPlugin<Void> {
      */
     @Override
     public CommandResult handle(CommandInvocation invocation, Void parsed) {
-        List<EntryVO> entries = commandRegistryProvider.getObject().commands().stream()
+        CommandRegistry registry = commandRegistryProvider.getObject();
+        Map<String, List<String>> commandsBySection = new LinkedHashMap<>();
+        registry.commands().stream()
             .filter(command -> !CharSequenceUtil.equalsIgnoreCase(command.descriptor().code(), SystemCommandCodes.HELP))
             .filter(command -> command.configuration().enabled())
             .sorted(Comparator.comparingInt((RuntimeCommand runtimeCommand) -> runtimeCommand.descriptor().order())
                 .thenComparing(command -> command.descriptor().code().toLowerCase(Locale.ROOT)))
-            .map(RuntimeCommand::descriptor).map(HelpPlugin::entry).toList();
-        StringBuilder text = new StringBuilder("NnmBot 命令");
-        entries.forEach(row -> text.append('\n').append(row.name())
-            .append(row.description().isBlank() ? "" : " - " + row.description()));
-        return CommandResult.htmlWithFallback(new HelpMenuVO(entries), text.toString());
-    }
-
-    /**
-     * 返回记录。
-     *
-     * @param descriptor 描述符
-     * @return 记录
-     */
-    private static EntryVO entry(CommandDescriptor descriptor) {
-        String triggers = String.join(" · ", descriptor.triggers().stream().map(CommandTrigger::name)
-            .filter(name -> !name.equalsIgnoreCase(descriptor.name())).toList());
-        return new EntryVO(descriptor.name(), descriptor.description(), triggers);
+            .map(RuntimeCommand::descriptor)
+            .forEach(command -> commandsBySection.computeIfAbsent(registry.helpSection(command.code()),
+                section -> new ArrayList<>()).add(command.name()));
+        List<SectionVO> sections = commandsBySection.entrySet().stream()
+            .map(section -> new SectionVO(section.getKey(), List.copyOf(section.getValue()))).toList();
+        StringBuilder text = new StringBuilder("命令帮助");
+        sections.forEach(section -> text.append('\n').append(section.name()).append('\n')
+            .append(String.join(" · ", section.commands())));
+        return CommandResult.htmlWithFallback(new HelpMenuVO(sections), text.toString());
     }
 
     /** 当前启用命令的模板数据。 */
-    public record HelpMenuVO(List<EntryVO> entries) {
+    public record HelpMenuVO(List<SectionVO> sections) {
     }
 
-    /** 名称、说明及可直接输入的触发词。 */
-    public record EntryVO(String name, String description, String triggers) {
+    /** 帮助分组及其中按命令顺序排列的名称。 */
+    public record SectionVO(String name, List<String> commands) {
     }
 }

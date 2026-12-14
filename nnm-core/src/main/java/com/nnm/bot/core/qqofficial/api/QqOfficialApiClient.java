@@ -1,66 +1,56 @@
 package com.nnm.bot.core.qqofficial.api;
 
 import cn.hutool.core.text.CharSequenceUtil;
-
-import com.nnm.bot.qqsdk.constant.QqOfficialErrorCode;
-import com.nnm.bot.qqsdk.api.QqOfficialHttpClient;
-import com.nnm.bot.qqsdk.api.QqOfficialException;
-import com.nnm.bot.qqsdk.api.QqOfficialHttpException;
-import com.nnm.bot.qqsdk.constant.QqOfficialApiEndpoint;
-import com.nnm.bot.qqsdk.api.QqOfficialEndpointClient;
-import com.nnm.bot.qqsdk.api.QqOfficialMediaUploader;
-import com.nnm.bot.qqsdk.api.QqOfficialMarkdownImages;
-import com.nnm.bot.qqsdk.api.QqOfficialUploadFile;
-import com.nnm.bot.qqsdk.api.QqOfficialTokenClient;
-import com.nnm.bot.qqsdk.api.QqOfficialTransport;
-
+import com.nnm.bot.common.error.BusinessException;
+import com.nnm.bot.common.error.SystemException;
+import com.nnm.bot.core.channel.constant.BotChannelCapability;
+import com.nnm.bot.core.channel.constant.BotChannelErrorCode;
+import com.nnm.bot.core.channel.constant.BotPlatform;
+import com.nnm.bot.core.messaging.exception.BotChannelCapabilityException;
+import com.nnm.bot.core.messaging.exception.BotMessageNotSentException;
+import com.nnm.bot.core.messaging.model.BotFile;
+import com.nnm.bot.core.messaging.model.BotMarkdownMessage;
 import com.nnm.bot.core.messaging.model.BotMessagePart.Button;
 import com.nnm.bot.core.messaging.model.BotMessagePart.File;
 import com.nnm.bot.core.messaging.model.BotMessagePart.Image;
 import com.nnm.bot.core.messaging.model.BotMessagePart.Keyboard;
 import com.nnm.bot.core.messaging.model.BotMessagePart.Markdown;
 import com.nnm.bot.core.messaging.model.BotMessagePart.Text;
-
-import com.nnm.bot.qqsdk.api.dto.QqOfficialApiRequestDTO;
-import com.nnm.bot.qqsdk.api.dto.QqOfficialApiResponseDTO;
-import com.nnm.bot.common.error.BusinessException;
-import com.nnm.bot.common.error.SystemException;
-import com.nnm.bot.core.channel.constant.BotChannelErrorCode;
-import com.nnm.bot.core.channel.constant.BotChannelCapability;
-import com.nnm.bot.core.channel.constant.BotPlatform;
-import com.nnm.bot.core.messaging.model.BotMarkdownMessage;
 import com.nnm.bot.core.messaging.model.BotMessagePart;
-import com.nnm.bot.core.messaging.model.BotFile;
 import com.nnm.bot.core.messaging.model.BotMessageReceipt;
-import com.nnm.bot.core.messaging.model.PreparedBotMessage;
 import com.nnm.bot.core.messaging.model.BotMessageSendPermit;
-import com.nnm.bot.core.messaging.exception.BotMessageNotSentException;
-import com.nnm.bot.core.messaging.exception.BotChannelCapabilityException;
+import com.nnm.bot.core.messaging.model.PreparedBotMessage;
+import com.nnm.bot.core.metrics.BotMetrics;
 import com.nnm.bot.core.plugin.CommandLog;
-import com.nnm.bot.qqsdk.config.QqOfficialConnection;
-import com.nnm.bot.core.qqofficial.message.context.QqOfficialMessageSource;
 import com.nnm.bot.core.qqofficial.message.context.QqOfficialCommandInteraction;
+import com.nnm.bot.core.qqofficial.message.context.QqOfficialMessageSource;
+import com.nnm.bot.qqsdk.api.QqOfficialEndpointClient;
+import com.nnm.bot.qqsdk.api.QqOfficialException;
+import com.nnm.bot.qqsdk.api.QqOfficialHttpClient;
+import com.nnm.bot.qqsdk.api.QqOfficialHttpException;
+import com.nnm.bot.qqsdk.api.QqOfficialTokenClient;
+import com.nnm.bot.qqsdk.api.QqOfficialTransport;
+import com.nnm.bot.qqsdk.api.dto.QqOfficialApiRequestDTO;
+import com.nnm.bot.qqsdk.api.dto.QqOfficialApiResponseDTO.MessageDTO;
+import com.nnm.bot.qqsdk.api.dto.QqOfficialApiResponseDTO;
 import com.nnm.bot.qqsdk.api.dto.QqOfficialInteractionDTO.InteractionAckDTO;
+import com.nnm.bot.qqsdk.config.QqOfficialConnection;
+import com.nnm.bot.qqsdk.constant.QqOfficialApiEndpoint;
 import com.nnm.bot.qqsdk.constant.QqOfficialChatType;
+import com.nnm.bot.qqsdk.constant.QqOfficialErrorCode;
 import com.nnm.bot.qqsdk.gateway.dto.QqOfficialGatewayEventDTO;
-
-import java.io.IOException;
-import java.io.ByteArrayInputStream;
-import java.util.Iterator;
-import java.util.Map;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Executor;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
-import lombok.extern.slf4j.Slf4j;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
-import com.nnm.bot.qqsdk.api.QqOfficialMediaUploader.FileMetadata;
-import com.nnm.bot.qqsdk.api.dto.QqOfficialApiResponseDTO.MessageDTO;
 import java.util.function.Supplier;
-import javax.imageio.ImageIO;
-import javax.imageio.ImageReader;
-import javax.imageio.stream.MemoryCacheImageInputStream;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import lombok.extern.slf4j.Slf4j;
 
 /** 执行 QQ 官方 API 请求并管理消息素材协议与回执。 */
 @Slf4j
@@ -68,24 +58,20 @@ public class QqOfficialApiClient {
 
     private static final int MEDIA_FETCH_REJECTED = 304082;
     private static final int MEDIA_CONVERSION_REJECTED = 304083;
+    private static final Pattern MARKDOWN_TEXT_SYNTAX = Pattern.compile("[\\\\`*_{}\\[\\]()<>#!|&$~]");
 
-    /** 负责令牌和 JSON 请求的底层客户端。 */
+    /** 负责令牌和网关地址查询。 */
     private final QqOfficialHttpClient api;
     /** 负责按官方端点目录编码路径和参数。 */
     private final QqOfficialEndpointClient endpoints;
-    /** 当前机器人实例的 API 配置。 */
-    private final QqOfficialConnection connection;
+    /** 按当前会话上传素材，临时 Markdown 图片由消息回执决定清理时机。 */
+    private final QqMediaTransfer media;
+    /** 只使用固定阶段名称，避免用户标识成为监控标签。 */
+    private final MeterRegistry metrics;
     /** 被动回复消息类型使用的递增序号。 */
     private final AtomicInteger messageSequence = new AtomicInteger(1);
     /** 校验当前连接是否仍拥有发送租约。 */
     private final BooleanSupplier ownership;
-
-    /** 已上传 QQ 素材引用的短期缓存。 */
-    private final QqOfficialMediaCache mediaCache;
-    /** 文件分片上传器。 */
-    private final QqOfficialMediaUploader uploader;
-    /** Markdown 图片素材上传器。 */
-    private final QqOfficialMarkdownImages markdownImages;
 
     /**
      * 创建单个 QQ 连接的 API 客户端，分片工作线程和素材缓存由应用提供。
@@ -97,17 +83,17 @@ public class QqOfficialApiClient {
      * @param mediaCache JVM 级素材引用缓存
      * @param partExecutor 有界分片执行器
      * @param partWorkers JVM 级分片并发上限
+     * @param metrics 本机指标，未启用时为空
      */
     public QqOfficialApiClient(QqOfficialTransport transport, QqOfficialTokenClient tokenClient,
         QqOfficialConnection connection, BooleanSupplier ownership, QqOfficialMediaCache mediaCache,
-        Executor partExecutor, int partWorkers) {
+        Executor partExecutor, int partWorkers, MeterRegistry metrics) {
         this.api = new QqOfficialHttpClient(transport, tokenClient, connection);
         this.endpoints = new QqOfficialEndpointClient(api);
-        this.connection = connection;
+        this.metrics = metrics;
+        this.media = new QqMediaTransfer(transport, endpoints, connection, ownership, mediaCache, partExecutor,
+            partWorkers, metrics);
         this.ownership = ownership;
-        this.mediaCache = mediaCache;
-        this.uploader = new QqOfficialMediaUploader(transport, endpoints, ownership, partExecutor, partWorkers);
-        this.markdownImages = new QqOfficialMarkdownImages(transport, endpoints, ownership);
     }
 
     /**
@@ -153,6 +139,8 @@ public class QqOfficialApiClient {
     public PreparedBotMessage prepare(QqOfficialMessageSource qqOfficialMessageSource, List<BotMessagePart> blocks,
         BotMessageSendPermit permit, boolean allowPlainImageFallback) {
         List<Button> keyboard = keyboard(blocks);
+        boolean copyable = blocks.stream().anyMatch(part -> part instanceof Text text && text.copyable());
+        Keyboard nativeKeyboard = keyboard.isEmpty() ? null : new Keyboard(keyboard);
         List<Image> images = blocks.stream().filter(Image.class::isInstance).map(Image.class::cast).toList();
         if (!images.isEmpty()) {
             if (images.size() != 1 || blocks.stream().anyMatch(File.class::isInstance))
@@ -163,8 +151,9 @@ public class QqOfficialApiClient {
                 case Markdown value -> value.plainText();
                 default -> null;
             }).filter(CharSequenceUtil::isNotBlank).toList());
-            boolean inlineMarkdown = !keyboard.isEmpty() || blocks.stream()
-                .anyMatch(block -> block instanceof Markdown markdown && markdown.message().content() != null);
+            // 交易密语走 content；群/单聊消息允许独立提供 keyboard，图片仍走 media.file_info。
+            boolean inlineMarkdown = !copyable && (nativeKeyboard != null || blocks.stream()
+                .anyMatch(block -> block instanceof Markdown markdown && markdown.message().content() != null));
             if (inlineMarkdown && qqOfficialMessageSource.supportsMedia()) {
                 try {
                     return prepareMarkdownImage(qqOfficialMessageSource, blocks, images.getFirst().resource(), permit,
@@ -182,7 +171,12 @@ public class QqOfficialApiClient {
                 }
             }
             return prepareMedia(qqOfficialMessageSource, text, images.getFirst().resource(), 1,
-                BotChannelCapability.IMAGE_MESSAGE, permit);
+                BotChannelCapability.IMAGE_MESSAGE, copyable ? nativeKeyboard : null, permit);
+        }
+        if (copyable && blocks.stream().allMatch(part -> part instanceof Text || part instanceof Keyboard)) {
+            String text = blocks.stream().filter(Text.class::isInstance).map(Text.class::cast).map(Text::content)
+                .collect(Collectors.joining("\n"));
+            return prepareText(qqOfficialMessageSource, text, nativeKeyboard, permit);
         }
         if (blocks.stream().anyMatch(BotMessagePart.Keyboard.class::isInstance)
             || blocks.stream().anyMatch(Markdown.class::isInstance) && (blocks.size() > 1 || !keyboard.isEmpty())) {
@@ -192,18 +186,18 @@ public class QqOfficialApiClient {
             return switch (blocks.getFirst()) {
                 case Keyboard ignored ->
                     throw new QqOfficialBusinessException(QqOfficialErrorCode.BUTTON_MARKDOWN_REQUIRED);
-                case Text text -> prepareText(qqOfficialMessageSource, text.content(), permit);
+                case Text text -> prepareText(qqOfficialMessageSource, text.content(), null, permit);
                 case Markdown markdown -> prepareMarkdown(qqOfficialMessageSource, markdown.message(), permit,
-                    keyboard.isEmpty() ? null : new Keyboard(keyboard));
+                    nativeKeyboard);
                 case Image ignored -> throw new IllegalStateException("图片消息应已在素材分支处理");
                 case File file -> prepareMedia(qqOfficialMessageSource, null, file.resource(), 4,
-                    BotChannelCapability.FILE_MESSAGE, permit);
+                    BotChannelCapability.FILE_MESSAGE, null, permit);
             };
         }
         if (blocks.size() == 2 && blocks.getFirst() instanceof Text text) {
             if (blocks.getLast() instanceof File file) {
                 return prepareMedia(qqOfficialMessageSource, text.content(), file.resource(), 4,
-                    BotChannelCapability.FILE_MESSAGE, permit);
+                    BotChannelCapability.FILE_MESSAGE, null, permit);
             }
         }
         throw new BotChannelCapabilityException(BotPlatform.QQ_OFFICIAL, BotChannelCapability.IMAGE_MESSAGE,
@@ -214,13 +208,13 @@ public class QqOfficialApiClient {
     private PreparedBotMessage prepareMarkdownImage(QqOfficialMessageSource source, List<BotMessagePart> blocks,
         BotFile image, BotMessageSendPermit permit, List<Button> buttons) {
         Keyboard keyboard = buttons.isEmpty() ? null : new Keyboard(buttons);
-        MarkdownImage uploaded = uploadMarkdownImage(image);
+        QqMediaTransfer.MarkdownImage uploaded = media.uploadMarkdownImage(image);
         try {
             List<String> content = new ArrayList<>();
             for (BotMessagePart block : blocks) {
                 switch (block) {
                     case Image ignored -> content.add("![" + uploaded.label() + "](" + uploaded.url() + ")");
-                    case Text value -> content.add(value.content().replaceAll("([\\\\`*_{}\\[\\]()<>#!|])", "\\\\$1"));
+                    case Text value -> content.add(markdownText(value.content()));
                     case Markdown value -> {
                         if (value.message().content() == null)
                             throw new QqOfficialBusinessException(QqOfficialErrorCode.IMAGE_TEMPLATE_UNSUPPORTED);
@@ -242,12 +236,12 @@ public class QqOfficialApiClient {
                     log.warn("QQ 消息创建结果未知，暂不清理 Markdown 图片素材 imageId={}", uploaded.imageId());
                 } else {
                     // QQ 已受理的消息使用平台转存副本，可以回收本次临时引用。
-                    deleteMarkdownImage(uploaded.imageId());
+                    media.deleteMarkdownImage(uploaded.imageId());
                 }
             }, acceptanceUnknown);
         } catch (RuntimeException | Error failure) {
             try {
-                deleteMarkdownImage(uploaded.imageId());
+                media.deleteMarkdownImage(uploaded.imageId());
             } catch (RuntimeException cleanup) {
                 failure.addSuppressed(cleanup);
             }
@@ -256,69 +250,18 @@ public class QqOfficialApiClient {
     }
 
     /**
-     * 上传Markdown图像。
-     *
-     * @param image 图像
-     * @return Markdown图像
-     */
-    private MarkdownImage uploadMarkdownImage(BotFile image) {
-        try {
-            byte[] bytes = image.readAllBytes(QqOfficialMarkdownImages.MAX_IMAGE_BYTES);
-            String label = markdownImageLabel(bytes);
-            QqOfficialApiResponseDTO.ImageCompleteDTO uploaded = markdownImages.upload(image.contentType(), bytes);
-            return new MarkdownImage(uploaded.imageId(), uploaded.url(), label);
-        } catch (IOException failure) {
-            throw new QqOfficialBusinessException(QqOfficialErrorCode.MARKDOWN_IMAGE_READ_FAILED, failure);
-        } catch (QqOfficialException failure) {
-            throw new QqOfficialBusinessException(failure);
-        }
-    }
-
-    /** 只读取图片头尺寸，供 QQ 手机客户端排版。 */
-    private static String markdownImageLabel(byte[] bytes) throws IOException {
-        try (MemoryCacheImageInputStream memoryCacheImageInputStream =
-            new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
-            Iterator<ImageReader> readers = ImageIO.getImageReaders(memoryCacheImageInputStream);
-            if (!readers.hasNext())
-                return "图片";
-            ImageReader imageReader = readers.next();
-            try {
-                imageReader.setInput(memoryCacheImageInputStream, true, true);
-                return "图片 #%dpx #%dpx".formatted(imageReader.getWidth(0), imageReader.getHeight(0));
-            } finally {
-                imageReader.dispose();
-            }
-        }
-    }
-
-    /** 素材确认后用于构建 Markdown 图片引用。 */
-    private record MarkdownImage(String imageId, String url, String label) {
-    }
-
-    /**
-     * 删除Markdown图像。
-     *
-     * @param imageId 图像标识
-     */
-    private void deleteMarkdownImage(String imageId) {
-        try {
-            markdownImages.delete(imageId);
-        } catch (QqOfficialException failure) {
-            throw new QqOfficialBusinessException(failure);
-        }
-    }
-
-    /**
      * 准备文本。
      *
      * @param source 业务输入中的QQ 官方消息来源
      * @param text 文本
+     * @param keyboard 随正文发送的键盘，可为空
      * @param permit 许可
      * @return 预处理完成的机器人消息
      */
-    private PreparedBotMessage prepareText(QqOfficialMessageSource source, String text, BotMessageSendPermit permit) {
+    private PreparedBotMessage prepareText(QqOfficialMessageSource source, String text, Keyboard keyboard,
+        BotMessageSendPermit permit) {
         return prepareCreate(source,
-            message(source, permit, source.requiresMessageType() ? 0 : null, text, null, null, null), permit);
+            message(source, permit, source.requiresMessageType() ? 0 : null, text, null, null, keyboard), permit);
     }
 
     /**
@@ -329,75 +272,32 @@ public class QqOfficialApiClient {
      * @param file 文件
      * @param fileType 文件类型
      * @param capability 能力
+     * @param keyboard 随富媒体发送的独立键盘，可为空
      * @param permit 许可
      * @return 预处理完成的机器人消息
      */
     private PreparedBotMessage prepareMedia(QqOfficialMessageSource source, String text, BotFile file, int fileType,
-        BotChannelCapability capability, BotMessageSendPermit permit) {
+        BotChannelCapability capability, Keyboard keyboard, BotMessageSendPermit permit) {
         if (!source.supportsMedia()) {
             throw new BotChannelCapabilityException(BotPlatform.QQ_OFFICIAL, capability, "当前会话类型 " + source.chatType());
         }
         String fileInfo;
         try {
-            fileInfo = uploadMedia(source, file, fileType);
+            fileInfo = media.uploadMedia(source, file, fileType);
         } catch (QqOfficialBusinessException | QqOfficialHttpException failure) {
             if (capability != BotChannelCapability.IMAGE_MESSAGE || CharSequenceUtil.isBlank(text)
                 || Thread.currentThread().isInterrupted() || !ownership.getAsBoolean())
                 throw failure;
             // 素材上传失败发生在消息提交之前，可以沿用原发送许可回传已有正文。
             log.warn("QQ 图片素材不可用，改发单条文字回复 原因={}", CommandLog.reason(failure));
-            return prepareText(source, text, permit);
+            return prepareText(source, text, keyboard, permit);
         }
-        // 富媒体协议要求 content 非空；图片本身没有正文时使用一个空白占位符。
-        return prepareCreate(source, message(source, permit, 7, CharSequenceUtil.isBlank(text) ? " " : text, null,
-            new QqOfficialApiRequestDTO.MediaDTO(fileInfo), null), permit);
+        // 纯媒体只发送素材引用，空格也会被 QQ 客户端排成一行正文。
+        return prepareCreate(source, message(source, permit, 7, CharSequenceUtil.blankToDefault(text, null), null,
+            new QqOfficialApiRequestDTO.MediaDTO(fileInfo), keyboard), permit);
     }
 
-    /**
-     * 上传媒体。
-     *
-     * @param source 业务输入中的QQ 官方消息来源
-     * @param file 文件
-     * @param fileType 文件类型
-     * @return 上传媒体文本
-     */
-    private String uploadMedia(QqOfficialMessageSource source, BotFile file, int fileType) {
-        try {
-            QqOfficialUploadFile qqOfficialUploadFile =
-                new QqOfficialUploadFile(file.fileName(), file.size(), file::openStream);
-            return cachedUpload(source, fileType, qqOfficialUploadFile);
-        } catch (IOException failure) {
-            throw new QqOfficialBusinessException(QqOfficialErrorCode.FILE_SIZE_READ_FAILED, failure);
-        } catch (QqOfficialException failure) {
-            throw new QqOfficialBusinessException(failure);
-        }
-    }
-
-    /**
-     * 返回{@code cached}上传。
-     *
-     * @param source 业务输入中的QQ 官方消息来源
-     * @param fileType 文件类型
-     * @param input 业务输入中的QQ 官方上传文件
-     * @return {@code cached}上传文本
-     */
-    private String cachedUpload(QqOfficialMessageSource source, int fileType, QqOfficialUploadFile input) {
-        FileMetadata metadata = uploader.inspect(input);
-        QqOfficialMediaCache.Key key = new QqOfficialMediaCache.Key(connection.apiBaseUrl(), connection.appId(),
-            source.chatType(), source.targetId(), fileType, input.fileName(), metadata.size(), metadata.sha1());
-        return mediaCache.fileInfo(key,
-            () -> uploader.upload(source.chatType(), source.targetId(), input, fileType, metadata));
-    }
-
-    /**
-     * 按 QQ 的 Markdown 组合约束准备正文、图片和交互内容。
-     *
-     * @param source 业务输入中的QQ 官方消息来源
-     * @param parts 分片集合
-     * @param permit 许可
-     * @param buttons 按钮
-     * @return 预处理完成的机器人消息
-     */
+    /** 合并适合平台 Markdown 的文字和交互元素。 */
     private PreparedBotMessage prepareMarkdownComposition(QqOfficialMessageSource source, List<BotMessagePart> parts,
         BotMessageSendPermit permit, List<Button> buttons) {
         List<BotMessagePart> content =
@@ -409,7 +309,7 @@ public class QqOfficialApiClient {
         List<String> text = new ArrayList<>();
         for (BotMessagePart part : content) {
             if (part instanceof Text plain)
-                text.add(plain.content().replaceAll("([\\\\`*_{}\\[\\]()<>#!|])", "\\\\$1"));
+                text.add(markdownText(plain.content()));
             else if (part instanceof Markdown markdown && markdown.message().content() != null) {
                 text.add(markdown.message().content());
             } else
@@ -419,6 +319,12 @@ public class QqOfficialApiClient {
             throw new QqOfficialBusinessException(QqOfficialErrorCode.BUTTON_MARKDOWN_REQUIRED);
         return prepareMarkdown(source, BotMarkdownMessage.content(String.join("\n", text)), permit,
             buttons.isEmpty() ? null : new Keyboard(buttons));
+    }
+
+    /** 将普通文本作为字面量嵌入 Markdown，避免反斜杠和圆括号被 QQ 识别为公式边界。 */
+    private static String markdownText(String content) {
+        return MARKDOWN_TEXT_SYNTAX.matcher(content)
+            .replaceAll(character -> "&#" + character.group().codePointAt(0) + ";");
     }
 
     /**
@@ -603,6 +509,7 @@ public class QqOfficialApiClient {
             if (!ownership.getAsBoolean())
                 throw new BotMessageNotSentException("机器人连接租约已失效");
             QqOfficialApiResponseDTO.MessageDTO response;
+            long requestStarted = System.nanoTime();
             if (acceptanceUnknown != null)
                 acceptanceUnknown.set(true);
             try {
@@ -614,6 +521,8 @@ public class QqOfficialApiClient {
                         "QQ 消息创建未获得可靠接受证据: HTTP " + exception.status(), exception);
                 }
                 throw exception;
+            } finally {
+                BotMetrics.duration(metrics, "qqMessageCreate", System.nanoTime() - requestStarted);
             }
             int responseError = response == null || response.code() == null ? -1 : response.code();
             if (isMediaFallbackError(responseError)) {
@@ -639,7 +548,7 @@ public class QqOfficialApiClient {
     }
 
     /**
-     * requestT。
+     * 准备请求，在实际发出前复核机器人连接归属。
      *
      * @param endpoint 端点
      * @param parameters 参数

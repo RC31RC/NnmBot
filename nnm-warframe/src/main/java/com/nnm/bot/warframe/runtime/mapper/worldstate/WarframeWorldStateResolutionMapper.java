@@ -18,7 +18,10 @@ public final class WarframeWorldStateResolutionMapper {
     private static final Pattern PATH_PART = Pattern.compile("([^.\\[\\]]+)|\\[(\\d+)]");
     private static final Pattern INTERNAL_PATH = Pattern.compile("/(?:Lotus|EE)/[^,，\\s]+");
     private static final Pattern INTERNAL_CODE =
-        Pattern.compile("(?:MT_|SORTIE_|DT_|CT_|VoidT|OSTRONS_|SOLARIS_|ENTRATI_)[A-Za-z0-9_]+");
+        Pattern.compile("(?:MT_|SORTIE_|DT_|CT_|VoidT|OSTRONS_|SOLARIS_|ENTRATI_)[A-Za-z0-9_]+"
+            + "|(?:Event|Sol|Tau|Clan|Settlement)Node[0-9]+");
+    private static final Pattern TECHNICAL_NAME =
+        Pattern.compile("(?:[A-Za-z]*Node[0-9]+|[0-9]+[A-Za-z][A-Za-z0-9_]*|(?:[A-Z][a-z]+){2,}[A-Za-z0-9_]*)");
     private static final Set<String> REFERENCE_FIELDS = Set.of("item", "reward", "node", "mission", "missionType",
         "modifier", "boss", "faction", "syndicate", "tier", "type", "title", "challenge", "location", "locationTag",
         "attackerReward", "defenderReward", "upgradeType", "operationType", "description", "challengeDescription",
@@ -28,6 +31,13 @@ public final class WarframeWorldStateResolutionMapper {
 
     /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeWorldStateResolutionMapper() {}
+
+    /** 判断已标为待核对的值或模板的备用名称能否当作玩家标签。 */
+    static boolean isProtocolLabel(String value) {
+        String label = value.strip();
+        return label.startsWith("/") || INTERNAL_CODE.matcher(label).matches() || TECHNICAL_NAME.matcher(label).matches()
+            || label.endsWith("Reference") || label.matches("[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+");
+    }
 
     /**
      * 合并静态引用诊断和动态业务的部分命中状态；完全解析的字段不携带状态。
@@ -222,7 +232,7 @@ public final class WarframeWorldStateResolutionMapper {
             add(pending, path, paths.group(), WarframeWorldStateResolutionStatus.UNRESOLVED.code(),
                 resolvedPortion(text, paths.group()), List.of());
         }
-        if (!found && INTERNAL_CODE.matcher(text).matches())
+        if (!found && (INTERNAL_CODE.matcher(text).matches() || text.endsWith("Reference")))
             add(pending, path, text, WarframeWorldStateResolutionStatus.UNRESOLVED.code(), null, List.of());
     }
 

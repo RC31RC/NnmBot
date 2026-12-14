@@ -8,25 +8,23 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 世界状态命令的展示协议。仅保留玩家需要的信息；未解析字段保留原值，未完成的字段附带解析状态供人工核对，抓取元数据留在内部投影中。各输出模式共用这些对象，行内注解只影响文字布局。
+ * 世界状态命令的展示协议，图片和文字降级共用已处理的玩家字段。
  */
 @JsonInclude(JsonInclude.Include.NON_EMPTY)
 public record WarframeWorldStateVO(@JsonPropertyDescription("项目") List<?> items,
     @JsonPropertyDescription("提示") String notice,
-    @JsonPropertyDescription("待确认解析") List<WarframeWorldStateResolutionVO> pendingResolutions,
-    @CommandTextHidden List<Map<?, ?>> visualItems) {
+    @CommandTextHidden List<Map<?, ?>> visualItems, @CommandTextHidden String headerImageUrl) {
 
     /**
      * 构造世界状态展示对象，并保存初始化参数。
      *
      * @param items 当前物品或成员列表。
      * @param notice 提示。
-     * @param pendingResolutions 尚未完全解析的字段。
-     * @param visualItems 与管理页面共用、含嵌套图标的展示条目，供图片模板读取。
+     * @param visualItems 含嵌套图标和已处理显示值的模板条目。
+     * @param headerImageUrl 表示该命令的图标地址。
      */
     public WarframeWorldStateVO {
         items = items == null ? List.of() : List.copyOf(items);
-        pendingResolutions = pendingResolutions == null ? List.of() : List.copyOf(pendingResolutions);
         visualItems = List.copyOf(visualItems);
     }
 
@@ -130,7 +128,7 @@ public record WarframeWorldStateVO(@JsonPropertyDescription("项目") List<?> it
     @CommandTextInline
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     public record InvasionVO(@JsonPropertyDescription("节点") String node,
-        @JsonPropertyDescription("进度（%）") String completion, @JsonPropertyDescription("进攻方奖励") String attackerReward,
+        @JsonPropertyDescription("进度（%）") Float completion, @JsonPropertyDescription("进攻方奖励") String attackerReward,
         @JsonPropertyDescription("防守方奖励") String defenderReward,
         @JsonPropertyDescription("进攻方任务") String attackerMissions,
         @JsonPropertyDescription("防守方任务") String defenderMissions) {
@@ -140,7 +138,8 @@ public record WarframeWorldStateVO(@JsonPropertyDescription("项目") List<?> it
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     public record OfferingVO(@JsonPropertyDescription("节点") String node, @JsonPropertyDescription("奖励") String reward,
         @JsonPropertyDescription("价格") String price, @JsonPropertyDescription("供应") String status,
-        @JsonPropertyDescription("结束") String expiry, @JsonPropertyDescription("剩余") String remaining) {
+        @JsonPropertyDescription("结束") String expiry, @JsonPropertyDescription("剩余") String remaining,
+        @JsonPropertyDescription("下次预计") String nextAppearance) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
@@ -153,11 +152,13 @@ public record WarframeWorldStateVO(@JsonPropertyDescription("项目") List<?> it
         @JsonPropertyDescription("任务来源说明") String supplementNotice) {
     }
 
+    /** 同轮补充赏金的可读任务内容和已确认的两种敌人等级。 */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     @CommandTextInline
     public record SupplementalBountyVO(@JsonPropertyDescription("节点") String node,
         @JsonPropertyDescription("任务") String missionType, @JsonPropertyDescription("条件") String challenge,
-        @JsonPropertyDescription("说明") String description, @JsonPropertyDescription("队友") String ally) {
+        @JsonPropertyDescription("说明") String description, @JsonPropertyDescription("队友") String ally,
+        @JsonPropertyDescription("普通等级") String normalLevel, @JsonPropertyDescription("钢铁等级") String steelPathLevel) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
@@ -232,7 +233,8 @@ public record WarframeWorldStateVO(@JsonPropertyDescription("项目") List<?> it
 
     @CommandTextInline
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    public record CircuitRewardVO(@JsonPropertyDescription("本周选项") String item) {
+    public record CircuitRewardVO(@JsonPropertyDescription("候选奖励") String item,
+        @JsonPropertyDescription("轮次") String period) {
     }
 
     @CommandTextInline

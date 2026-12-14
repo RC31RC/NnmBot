@@ -19,6 +19,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -91,7 +92,18 @@ class WarframeRivenMarketGuidance {
         WarframeRivenMarketGuidanceDTO daily = calculateDaily(day, query, sample);
         WarframeRivenMarketGuidancePublicationDTO previous =
             warframeRivenSharedCache.marketGuidancePublication(guidanceKey(query)).orElse(null);
-        return WarframeRivenMarketStability.update(day, previous, daily, sample.listings());
+        WarframeRivenMarketGuidancePublicationDTO stable =
+            WarframeRivenMarketStability.update(day, previous, daily, sample.listings());
+        List<String> combination = WarframeRivenMarketRanking.recurrentPositiveCombination(sample.allListings());
+        if (combination.isEmpty())
+            return stable;
+        // 价格分位用于其余名次。全量样本支持的三词组合可直接进入榜首，避免被高价切样和历史单词频率分散。
+        WarframeRivenMarketGuidanceDTO guidance = stable.guidance();
+        LinkedHashSet<String> positive = new LinkedHashSet<>(combination);
+        positive.addAll(guidance.positive());
+        return new WarframeRivenMarketGuidancePublicationDTO(new WarframeRivenMarketGuidanceDTO(
+            positive.stream().limit(WarframeRivenMarketRanking.DISPLAY_LIMIT).toList(), guidance.negative(),
+            guidance.notice()), stable.trend());
     }
 
     /** 用本轮高价挂牌、同配置价差和参考分档计算单轮候选。 */
@@ -107,7 +119,7 @@ class WarframeRivenMarketGuidance {
         List<StatScore> positive =
             WarframeRivenMarketRanking.positive(base, hints, warframeRivenMarketProperties.getSaleHintMaxWeight());
         List<RivenSpliceDTO> recipes = communityCatalog.rivenSplices();
-        List<StatScore> shortlist = WarframeRivenMarketFusionEvidence.shortlist(query.weaponType(), positive, hints,
+        List<StatScore> shortlist = WarframeRivenMarketFusionEvidence.shortlist(query.statType(), positive, hints,
             recipes, base, reference.fusionTiers(), warframeRivenMarketProperties.getFusionAdmissionPremiumRatio());
         boolean admittedFusion =
             !shortlist.equals(positive.stream().limit(WarframeRivenMarketRanking.DISPLAY_LIMIT).toList());
@@ -115,7 +127,7 @@ class WarframeRivenMarketGuidance {
         List<StatScore> reviewed = WarframeRivenMarketAdmission.review(positive, shortlist, base, reorderListings,
             hints, reference, warframeRivenMarketProperties.getSaleHintMaxWeight());
         if (reviewed.equals(shortlist)) {
-            reviewed = WarframeRivenMarketFusionEvidence.admitSupportedStrongFusion(query.weaponType(), positive,
+            reviewed = WarframeRivenMarketFusionEvidence.admitSupportedStrongFusion(query.statType(), positive,
                 shortlist, recipes, reorderListings, hints, reference);
             admittedFusion |= !reviewed.equals(shortlist);
         }

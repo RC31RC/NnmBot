@@ -15,4 +15,7 @@ public interface CommandTemplateProvider {
      * @return 启用的模板，缺失时为空
      */
     Optional<CommandTemplateDTO> find(long themeId, String commandCode, CommandTemplateScene scene);
+
+    /** 查询该逻辑群组当前主题的启用模板，缺失时返回空。 */
+    Optional<CommandTemplateDTO> findForGroup(long groupId, String commandCode, CommandTemplateScene scene);
 }

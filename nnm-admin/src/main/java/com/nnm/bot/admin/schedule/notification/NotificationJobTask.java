@@ -1,5 +1,6 @@
 package com.nnm.bot.admin.schedule.notification;
 
+import com.nnm.bot.admin.constant.bot.notification.BotNotificationConstants;
 import com.nnm.bot.admin.service.bot.notification.BotNotificationJobService;
 import io.github.rdt.schedule.RdtScheduledTask;
 import io.github.rdt.schedule.ScheduleDefinitionChangePolicy;
@@ -9,8 +10,8 @@ import io.github.rdt.schedule.TaskDescriptor;
 import io.github.rdt.spring.annotation.RdtScheduled;
 import jakarta.annotation.Resource;
 
-/** 定期派发到期预约通知并清理过期任务记录。 */
-@RdtScheduled(id = "bot-notification-jobs", cron = "*/5 * * * * *", zone = "Asia/Shanghai")
+/** 预约时间主动唤醒，半分钟一次的补偿覆盖提交后进程退出或 Redis 写入失败。 */
+@RdtScheduled(id = BotNotificationConstants.DISPATCH_TASK, cron = "*/30 * * * * *", zone = "Asia/Shanghai")
 public class NotificationJobTask implements RdtScheduledTask {
     /** 认领并派发已到计划时间的通知。 */
     @Resource

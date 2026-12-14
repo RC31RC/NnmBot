@@ -31,6 +31,11 @@ public sealed interface ReplyAction {
      */
     boolean required();
 
+    /** @return 无原生按钮时展示的操作标签和可执行内容 */
+    default String text() {
+        return label() + "：" + value();
+    }
+
     record Link(String label, String value, boolean required) implements ReplyAction {
         /**
          * 初始化链接持有的状态与依赖。

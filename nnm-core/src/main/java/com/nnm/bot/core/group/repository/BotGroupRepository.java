@@ -34,6 +34,9 @@ public interface BotGroupRepository extends JpaRepository<BotGroup, Long> {
      */
     List<BotGroup> findAllByOrderByNameAscIdAsc();
 
+    /** 检查是否有逻辑群组配置了指定图片主题。 */
+    boolean existsByTemplateThemeId(long themeId);
+
     /**
      * 按OneBot群组标识查找机器人业务群。
      *

@@ -9,7 +9,8 @@ import java.util.regex.Pattern;
 
 /** 仅清理玩家展示层的游戏文本标记；原始上游快照保持原样供审核。 */
 public final class WarframeWorldStateMarkupCleaner {
-    private static final Pattern DISPLAY_MARKERS = Pattern.compile("<DT_[A-Z0-9_]+>|\\|[A-Z][A-Z0-9_]*\\|");
+    private static final Pattern DISPLAY_MARKERS =
+        Pattern.compile("<(?:DT_[A-Z0-9_]+|SHARD_[A-Z]+_SIMPLE)>|\\|[A-Z][A-Z0-9_]*\\|");
 
     /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeWorldStateMarkupCleaner() {}

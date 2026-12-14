@@ -16,6 +16,7 @@ import java.util.function.Supplier;
 import java.util.concurrent.locks.ReentrantLock;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.task.AsyncTaskExecutor;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -200,7 +201,7 @@ public final class BoundedTaskExecutor implements AutoCloseable {
         }
 
         /**
-         * 取消尚未开始的任务或中断正在运行的线程，并释放对应的在途名额。
+         * 移除尚未运行的任务，已运行的任务在实际退出后释放名额。
          *
          * @param failure 触发本次处理的异常或失败原因
          */
@@ -211,6 +212,9 @@ public final class BoundedTaskExecutor implements AutoCloseable {
                 if (!running && !terminated) {
                     terminated = true;
                     action = null;
+                    if (executor instanceof ThreadPoolTaskExecutor pool) {
+                        pool.getThreadPoolExecutor().remove(this);
+                    }
                     tasks.remove(this);
                 }
             } finally {

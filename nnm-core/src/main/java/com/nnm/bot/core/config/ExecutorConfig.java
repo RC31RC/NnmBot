@@ -2,22 +2,23 @@ package com.nnm.bot.core.config;
 
 import com.nnm.bot.common.concurrent.BoundedTaskExecutor;
 import com.nnm.bot.core.config.ExecutorProperties.Task;
+import com.nnm.bot.core.jmcomic.config.JmComicProperties;
 import com.nnm.bot.core.qqofficial.config.QqMediaUploadProperties;
+import com.nnm.bot.core.render.config.RenderProperties;
 import com.nnm.bot.qqsdk.api.QqOfficialMediaPartExecutor;
-import com.nnm.bot.qqsdk.gateway.QqOfficialGatewayExecutor;
+import com.nnm.bot.qqsdk.config.QqOfficialGatewayProperties.Inbound;
 import com.nnm.bot.qqsdk.config.QqOfficialGatewayProperties;
+import com.nnm.bot.qqsdk.gateway.QqOfficialGatewayExecutor;
+import java.util.concurrent.ThreadPoolExecutor;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
-
-import com.nnm.bot.core.jmcomic.config.JmComicProperties;
-import java.util.concurrent.ThreadPoolExecutor;
-import com.nnm.bot.qqsdk.config.QqOfficialGatewayProperties.Inbound;
 
 /** 装配有界平台线程池、背压虚拟线程执行器及计算任务门面。 */
 @Configuration(proxyBeanMethods = false)
@@ -53,17 +54,43 @@ public class ExecutorConfig {
      * CPU 密集型任务使用有界平台线程池，避免无限创建线程争抢 CPU。
      */
     @Bean(name = "cpuTaskExecutor")
-    public ThreadPoolTaskExecutor cpuTaskExecutor(ExecutorProperties properties) {
+    public ThreadPoolTaskExecutor cpuTaskExecutor(ExecutorProperties properties, RenderProperties render) {
         properties.validate();
         Task task = properties.getPlatform().getTask();
 
+        // 热线程数和并发上限均受浏览器预算约束。业务在途上限仍由门面统一控制。
+        int workers = task.renderWorkers(render);
+        // 热池会先入队再唤醒空闲线程，物理队列需能短暂容纳全部已获许可的任务。
+        return fixedBudget(properties, "nnm-render-", Math.min(task.getCoreSize(), workers), workers,
+            task.imageCapacity());
+    }
+
+    /** OCR 的在途门面已限制并发，工作池独立于渲染。 */
+    @Bean
+    public ThreadPoolTaskExecutor ocrWorkerExecutor(ExecutorProperties properties) {
+        int workers = properties.getComputation().getOcrInFlight();
+        return fixedBudget(properties, "nnm-ocr-", workers, workers, workers);
+    }
+
+    /** 管理长任务使用独立队列，满载立即拒绝，让提交方及时释放业务锁。 */
+    @Bean
+    public ThreadPoolTaskExecutor adminTaskExecutor(ExecutorProperties properties) {
+        int workers = properties.getPlatform().getAdminWorkers();
+        return fixedBudget(properties, "nnm-admin-", workers, workers, properties.getPlatform().getAdminQueueCapacity());
+    }
+
+    /** 为不同工作负载分别创建有界队列和工作线程，空闲时回收线程。 */
+    private ThreadPoolTaskExecutor fixedBudget(ExecutorProperties properties, String prefix, int coreSize, int maxSize,
+        int queueCapacity) {
+        properties.validate();
+        Task task = properties.getPlatform().getTask();
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(task.getCoreSize());
-        executor.setMaxPoolSize(task.getMaxSize());
-        executor.setQueueCapacity(task.getQueueCapacity());
+        executor.setCorePoolSize(coreSize);
+        executor.setMaxPoolSize(maxSize);
+        executor.setQueueCapacity(queueCapacity);
         executor.setKeepAliveSeconds(Math.toIntExact(task.getKeepAlive().toSeconds()));
-        executor.setAllowCoreThreadTimeOut(true);
-        executor.setThreadNamePrefix("nnm-task-");
+        executor.setAllowCoreThreadTimeOut(task.getKeepAlive().toSeconds() > 0);
+        executor.setThreadNamePrefix(prefix);
         executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds(Math.toIntExact(properties.getAwaitTermination().toSeconds()));
@@ -73,10 +100,11 @@ public class ExecutorConfig {
     /** 创建由 CPU 池和队列容量共同限流的图片计算执行器。 */
     @Bean(destroyMethod = "close")
     public BoundedTaskExecutor imageTaskExecutor(ExecutorProperties properties,
-        @Qualifier("cpuTaskExecutor") AsyncTaskExecutor cpuExecutor) {
+        @Qualifier("cpuTaskExecutor")
+        AsyncTaskExecutor cpuExecutor) {
         properties.validate();
         return computationExecutor(cpuExecutor, properties,
-            properties.getPlatform().getTask().getMaxSize() + properties.getPlatform().getTask().getQueueCapacity());
+            properties.getPlatform().getTask().imageCapacity());
     }
 
     /**
@@ -88,7 +116,8 @@ public class ExecutorConfig {
      */
     @Bean(destroyMethod = "close")
     public BoundedTaskExecutor ocrTaskExecutor(ExecutorProperties properties,
-        @Qualifier("cpuTaskExecutor") AsyncTaskExecutor cpuExecutor) {
+        @Qualifier("ocrWorkerExecutor")
+        AsyncTaskExecutor cpuExecutor) {
         properties.validate();
         return computationExecutor(cpuExecutor, properties, properties.getComputation().getOcrInFlight());
     }
@@ -108,7 +137,7 @@ public class ExecutorConfig {
     }
 
     /**
-     * WebSocket、外部 I/O 和管理长任务使用虚拟线程。
+     * 命令和外部 I/O使用虚拟线程。
      *
      * <p>
      * 虚拟线程本身创建成本低，但外部服务仍然需要限流，因此通过 {@code application-concurrency} 为执行器设置并发上限。达到上限时调用方 会阻塞等待许可，而不会无限制地向外部服务发起请求。
@@ -121,7 +150,7 @@ public class ExecutorConfig {
     }
 
     /**
-     * 为每轮世界状态补充提供一个独立虚拟线程。另一分区由刷新线程处理。
+     * 赏金与入侵各占一个虚拟线程，刷新线程只在共同预算内等待。
      *
      * @param properties 应用的执行器关闭预算
      * @return 不排队的分区补充执行器
@@ -129,19 +158,56 @@ public class ExecutorConfig {
     @Bean(destroyMethod = "close")
     public AsyncTaskExecutor worldStateSupplementExecutor(ExecutorProperties properties) {
         properties.validate();
-        SimpleAsyncTaskExecutor simpleAsyncTaskExecutor = virtualExecutor("nnm-world-supplement-", 1, properties);
+        SimpleAsyncTaskExecutor simpleAsyncTaskExecutor = virtualExecutor("nnm-world-supplement-", 2, properties);
         simpleAsyncTaskExecutor.setRejectTasksWhenLimitReached(true);
         return simpleAsyncTaskExecutor;
     }
 
-    /** 创建容量受配置约束的本地定时任务执行器。 */
-    @Bean(name = {"taskScheduler", "scheduledExecutor"})
-    public ThreadPoolTaskScheduler scheduledExecutor(ExecutorProperties properties) {
-        properties.validate();
+    /** 静态数据集已有单次重建保护，独立执行避免在提交时等待命令额度。 */
+    @Bean(destroyMethod = "close")
+    public AsyncTaskExecutor snapshotRebuildExecutor(ExecutorProperties properties) {
+        SimpleAsyncTaskExecutor executor = virtualExecutor("nnm-snapshot-", 1, properties);
+        executor.setRejectTasksWhenLimitReached(true);
+        return executor;
+    }
 
+    /** 默认调度器处理本地短周期刷新和进度轮询。 */
+    @Primary
+    @Bean
+    public ThreadPoolTaskScheduler taskScheduler(ExecutorProperties properties) {
+        return scheduler(properties, "nnm-scheduler-", properties.getPlatform().getScheduler().getPoolSize());
+    }
+
+    /** 每个 JVM 独立串行采集监控数据，缓存库延迟不阻塞消息、心跳和业务调度。 */
+    @Bean
+    public ThreadPoolTaskScheduler performanceScheduler(ExecutorProperties properties) {
+        return scheduler(properties, "nnm-performance-", 1);
+    }
+
+    /** 渠道心跳、重连和租约协调独立于慢速拉取。 */
+    @Bean(name = {"lifecycleScheduler", "scheduledExecutor"})
+    public ThreadPoolTaskScheduler lifecycleScheduler(ExecutorProperties properties) {
+        return scheduler(properties, "nnm-lifecycle-", properties.getPlatform().getScheduler().getLifecycleSize());
+    }
+
+    /** 网络刷新仍由调度线程同步执行，保留完成后延时的语义。 */
+    @Bean
+    public ThreadPoolTaskScheduler refreshScheduler(ExecutorProperties properties) {
+        return scheduler(properties, "nnm-refresh-", properties.getPlatform().getScheduler().getRefreshSize());
+    }
+
+    /** 官方文件按顺序应用，每个节点仅运行一个轮询循环。 */
+    @Bean
+    public ThreadPoolTaskScheduler officialApplyScheduler(ExecutorProperties properties) {
+        return scheduler(properties, "nnm-apply-", 1);
+    }
+
+    /** 所有本地计时器取消后立即移除等待项。 */
+    private ThreadPoolTaskScheduler scheduler(ExecutorProperties properties, String prefix, int poolSize) {
+        properties.validate();
         ThreadPoolTaskScheduler threadPoolTaskScheduler = new ThreadPoolTaskScheduler();
-        threadPoolTaskScheduler.setPoolSize(properties.getPlatform().getScheduler().getPoolSize());
-        threadPoolTaskScheduler.setThreadNamePrefix("nnm-scheduler-");
+        threadPoolTaskScheduler.setPoolSize(poolSize);
+        threadPoolTaskScheduler.setThreadNamePrefix(prefix);
         threadPoolTaskScheduler.setWaitForTasksToCompleteOnShutdown(true);
         threadPoolTaskScheduler
             .setAwaitTerminationSeconds(Math.toIntExact(properties.getAwaitTermination().toSeconds()));

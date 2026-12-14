@@ -9,8 +9,10 @@ import java.util.function.ToIntFunction;
  * @param score 候选可用程度，平分时沿用引擎置信度
  * @param acceptScore 达到此分数后结束增强识别
  * @param portraitCropStart 竖图局部复读的起始高度比例，0 表示不裁切
+ * @param enlargeSmallInput 将较小图像等比放大到 OCR 长边上限，文字框仍以原图为坐标系
  */
-public record OcrProfile(ToIntFunction<OcrTextResult> score, int acceptScore, double portraitCropStart) {
+public record OcrProfile(ToIntFunction<OcrTextResult> score, int acceptScore, double portraitCropStart,
+    boolean enlargeSmallInput) {
     /** 校验业务评分与裁切参数。 */
     public OcrProfile {
         Objects.requireNonNull(score, "score");

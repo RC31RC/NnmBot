@@ -111,6 +111,13 @@ public class WarframeImageResolverImpl implements WarframeImageResolver {
         };
         if (CharSequenceUtil.isBlank(path))
             path = mapping.getDitAgnostic();
+        // 元素符号由官方文本图标表直接指向素材，部分路径没有独立 IMAGE 清单记录。
+        if (CharSequenceUtil.isBlank(path)) {
+            String automatic = mapping.getDitAuto();
+            if (safePath(automatic) && automatic.startsWith("/Lotus/Interface/Icons/StatSymbols/")
+                && automatic.endsWith(".png"))
+                return warframeImageDataProperties.getBrowseUrlTemplate().replace("{path}", encodePath(automatic));
+        }
         return resolve(path, null);
     }
 

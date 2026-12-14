@@ -18,6 +18,6 @@ public record WarframeWeaponVendorVO(List<ElementVO> elements, List<VendorVO> ve
 
     /** 商人商品及可选的本轮人工核对结果。 */
     public record WeaponVO(String key, String name, String imageUrl, List<WarframeWorldPriceVO> prices, String element,
-        BigDecimal bonusPercent) {
+        BigDecimal bonusPercent, String bonusSource) {
     }
 }

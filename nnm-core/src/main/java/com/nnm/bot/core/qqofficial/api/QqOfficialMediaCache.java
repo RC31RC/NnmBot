@@ -1,17 +1,52 @@
 package com.nnm.bot.core.qqofficial.api;
 
-import com.nnm.bot.qqsdk.api.dto.QqOfficialApiResponseDTO.FileUploadDTO;
+import com.nnm.bot.core.messaging.model.BotFile;
+import com.nnm.bot.core.metrics.BotMetrics;
 import com.nnm.bot.core.qqofficial.config.QqMediaUploadProperties;
+import com.nnm.bot.qqsdk.api.QqOfficialMediaUploader.FileMetadata;
+import com.nnm.bot.qqsdk.api.dto.QqOfficialApiResponseDTO.FileUploadDTO;
 import com.nnm.bot.qqsdk.constant.QqOfficialChatType;
+import com.nnm.bot.qqsdk.constant.QqOfficialErrorCode;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.util.Collections;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
-import org.cache2k.Cache;
 import org.cache2k.Cache2kBuilder;
+import org.cache2k.Cache;
 import org.cache2k.expiry.ExpiryTimeValues;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /** 在当前 JVM 内复用同账号、同目标会话成功上传的素材引用。 */
 public final class QqOfficialMediaCache implements AutoCloseable {
+    /** 可选的节点缓存与实际加载指标。 */
+    @Autowired(required = false)
+    private MeterRegistry metrics;
     private final Cache<Key, FileUploadDTO> uploads;
+    /** 弱键按不可变内存文件实例复用摘要，不延长附件生命周期，路径文件始终重读。 */
+    private final Map<BotFile, FileMetadata> metadata = Collections.synchronizedMap(new WeakHashMap<>());
+
+    /** 即使复用摘要也必须核验当前连接。耗时的校验与读流均在映射锁外执行。 */
+    FileMetadata metadata(BotFile file, BooleanSupplier ownership, Supplier<FileMetadata> inspect) {
+        FileMetadata cached = file.pathBacked() ? null : metadata.get(file);
+        if (cached != null) {
+            if (!ownership.getAsBoolean())
+                throw new QqOfficialBusinessException(QqOfficialErrorCode.CONNECTION_LEASE_EXPIRED);
+            BotMetrics.event(metrics, "qqMedia.digestHit");
+            return cached;
+        }
+        long started = System.nanoTime();
+        try {
+            FileMetadata computed = inspect.get();
+            if (!file.pathBacked())
+                metadata.put(file, computed);
+            return computed;
+        } finally {
+            BotMetrics.duration(metrics, "qqMediaInspect", System.nanoTime() - started);
+        }
+    }
 
     /** @param properties 素材缓存的容量和最长保留时间 */
     public QqOfficialMediaCache(QqMediaUploadProperties properties) {
@@ -29,7 +64,16 @@ public final class QqOfficialMediaCache implements AutoCloseable {
      * @return 当前会话可用的 QQ 素材引用
      */
     public String fileInfo(Key key, Supplier<FileUploadDTO> upload) {
-        return uploads.computeIfAbsent(key, ignored -> upload.get()).fileInfo();
+        BotMetrics.event(metrics, "qqMedia.request");
+        return uploads.computeIfAbsent(key, ignored -> {
+            BotMetrics.event(metrics, "qqMedia.load");
+            long start = System.nanoTime();
+            try {
+                return upload.get();
+            } finally {
+                BotMetrics.duration(metrics, "qqMediaLoad", System.nanoTime() - start);
+            }
+        }).fileInfo();
     }
 
     /**
@@ -52,6 +96,7 @@ public final class QqOfficialMediaCache implements AutoCloseable {
     /** 释放QQ 官方媒体缓存持有的资源。 */
     @Override
     public void close() {
+        metadata.clear();
         uploads.close();
     }
 

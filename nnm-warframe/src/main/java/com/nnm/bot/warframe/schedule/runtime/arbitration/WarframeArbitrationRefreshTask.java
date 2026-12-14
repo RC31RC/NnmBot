@@ -12,7 +12,7 @@ public class WarframeArbitrationRefreshTask {
     private WarframeArbitrationRefreshService warframeArbitrationRefreshService;
 
     /** 启动采集之后每十天更新一次本实例的仲裁排期。 */
-    @Scheduled(initialDelayString = "0s", fixedDelayString = "10d")
+    @Scheduled(scheduler = "refreshScheduler", initialDelayString = "0s", fixedDelayString = "10d")
     public void refreshArbitrationSchedule() {
         warframeArbitrationRefreshService.refresh();
     }

@@ -52,7 +52,7 @@ import java.util.Map.Entry;
 @Component
 public class WarframeOfficialSnapshotParser {
     private static final int MAX_RECORD_KEY_LENGTH = 500;
-    public static final int CONTRACT_VERSION = 10;
+    public static final int CONTRACT_VERSION = 11;
     @Resource
     private ObjectMapper jsonObjectMapper;
 

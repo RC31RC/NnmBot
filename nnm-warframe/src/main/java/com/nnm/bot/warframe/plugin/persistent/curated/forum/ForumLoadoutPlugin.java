@@ -40,6 +40,12 @@ public class ForumLoadoutPlugin extends BotPlugin<ForumLoadoutCommandDTO> {
             "格式：%s 关键词，也可以按分类或标签查询，例如：%s 分类:钓鱼攻略".formatted(invocation.matchedAlias(), invocation.matchedAlias()));
     }
 
+    /** {@inheritDoc} 结果模板展示当前触发词的简短示例。 */
+    @Override
+    public String resultUsage(CommandInvocation invocation) {
+        return "「%1$s 标题:伯斯顿 标签:暴击」".formatted(invocation.matchedAlias());
+    }
+
     /**
      * 取得已匹配的命令参数，供业务命令解析。
      *
@@ -66,12 +72,12 @@ public class ForumLoadoutPlugin extends BotPlugin<ForumLoadoutCommandDTO> {
      */
     @Override
     public CommandResult handle(CommandInvocation invocation, ForumLoadoutCommandDTO parsed) {
-        if (parsed == null) {
-            return CommandResult.rejected(usage(invocation));
+        if (parsed == null || parsed.query().isBlank()) {
+            return null;
         }
         List<ForumArticleVO> articles = articleService.searchEnabled(parsed.query());
         if (CollUtil.isEmpty(articles)) {
-            return CommandResult.text("没有找到匹配的 Warframe 配装文章：" + parsed.input());
+            return null;
         }
         return CommandResult.html("找到 " + articles.size() + " 篇相关配装文章",
             articles.stream()

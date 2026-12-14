@@ -1,7 +1,8 @@
 package com.nnm.bot.warframe.plugin.runtime.arbitration;
 
+import static com.nnm.bot.warframe.runtime.mapper.WarframeTimeDisplay.commandCountdown;
+
 import cn.hutool.core.text.CharSequenceUtil;
-import com.nnm.bot.common.validation.BusinessAssert;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
@@ -13,10 +14,8 @@ import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeArbitrationEfficiencyGrade;
 import com.nnm.bot.warframe.runtime.constant.ArbitrationConstants.QueryType;
-import com.nnm.bot.warframe.runtime.constant.WarframeArbitrationErrorCode;
 import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleEntryDTO;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,8 +28,32 @@ import java.util.regex.Pattern;
 public class ArbitrationPlugin extends AbstractArbitrationCommandPlugin {
 
     private static final Pattern GRADE = Pattern.compile("(?i)([A-F])(?:级)?(及以上|[+＋])?");
+    private static final Pattern SPACED_GRADE = Pattern.compile("(?iU)([A-F])\\s*级\\s*(及以上)?");
+    private static final Pattern FILTER_SEPARATOR = Pattern.compile("(?U)\\s+");
     private static final int MAX_UNDATED_MATCHES = 24;
     private static final RelatedParameter DAY = new RelatedParameter("day", ParameterType.TEXT, 2);
+
+    /** {@inheritDoc} */
+    @Override
+    public String resultUsage(CommandInvocation invocation) {
+        return filterUsage(invocation.matchedAlias());
+    }
+
+    /** 日常回复和预热图片共用的筛选说明。 */
+    public static String filterUsage(String alias) {
+        return "「%1$s 今天 防御」「%1$s 明天 B+」".formatted(alias);
+    }
+
+    /** {@inheritDoc} 日期和评级按语法匹配，其他参数使用排期中已有的检索标签。 */
+    @Override
+    public boolean acceptsArguments(String arguments) {
+        if (CharSequenceUtil.isBlank(arguments))
+            return true;
+        List<String> keywords = filterTerms(arguments).stream()
+            .filter(term -> !"今天".equals(term) && !"明天".equals(term) && !GRADE.matcher(term).matches())
+            .toList();
+        return keywords.isEmpty() || arbitrationService.recognizesFilterKeywords(keywords);
+    }
 
     /** {@inheritDoc} 无参时直接处理概览，有参时在同一份快照中筛选。 */
     @Override
@@ -38,19 +61,19 @@ public class ArbitrationPlugin extends AbstractArbitrationCommandPlugin {
         String arguments = CharSequenceUtil.trimToEmpty(invocation.arguments());
         if (arguments.isEmpty())
             return view();
-        List<String> terms = new ArrayList<>(List.of(arguments.replaceAll("(?i)([A-F])\\s*级\\s*(及以上)?",
-            "$1级$2 ").strip().split("[\\s　]+")));
+        List<String> terms = new ArrayList<>(filterTerms(arguments));
         boolean today = terms.removeIf("今天"::equals);
         boolean tomorrow = terms.removeIf("明天"::equals);
-        BusinessAssert.isTrue(!(today && tomorrow), WarframeArbitrationErrorCode.COMMAND_DAY_CONFLICT);
+        if (today && tomorrow)
+            return null;
         QueryType query = today ? QueryType.TODAY : tomorrow ? QueryType.TOMORROW : QueryType.COMMAND_TIMELINE;
         ArbitrationScheduleDTO schedule = arbitrationService.query(query);
         List<Map<String, Object>> rows = schedule.entries().stream()
             .filter(entry -> terms.stream().allMatch(term -> matches(entry, term)))
             .limit(today || tomorrow ? Long.MAX_VALUE : MAX_UNDATED_MATCHES)
             .map(entry -> row(entry, schedule.evaluatedAt(), null, null)).toList();
-        String emptyNotice = rows.isEmpty() ? " 已收录排期中没有符合全部筛选条件的任务。" : "";
-        return result(schedule, rows, " 筛选：" + arguments + "。" + emptyNotice);
+        return rows.isEmpty() && (schedule.fetchedAt() != null || CharSequenceUtil.isBlank(schedule.notice()))
+            ? null : result(schedule, rows, "");
     }
 
     /**
@@ -67,9 +90,9 @@ public class ArbitrationPlugin extends AbstractArbitrationCommandPlugin {
         ArbitrationScheduleEntryDTO efficient = upcoming.stream()
             .filter(ArbitrationPlugin::isEfficient).findFirst().orElse(null);
         CommandResult overview = result(schedule, List.of(
-            row(current, now, "当前仲裁", current == null ? null : "剩余 " + duration(now, current.expiry())),
-            row(next, now, "下个仲裁", next == null ? null : duration(now, next.activation()) + "后开始"),
-            row(efficient, now, "下个高效", efficient == null ? null : duration(now, efficient.activation()) + "后开始")),
+            row(current, now, "当前仲裁", current == null ? null : "剩余 " + commandCountdown(now, current.expiry())),
+            row(next, now, "下个仲裁", next == null ? null : commandCountdown(now, next.activation()) + "后开始"),
+            row(efficient, now, "下个高效", efficient == null ? null : commandCountdown(now, efficient.activation()) + "后开始")),
             "");
         List<ReplyBlock> blocks = new ArrayList<>(overview.blocks());
         blocks.add(navigation(List.of(
@@ -92,23 +115,16 @@ public class ArbitrationPlugin extends AbstractArbitrationCommandPlugin {
             return gradeFilter.group(2) == null ? actual == expected
                 : actual != null && actual.stars() >= expected.stars();
         }
-        return CharSequenceUtil.containsIgnoreCase(entry.missionType(), term)
-            || CharSequenceUtil.containsIgnoreCase(entry.planet(), term)
-            || CharSequenceUtil.containsIgnoreCase(entry.node(), term)
-            || CharSequenceUtil.containsIgnoreCase(entry.enemy(), term);
+        return entry.filterLabels().anyMatch(label -> CharSequenceUtil.containsIgnoreCase(label, term));
     }
 
     /**
-     * @param now 查询时刻
-     * @param deadline 倒计时终点
-     * @return 适合仲裁概览的倒计时
+     * 拆分查询条件，并把有空格的评级条件整理为同一个词。
+     *
+     * @param arguments 非空参数文本
+     * @return 筛选参数，按输入顺序返回
      */
-    private String duration(Instant now, Instant deadline) {
-        Duration duration = Duration.between(now, deadline);
-        if (duration.toDays() > 0)
-            return "%d天%d小时%d分".formatted(duration.toDays(), duration.toHoursPart(), duration.toMinutesPart());
-        if (duration.toHours() > 0)
-            return "%d小时%d分".formatted(duration.toHours(), duration.toMinutesPart());
-        return "%d分%02d秒".formatted(duration.toMinutesPart(), duration.toSecondsPart());
+    private static List<String> filterTerms(String arguments) {
+        return List.of(FILTER_SEPARATOR.split(SPACED_GRADE.matcher(arguments).replaceAll("$1级$2 ").strip()));
     }
 }

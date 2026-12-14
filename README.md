@@ -58,24 +58,27 @@ RDT 执行策略和 Warframe 拉取周期分别放在对应配置文件。
 
 ### 执行资源预算
 
-以下是 4GB 机器、数据库连接池上限 5 的初始配置，不代表容量压测结论。
+每个 JVM 的 Hikari 连接上限默认 100，最小空闲 2，分别由 `NNM_DB_MAX_POOL_SIZE` 和 `NNM_DB_MIN_IDLE` 控制。
+多实例共享数据库的连接总额，按各实例峰值、其他客户端和管理预留分配。RDT 默认采样当前 JVM 的 CPU，
+`NNM_RDT_CPU_SOURCE` 可选 `PROCESS`、`SYSTEM` 和 `MAX`，数据库有连接等待者时也会暂停新任务准入。
 
 | 入口 | 当前预算 | 执行方式 |
 | --- | --- | --- |
-| `nnm.executor.platform.task` | 核心/最大线程 2/2，队列 50 | OCR 与图片渲染共享的平台线程池。 |
-| `nnm.executor.virtual.application-concurrency` | 64 | 命令派发、管理长任务和快照重建共用，每个任务使用一个虚拟线程。 |
+| `nnm.executor.platform.task` | 核心/最大线程 2/2，队列 4 | 图片渲染平台线程池，Playwright 同一浏览器的截图串行执行。 |
+| `nnm.executor.virtual.application-concurrency` | 64 | 命令派发按任务创建虚拟线程，满载时派发线程等待。 |
 | `nnm.executor.virtual.connection-concurrency` | 4 | OneBot、QQ 的建连和账号探测，满载时立即拒绝。 |
-| `nnm.executor.platform.scheduler` | 2 | Spring 平台线程调度器。 |
+| `nnm.executor.platform.scheduler` | 常规 2，生命周期 2，刷新 2 | 分开处理进度轮询、心跳重连和外部刷新，官方文件应用另用单线程。 |
+| `nnm.executor.platform.admin-workers` / `admin-queue-capacity` | 4 / 64 | 管理任务独立排队，满载立即拒绝。数据集重建使用独立的单并发虚拟线程执行器。 |
 | `nnm.executor.command-ingress` | 32 条，最长排队 10 秒 | 命令等待队列，同时限制单条和总编码字节数。 |
-| `nnm.executor.computation` | OCR 在途量 1，排队 5 秒，结果 30 秒 | 共用 CPU 池，同时限制 OCR 在途量与等待时长。 |
+| `nnm.executor.computation` | OCR 在途量 1，排队 5 秒，结果 30 秒 | OCR 使用独立池，渲染与 OCR 的总时限从提交时开始计算。 |
 | `nnm.bot.channels.qq.gateway.inbound` | 1 个工作线程，队列 16 | QQ SDK 统一处理 Gateway 普通消息、群激活和成员事件，满载时立即拒绝。 |
 | `nnm.executor.virtual.status-sse-concurrency` | 32 | 管理端状态 SSE 写入的虚拟线程并发。 |
 | `nnm.jmcomic.download-threads` / `max-concurrent-tasks` | 4 / 2 | 前者是图片下载线程池；后者是完整下载及 PDF 处理流程的信号量。 |
 | `nnm.bot.channels.qq.media-upload` | 4 个工作线程，队列 8 | QQ SDK 的平台线程分片池，由应用创建并按进程共享。 |
 | `nnm.bot.channels.onebot.shiro.task-pool` | 核心/最大线程 2/4，队列 100 | SDK 自建 Spring 线程池，随全局虚拟线程开关选择线程工厂。 |
 
-通用异步和定时任务统一使用 `ExecutorConfig` 管理的有界执行资源；Warframe 不再保留
-旧社区下载/解析专属执行器，也不向 `nnm.executor` 注册业务专属属性。
+模板查询按主题或群组、命令及场景缓存 30 秒，配置见 `nnm.template-cache`。保存后本节点切换版本，其他节点通过拓扑广播失效。
+成图缓存默认 32 条、32 MiB 权重预算、写入后 26 小时过期，配置见 `warframe.cache`。模板和展示数据共同决定缓存键。
 `CallerRuns` 在池/队列饱和时让提交者执行任务，因此池线程数不是严格的全局业务并发上限；
 需要严格限制某项业务资源时，在完整资源生命周期设置独立许可。
 修改容量时还应评估虚拟任务持有的对象、JM 图片解码和 Chromium 内存，而不只计算线程栈。
@@ -102,10 +105,22 @@ RDT 执行策略和 Warframe 拉取周期分别放在对应配置文件。
 ## Quick Start
 
 ```bash
-# Configure PostgreSQL and Redis, and install the local RDT dependency first.
+# Configure PostgreSQL and Redis. Use the sibling RDT checkout or a matching local snapshot.
 # See docs/RDT接入与多实例运行.md.
 sh mvnw -pl nnm-app -am -Dmaven.test.skip=true spring-boot:run
 ```
+
+When `../redis-distributed-toolkit/rdt-spring-boot-starter/pom.xml` exists, the
+`local-rdt` Maven profile includes the sibling core and starter sources. The standard
+`-pl nnm-app -am` commands then use the same scheduler API without installing a JAR.
+Use `-P!local-rdt` (quoted in interactive shells) to use a published snapshot with
+`ScheduledTaskTemplate.wakeAt` instead.
+
+Scheduled notifications store the request in PostgreSQL before advancing the shared
+`bot-notification-jobs` deadline. Each execution rechecks database eligibility under
+a row lock and restores the next scheduled time. A 30-second cron covers missed
+wake-ups, stale submissions and expired history. Run all participating nodes on
+the same scheduler version before relying on earlier deadlines.
 
 Robot instances and protocol connection settings are created in the admin UI and stored in
 PostgreSQL. YAML files are not a robot-instance configuration source.

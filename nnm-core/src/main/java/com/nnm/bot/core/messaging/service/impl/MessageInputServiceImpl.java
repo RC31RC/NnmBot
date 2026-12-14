@@ -1,5 +1,6 @@
 package com.nnm.bot.core.messaging.service.impl;
 
+import com.nnm.bot.common.config.ocr.OcrProperties;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.core.channel.model.BotChannelKey;
 import com.nnm.bot.core.channel.port.BotMessageReadProvider;
@@ -27,16 +28,19 @@ public class MessageInputServiceImpl implements MessageInputService {
     private MessageReferenceCache references;
     @Resource
     private ClusterBotRuntime cluster;
+    /** 下载与 OCR 解码共用的图片字节上限。 */
+    @Resource
+    private OcrProperties ocrProperties;
 
     /** {@inheritDoc} */
     @Override
-    public Optional<byte[]> readFirstImage(CommandInvocation invocation, long maxBytes) {
+    public Optional<byte[]> readFirstImage(CommandInvocation invocation) {
         BotMessageContext botMessageContext = invocation.context();
         if (!cluster.isLocalOwner(new BotChannelKey(botMessageContext.platform(), botMessageContext.botAccountId()))) {
             throw new BusinessException(BotChannelErrorCode.INSTANCE_DISABLED);
         }
         return findImage(invocation, botMessageContext)
-            .map(image -> provider(botMessageContext).readImage(botMessageContext, image, maxBytes));
+            .map(image -> provider(botMessageContext).readImage(botMessageContext, image, ocrProperties.getMaxInputBytes()));
     }
 
     /**

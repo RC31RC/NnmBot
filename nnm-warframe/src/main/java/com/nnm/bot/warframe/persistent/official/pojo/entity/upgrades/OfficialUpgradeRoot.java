@@ -13,7 +13,8 @@ import lombok.Setter;
 import java.math.BigDecimal;
 
 /**
- * MOD 主定义。按升级身份读取名称、容量消耗、适配对象和等级效果，供 MOD 与奖励查询。 同一业务键可保留官方和自维护版本。由生成器和契约测试共同维护。
+ * MOD 主定义。按升级身份读取名称、容量消耗、适配对象和等级效果，供 MOD 与奖励查询。
+ * 同一业务键可保留官方和自维护版本。由生成器和契约测试共同维护。
  */
 @Getter
 @Setter
@@ -200,6 +201,10 @@ public class OfficialUpgradeRoot extends OfficialRecord {
     @Column(name = "itemreferences_state")
     private Short itemReferencesState;
 
+    /** 裂罅复合词条配方列表是否缺失、为空或属于特定 JSON 类型。 */
+    @Column(name = "mergeoptions_state")
+    private Short mergeOptionsState;
+
     /** 套装振幅晶体配置是否缺失、为空或属于特定 JSON 类型。 */
     @Column(name = "modset_state")
     private Short modSetState;
@@ -317,8 +322,7 @@ public class OfficialUpgradeRoot extends OfficialRecord {
     private String upgradeType;
 
     @OneToMany(mappedBy = "parent", cascade = CascadeType.ALL, orphanRemoval = true)
-    private List<OfficialUpgradeAvailableChallengesItems> officialUpgradeAvailableChallengesItemsRows =
-        new ArrayList<>();
+    private List<OfficialUpgradeAvailableChallengesItems> officialUpgradeAvailableChallengesItemsRows = new ArrayList<>();
 
     @OneToMany(mappedBy = "parent", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<OfficialUpgradeCompatibilityTagsItems> officialUpgradeCompatibilityTagsItemsRows = new ArrayList<>();
@@ -330,11 +334,13 @@ public class OfficialUpgradeRoot extends OfficialRecord {
     private List<OfficialUpgradeDescriptionLinesItems> officialUpgradeDescriptionLinesItemsRows = new ArrayList<>();
 
     @OneToMany(mappedBy = "parent", cascade = CascadeType.ALL, orphanRemoval = true)
-    private List<OfficialUpgradeIncompatibilityTagsItems> officialUpgradeIncompatibilityTagsItemsRows =
-        new ArrayList<>();
+    private List<OfficialUpgradeIncompatibilityTagsItems> officialUpgradeIncompatibilityTagsItemsRows = new ArrayList<>();
 
     @OneToMany(mappedBy = "parent", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<OfficialUpgradeItemReferencesItems> officialUpgradeItemReferencesItemsRows = new ArrayList<>();
+
+    @OneToMany(mappedBy = "parent", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<OfficialUpgradeMergeOptionsItems> officialUpgradeMergeOptionsItemsRows = new ArrayList<>();
 
     @OneToMany(mappedBy = "parent", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<OfficialUpgradeModSetValuesItems> officialUpgradeModSetValuesItemsRows = new ArrayList<>();

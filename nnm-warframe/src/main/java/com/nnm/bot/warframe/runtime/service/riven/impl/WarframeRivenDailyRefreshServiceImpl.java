@@ -4,6 +4,8 @@ import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.warframe.constant.WarframeDatasetCacheNames;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityMappingScope;
+import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenFamilyDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenWeaponDTO;
@@ -16,6 +18,7 @@ import com.nnm.bot.warframe.runtime.config.riven.WarframeRivenMarketProperties;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.RivenMasteryWindow;
 import com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstants.Source;
 import com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstants.Storage;
+import com.nnm.bot.warframe.runtime.constant.WarframeRivenStatType;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenDpsSnapshotDTO.WeaponDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketSampleDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketWindowDTO;
@@ -66,6 +69,9 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
     /** 分片以已采纳的武器族身份为依据。 */
     @Resource
     private WarframeRivenWeaponService weaponCatalog;
+    /** 本轮共用的已审核紫卡类别映射。 */
+    @Resource
+    private WarframeCommunityCatalogService communityCatalog;
     /** 每版武器清单只需批量计算一次推荐变体。 */
     @Resource
     private WarframeDatasetCache datasetCache;
@@ -149,9 +155,11 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
                 .collect(Collectors.groupingBy(
                     family -> CharSequenceUtil.blankToDefault(family.marketSlug(), family.selected().uniqueName()),
                     TreeMap::new, Collectors.toList()));
+        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings = communityCatalog.mappingTargets();
         for (List<WarframeRivenFamilyDTO> group : shard.partition(List.copyOf(byIdentity.values()))) {
             for (WarframeRivenFamilyDTO family : group)
-                addWeapon(plan, family, variants.get(family.selected().uniqueName()), platform, day);
+                addWeapon(plan, family, variants.get(family.selected().uniqueName()),
+                    WarframeRivenStatType.resolve(family, mappings), platform, day);
         }
         List<String> outputs = plan.entrySet().stream().filter(entry -> entry.getValue().storage() == LATEST)
             .map(Map.Entry::getKey).toList();
@@ -273,11 +281,12 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
      * @param plan 方案
      * @param family 武器族
      * @param variant 变体
+     * @param statType 用于推荐及融合的紫卡类别
      * @param platform 平台
      * @param day 统计、缓存或查询使用的业务日期
      */
     private void addWeapon(Map<String, Step> plan, WarframeRivenFamilyDTO family, WarframeRivenWeaponDTO variant,
-        String platform, LocalDate day) {
+        WarframeRivenStatType statType, String platform, LocalDate day) {
         String name = family.selected().nameEn();
         String slug = family.marketSlug();
         boolean hasMarket = CharSequenceUtil.isNotBlank(slug);
@@ -288,14 +297,14 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
         if (CharSequenceUtil.isBlank(name))
             return;
 
-        WarframeRivenInsightsQuery query = new WarframeRivenInsightsQuery(name, family.rivenType(), slug,
-            variant == null ? null : variant.nameEn(), Set.of(), Set.of(), null);
+        WarframeRivenInsightsQuery query = new WarframeRivenInsightsQuery(name, statType, slug,
+            variant == null ? null : variant.nameEn());
         if (dpsProperties.isEnabled()) {
             String identity = wfsim.identityKey(name);
             plan.putIfAbsent(identity, new Step(Source.WFSIM, List.of(), () -> wfsim.fetchIdentity(name), ROUND));
             plan.putIfAbsent(wfsim.recommendationKey(name), new Step(Source.WFSIM, List.of(identity),
                 () -> warframeRivenSharedCache.get(day, identity, WeaponDTO.class).map(WeaponDTO::id)
-                    .flatMap(id -> wfsim.fetchRecommendation(id, family.rivenType())), LATEST, wfsim.supersededBoards(name)));
+                    .flatMap(id -> wfsim.fetchRecommendation(id, statType)), LATEST, wfsim.supersededBoards(name)));
         }
         if (!hasMarket)
             return;

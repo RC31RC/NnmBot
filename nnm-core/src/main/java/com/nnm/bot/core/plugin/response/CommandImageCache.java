@@ -18,7 +18,7 @@ import java.util.Optional;
 public interface CommandImageCache {
 
     /**
-     * 渲染{@code If}支持的。
+     * 处理支持的模板，缓存命中或并发合并时不重复截图。
      *
      * @param command 命令
      * @param template 模板

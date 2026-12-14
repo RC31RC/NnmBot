@@ -1,11 +1,12 @@
 package com.nnm.bot.warframe.plugin.runtime.market;
 
+import com.nnm.bot.warframe.runtime.mapper.market.WarframeCurrencyIconMapper;
 import com.nnm.bot.common.response.PageResult;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeItemResolverService;
-import com.nnm.bot.warframe.plugin.CommandReplyTestData;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionEntryDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionPageDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
 import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketAuctionQuery;
@@ -33,6 +34,7 @@ class MarketLichPluginTest {
 
     @BeforeEach
     void setUp() {
+        ReflectionTestUtils.setField(plugin, "warframeCurrencyIconMapper", mock(WarframeCurrencyIconMapper.class));
         WarframeMarketWeaponMatcherImpl matcher = new WarframeMarketWeaponMatcherImpl();
         ReflectionTestUtils.setField(matcher, "itemResolver", resolver);
         ReflectionTestUtils.setField(plugin, "weaponMatcher", matcher);
@@ -42,8 +44,10 @@ class MarketLichPluginTest {
                 new WarframeMarketAuctionWeaponDTO("kuva_bramma", "", "Kuva Bramma", "赤毒布拉玛")));
         when(market.queryAuctions(any())).thenAnswer(call -> {
             WarframeMarketAuctionQuery query = call.getArgument(0);
+            WarframeMarketAuctionEntryDTO sale = new WarframeMarketAuctionEntryDTO("1", "Seller", "ingame", "游戏中",
+                null, 20, 20, null, true, null, null);
             return Optional.of(new WarframeMarketAuctionPageDTO(query.type(), query.weaponName(), query.weaponSlug(),
-                List.of(), List.of(), PageResult.of(List.of(), query.page(), 5, 0), false));
+                List.of(), List.of(), PageResult.of(List.of(sale), query.page(), 5, 20), false));
         });
     }
 
@@ -66,8 +70,8 @@ class MarketLichPluginTest {
     }
 
     @Test
-    void ambiguousFragmentsFollowSlugOrderAndNeverQueryOrders() {
-        assertThat(CommandReplyTestData.text(invoke("赤毒 2"))).contains("赤毒布拉玛、赤毒沙皇");
+    void ambiguousFragmentsEndSilentlyWithoutQueryingOrders() {
+        assertThat(invoke("赤毒 2")).isNull();
         verify(market, never()).queryAuctions(any());
     }
 

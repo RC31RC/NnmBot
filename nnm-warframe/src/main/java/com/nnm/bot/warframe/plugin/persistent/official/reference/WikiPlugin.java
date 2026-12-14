@@ -1,7 +1,6 @@
 package com.nnm.bot.warframe.plugin.persistent.official.reference;
 
 import cn.hutool.core.util.StrUtil;
-import com.nnm.bot.common.validation.BusinessAssert;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
@@ -14,7 +13,6 @@ import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeWikiPageDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.query.reference.WarframeWikiQuery;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeWikiSearchService;
-import com.nnm.bot.warframe.persistent.official.constant.OfficialCommandErrorCode;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
 import com.nnm.bot.warframe.constant.WarframeCommandInputConstants.BareNumber;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments.PagedInput;
@@ -56,11 +54,10 @@ public class WikiPlugin extends BotPlugin<WarframeWikiQuery> {
     @Override
     public WarframeWikiQuery parse(CommandInvocation commandInvocation) {
         String commandArguments = StrUtil.trim(StrUtil.nullToEmpty(commandInvocation.arguments()));
-        BusinessAssert.isTrue(commandArguments.length() <= WarframeCommandInputConstants.MAX_QUERY_LENGTH,
-            OfficialCommandErrorCode.QUERY_TOO_LONG);
+        if (commandArguments.length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH)
+            return null;
         PagedInput parsed = WarframeCommandArguments.page(commandArguments, BareNumber.SUFFIX);
-        BusinessAssert.isTrue(parsed.page() > 0, OfficialCommandErrorCode.WIKI_CHOICE_INVALID);
-        return new WarframeWikiQuery(parsed.keyword(), parsed.page());
+        return parsed.page() > 0 ? new WarframeWikiQuery(parsed.keyword(), parsed.page()) : null;
     }
 
     /**
@@ -68,16 +65,16 @@ public class WikiPlugin extends BotPlugin<WarframeWikiQuery> {
      *
      * @param commandInvocation 当前命令的触发上下文
      * @param warframeWikiQuery 关键词及请求显示的候选
-     * @return 当前组的链接按钮，缺少参数时返回用法
+     * @return 当前组的链接按钮，无对应页面时静默结束
      */
     @Override
     public CommandResult handle(CommandInvocation commandInvocation, WarframeWikiQuery warframeWikiQuery) {
-        if (StrUtil.isBlank(warframeWikiQuery.keyword()))
-            return CommandResult.rejected(usage(commandInvocation));
+        if (warframeWikiQuery == null || StrUtil.isBlank(warframeWikiQuery.keyword()))
+            return null;
         List<WarframeWikiPageDTO> pages = warframeWikiSearchService.search(warframeWikiQuery.keyword());
-        BusinessAssert.isTrue(!pages.isEmpty(), OfficialCommandErrorCode.WIKI_PAGE_NOT_FOUND);
         int choice = warframeWikiQuery.choice();
-        BusinessAssert.isTrue(choice > 0 && choice <= pages.size(), OfficialCommandErrorCode.WIKI_CHOICE_INVALID);
+        if (choice < 1 || choice > pages.size())
+            return null;
         int start = (choice - 1) / CANDIDATES_PER_REPLY * CANDIDATES_PER_REPLY;
         int end = Math.min(start + CANDIDATES_PER_REPLY, pages.size());
         List<WarframeWikiPageDTO> shown = new ArrayList<>(pages.subList(start, end));

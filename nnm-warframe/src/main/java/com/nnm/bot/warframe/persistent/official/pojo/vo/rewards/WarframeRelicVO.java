@@ -68,7 +68,8 @@ public record WarframeRelicVO(@JsonPropertyDescription("查询") String query,
                         .map(DropVO::from).toList();
                 selected.add(new RelicVO(name(detail.relic().relicName()), detail.relic().vaulted(), rewards, drops,
                     detail.relic().quality(),
-                    localPage + "/" + pages + " 页，" + rewardCount + " 奖励 / " + detail.drops().size() + " 地点",
+                    localPage + "/" + pages + " 页，" + rewardCount + " 奖励"
+                        + (detail.drops().isEmpty() ? "" : " / " + detail.drops().size() + " 地点"),
                     detail.relic().icon(), detail.relic().iconUrl(), detail.relic().sourceCode(), "SOURCE_SELECTED"));
             }
             totalPages += pages;

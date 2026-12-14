@@ -27,21 +27,6 @@ public interface WarframeMarketV2HttpExchange {
         @RequestHeader(value = "Authorization", required = false) String authorization);
 
     /**
-     * 取得市场物品的完整目录详情。
-     *
-     * @param slug 市场物品的地址标识。
-     * @param platform 市场或官方接口使用的平台代码。
-     * @param language 本地化语言代码。
-     * @param userAgent 用户代理人物。
-     * @param authorization 授权。
-     * @return 响应实体对象。
-     */
-    @GetExchange("/items/{slug}")
-    ResponseEntity<String> fetchItem(@PathVariable("slug") String slug, @RequestHeader("Platform") String platform,
-        @RequestHeader("Language") String language, @RequestHeader("User-Agent") String userAgent,
-        @RequestHeader(value = "Authorization", required = false) String authorization);
-
-    /**
      * 取得市场套装及其部件详情。
      *
      * @param slug 市场物品的地址标识。

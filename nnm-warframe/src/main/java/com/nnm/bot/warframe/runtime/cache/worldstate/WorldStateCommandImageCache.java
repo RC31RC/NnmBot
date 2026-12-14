@@ -1,23 +1,22 @@
 package com.nnm.bot.warframe.runtime.cache.worldstate;
 
 import cn.hutool.core.text.CharSequenceUtil;
-
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nnm.bot.common.concurrent.SingleFlight;
 import com.nnm.bot.common.error.SystemException;
-import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateErrorCode;
+import com.nnm.bot.core.messaging.exception.BotImageRenderException;
 import com.nnm.bot.core.messaging.render.BotImageRenderer;
+import com.nnm.bot.core.messaging.render.RenderInput;
 import com.nnm.bot.core.messaging.render.RenderedCommandImage;
-import com.nnm.bot.core.plugin.registry.RuntimeCommand;
+import com.nnm.bot.core.metrics.BotMetrics;
 import com.nnm.bot.core.plugin.api.CommandTemplateDTO;
+import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 import com.nnm.bot.core.plugin.response.CommandImageCache;
 import com.nnm.bot.warframe.constant.WarframeCacheNames;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
-import com.nnm.bot.warframe.constant.WarframeViewKeys;
+import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateErrorCode;
+import io.micrometer.core.instrument.MeterRegistry;
+import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
-import org.springframework.cache.Cache;
-import org.springframework.cache.CacheManager;
-import org.springframework.stereotype.Service;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -25,19 +24,21 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Collection;
 import java.util.HexFormat;
-import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeMap;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import org.cache2k.expiry.ExpiryTimeValues;
+import org.cache2k.operation.CacheInfo;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
+import org.springframework.stereotype.Service;
 
 /**
- * WorldStateDTO 命令的最终图片缓存。
+ * 命令最终成图的本机缓存，以模板和完整展示数据隔离不同结果。
  *
  * <p>
  * 缓存的是渲染后的图片而不是模板中间结果，所有机器人渠道可直接复用。 同一个键的首个请求负责渲染，其余并发请求等待同一结果，避免浏览器渲染被放大。
@@ -45,6 +46,9 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @Service
 public class WorldStateCommandImageCache implements CommandImageCache {
+    /** 可选的本机运行指标。 */
+    @Autowired(required = false)
+    private MeterRegistry metrics;
 
     private static final ZoneId CHINA_ZONE = ZoneId.of("Asia/Shanghai");
     private static final Set<String> DAILY_COMMANDS =
@@ -52,14 +56,20 @@ public class WorldStateCommandImageCache implements CommandImageCache {
 
     @Resource
     private CacheManager cacheManager;
-    @Resource
-    private ObjectMapper jsonObjectMapper;
 
-    private final ConcurrentHashMap<ImageCacheKey, CompletableFuture<RenderedCommandImage>> inFlight =
-        new ConcurrentHashMap<>();
+    /** 只读取 cache2k 的容量统计，不遍历缓存条目。 */
+    @PostConstruct
+    void bindMetrics() {
+        if (metrics != null && requireCache().getNativeCache() instanceof org.cache2k.Cache<?, ?> images) {
+            metrics.gauge("nnm.image.weight", images, cache -> CacheInfo.of(cache).getTotalWeight());
+            metrics.gauge("nnm.image.budget", images, cache -> CacheInfo.of(cache).getMaximumWeight());
+        }
+    }
+
+    private final SingleFlight<ImageCacheKey, RenderedCommandImage> inFlight = new SingleFlight<>();
 
     /**
-     * 渲染条件支持。
+     * 按模板和完整展示快照合并同一张图片的并发渲染。
      *
      * @param command 命令。
      * @param template 当前群组和场景选中的模板。
@@ -70,39 +80,36 @@ public class WorldStateCommandImageCache implements CommandImageCache {
     @Override
     public Optional<RenderedCommandImage> renderIfSupported(RuntimeCommand command, CommandTemplateDTO template,
         Map<String, Object> data, BotImageRenderer renderer) {
-        ImageCacheKey key = cacheKey(command.descriptor().code(), template.html(), data);
+        RenderInput input;
+        try {
+            input = renderer.snapshot(data);
+        } catch (BotImageRenderException failure) {
+            throw new SystemException(WarframeWorldStateErrorCode.IMAGE_CACHE_SERIALIZATION_FAILED, failure);
+        }
+        ImageCacheKey key = cacheKey(command.descriptor().code(), template.html(), data, input);
         Cache cache = requireCache();
         RenderedCommandImage cached = cache.get(key, RenderedCommandImage.class);
         if (cached != null) {
+            BotMetrics.event(metrics, "image.hit");
             return Optional.of(copy(cached));
         }
 
-        CompletableFuture<RenderedCommandImage> created = new CompletableFuture<>();
-        CompletableFuture<RenderedCommandImage> running = inFlight.putIfAbsent(key, created);
-        if (running != null) {
-            return Optional.of(await(running));
-        }
-
-        try {
+        RenderedCommandImage image = inFlight.load(key, () -> {
+            // 成为加载者之前，前一个请求可能已经完成并退出了合并窗口。
             RenderedCommandImage rechecked = cache.get(key, RenderedCommandImage.class);
             if (rechecked != null) {
-                created.complete(rechecked);
-                return Optional.of(copy(rechecked));
+                BotMetrics.event(metrics, "image.hit");
+                return rechecked;
             }
-            RenderedCommandImage rendered = Objects.requireNonNull(renderer.renderHtml(template.html(), data),
+            BotMetrics.event(metrics, "image.miss");
+            RenderedCommandImage rendered = Objects.requireNonNull(renderer.renderHtml(template.html(), input),
                 "command image renderer returned null");
-            RenderedCommandImage cacheValue = copy(rendered);
-            // 暂缺图标的图片仍可回复；后续查询重新尝试加载资源。
-            if (cacheValue.assetsComplete())
-                cache.put(key, cacheValue);
-            created.complete(cacheValue);
-            return Optional.of(copy(cacheValue));
-        } catch (RuntimeException | Error exception) {
-            created.completeExceptionally(exception);
-            throw exception;
-        } finally {
-            inFlight.remove(key, created);
-        }
+            // 不完整的图片只共享本次计算，下次请求仍会重新加载缺失素材。
+            if (rendered.assetsComplete())
+                cache.put(key, rendered);
+            return rendered;
+        }, () -> BotMetrics.event(metrics, "image.join"));
+        return Optional.of(copy(image));
     }
 
     /**
@@ -126,90 +133,47 @@ public class WorldStateCommandImageCache implements CommandImageCache {
      * @param data 当前操作的数据。
      * @return 图片缓存键对象。
      */
-    private ImageCacheKey cacheKey(String commandCode, String templateHtml, Map<String, Object> data) {
+    private ImageCacheKey cacheKey(String commandCode, String templateHtml, Map<String, Object> data,
+        RenderInput input) {
         String normalizedCode = CharSequenceUtil.trim(commandCode).toLowerCase(Locale.ROOT);
         String dayBucket = DAILY_COMMANDS.contains(normalizedCode) ? LocalDate.now(CHINA_ZONE).toString() : "";
-        return new ImageCacheKey(normalizedCode, sha256(templateHtml), sha256(writeStableData(data)), dayBucket);
-    }
-
-    /**
-     * 写入稳定数据。
-     *
-     * @param data 当前操作的数据。
-     * @return 写入稳定数据对应的文本。
-     */
-    private String writeStableData(Map<String, Object> data) {
         try {
-            return jsonObjectMapper.writeValueAsString(stableValue(data));
-        } catch (JsonProcessingException exception) {
-            throw new SystemException(WarframeWorldStateErrorCode.IMAGE_CACHE_SERIALIZATION_FAILED,
-                "failed to hash world state image data", exception);
-        }
-    }
-
-    /**
-     * 将数据转换为可稳定比较或计算摘要的值。
-     *
-     * @param value 待处理的字段值。
-     * @return 按当前字段合同转换的值，保留允许的缺省状态。
-     */
-    private Object stableValue(Object value) {
-        if (value instanceof Map<?, ?> map) {
-            Map<String, Object> stable = new TreeMap<>();
-            map.forEach((key, nestedValue) -> {
-                String name = String.valueOf(key);
-                // 输入已是用户展示数据，倒计时等字段变化也必须使图片失效。
-                stable.put(name, stableValue(nestedValue));
-            });
-            return stable;
-        }
-        if (value instanceof Collection<?> collection) {
-            return collection.stream().map(this::stableValue).toList();
-        }
-        if (value instanceof Object[] values) {
-            Map<Integer, Object> stable = new LinkedHashMap<>();
-            for (int index = 0; index < values.length; index++) {
-                stable.put(index, stableValue(values[index]));
-            }
-            return stable;
-        }
-        return value;
-    }
-
-    /**
-     * 等待当前异步处理完成，并将失败原因传回调用方。
-     *
-     * @param future 未来。
-     * @return 字节对象。
-     */
-    private RenderedCommandImage await(CompletableFuture<RenderedCommandImage> future) {
-        try {
-            return copy(future.join());
-        } catch (CompletionException exception) {
-            Throwable cause = exception.getCause();
-            if (cause instanceof RuntimeException runtimeException) {
-                throw runtimeException;
-            }
-            if (cause instanceof Error error) {
-                throw error;
-            }
-            throw exception;
-        }
-    }
-
-    /**
-     * 计算内容的 SHA-256 摘要。
-     *
-     * @param value 待校验或规范化的文本。
-     * @return 输入内容的 SHA-256 十六进制摘要。
-     */
-    private String sha256(String value) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            String templateHash = HexFormat.of().formatHex(digest.digest(templateHtml.getBytes(StandardCharsets.UTF_8)));
+            return new ImageCacheKey(normalizedCode, templateHash, input.digest(digest), dayBucket, precision(data));
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 is unavailable", exception);
         }
+    }
+
+    /** 按最短的展示周期回收倒计时旧图，普通图片和所有周期均受缓存区域配置的 TTL 上限约束。 */
+    public static long expiryTime(Object key, long startMillis) {
+        if (key instanceof ImageCacheKey image && image.tickMillis() != Long.MAX_VALUE)
+            return startMillis + image.tickMillis();
+        return ExpiryTimeValues.ETERNAL;
+    }
+
+    /** 倒计时原文始终参与摘要。精度只控制旧图回收，不向下取整任何业务时间。 */
+    private static long precision(Object value) {
+        long tick = Long.MAX_VALUE;
+        if (value instanceof Map<?, ?> map) {
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                Object field = entry.getValue();
+                if (("remaining".equals(entry.getKey()) || "countdown".equals(entry.getKey()))
+                    && field instanceof String text && !text.isBlank()) {
+                    tick = Math.min(tick, text.contains("秒") ? TimeUnit.SECONDS.toMillis(1) : TimeUnit.MINUTES.toMillis(1));
+                } else {
+                    tick = Math.min(tick, precision(field));
+                }
+            }
+        } else if (value instanceof Collection<?> values) {
+            for (Object field : values)
+                tick = Math.min(tick, precision(field));
+        } else if (value instanceof Object[] values) {
+            for (Object field : values)
+                tick = Math.min(tick, precision(field));
+        }
+        return tick;
     }
 
     /** 缓存独占原始字节；每次交付给发送计划时返回防御性副本。 */
@@ -217,6 +181,7 @@ public class WorldStateCommandImageCache implements CommandImageCache {
         return new RenderedCommandImage(image.content().clone(), image.assetsComplete());
     }
 
-    private record ImageCacheKey(String commandCode, String templateDigest, String dataDigest, String dayBucket) {
+    private record ImageCacheKey(String commandCode, String templateDigest, String dataDigest, String dayBucket,
+        long tickMillis) {
     }
 }

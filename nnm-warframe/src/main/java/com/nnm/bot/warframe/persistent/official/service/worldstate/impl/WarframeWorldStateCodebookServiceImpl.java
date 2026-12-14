@@ -66,6 +66,10 @@ public class WarframeWorldStateCodebookServiceImpl implements WarframeWorldState
                     languageKeys.put(reference, warframeWorldStateCodebookEntry.nameKey());
             } else if (reference.startsWith("/Lotus/Language/")) {
                 languageKeys.put(reference, reference);
+            } else {
+                String temporaryLanguageKey = WarframeTauReferenceFallback.languageKey(type, reference);
+                if (temporaryLanguageKey != null)
+                    languageKeys.put(reference, temporaryLanguageKey);
             }
         }
         // 仅在查询边界关联语言数据；语言表失效后不必重建其他表的代码簿。

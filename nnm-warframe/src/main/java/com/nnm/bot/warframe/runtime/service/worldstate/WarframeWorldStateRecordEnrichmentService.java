@@ -5,6 +5,9 @@ import java.util.List;
 
 /** 管理端世界状态展示的官方／自维护静态详情与图片补全。 */
 public interface WarframeWorldStateRecordEnrichmentService {
+    /** @param commandCode 命令编码；@return 对应的受管标题图标地址，缺图时为空。 */
+    String commandImage(String commandCode);
+
     /**
      * 按原始身份批量读取物品、星图和科研定义，只补展示字段，不修改运行时或原始快照。
      *

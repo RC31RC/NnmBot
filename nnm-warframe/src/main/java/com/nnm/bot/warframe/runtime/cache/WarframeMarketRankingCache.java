@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
 /** 采样任务和命令通过同一 RDT 缓存库交换市场价格摘要。 */
 @Component
 public class WarframeMarketRankingCache {
-    private static final String MARKET_RANKING_PRICES = "warframe-market-ranking-max-rank-prices";
+    private static final String MARKET_RANKING_PRICES = "warframe-market-ranking-prices-by-rank";
     private static final String MARKET_RANKING_REFRESH_LOCK = "warframe-market-ranking-refresh-lock";
 
     /** 按平台隔离行情，避免不同平台的价格混排。 */
@@ -55,8 +55,9 @@ public class WarframeMarketRankingCache {
             return;
         if (previousSample != null && previousSample.attemptedAt().isBefore(sample.attemptedAt())) {
             WarframeMarketPriceSampleDTO next = sample.windowEnd() == null
-                ? new WarframeMarketPriceSampleDTO(sample.attemptedAt(), previousSample.windowEnd(),
-                    previousSample.price(), previousSample.volume())
+                ? new WarframeMarketPriceSampleDTO(sample.attemptedAt(), previousSample.sampledAt(), previousSample.windowEnd(),
+                    previousSample.base(), previousSample.max(), previousSample.tradeDate(),
+                    previousSample.todayBase(), previousSample.todayMax())
                 : sample;
             prices.replace(slug, previous, next == sample ? encoded : jsonCodec.write(next));
         }

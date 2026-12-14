@@ -8,14 +8,21 @@ import java.util.List;
 /** 已编译的消息段；传输层不依赖插件业务视图，也不决定展示降级。 */
 public sealed interface BotMessagePart {
 
-    record Text(String content) implements BotMessagePart {
+    /** 正文及发送时需要保留原字符的标记。 */
+    record Text(String content, boolean copyable) implements BotMessagePart {
         /**
          * 初始化文本持有的状态与依赖。
          *
          * @param content 内容
+         * @param copyable 需要通过纯文本传递时为真
          */
         public Text {
             Objects.requireNonNull(content, "content");
+        }
+
+        /** 构造可按渠道普通正文处理的文本。 */
+        public Text(String content) {
+            this(content, false);
         }
     }
 

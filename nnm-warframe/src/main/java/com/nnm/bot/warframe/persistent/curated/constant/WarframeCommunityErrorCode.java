@@ -18,7 +18,10 @@ public enum WarframeCommunityErrorCode implements ErrorCode {
     RIVEN_ATTRIBUTES_UNAVAILABLE(400922, "请先拉取并采纳官方裂罅属性定义，再维护紫卡别名与组合", HttpStatus.BAD_REQUEST),
     RIVEN_ALIAS_INVALID(400923, "紫卡别名必须选择一至三个不同的官方属性", HttpStatus.BAD_REQUEST),
     APPLY_SELECTION_REQUIRED(400924, "请逐条选择需要应用的新增或修改", HttpStatus.BAD_REQUEST),
-    PREVIEW_RECORDS_INVALID(400925, "导入内容包含无效记录，请修正后重新生成预览", HttpStatus.BAD_REQUEST);
+    PREVIEW_RECORDS_INVALID(400925, "导入内容包含无效记录，请修正后重新生成预览", HttpStatus.BAD_REQUEST),
+    CIRCUIT_WEEK_INVALID(400951, "请选择普通回廊或灵化轮换，并指定有效的周次", HttpStatus.BAD_REQUEST),
+    CIRCUIT_CHOICES_INVALID(400952, "请为本周选择 1 至 12 个不同且已采纳的战甲或武器", HttpStatus.BAD_REQUEST),
+    CIRCUIT_WEEK_CONFLICT(409951, "回廊轮换已变更，请刷新后重新编辑", HttpStatus.CONFLICT);
 
     private final int code;
     private final String message;

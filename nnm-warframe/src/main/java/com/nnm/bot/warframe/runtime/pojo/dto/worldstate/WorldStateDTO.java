@@ -360,7 +360,7 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
      * @param attackerMissions 本轮进攻方任务类型
      * @param defenderMissions 本轮防守方任务类型
      */
-    public record InvasionDTO(String id, String node, String attackerReward, String defenderReward, float completion,
+    public record InvasionDTO(String id, String node, String attackerReward, String defenderReward, Float completion,
         Instant activation, boolean completed, List<InvasionRewardDTO> attackerRewards,
         List<InvasionRewardDTO> defenderRewards, String attackerFaction, String defenderFaction,
         List<String> attackerMissions, List<String> defenderMissions) {
@@ -594,13 +594,14 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
      * @param expiry 结束时间
      * @param category 事件分类
      * @param node 关联节点
+     * @param victimNode 袭击目标在星图上的节点
      * @param progress 当前进度
      * @param goal 目标进度
      * @param rewards 结构化物品奖励列表
      * @param rewardCredits 现金奖励
      */
     public record WorldEventDTO(String id, String title, String description, Instant activation, Instant expiry,
-        String category, String node, Double progress, Double goal, List<WorldEventRewardDTO> rewards,
+        String category, String node, String victimNode, Double progress, Double goal, List<WorldEventRewardDTO> rewards,
         Integer rewardCredits) {
         /**
          * 统一缺省值并复制集合，保证运行时快照可安全共享。
@@ -612,6 +613,7 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
          * @param expiry 到期。
          * @param category 分类。
          * @param node 节点。
+         * @param victimNode 袭击目标节点。
          * @param progress 进度。
          * @param goal 目标。
          * @param rewards 奖励集合。
@@ -660,11 +662,12 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
      * @param staticRewardPools 官方静态候选奖励池
      * @param supplementStatus 赏金补充数据的轮次与可用状态
      * @param campBounties 同轮已解析的小帐篷任务名
+     * @param siteBounties 同轮按据点分组的赏金任务
      */
     public record SyndicateMissionDTO(String id, String syndicate, String node, Instant activation, Instant expiry,
         List<SyndicateJobDTO> jobs, List<String> nodes, List<BountyCycleJobDTO> supplementalJobs,
         List<BountyStaticPoolDTO> staticRewardPools, WarframeBountySupplementStatus supplementStatus,
-        List<BountyCampDTO> campBounties) {
+        List<BountyCampDTO> campBounties, List<BountySiteDTO> siteBounties) {
         /**
          * 统一缺省值并复制集合，保证运行时快照可安全共享。
          *
@@ -679,6 +682,7 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
          * @param staticRewardPools 静态奖励奖池集合。
          * @param supplementStatus 补充状态。
          * @param campBounties 已解析的帐篷任务。
+         * @param siteBounties 已匹配本轮的据点任务。
          */
         public SyndicateMissionDTO {
             jobs = immutable(jobs);
@@ -686,8 +690,26 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
             supplementalJobs = immutable(supplementalJobs);
             staticRewardPools = immutable(staticRewardPools);
             campBounties = immutable(campBounties);
+            siteBounties = immutable(siteBounties);
             supplementStatus = supplementStatus == null ? WarframeBountySupplementStatus.UNKNOWN : supplementStatus;
         }
+    }
+
+    /** 按据点身份排列的同轮任务，保留原始发布顺序。 */
+    public record BountySiteDTO(String key, String name, List<BountySiteJobDTO> jobs) {
+        /** 固定已校验的任务清单。 */
+        public BountySiteDTO {
+            jobs = immutable(jobs);
+        }
+    }
+
+    /** 据点的分档任务和独立确认的普通、钢铁难度配置。 */
+    public record BountySiteJobDTO(int tier, String node, String missionType, String challengeDescription,
+        BountyDifficultyDTO normal, BountyDifficultyDTO steelPath) {
+    }
+
+    /** 赏金档位的敌人等级区间，声望未提供时为空。 */
+    public record BountyDifficultyDTO(int minEnemyLevel, int maxEnemyLevel, Integer standing) {
     }
 
     /**
@@ -748,17 +770,25 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
      *
      * @param id 记录标识
      * @param name 展示名称
+     * @param siteKey 可与当前轮换据点匹配的标识
+     * @param site 奖池明确对应的据点，未提供或无法核实时为空
      * @param minLevel 奖池记录中的最低敌人等级
+     * @param maxLevel 奖池记录中的最高敌人等级
+     * @param steelPath 同档位经核实的钢铁难度，未收录时为空
      * @param rewards 候选奖励列表
      */
-    public record BountyStaticPoolDTO(String id, String name, Integer minLevel,
-        List<WarframeBountyPoolRewardDTO> rewards) {
+    public record BountyStaticPoolDTO(String id, String name, String siteKey, String site, Integer minLevel,
+        Integer maxLevel, BountyDifficultyDTO steelPath, List<WarframeBountyPoolRewardDTO> rewards) {
         /**
          * 统一缺省值并复制集合，保证运行时快照可安全共享。
          *
          * @param id 目标记录的本地主键或协议标识。
          * @param name 当前业务对象的名称。
+         * @param siteKey 可与当前轮换据点匹配的标识。
+         * @param site 据点展示名称。
          * @param minLevel 奖池记录中的最低敌人等级。
+         * @param maxLevel 奖池记录中的最高敌人等级。
+         * @param steelPath 同档位经核实的钢铁难度。
          * @param rewards 奖励集合。
          */
         public BountyStaticPoolDTO {
@@ -951,10 +981,11 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
      * @param missionType 任务类型名称
      * @param missionTypeKey 任务类型原始键
      * @param deviation 任务偏差条件
-     * @param risks 风险条件列表
+     * @param risks 展示用风险条件，普通风险在前，精英独有风险在后
+     * @param eliteOnlyRisks 精英模式独有的风险原始键
      */
     public record ArchimedeaMissionDTO(String faction, String factionKey, String missionType, String missionTypeKey,
-        String deviation, List<String> risks) {
+        String deviation, List<String> risks, List<String> eliteOnlyRisks) {
         /**
          * 统一缺省值并复制集合，保证运行时快照可安全共享。
          *
@@ -964,9 +995,11 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
          * @param missionTypeKey 任务类型键。
          * @param deviation 偏差。
          * @param risks 风险集合。
+         * @param eliteOnlyRisks 精英独有风险集合。
          */
         public ArchimedeaMissionDTO {
             risks = immutable(risks);
+            eliteOnlyRisks = immutable(eliteOnlyRisks);
         }
     }
 

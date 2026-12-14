@@ -1,5 +1,9 @@
 package com.nnm.bot.warframe.runtime.service.market.impl;
 
+import com.nnm.bot.common.concurrent.SingleFlight;
+import com.nnm.bot.core.metrics.BotMetrics;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
 import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.core.util.BooleanUtil;
 
@@ -7,10 +11,14 @@ import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDom
 import com.nnm.bot.warframe.persistent.official.pojo.dto.market.OfficialMarketItemDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemResolutionDTO;
+import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeItemResolverService;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.MarketErrorCode;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.AuctionType;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.RivenMasteryWindow;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.PresenceStatus;
+import com.nnm.bot.warframe.runtime.constant.WarframeRankingCategory;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketOrderPageDTO;
 import com.nnm.bot.common.http.HttpClient.HttpResult;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionEntryDTO.AttributeDTO;
@@ -57,6 +65,7 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import java.util.*;
 import java.util.function.Supplier;
@@ -76,6 +85,18 @@ import static com.nnm.bot.warframe.runtime.constant.WarframeRivenAnalysisConstan
 @Slf4j
 @Service
 public class WarframeMarketServiceImpl implements WarframeMarketService {
+    /** 可选的本机运行指标。 */
+    @Autowired(required = false)
+    private MeterRegistry metrics;
+    private final SingleFlight<OrderKey, Optional<WarframeMarketOrderSnapshotDTO>> orders = new SingleFlight<>();
+    private final SingleFlight<AuctionKey, Optional<WarframeMarketAuctionSnapshotDTO>> auctions = new SingleFlight<>();
+
+    /** 挂单不能跨平台共享。 */
+    private record OrderKey(String slug, String platform) {}
+
+    /** 所有上游筛选条件共同决定拍卖请求。 */
+    private record AuctionKey(String type, String weapon, List<String> positive, List<String> negative) {}
+
     /** 拍卖命令每页最多展示五单，避免 QQ 消息和图片过长。 */
     private static final int AUCTION_PAGE_SIZE = 5;
     private static final int RIVEN_AUCTION_PAGE_SIZE = 6;
@@ -91,6 +112,9 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
     /** 为正常订单查询提供已采纳的商品详情，避免一次额外的同步 Market 请求。 */
     @Resource
     private WarframeOfficialLookupService officialLookup;
+    /** 使用市场目录提供的游戏物品完整路径定位已采纳的说明。 */
+    @Resource
+    private WarframeItemResolverService itemResolver;
     @Resource
     private WarframeCacheReader cacheReader;
     @Resource
@@ -114,13 +138,14 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
     public Optional<WarframeMarketOrderPageDTO> queryOrders(WarframeMarketOrderQuery query) {
         Objects.requireNonNull(query, "query");
         return fetchOrders(query.marketSlug(), query.platform()).map(snapshot -> {
-            WarframeMarketItemDTO warframeMarketItem = orderItem(query, snapshot);
+            Optional<WarframeMarketItemDTO> adoptedItem = orderDetails(query.marketSlug());
+            WarframeMarketItemDTO warframeMarketItem = adoptedItem.orElse(snapshot.item());
             List<WarframeMarketItemSummaryDTO> setItems = List.of();
             if (query.includeSetDetails() && (BooleanUtil.isTrue(warframeMarketItem.setRoot())
                 || CollUtil.isNotEmpty(warframeMarketItem.setParts()))) {
                 try {
                     setItems = fetchItemSet(query.marketSlug())
-                        .map(set -> set.items().stream().map(WarframeMarketItemSummaryDTO::from).toList())
+                        .map(set -> set.items().stream().map(item -> WarframeMarketItemSummaryDTO.from(item, null)).toList())
                         .orElseGet(List::of);
                 } catch (RuntimeException exception) {
                     // 部件详情是增强数据；上游故障时仍返回已获得的有效订单。
@@ -147,35 +172,77 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
                 name = snapshot.itemName();
             if (CharSequenceUtil.isBlank(name))
                 name = query.itemInput();
+            String description = adoptedItem.map(WarframeMarketItemMapper::localizedDescription).orElse(null);
             return new WarframeMarketOrderPageDTO(name, query.itemInput(), query.marketSlug(), snapshot.platform(),
                 query.filter(), query.maxLevel(), maxRank, page, price(orders, "sell"), price(orders, "buy"),
-                WarframeMarketItemSummaryDTO.from(warframeMarketItem), setItems);
+                WarframeMarketItemSummaryDTO.from(warframeMarketItem, description), setItems);
         });
     }
 
-    /**
-     * 返回订单条目。
-     *
-     * @param query 查询
-     * @param warframeMarketOrderSnapshot Warframe Market订单快照
-     * @return Warframe Market条目
-     */
-    private WarframeMarketItemDTO orderItem(WarframeMarketOrderQuery query,
-        WarframeMarketOrderSnapshotDTO warframeMarketOrderSnapshot) {
-        String slug = query.marketSlug();
+    /** 目录读取失败时，已取得的挂单仍可使用快照中的交易字段。 */
+    private Optional<WarframeMarketItemDTO> orderDetails(String slug) {
         try {
-            if (!query.includeSetDetails()) {
-                WarframeOfficialRecordReadDTO record =
-                    officialLookup.records(WarframeOfficialDataDomain.MARKET_ITEM, List.of(slug)).get(slug);
-                if (record != null && record.data() instanceof OfficialMarketItemDTO item)
-                    return itemParser.fromOfficial(item);
-            }
-            // 未纳入快照的显式 slug 和请求完整套装字段的调用方仍可补查。
-            return fetchItem(slug).orElse(warframeMarketOrderSnapshot.item());
+            return itemDetails(slug);
         } catch (RuntimeException failure) {
             log.warn("市场订单商品详情不可用，保留已有订单 商品={}", slug, failure);
-            return warframeMarketOrderSnapshot.item();
+            return Optional.empty();
         }
+    }
+
+    /** {@inheritDoc} 说明缺失时保留已采纳的名称、图标和规格。 */
+    @Override
+    public Optional<WarframeMarketItemDTO> itemDetails(String slug) {
+        if (blank(slug))
+            return Optional.empty();
+        String key = norm(slug);
+        WarframeOfficialRecordReadDTO record =
+            officialLookup.records(WarframeOfficialDataDomain.MARKET_ITEM, List.of(key)).get(key);
+        if (record == null || !(record.data() instanceof OfficialMarketItemDTO item))
+            return Optional.empty();
+        String description = null;
+        try {
+            description = adoptedItemDescription(item);
+        } catch (RuntimeException failure) {
+            // 游戏说明是商品资料中的可选字段，不能影响已确认的商品身份。
+            log.warn("已采纳商品的游戏说明不可用 商品={}", key, failure);
+        }
+        return Optional.of(itemParser.fromOfficial(item, description));
+    }
+
+    /** 用已采纳市场映射的完整游戏路径找简介和效果，不按可能重名的显示名称猜测物品身份。 */
+    private String adoptedItemDescription(OfficialMarketItemDTO item) {
+        String gameRef = CharSequenceUtil.firstNonBlank(item.getGameItemUniqueName(), item.getGameRef());
+        if (CharSequenceUtil.isBlank(gameRef) || !gameRef.startsWith("/Lotus/"))
+            return null;
+        String key = norm(gameRef);
+        WarframeOfficialDataDomain taggedDomain = switch (WarframeRankingCategory.classify(
+            Set.copyOf(CollUtil.emptyIfNull(item.getTags())))) {
+            case ARCANE -> WarframeOfficialDataDomain.ARCANE;
+            case MOD -> WarframeOfficialDataDomain.UPGRADE;
+            default -> null;
+        };
+        WarframeOfficialRecordReadDTO gameItem = taggedDomain == null ? null
+            : officialLookup.records(taggedDomain, List.of(key)).get(key);
+        if (gameItem == null)
+            gameItem = exactGameRecord(gameRef);
+        String description = WarframeMarketItemMapper.gameDescription(gameItem);
+        if (CharSequenceUtil.isNotBlank(description))
+            return description;
+        WarframeOfficialRecordReadDTO localization =
+            officialLookup.records(WarframeOfficialDataDomain.ITEM_LOCALIZATION, List.of(key)).get(key);
+        return WarframeMarketItemMapper.gameDescription(localization);
+    }
+
+    /** 精确路径须在已有物品索引中唯一命中，才读取身份所属的数据集。 */
+    private WarframeOfficialRecordReadDTO exactGameRecord(String gameRef) {
+        WarframeItemResolutionDTO identifiedItem = itemResolver.resolveExact(gameRef);
+        if (identifiedItem == null || !identifiedItem.found())
+            return null;
+        WarframeItemDTO itemIdentity = identifiedItem.item();
+        WarframeOfficialDataDomain domain = WarframeOfficialDataDomain.fromCode(itemIdentity.getDomainCode());
+        if (domain == WarframeOfficialDataDomain.OTHER || itemIdentity.getId() == null)
+            return null;
+        return officialLookup.recordsByIds(domain, List.of(itemIdentity.getId())).get(itemIdentity.getId());
     }
 
     /**
@@ -217,7 +284,10 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
             return Optional.empty();
         String normalizedSlug = norm(slug);
         String normalizedPlatform = blank(platform) ? norm(apiClient.configuredMarketPlatform()) : norm(platform);
-        return loadOrders(normalizedSlug, normalizedPlatform);
+        return orders.load(new OrderKey(normalizedSlug, normalizedPlatform), () -> {
+            BotMetrics.event(metrics, "order.fetch");
+            return loadOrders(normalizedSlug, normalizedPlatform);
+        }, () -> BotMetrics.event(metrics, "order.join"));
     }
 
     /**
@@ -229,6 +299,8 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
      */
     private Optional<WarframeMarketOrderSnapshotDTO> loadOrders(String slug, String platform) {
         HttpResult httpResult = apiClient.fetchMarketOrdersResult(slug, platform);
+        if (httpResult != null && httpResult.statusCode() == HttpStatus.NOT_FOUND.value())
+            throw new BusinessException(MarketErrorCode.ITEM_NOT_FOUND);
         if (!success(httpResult))
             return Optional.empty();
         MarketResponseRawData<List<OrderRawData>> root = readResponse(httpResult,
@@ -248,37 +320,6 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
         return Optional.of(new WarframeMarketOrderSnapshotDTO(name, details.maxRank(),
             blank(platform) ? apiClient.configuredMarketPlatform() : platform, orders, httpResult.body(), details,
             root.getApiVersion(), error(root.getError())));
-    }
-
-    /**
-     * 取得市场物品的完整目录详情。
-     *
-     * @param slug 市场物品的地址标识。
-     * @return 市场物品的非受管详情；没有匹配数据时返回空结果。
-     */
-    @Override
-    public Optional<WarframeMarketItemDTO> fetchItem(String slug) {
-        if (blank(slug))
-            return Optional.empty();
-        return cached(WarframeCacheNames.METADATA, List.of("market:item", norm(slug)), () -> loadItem(norm(slug)));
-    }
-
-    /**
-     * 从市场接口读取单个物品的目录详情。
-     *
-     * @param slug 市场物品的地址标识。
-     * @return 市场物品的非受管详情；没有匹配数据时返回空结果。
-     */
-    private Optional<WarframeMarketItemDTO> loadItem(String slug) {
-        HttpResult response = apiClient.fetchMarketItemResult(CharSequenceUtil.trim(slug));
-        if (!success(response))
-            return Optional.empty();
-        MarketResponseRawData<ItemRawData> root =
-            readResponse(response, objectMapper.constructType(ItemRawData.class), slug);
-        ItemRawData data = root.getData();
-        if (data == null && root.getPayload() != null)
-            data = root.getPayload().getItem();
-        return data == null ? Optional.empty() : Optional.of(itemParser.parse(data));
     }
 
     /**
@@ -391,7 +432,10 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
             return Optional.empty();
         String t = norm(type), w = norm(weapon);
         List<String> p = normalize(positive), n = normalize(negative);
-        return loadAuctions(t, w, p, n);
+        return auctions.load(new AuctionKey(t, w, p, n), () -> {
+            BotMetrics.event(metrics, "auction.fetch");
+            return loadAuctions(t, w, p, n);
+        }, () -> BotMetrics.event(metrics, "auction.join"));
     }
 
     /**
@@ -569,15 +613,22 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
         if (blank(slug))
             return Optional.empty();
         String marketSlug = norm(slug);
-        return cached(WarframeCacheNames.MARKET_STATISTICS, List.of("statistics", marketSlug),
-            () -> loadStatistics(marketSlug, apiClient.fetchMarketStatisticsResult(marketSlug), false));
+        return cached(WarframeCacheNames.MARKET_STATISTICS, List.of("statistics", marketSlug), () -> {
+            HttpResult response = apiClient.fetchMarketStatisticsResult(marketSlug);
+            if (response != null && response.statusCode() == HttpStatus.NOT_FOUND.value())
+                throw new BusinessException(MarketErrorCode.ITEM_NOT_FOUND);
+            return loadStatistics(marketSlug, response, false);
+        });
     }
 
     /** {@inheritDoc} 后台只持久化计算结果，避免整批统计挤占实时市场缓存。 */
     @Override
     public Optional<WarframeMarketStatisticsDTO> fetchRankingStatistics(String slug) {
+        HttpResult response = apiClient.fetchMarketStatisticsResult(slug);
+        if (response != null && response.isTooManyRequests())
+            throw new BusinessException(MarketErrorCode.STATISTICS_RATE_LIMITED);
         try {
-            return loadStatistics(slug, apiClient.fetchMarketStatisticsOnce(slug), true);
+            return loadStatistics(slug, response, true);
         } catch (WarframeMarketDataException invalidResponse) {
             log.warn("市场成交统计暂不可采纳 商品={}", slug, invalidResponse);
             return Optional.empty();
@@ -589,16 +640,17 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
      *
      * @param slug 市场物品的地址标识。
      * @param response 已取得的统计响应。
-     * @param requireDailyWindow 排行样本是否必须提供日统计数组。
+     * @param rankingWindow 排行采样需要完整的小时及日统计数组。
      * @return 匹配的业务结果；没有有效数据时为空。
      */
-    private Optional<WarframeMarketStatisticsDTO> loadStatistics(String slug, HttpResult response, boolean requireDailyWindow) {
+    private Optional<WarframeMarketStatisticsDTO> loadStatistics(String slug, HttpResult response, boolean rankingWindow) {
         if (!success(response))
             return Optional.empty();
         MarketResponseRawData<Void> root = readResponse(response, objectMapper.constructType(Void.class), slug);
         PayloadRawData payload = root.getPayload();
         if (payload == null || payload.getStatisticsClosed() == null
-            || (requireDailyWindow && payload.getStatisticsClosed().getDays90() == null))
+            || (rankingWindow && (payload.getStatisticsClosed().getDays90() == null
+                || payload.getStatisticsClosed().getHours48() == null)))
             return Optional.empty();
         return Optional.of(new WarframeMarketStatisticsDTO(slug, apiClient.configuredMarketPlatform(),
             statisticsRows(payload.getStatisticsClosed().getHours48()),
@@ -682,11 +734,14 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
         WarframeMarketOrderDTO order) {
         if (!requested)
             return true;
-        if (maxRank != null && !maxRank.equals(order.rank()))
-            return false;
-        // 阿耶檀识塑像的满级是两种星星分别装满，不可将星星数量与 Mod 等级比较。
-        return (item.maxAmberStars() == null || item.maxAmberStars().equals(order.amberStars()))
-            && (item.maxCyanStars() == null || item.maxCyanStars().equals(order.cyanStars()));
+        Integer maxAmberStars = item.maxAmberStars();
+        Integer maxCyanStars = item.maxCyanStars();
+        // 目录无强化上限时仍接受无等级或星槽规格的挂单。带强化规格的挂单无法据此确认为满级。
+        if (maxRank == null && maxAmberStars == null && maxCyanStars == null)
+            return order.rank() == null && order.amberStars() == null && order.cyanStars() == null;
+        return (maxRank == null || maxRank.equals(order.rank()))
+            && (maxAmberStars == null || maxAmberStars.equals(order.amberStars()))
+            && (maxCyanStars == null || maxCyanStars.equals(order.cyanStars()));
     }
 
     /**
@@ -709,7 +764,7 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
         String status = CharSequenceUtil.emptyIfNull(owner.getStatus());
         String statusText = PresenceStatus.fromCode(status).displayText(status);
         return new WarframeMarketAuctionEntryDTO(auctionRawData.getId(), owner.getIngameName(), status, statusText,
-            auctionRawData.getStartingPrice(), auctionRawData.getBuyoutPrice(), auctionRawData.getTopBid(),
+            owner.getReputation(), auctionRawData.getStartingPrice(), auctionRawData.getBuyoutPrice(), auctionRawData.getTopBid(),
             BooleanUtil.isTrue(auctionRawData.getDirectSell()), auctionRawData.getCreated(),
             new WarframeMarketAuctionEntryDTO.AuctionItemDTO(item.getType(), item.getWeaponUrlName(), item.getName(),
                 item.getModRank(), item.getRerolls(), item.getMasteryLevel(), item.getPolarity(), item.getElement(),

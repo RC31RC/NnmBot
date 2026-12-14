@@ -4,7 +4,11 @@ import com.nnm.bot.warframe.persistent.official.pojo.vo.rewards.WarframeRewardPo
 import java.util.Collection;
 import java.util.List;
 
+/** 提供已采纳的官方奖池目录及分阶段奖励明细。 */
 public interface WarframeRewardPoolService {
+    /** 返回当前已采纳奖池的完整业务键，供动态快照查找同档轮换。 */
+    List<String> availablePoolKeys();
+
     /**
      * 按给定业务条件查询奖励池。
      *

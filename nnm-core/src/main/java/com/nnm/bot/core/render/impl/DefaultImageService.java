@@ -1,39 +1,63 @@
 package com.nnm.bot.core.render.impl;
 
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import com.nnm.bot.common.concurrent.BoundedTaskExecutor;
 import com.nnm.bot.common.constant.ComputationErrorCode;
 import com.nnm.bot.common.error.BusinessException;
-import com.nnm.bot.core.render.config.RenderProperties;
-import com.nnm.bot.core.render.ImageService;
-import com.nnm.bot.core.render.RenderEngine;
-import com.nnm.bot.core.render.engine.PlaywrightEngine;
-import com.nnm.bot.core.render.RenderOptions;
-import com.nnm.bot.core.render.TemplateRenderer;
+import com.nnm.bot.core.config.ExecutorProperties;
 import com.nnm.bot.core.messaging.exception.BotImageRenderException;
 import com.nnm.bot.core.messaging.render.BotImageRenderer;
+import com.nnm.bot.core.messaging.render.RenderInput;
 import com.nnm.bot.core.messaging.render.RenderedCommandImage;
-import jakarta.annotation.Resource;
+import com.nnm.bot.core.metrics.BotMetrics;
+import com.nnm.bot.core.plugin.constant.CommandTemplateConstants;
+import com.nnm.bot.core.render.ImageService;
+import com.nnm.bot.core.render.RenderEngine;
+import com.nnm.bot.core.render.RenderOptions;
+import com.nnm.bot.core.render.TemplateRenderer;
+import com.nnm.bot.core.render.config.RenderProperties;
+import com.nnm.bot.core.render.engine.PlaywrightEngine;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
-import org.springframework.stereotype.Service;
-
-import java.util.Map;
-import java.io.ByteArrayOutputStream;
+import jakarta.annotation.Resource;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.LinkedBlockingDeque;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.core.task.AsyncTaskExecutor;
+import org.springframework.core.task.TaskRejectedException;
+import org.springframework.stereotype.Service;
 
 /** 协调模板变量序列化、模板处理、引擎渲染与输出限额。 */
+@Slf4j
 @Service
 public class DefaultImageService implements ImageService, BotImageRenderer {
+    /** 可选的本机运行指标。 */
+    @Autowired(required = false)
+    private MeterRegistry metrics;
+
     private static final String MATERIAL_CARD = "<meta name=\"nnm-card-layout\" content=\"material-3\">";
+    private static final String APPLE_CARD = "<meta name=\"nnm-card-layout\" content=\"apple\">";
+    private static final String WORLD_STATE_CARD = "<meta name=\"nnm-card-layout\" content=\"worldstate\">";
+    private static final String OROKIN_CARD = "<meta name=\"nnm-card-layout\" content=\"orokin\">";
     private static final int MATERIAL_VIEWPORT_WIDTH = 960;
-    /** 现代 Grid 模板使用 Chromium，现有模板继续使用已配置的引擎。 */
-    private PlaywrightEngine materialRenderer;
+    private static final Pattern TEMPLATE_ASSET_REFERENCE = Pattern.compile(
+        "((?:\\b(?:src|href|poster)\\s*=|\\burl\\()\\s*(?:[\"']|&quot;|&apos;|&#(?:34|39);)?)"
+            + "(" + CommandTemplateConstants.PUBLIC_ASSET_URI_PATTERN + ")(?=[\"'&\\s)>]|$)",
+        Pattern.CASE_INSENSITIVE);
+    /** 内置命令卡片共用 Chromium 的字库、素材缓存和长图重排。 */
+    private final List<PlaywrightEngine> workers = new ArrayList<>();
+    private LinkedBlockingDeque<PlaywrightEngine> idle;
 
     /** 将数据库中的 HTML 模板展开为最终文档。 */
     @Resource
@@ -47,23 +71,83 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
     /** 输入和输出大小上限。 */
     @Resource
     private RenderProperties renderProperties;
+    /** 与渲染执行器共享最大并发预算。 */
+    @Resource
+    private ExecutorProperties executorProperties;
     /** 在异步任务边界序列化并恢复模板变量。 */
     @Resource
     private ObjectMapper jsonObjectMapper;
 
-    /** 配置材料渲染器。 */
+    /** 使用已有后台执行器预热，不占用命令、截图或连接续租线程。 */
+    @Resource(name = "adminTaskExecutor")
+    private AsyncTaskExecutor background;
+
+    /** 只在有备用工作实例时尝试一次。预热失败仍由首次正常渲染按需启动。 */
+    @EventListener(ApplicationReadyEvent.class)
+    void warmupBrowser() {
+        if (!renderProperties.getPlaywright().isWarmup() || workers.size() < 2)
+            return;
+        try {
+            background.execute(() -> {
+                PlaywrightEngine worker = idle.pollFirst();
+                if (worker == null)
+                    return;
+                try {
+                    worker.warmup();
+                } catch (RuntimeException failure) {
+                    log.warn("浏览器预热失败，后续命令将按需启动", failure);
+                } finally {
+                    idle.addFirst(worker);
+                }
+            });
+        } catch (TaskRejectedException busy) {
+            log.debug("后台执行器繁忙，跳过浏览器预热");
+        }
+    }
+
+    /** 仅为能并行执行的命令卡片分配浏览器工作实例。 */
     @PostConstruct
     void configureMaterialRenderer() {
-        materialRenderer = renderEngine instanceof PlaywrightEngine playwright ? playwright
+        PlaywrightEngine materialRenderer = renderEngine instanceof PlaywrightEngine playwright ? playwright
             : new PlaywrightEngine(renderProperties.getPlaywright().getChromiumArgs());
         materialRenderer.configureMaterial(renderProperties.getPlaywright());
+        materialRenderer.observe(metrics);
+        int capacity = executorProperties.getPlatform().getTask().renderWorkers(renderProperties);
+        idle = new LinkedBlockingDeque<>(capacity);
+        workers.add(materialRenderer);
+        for (int index = 1; index < capacity; index++)
+            workers.add(materialRenderer.newWorker());
+        idle.addAll(workers);
+        if (metrics != null) {
+            metrics.gauge("nnm.render.workers", workers, List::size);
+            metrics.gauge("nnm.render.active", idle, queue -> capacity - queue.size());
+        }
     }
 
     /** 释放由本服务创建的 Chromium。配置为渲染 Bean 的实例由 Spring 关闭。 */
     @PreDestroy
     void closeMaterialRenderer() {
-        if (materialRenderer != null && materialRenderer != renderEngine)
-            materialRenderer.close();
+        for (PlaywrightEngine worker : workers)
+            if (worker != renderEngine)
+                worker.close();
+    }
+
+    /** 优先复用刚释放的热浏览器，只有并发请求才会启动第二个进程。 */
+    private RenderedCommandImage renderCard(String html, RenderOptions options) {
+        long start = System.nanoTime();
+        PlaywrightEngine worker;
+        try {
+            worker = idle.takeFirst();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new BotImageRenderException("等待渲染器时被中断", interrupted);
+        }
+        try {
+            BotMetrics.duration(metrics, "workerWait", System.nanoTime() - start);
+            return worker.renderMaterialCard(html, options);
+        } finally {
+            idle.addFirst(worker);
+        }
     }
 
     /**
@@ -88,7 +172,7 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
      */
     @Override
     public byte[] generateHtml(String html, Map<String, Object> data, RenderOptions renderOptions) {
-        return generateImage(html, data, renderOptions).content();
+        return generateImage(html, snapshot(data), renderOptions).content();
     }
 
     /**
@@ -99,7 +183,7 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
      * @param options 选项
      * @return {@code Rendered}命令图像
      */
-    private RenderedCommandImage generateImage(String html, Map<String, Object> data, RenderOptions options) {
+    private RenderedCommandImage generateImage(String html, RenderInput data, RenderOptions options) {
         Objects.requireNonNull(html, "html must not be null");
         Objects.requireNonNull(data, "data must not be null");
         Objects.requireNonNull(options, "options must not be null");
@@ -110,11 +194,14 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
         if (options.getWidth() < 1 || options.getDpi() < 1 || options.getMaxImagePixels() < 1) {
             throw new IllegalArgumentException("Render width, dpi and pixel limit must be positive");
         }
-        byte[] variables = serialize(data, limit);
         RenderOptions bounded = options.toBuilder()
             .maxImagePixels(Math.min(options.getMaxImagePixels(), renderProperties.getLimits().getMaxImagePixels()))
             .build();
-        return taskExecutor.execute(() -> generateImage(html, variables, bounded));
+        long submitted = System.nanoTime();
+        return taskExecutor.execute(() -> {
+            BotMetrics.duration(metrics, "renderWait", System.nanoTime() - submitted);
+            return renderSnapshot(html, data, bounded);
+        });
     }
 
     /**
@@ -125,16 +212,17 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
      * @param options 已合并全局上限的渲染参数
      * @return 单张位图及资源加载结果
      */
-    private RenderedCommandImage generateImage(String html, byte[] variables, RenderOptions options) {
+    private RenderedCommandImage renderSnapshot(String html, RenderInput variables, RenderOptions options) {
         try {
-            Map<String, Object> data = jsonObjectMapper.readValue(variables, new TypeReference<>() {});
-            String rendered = this.templateRenderer.renderHtml(html, data);
+            Map<String, Object> data = variables.read(jsonObjectMapper);
+            String rendered = resolveTemplateAssetUris(this.templateRenderer.renderHtml(html, data));
             if (rendered.length() > renderProperties.getLimits().getMaxInputBytes()
                 || rendered.getBytes(StandardCharsets.UTF_8).length > renderProperties.getLimits().getMaxInputBytes()) {
                 throw new BusinessException(ComputationErrorCode.INPUT_TOO_LARGE);
             }
-            RenderedCommandImage image = html.contains(MATERIAL_CARD)
-                ? materialRenderer.renderMaterialCard(rendered,
+            RenderedCommandImage image = html.contains(MATERIAL_CARD) || html.contains(APPLE_CARD)
+                || html.contains(WORLD_STATE_CARD) || html.contains(OROKIN_CARD)
+                ? renderCard(rendered,
                     options.toBuilder().width(MATERIAL_VIEWPORT_WIDTH).build())
                 : new RenderedCommandImage(renderEngine.renderHtmlToImage(rendered, options), true);
             if (image.content().length > renderProperties.getLimits().getMaxResultBytes())
@@ -152,59 +240,18 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
         }
     }
 
-    /**
-     * 在写入时限制变量 JSON 大小，避免先分配超限缓冲区。
-     *
-     * @param data 模板变量
-     * @param limit 最大序列化字节数
-     * @return 变量 JSON 字节
-     */
-    private byte[] serialize(Map<String, Object> data, int limit) {
-        try (ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream() {
-            private final ReentrantLock writeLock = new ReentrantLock();
+    /** 展开图片属性和 CSS url 中的已发布素材 URI，其他模板路径使用原格式。 */
+    private String resolveTemplateAssetUris(String html) {
+        if (!html.contains(CommandTemplateConstants.PUBLIC_ASSET_PATH))
+            return html;
+        return TEMPLATE_ASSET_REFERENCE.matcher(html).replaceAll(match -> Matcher.quoteReplacement(
+            match.group(1) + renderProperties.getTemplateAssetOrigin().resolve(match.group(2)).toASCIIString()));
+    }
 
-            /**
-             * 处理{@code write}相关状态。
-             *
-             * @param bytes 字节
-             * @param offset 开始读取的偏移量
-             * @param length 待处理数据的长度
-             */
-            @Override
-            public void write(byte[] bytes, int offset, int length) {
-                writeLock.lock();
-                try {
-                    if (length > limit - count)
-                        throw new BusinessException(ComputationErrorCode.INPUT_TOO_LARGE);
-                    super.write(bytes, offset, length);
-                } finally {
-                    writeLock.unlock();
-                }
-            }
-
-            /**
-             * 处理{@code write}相关状态。
-             *
-             * @param value 本次操作接收的值
-             */
-            @Override
-            public void write(int value) {
-                writeLock.lock();
-                try {
-                    if (count >= limit)
-                        throw new BusinessException(ComputationErrorCode.INPUT_TOO_LARGE);
-                    super.write(value);
-                } finally {
-                    writeLock.unlock();
-                }
-            }
-        }) {
-            jsonObjectMapper.writer().without(SerializationFeature.WRAP_EXCEPTIONS).writeValue(byteArrayOutputStream,
-                data);
-            return byteArrayOutputStream.toByteArray();
-        } catch (IOException exception) {
-            throw new BotImageRenderException("序列化渲染数据失败", exception);
-        }
+    /** 入队前一次性冻结参数，缓存命中和渲染路径执行相同的限额校验。 */
+    @Override
+    public RenderInput snapshot(Map<String, Object> data) {
+        return RenderInput.capture(jsonObjectMapper, data, renderProperties.getLimits().getMaxInputBytes());
     }
 
     /**
@@ -215,7 +262,7 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
      * @return {@code Rendered}命令图像
      */
     @Override
-    public RenderedCommandImage renderHtml(String html, Map<String, Object> data) {
+    public RenderedCommandImage renderHtml(String html, RenderInput data) {
         return generateImage(html, data, RenderOptions.builder().build());
     }
 }

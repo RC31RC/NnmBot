@@ -23,6 +23,12 @@ public interface BotNotificationJobRepository extends JpaRepository<BotNotificat
      */
     List<BotNotificationJob> findTop100ByOwnerIdOrderByCreatedAtDesc(long ownerId);
 
+    /** 只读取最早的待派发时间，避免空闲轮次加载通知内容和附件。 */
+    @Query("select min(job.scheduledAt) from BotNotificationJob job where job.status = :status")
+    Optional<Instant> earliestScheduledAt(
+        @Param("status")
+        JobStatus status);
+
     /**
      * 按状态与已调度时间不晚于查找{@code Top50}，并按已调度时间升序排序。
      *

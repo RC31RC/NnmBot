@@ -121,11 +121,28 @@ public class CommandRegistry {
         }
         for (Lookup lookup : current.prefixCommands()) {
             String arguments = prefixArguments(message, lookup.normalizedAlias(), lookup.boundaryPolicy());
-            if (ObjUtil.isNotNull(arguments)) {
+            if (arguments != null && acceptsArguments(lookup, arguments)) {
                 return Optional.of(toMatch(context, lookup, arguments));
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * 校验前缀候选的参数。单个插件失败时继续检查其他候选。
+     *
+     * @param lookup 当前前缀候选
+     * @param arguments 候选参数文本
+     * @return 该插件是否接受参数
+     */
+    private static boolean acceptsArguments(Lookup lookup, String arguments) {
+        RuntimeCommand command = lookup.command();
+        try {
+            return command.plugin().acceptsArguments(arguments);
+        } catch (RuntimeException failure) {
+            log.warn("命令参数匹配失败 命令={}", command.descriptor().code(), failure);
+            return false;
+        }
     }
 
     /**
@@ -201,6 +218,12 @@ public class CommandRegistry {
     public List<CommandTemplateScene> templateScenes(String code) {
         String key = normalize(code);
         return catalog(key).map(owner -> owner.entries().get(key).templateScenes()).orElseGet(List::of);
+    }
+
+    /** 从模块目录读取已注册命令所属的帮助分组。 */
+    public String helpSection(String code) {
+        String key = normalize(code);
+        return catalog(key).orElseThrow().entries().get(key).helpSection();
     }
 
     /**
@@ -437,10 +460,11 @@ public class CommandRegistry {
      * @return 当前策略是否{@code allows}边界
      */
     private static boolean allowsBoundary(CommandBoundaryPolicy commandBoundaryPolicy, int next) {
+        boolean whitespace = Character.isWhitespace(next) || Character.isSpaceChar(next);
         return switch (commandBoundaryPolicy) {
             case NONE -> true;
-            case WHITESPACE_REQUIRED -> Character.isWhitespace(next);
-            case CJK_OR_WHITESPACE -> Character.isWhitespace(next) || isCjk(next);
+            case WHITESPACE_REQUIRED -> whitespace;
+            case CJK_OR_WHITESPACE -> whitespace || isCjk(next);
         };
     }
 

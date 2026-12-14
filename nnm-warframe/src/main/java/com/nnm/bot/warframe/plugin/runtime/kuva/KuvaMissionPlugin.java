@@ -7,6 +7,7 @@ import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.runtime.pojo.query.kuva.WarframeKuvaMissionQuery;
+import com.nnm.bot.warframe.runtime.pojo.vo.kuva.WarframeKuvaMissionManagementVO;
 import com.nnm.bot.warframe.runtime.service.kuva.WarframeKuvaMissionService;
 import jakarta.annotation.Resource;
 
@@ -17,6 +18,12 @@ public final class KuvaMissionPlugin extends BotPlugin<Void> {
     @Resource
     private WarframeKuvaMissionService missions;
 
+    /** {@inheritDoc} */
+    @Override
+    public String resultUsage(CommandInvocation invocation) {
+        return "「%1$s 捕获」「%1$s 生存」".formatted(invocation.matchedAlias());
+    }
+
     /**
      * 执行{@code Kuva}任务插件命令，并组装可供回复层投递的数据。
      *
@@ -26,6 +33,8 @@ public final class KuvaMissionPlugin extends BotPlugin<Void> {
      */
     @Override
     public CommandResult handle(CommandInvocation invocation, Void parsed) {
-        return CommandResult.html(missions.page(new WarframeKuvaMissionQuery(invocation.arguments(), null, null)));
+        WarframeKuvaMissionManagementVO schedule = missions.page(new WarframeKuvaMissionQuery(invocation.arguments(), null, null));
+        return !invocation.arguments().isBlank() && schedule.available() && schedule.entries().records().isEmpty()
+            ? null : CommandResult.html(schedule);
     }
 }

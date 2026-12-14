@@ -25,6 +25,7 @@ import com.nnm.bot.core.plugin.execution.CommandIngressService;
 import com.nnm.bot.core.plugin.execution.CommandMatch;
 import com.nnm.bot.core.plugin.registry.CommandRegistry;
 import com.nnm.bot.core.plugin.response.ReplyDeliveryException;
+import com.nnm.bot.core.metrics.BotMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
@@ -145,7 +146,7 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
         CommandMatch match = matchObserved(context);
         if (match == null) {
             event(IngressEvent.UNMATCHED);
-            log.info("消息未匹配命令 trace={} 渠道={} 机器人={} 会话={} 原因=无匹配触发词", context.traceId(), context.platform(),
+            log.info("消息未匹配命令 trace={} 渠道={} 机器人={} 会话={} 原因=触发词或参数未匹配", context.traceId(), context.platform(),
                 context.botAccountId(), context.scope());
             return CommandIngressResult.NOT_MATCHED;
         }
@@ -244,6 +245,7 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
         CommandInvocation invocation = task.match.invocation();
         String trace = invocation.context().traceId();
         timing(IngressPhase.WAIT, started - task.submitted);
+        BotMetrics.duration(meters, "ingressWait", started - task.submitted);
         IngressEvent outcome = IngressEvent.FAILED;
         try {
             if (!task.connectionValid.getAsBoolean()) {
@@ -267,6 +269,7 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
             // 容量归还不依赖指标记录成功；执行异常直接向任务边界传播。
             finish(task, IngressEvent.TERMINATED);
             timing(IngressPhase.EXECUTION, elapsed);
+            BotMetrics.duration(meters, "command", elapsed);
             event(outcome);
         }
     }

@@ -8,6 +8,7 @@ import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,6 +19,10 @@ public class RenderProperties {
 
     /** 默认渲染引擎选择策略。 */
     private RenderEngineType engine = RenderEngineType.AUTO;
+    /** 渲染已发布模板位图使用的应用源地址，默认指向本地后端。 */
+    @Getter
+    @Setter
+    private URI templateAssetOrigin = URI.create("http://localhost:8080");
     /** Playwright 浏览器启动选项。 */
     private final Playwright playwright = new Playwright();
     /** 可用于 CJK 字符的字体文件。 */
@@ -79,6 +84,7 @@ public class RenderProperties {
         if (ObjUtil.isNull(engine)) {
             throw new IllegalArgumentException("nnm.system.render.engine must be configured");
         }
+        validateTemplateAssetOrigin();
         if (ObjUtil.isNull(playwright.chromiumArgs)) {
             throw new IllegalArgumentException("nnm.system.render.playwright.chromium-args must not be null");
         }
@@ -91,9 +97,22 @@ public class RenderProperties {
         }
         if (limits.maxInputBytes < 1 || limits.maxImagePixels < 1 || limits.maxResultBytes < 1
             || playwright.assetTimeout == null || playwright.assetTimeout.toMillis() < 1
+            || playwright.templateArtTimeout == null || playwright.templateArtTimeout.toMillis() < 1
             || playwright.assetCacheTtl == null || playwright.assetCacheTtl.toMillis() < 1
-            || playwright.maxAssetCacheBytes < 0) {
+            || playwright.workers < 1 || playwright.workers > 2 || playwright.maxAssetCacheBytes < 0) {
             throw new IllegalArgumentException("Invalid render resource limits");
+        }
+    }
+
+    /** 接受纯 HTTPS 源地址，开发环境可使用回环 HTTP。 */
+    private void validateTemplateAssetOrigin() {
+        String host = templateAssetOrigin == null ? null : templateAssetOrigin.getHost();
+        if (host == null || templateAssetOrigin.getUserInfo() != null || templateAssetOrigin.getQuery() != null
+            || templateAssetOrigin.getFragment() != null
+            || !(templateAssetOrigin.getPath().isEmpty() || "/".equals(templateAssetOrigin.getPath()))
+            || !("https".equals(templateAssetOrigin.getScheme()) || "http".equals(templateAssetOrigin.getScheme())
+                && ("localhost".equals(host) || "127.0.0.1".equals(host)))) {
+            throw new IllegalArgumentException("nnm.system.render.template-asset-origin must be an HTTPS origin or a loopback HTTP origin");
         }
     }
 
@@ -113,12 +132,20 @@ public class RenderProperties {
     @Getter
     @Setter
     public static class Playwright {
+        /** 独立 Chromium 上限，默认仅在至少四个处理器且最大堆达到 2 GiB 时启用第二个。 */
+        private int workers = Runtime.getRuntime().availableProcessors() >= 4
+            && Runtime.getRuntime().maxMemory() >= 2L * 1024 * 1024 * 1024 ? 2 : 1;
+
+        /** 双工作实例预算下，在应用就绪后异步启动首个浏览器。 */
+        private boolean warmup = true;
 
         /** 传给 Chromium 的命令行参数。 */
         private List<String> chromiumArgs = new ArrayList<>(List.of("--no-sandbox", "--disable-gpu"));
 
         /** 每张模板并行等待字体和图片解码的总上限，默认 12 秒。 */
         private Duration assetTimeout = Duration.ofSeconds(12);
+        /** 标题徽记和水印单独等待的上限，默认 1 秒，可在正文图片加载期间继续解码。 */
+        private Duration templateArtTimeout = Duration.ofSeconds(1);
         /** 进程内成功图标的有效期，默认 30 分钟。 */
         private Duration assetCacheTtl = Duration.ofMinutes(30);
         /** 公共素材缓存的最大总字节数，0 表示禁用，默认 16 MiB。 */

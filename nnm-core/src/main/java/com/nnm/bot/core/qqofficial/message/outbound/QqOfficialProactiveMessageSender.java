@@ -75,15 +75,11 @@ public class QqOfficialProactiveMessageSender implements BotProactiveMessageSend
             new QqOfficialMessageSource("PROACTIVE_GROUP_MESSAGE", QqOfficialChatType.GROUP,
                 botProactiveTarget.conversationId(), null, botProactiveTarget.botAccountId(), null, null, null);
         boolean mentionsRequired = !botProactiveTarget.mentionUserIds().isEmpty();
-        if (mentionsRequired && !parts.isEmpty() && parts.getFirst() instanceof BotMessagePart.Text text
+        if (mentionsRequired && parts.size() == 1 && parts.getFirst() instanceof BotMessagePart.Image image) {
+            parts = List.of(mentionedMarkdown(botProactiveTarget, ""), image);
+        } else if (mentionsRequired && !parts.isEmpty() && parts.getFirst() instanceof BotMessagePart.Text text
             && (parts.size() == 1 || parts.size() == 2 && parts.get(1) instanceof BotMessagePart.Image)) {
-            // QQ 群对指定成员的提醒只在 Markdown 中解析。
-            String mentions = botProactiveTarget.mentionUserIds().stream()
-                .map(openid -> MEMBER_MENTION.formatted(HtmlUtils.htmlEscape(openid))).collect(Collectors.joining(" "));
-            String body = MARKDOWN_PUNCTUATION.matcher(HtmlUtils.htmlEscape(text.content())).replaceAll("\\\\$0");
-            String markdown = mentions + "\n\n" + body.lines().collect(Collectors.joining("  \n"));
-            BotMessagePart.Markdown mentionedText =
-                new BotMessagePart.Markdown(BotMarkdownMessage.content(markdown), text.content());
+            BotMessagePart.Markdown mentionedText = mentionedMarkdown(botProactiveTarget, text.content());
             parts = parts.size() == 1 ? List.of(mentionedText) : List.of(mentionedText, parts.get(1));
         }
         if (mentionsRequired && parts.size() == 2)
@@ -91,5 +87,21 @@ public class QqOfficialProactiveMessageSender implements BotProactiveMessageSend
                 BotMessageSendPermit.unrestricted(), false);
         return gatewayClient.apiClient(botProactiveTarget.botAccountId()).prepare(qqOfficialMessageSource, parts,
             BotMessageSendPermit.unrestricted());
+    }
+
+    /**
+     * 将群成员提及放进渠道 Markdown，可随单张通知图片一起发送。
+     *
+     * @param target 群组及被提及成员
+     * @param text 可选正文
+     * @return 保留原正文的提及内容
+     */
+    private BotMessagePart.Markdown mentionedMarkdown(BotProactiveTarget target, String text) {
+        // QQ 群对指定成员的提醒只在 Markdown 中解析。
+        String mentions = target.mentionUserIds().stream()
+            .map(openid -> MEMBER_MENTION.formatted(HtmlUtils.htmlEscape(openid))).collect(Collectors.joining(" "));
+        String body = MARKDOWN_PUNCTUATION.matcher(HtmlUtils.htmlEscape(text)).replaceAll("\\\\$0");
+        String markdown = body.isEmpty() ? mentions : mentions + "\n\n" + body.lines().collect(Collectors.joining("  \n"));
+        return new BotMessagePart.Markdown(BotMarkdownMessage.content(markdown), text);
     }
 }

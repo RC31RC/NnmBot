@@ -4,6 +4,7 @@ import com.nnm.bot.admin.repository.bot.command.BotCommandTemplateRepository;
 import com.nnm.bot.core.plugin.api.CommandTemplateDTO;
 import com.nnm.bot.core.plugin.api.CommandTemplateProvider;
 import com.nnm.bot.core.plugin.constant.CommandTemplateScene;
+import com.nnm.bot.core.plugin.response.CommandTemplateCache;
 import jakarta.annotation.Resource;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
@@ -12,6 +13,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class DatabaseCommandTemplateProvider implements CommandTemplateProvider {
 
+    /** 复用当前版本下相同场景的查询。 */
+    @Resource
+    private CommandTemplateCache templateCache;
     @Resource
     private BotCommandTemplateRepository botCommandTemplateRepository;
 
@@ -25,6 +29,14 @@ public class DatabaseCommandTemplateProvider implements CommandTemplateProvider 
      */
     @Override
     public Optional<CommandTemplateDTO> find(long themeId, String commandCode, CommandTemplateScene scene) {
-        return botCommandTemplateRepository.findActive(themeId, commandCode, scene.code());
+        return templateCache.lookup(themeId, null, commandCode, scene,
+            () -> botCommandTemplateRepository.findActive(themeId, commandCode, scene.code()));
+    }
+
+    /** {@inheritDoc} 群组主题与启用模板在同一数据库查询中读取。 */
+    @Override
+    public Optional<CommandTemplateDTO> findForGroup(long groupId, String commandCode, CommandTemplateScene scene) {
+        return templateCache.lookup(null, groupId, commandCode, scene,
+            () -> botCommandTemplateRepository.findActiveForGroup(groupId, commandCode, scene.code()));
     }
 }

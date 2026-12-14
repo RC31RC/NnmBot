@@ -7,7 +7,7 @@ import java.util.List;
 public record DescendiaRewardGroupDTO(int floor, String difficulty, String label, List<RewardOptionDTO> options,
     String note, boolean guaranteed, String sourceUrl) {
     /** 已确认的物品身份和候选显示信息，未公布的概率为空。 */
-    public record RewardOptionDTO(String itemKey, String name, String imageUrl, BigDecimal count,
+    public record RewardOptionDTO(String itemKey, String name, String nameEn, String imageUrl, BigDecimal count,
         BigDecimal chancePercent) {
     }
 }

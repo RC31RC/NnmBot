@@ -13,8 +13,8 @@ public class WarframeRivenWeeklyRefreshTask {
     private WarframeRivenWeeklyService warframeRivenWeeklyService;
 
     /** 在北京时间周一傍晚采集本周发布的成交资料。 */
-    @Scheduled(initialDelayString = "0s")
-    @Scheduled(cron = "0 5 18 * * MON", zone = "Asia/Shanghai")
+    @Scheduled(scheduler = "refreshScheduler", initialDelayString = "0s")
+    @Scheduled(scheduler = "refreshScheduler", cron = "0 5 18 * * MON", zone = "Asia/Shanghai")
     public void refreshRivenWeeklySnapshot() {
         warframeRivenWeeklyService.refresh();
     }

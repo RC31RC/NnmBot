@@ -47824,23 +47824,445 @@
       "fields": {
         "path": [],
         "types": [
-          "null"
+          "object"
         ],
         "state": "rootState",
         "values": {},
-        "children": []
+        "children": [
+          {
+            "path": [
+              "category"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "categoryState",
+            "values": {
+              "string": "category"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "chanceResolution"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "chanceResolutionState",
+            "values": {
+              "string": "chanceResolution"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "dropChancePercent"
+            ],
+            "types": [
+              "number"
+            ],
+            "state": "dropChancePercentState",
+            "values": {
+              "number": "dropChancePercent"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "groups"
+            ],
+            "types": [
+              "array"
+            ],
+            "state": "groupsState",
+            "values": {},
+            "children": [],
+            "relation": "wf_official_relic_states_entries_unresolveddroprewar_88215a1c83",
+            "dictionary": false
+          },
+          {
+            "path": [
+              "item__iconStatus"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "itemIconStatusState",
+            "values": {
+              "string": "itemIconStatus"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "item__iconUrl"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "itemIconUrlState",
+            "values": {
+              "string": "itemIconUrl"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "item__itemCount"
+            ],
+            "types": [
+              "number"
+            ],
+            "state": "itemItemCountState",
+            "values": {
+              "number": "itemItemCount"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "item__name"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "itemNameState",
+            "values": {
+              "string": "itemName"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "item__nameEn"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "itemNameEnState",
+            "values": {
+              "string": "itemNameEn"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "item__nameZh"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "itemNameZhState",
+            "values": {
+              "string": "itemNameZh"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "item__resolution"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "itemResolutionState",
+            "values": {
+              "string": "itemResolution"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "item__uniqueName"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "itemUniqueNameState",
+            "values": {
+              "string": "itemUniqueName"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "probability"
+            ],
+            "types": [
+              "number"
+            ],
+            "state": "probabilityState",
+            "values": {
+              "number": "probability"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "rarity"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "rarityState",
+            "values": {
+              "string": "rarity"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "resolution"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "resolutionState",
+            "values": {
+              "string": "resolution"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "source"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "sourceState",
+            "values": {
+              "string": "source"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "sourceChanceText"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "sourceChanceTextState",
+            "values": {
+              "string": "sourceChanceText"
+            },
+            "children": []
+          }
+        ]
       },
-      "children": [],
+      "children": [
+        "wf_official_relic_states_entries_unresolveddroprewar_88215a1c83"
+      ],
       "columns": [
         {
           "property": "rootState",
           "column": "root_state",
           "type": "Short",
           "sql": "smallint"
+        },
+        {
+          "property": "categoryState",
+          "column": "category_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "category",
+          "column": "category",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "chanceResolutionState",
+          "column": "chanceresolution_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "chanceResolution",
+          "column": "chanceresolution",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "dropChancePercentState",
+          "column": "dropchancepercent_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "dropChancePercent",
+          "column": "dropchancepercent",
+          "type": "BigDecimal",
+          "sql": "NUMERIC"
+        },
+        {
+          "property": "groupsState",
+          "column": "groups_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "itemIconStatusState",
+          "column": "item_iconstatus_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "itemIconStatus",
+          "column": "item_iconstatus",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "itemIconUrlState",
+          "column": "item_iconurl_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "itemIconUrl",
+          "column": "item_iconurl",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "itemItemCountState",
+          "column": "item_itemcount_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "itemItemCount",
+          "column": "item_itemcount",
+          "type": "BigDecimal",
+          "sql": "NUMERIC"
+        },
+        {
+          "property": "itemNameState",
+          "column": "item_name_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "itemName",
+          "column": "item_name",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "itemNameEnState",
+          "column": "item_nameen_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "itemNameEn",
+          "column": "item_nameen",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "itemNameZhState",
+          "column": "item_namezh_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "itemNameZh",
+          "column": "item_namezh",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "itemResolutionState",
+          "column": "item_resolution_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "itemResolution",
+          "column": "item_resolution",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "itemUniqueNameState",
+          "column": "item_uniquename_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "itemUniqueName",
+          "column": "item_uniquename",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "probabilityState",
+          "column": "probability_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "probability",
+          "column": "probability",
+          "type": "BigDecimal",
+          "sql": "NUMERIC"
+        },
+        {
+          "property": "rarityState",
+          "column": "rarity_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "rarity",
+          "column": "rarity",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "resolutionState",
+          "column": "resolution_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "resolution",
+          "column": "resolution",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "sourceState",
+          "column": "source_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "source",
+          "column": "source",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "sourceChanceTextState",
+          "column": "sourcechancetext_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "sourceChanceText",
+          "column": "sourcechancetext",
+          "type": "String",
+          "sql": "TEXT"
         }
       ],
       "types": [
-        "null"
+        "object"
       ]
     },
     {
@@ -47853,23 +48275,515 @@
       "fields": {
         "path": [],
         "types": [
-          "null"
+          "object"
         ],
         "state": "rootState",
         "values": {},
-        "children": []
+        "children": [
+          {
+            "path": [
+              "candidateRelicIds"
+            ],
+            "types": [
+              "array"
+            ],
+            "state": "candidateRelicIdsState",
+            "values": {},
+            "children": [],
+            "relation": "wf_official_relic_unresolveddroprows_items_candidate_a64e1b6baf",
+            "dictionary": false
+          },
+          {
+            "path": [
+              "category"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "categoryState",
+            "values": {
+              "string": "category"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "chanceResolution"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "chanceResolutionState",
+            "values": {
+              "string": "chanceResolution"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "dropChancePercent"
+            ],
+            "types": [
+              "number"
+            ],
+            "state": "dropChancePercentState",
+            "values": {
+              "number": "dropChancePercent"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "groups"
+            ],
+            "types": [
+              "array"
+            ],
+            "state": "groupsState",
+            "values": {},
+            "children": [],
+            "relation": "wf_official_relic_unresolveddroprows_items_groups_items",
+            "dictionary": false
+          },
+          {
+            "path": [
+              "item__iconStatus"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "itemIconStatusState",
+            "values": {
+              "string": "itemIconStatus"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "item__iconUrl"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "itemIconUrlState",
+            "values": {
+              "string": "itemIconUrl"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "item__itemCount"
+            ],
+            "types": [
+              "number"
+            ],
+            "state": "itemItemCountState",
+            "values": {
+              "number": "itemItemCount"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "item__name"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "itemNameState",
+            "values": {
+              "string": "itemName"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "item__nameEn"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "itemNameEnState",
+            "values": {
+              "string": "itemNameEn"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "item__nameZh"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "itemNameZhState",
+            "values": {
+              "string": "itemNameZh"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "item__resolution"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "itemResolutionState",
+            "values": {
+              "string": "itemResolution"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "item__uniqueName"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "itemUniqueNameState",
+            "values": {
+              "string": "itemUniqueName"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "probability"
+            ],
+            "types": [
+              "number"
+            ],
+            "state": "probabilityState",
+            "values": {
+              "number": "probability"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "rarity"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "rarityState",
+            "values": {
+              "string": "rarity"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "refinement"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "refinementState",
+            "values": {
+              "string": "refinement"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "resolution"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "resolutionState",
+            "values": {
+              "string": "resolution"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "source"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "sourceState",
+            "values": {
+              "string": "source"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "sourceChanceText"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "sourceChanceTextState",
+            "values": {
+              "string": "sourceChanceText"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "sourceRelicName"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "sourceRelicNameState",
+            "values": {
+              "string": "sourceRelicName"
+            },
+            "children": []
+          }
+        ]
       },
-      "children": [],
+      "children": [
+        "wf_official_relic_unresolveddroprows_items_candidate_a64e1b6baf",
+        "wf_official_relic_unresolveddroprows_items_groups_items"
+      ],
       "columns": [
         {
           "property": "rootState",
           "column": "root_state",
           "type": "Short",
           "sql": "smallint"
+        },
+        {
+          "property": "candidateRelicIdsState",
+          "column": "candidaterelicids_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "categoryState",
+          "column": "category_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "category",
+          "column": "category",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "chanceResolutionState",
+          "column": "chanceresolution_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "chanceResolution",
+          "column": "chanceresolution",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "dropChancePercentState",
+          "column": "dropchancepercent_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "dropChancePercent",
+          "column": "dropchancepercent",
+          "type": "BigDecimal",
+          "sql": "NUMERIC"
+        },
+        {
+          "property": "groupsState",
+          "column": "groups_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "itemIconStatusState",
+          "column": "item_iconstatus_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "itemIconStatus",
+          "column": "item_iconstatus",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "itemIconUrlState",
+          "column": "item_iconurl_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "itemIconUrl",
+          "column": "item_iconurl",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "itemItemCountState",
+          "column": "item_itemcount_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "itemItemCount",
+          "column": "item_itemcount",
+          "type": "BigDecimal",
+          "sql": "NUMERIC"
+        },
+        {
+          "property": "itemNameState",
+          "column": "item_name_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "itemName",
+          "column": "item_name",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "itemNameEnState",
+          "column": "item_nameen_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "itemNameEn",
+          "column": "item_nameen",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "itemNameZhState",
+          "column": "item_namezh_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "itemNameZh",
+          "column": "item_namezh",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "itemResolutionState",
+          "column": "item_resolution_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "itemResolution",
+          "column": "item_resolution",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "itemUniqueNameState",
+          "column": "item_uniquename_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "itemUniqueName",
+          "column": "item_uniquename",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "probabilityState",
+          "column": "probability_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "probability",
+          "column": "probability",
+          "type": "BigDecimal",
+          "sql": "NUMERIC"
+        },
+        {
+          "property": "rarityState",
+          "column": "rarity_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "rarity",
+          "column": "rarity",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "refinementState",
+          "column": "refinement_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "refinement",
+          "column": "refinement",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "resolutionState",
+          "column": "resolution_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "resolution",
+          "column": "resolution",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "sourceState",
+          "column": "source_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "source",
+          "column": "source",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "sourceChanceTextState",
+          "column": "sourcechancetext_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "sourceChanceText",
+          "column": "sourcechancetext",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "sourceRelicNameState",
+          "column": "sourcerelicname_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "sourceRelicName",
+          "column": "sourcerelicname",
+          "type": "String",
+          "sql": "TEXT"
         }
       ],
       "types": [
-        "null"
+        "object"
       ]
     },
     {
@@ -52417,6 +53331,19 @@
           },
           {
             "path": [
+              "mergeOptions"
+            ],
+            "types": [
+              "array"
+            ],
+            "state": "mergeOptionsState",
+            "values": {},
+            "children": [],
+            "relation": "wf_official_upgrade_mergeoptions_items",
+            "dictionary": false
+          },
+          {
+            "path": [
               "modSet"
             ],
             "types": [
@@ -52632,6 +53559,7 @@
         "wf_official_upgrade_descriptionlines_items",
         "wf_official_upgrade_incompatibilitytags_items",
         "wf_official_upgrade_itemreferences_items",
+        "wf_official_upgrade_mergeoptions_items",
         "wf_official_upgrade_modsetvalues_items",
         "wf_official_upgrade_ranks_items",
         "wf_official_upgrade_upgradeentries_items"
@@ -52904,6 +53832,12 @@
         {
           "property": "itemReferencesState",
           "column": "itemreferences_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "mergeOptionsState",
+          "column": "mergeoptions_state",
           "type": "Short",
           "sql": "smallint"
         },
@@ -81059,6 +81993,222 @@
         {
           "property": "nameZh",
           "column": "namezh",
+          "type": "String",
+          "sql": "TEXT"
+        }
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    {
+      "domain": "RELIC",
+      "path": "states/entries/unresolvedDropRewards/items/groups/items",
+      "table": "wf_official_relic_states_entries_unresolveddroprewar_88215a1c83",
+      "className": "OfficialRelicStatesEntriesUnresolvedDropRewardsItemsGroupsItems",
+      "packageName": "com.nnm.bot.warframe.persistent.official.pojo.entity.rewards",
+      "parentTable": "wf_official_relic_states_entries_unresolveddroprewards_items",
+      "fields": {
+        "path": [],
+        "types": [
+          "string"
+        ],
+        "state": "rootState",
+        "values": {
+          "string": "root"
+        },
+        "children": []
+      },
+      "children": [],
+      "columns": [
+        {
+          "property": "rootState",
+          "column": "root_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "root",
+          "column": "root",
+          "type": "String",
+          "sql": "TEXT"
+        }
+      ],
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "domain": "RELIC",
+      "path": "unresolvedDropRows/items/candidateRelicIds/items",
+      "table": "wf_official_relic_unresolveddroprows_items_candidate_a64e1b6baf",
+      "className": "OfficialRelicUnresolvedDropRowsItemsCandidateRelicIdsItems",
+      "packageName": "com.nnm.bot.warframe.persistent.official.pojo.entity.rewards",
+      "parentTable": "wf_official_relic_unresolveddroprows_items",
+      "fields": {
+        "path": [],
+        "types": [
+          "string"
+        ],
+        "state": "rootState",
+        "values": {
+          "string": "root"
+        },
+        "children": []
+      },
+      "children": [],
+      "columns": [
+        {
+          "property": "rootState",
+          "column": "root_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "root",
+          "column": "root",
+          "type": "String",
+          "sql": "TEXT"
+        }
+      ],
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "domain": "RELIC",
+      "path": "unresolvedDropRows/items/groups/items",
+      "table": "wf_official_relic_unresolveddroprows_items_groups_items",
+      "className": "OfficialRelicUnresolvedDropRowsItemsGroupsItems",
+      "packageName": "com.nnm.bot.warframe.persistent.official.pojo.entity.rewards",
+      "parentTable": "wf_official_relic_unresolveddroprows_items",
+      "fields": {
+        "path": [],
+        "types": [
+          "string"
+        ],
+        "state": "rootState",
+        "values": {
+          "string": "root"
+        },
+        "children": []
+      },
+      "children": [],
+      "columns": [
+        {
+          "property": "rootState",
+          "column": "root_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "root",
+          "column": "root",
+          "type": "String",
+          "sql": "TEXT"
+        }
+      ],
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "domain": "UPGRADE",
+      "path": "mergeOptions/items",
+      "table": "wf_official_upgrade_mergeoptions_items",
+      "className": "OfficialUpgradeMergeOptionsItems",
+      "packageName": "com.nnm.bot.warframe.persistent.official.pojo.entity.upgrades",
+      "parentTable": "wf_official_upgrade_root",
+      "fields": {
+        "path": [],
+        "types": [
+          "object"
+        ],
+        "state": "rootState",
+        "values": {},
+        "children": [
+          {
+            "path": [
+              "primaryIngredient"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "primaryIngredientState",
+            "values": {
+              "string": "primaryIngredient"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "resultTag"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "resultTagState",
+            "values": {
+              "string": "resultTag"
+            },
+            "children": []
+          },
+          {
+            "path": [
+              "secondaryIngredient"
+            ],
+            "types": [
+              "string"
+            ],
+            "state": "secondaryIngredientState",
+            "values": {
+              "string": "secondaryIngredient"
+            },
+            "children": []
+          }
+        ]
+      },
+      "children": [],
+      "columns": [
+        {
+          "property": "rootState",
+          "column": "root_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "primaryIngredientState",
+          "column": "primaryingredient_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "primaryIngredient",
+          "column": "primaryingredient",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "resultTagState",
+          "column": "resulttag_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "resultTag",
+          "column": "resulttag",
+          "type": "String",
+          "sql": "TEXT"
+        },
+        {
+          "property": "secondaryIngredientState",
+          "column": "secondaryingredient_state",
+          "type": "Short",
+          "sql": "smallint"
+        },
+        {
+          "property": "secondaryIngredient",
+          "column": "secondaryingredient",
           "type": "String",
           "sql": "TEXT"
         }

@@ -33,13 +33,15 @@ public final class WarframeCommandCodes {
     public static final String DESCENTS = "descents";
     public static final String CALENDAR_1999 = "calendar-1999";
     public static final String NEWS = "news";
+    /** Twitch 公开观看与订阅掉宝目录。 */
+    public static final String TWITCH_DROPS = "twitch-drops";
     public static final String FLASH_SALES = "flash-sales";
     public static final String SYNDICATE_MISSIONS = "syndicate-missions";
     public static final String CONSTRUCTION_PROGRESS = "construction-progress";
     public static final String SENTIENT_OUTPOSTS = "sentient-outposts";
     public static final String CLAN_INITIATIVE = "clan-initiative";
-    public static final String CIRCUIT_NORMAL = "circuit-normal";
-    public static final String CIRCUIT_HARD = "circuit-hard";
+    public static final String CIRCUIT = "circuit";
+    public static final String WEEKLY_REWARDS = "weekly-rewards";
     public static final String VAULT_TRADER = "vault-trader";
     public static final String CAVIA = "cavia";
     public static final String CYCLES = "cycles";
@@ -52,12 +54,15 @@ public final class WarframeCommandCodes {
     public static final String GLOBAL_UPGRADES = "global-upgrades";
     public static final String INVASIONS = "invasions";
     public static final String MARKET = "market";
+    /** 普通物品的批量成交查价命令。 */
+    public static final String MARKET_BATCH_PRICE = "market-batch-price";
     public static final String MARKET_RIVEN = "market-riven";
     public static final String MARKET_LICH = "market-lich";
     public static final String NIGHTWAVE = "nightwave";
     public static final String OSTRONS = "ostrons";
     public static final String RELICS = "relics";
     public static final String RIVEN_ANALYSE = "riven-analyse";
+    public static final String RIVEN_SPLICE = "riven-splice";
     public static final String RIVEN_PRICE_TREND = "riven-price-trend";
     public static final String RANKING = "warframe-ranking";
     public static final String SILVER_TRASH = "silver-trash";
@@ -73,6 +78,7 @@ public final class WarframeCommandCodes {
     public static final String VOID_TRADER = "void-trader";
     public static final String HOLDFASTS = "holdfasts";
     public static final String HEX_BOUNTIES = "hex-bounties";
+    public static final String TAU_BOUNTIES = "tau-bounties";
     public static final String WIKI = "wiki";
 
     public static final String IN_GAME_MARKET = "in-game-market";
@@ -85,7 +91,9 @@ public final class WarframeCommandCodes {
     @Getter
     @Accessors(fluent = true)
     public enum Definition implements CommandSpecification {
-        MARKET(WarframeCommandCodes.MARKET, "市场", 20), WIKI(WarframeCommandCodes.WIKI, "Wiki", 20),
+        MARKET(WarframeCommandCodes.MARKET, "市场", 20),
+        MARKET_BATCH_PRICE(WarframeCommandCodes.MARKET_BATCH_PRICE, "查价", 20),
+        WIKI(WarframeCommandCodes.WIKI, "Wiki", 20),
         FORUM_LOADOUT(WarframeCommandCodes.FORUM_LOADOUT, "wf配装", 21),
         ARBITRATION(WarframeCommandCodes.ARBITRATION, "仲裁", 30), ALERTS(WarframeCommandCodes.ALERTS, "警报", 40),
         SORTIES(WarframeCommandCodes.SORTIES, "突击", 41), ARCHON_HUNTS(WarframeCommandCodes.ARCHON_HUNTS, "执刑官猎杀", 42),
@@ -103,25 +111,28 @@ public final class WarframeCommandCodes {
         CAVIA(WarframeCommandCodes.CAVIA, "科维兽赏金", 61), DESCENTS(WarframeCommandCodes.DESCENTS, "沉沦之地", 61),
         HOLDFASTS(WarframeCommandCodes.HOLDFASTS, "扎里曼赏金", 62),
         HEX_BOUNTIES(WarframeCommandCodes.HEX_BOUNTIES, "1999赏金", 63),
+        TAU_BOUNTIES(WarframeCommandCodes.TAU_BOUNTIES, "Tau 赏金", 63),
         RIVEN_PRICE_TREND(WarframeCommandCodes.RIVEN_PRICE_TREND, "紫卡价格走势", 63),
         RANKING(WarframeCommandCodes.RANKING, "排行", 64),
         TRANSLATION(WarframeCommandCodes.TRANSLATION, "翻译", 63), EVENTS(WarframeCommandCodes.EVENTS, "活动", 64),
         MARKET_RIVEN(WarframeCommandCodes.MARKET_RIVEN, "紫卡市场", 64),
         MARKET_LICH(WarframeCommandCodes.MARKET_LICH, "玄骸拍卖", 65),
         GLOBAL_UPGRADES(WarframeCommandCodes.GLOBAL_UPGRADES, "全局增益", 65), NEWS(WarframeCommandCodes.NEWS, "新闻", 65),
+        TWITCH_DROPS(WarframeCommandCodes.TWITCH_DROPS, "Twitch 掉宝", 66),
         FLASH_SALES(WarframeCommandCodes.FLASH_SALES, "促销", 66),
         SYNDICATE_MISSIONS(WarframeCommandCodes.SYNDICATE_MISSIONS, "集团任务", 68),
         GOLD_TRASH(WarframeCommandCodes.GOLD_TRASH, "金垃圾", 69),
         SILVER_TRASH(WarframeCommandCodes.SILVER_TRASH, "银垃圾", 70), RELICS(WarframeCommandCodes.RELICS, "遗物", 71),
         RIVEN_ANALYSE(WarframeCommandCodes.RIVEN_ANALYSE, "紫卡分析", 73),
+        RIVEN_SPLICE(WarframeCommandCodes.RIVEN_SPLICE, "紫卡融合", 73),
         CALENDAR_1999(WarframeCommandCodes.CALENDAR_1999, "1999日历", 74),
         SUBSCRIBE(WarframeCommandCodes.SUBSCRIBE, "订阅", 75), UNSUBSCRIBE(WarframeCommandCodes.UNSUBSCRIBE, "取消订阅", 76),
         WATCH_LIST(WarframeCommandCodes.WATCH_LIST, "蹲任务", 77),
         CONSTRUCTION_PROGRESS(WarframeCommandCodes.CONSTRUCTION_PROGRESS, "舰队建造", 80),
         SENTIENT_OUTPOSTS(WarframeCommandCodes.SENTIENT_OUTPOSTS, "先遣舰", 82),
         CLAN_INITIATIVE(WarframeCommandCodes.CLAN_INITIATIVE, "氏族周任务", 83),
-        CIRCUIT_NORMAL(WarframeCommandCodes.CIRCUIT_NORMAL, "普通回环", 84),
-        CIRCUIT_HARD(WarframeCommandCodes.CIRCUIT_HARD, "灵化轮换", 85),
+        CIRCUIT(WarframeCommandCodes.CIRCUIT, "回廊", 84),
+        WEEKLY_REWARDS(WarframeCommandCodes.WEEKLY_REWARDS, "Tenno大学习", 85),
         VAULT_TRADER(WarframeCommandCodes.VAULT_TRADER, "宝库商人", 87),
         IN_GAME_MARKET(WarframeCommandCodes.IN_GAME_MARKET, "商城分类", 66),
         TEMPORARY_ACTIVITIES(WarframeCommandCodes.TEMPORARY_ACTIVITIES, "社区活动与寻呼机", 66),
@@ -146,6 +157,22 @@ public final class WarframeCommandCodes {
             this.order = order;
         }
 
+        /** 按玩家查找命令的目的划分帮助菜单。 */
+        @Override
+        public String helpSection() {
+            return switch (this) {
+                case MARKET, MARKET_BATCH_PRICE, MARKET_RIVEN, MARKET_LICH, RIVEN_PRICE_TREND, GOLD_TRASH,
+                    SILVER_TRASH, VOID_TRADER, VAULT_TRADER, DAILY_DEALS, IN_GAME_MARKET, FLASH_SALES -> "市场交易";
+                case OSTRONS, ENTRATI, SOLARIS, CAVIA, HOLDFASTS, HEX_BOUNTIES, TAU_BOUNTIES, SYNDICATE_MISSIONS -> "赏金任务";
+                case SORTIES, ARCHON_HUNTS, NIGHTWAVE, DEEP_ARCHIMEDEAS, HEX_ARCHIMEDEAS, DESCENTS, CALENDAR_1999,
+                    CLAN_INITIATIVE, CIRCUIT, WEEKLY_REWARDS, STEEL_PATH, STEEL_INCURSIONS -> "日常与周常";
+                case WIKI, FORUM_LOADOUT, RELICS, RIVEN_ANALYSE, RIVEN_SPLICE, RANKING, TRANSLATION,
+                    WEAPON_VENDORS -> "装备与资料";
+                case SUBSCRIBE, UNSUBSCRIBE, WATCH_LIST -> "订阅提醒";
+                default -> "世界状态";
+            };
+        }
+
         /**
          * 返回符合当前条件的模板{@code Scenes}集合。
          *
@@ -155,7 +182,8 @@ public final class WarframeCommandCodes {
         public List<CommandTemplateScene> templateScenes() {
             return switch (this) {
                 case MARKET -> List.of(Common.USAGE, Common.PRIMARY, ReplyScene.PRODUCT_TREND);
-                case FORUM_LOADOUT, RIVEN_PRICE_TREND, MARKET_RIVEN, MARKET_LICH, RANKING ->
+                case FORUM_LOADOUT, RIVEN_PRICE_TREND, RIVEN_SPLICE, MARKET_RIVEN, MARKET_LICH, MARKET_BATCH_PRICE,
+                    RANKING, RIVEN_ANALYSE, TRANSLATION ->
                     List.of(Common.USAGE, Common.PRIMARY);
                 case SUBSCRIBE -> List.of(Common.USAGE, SubscriptionTemplateScene.NOTIFICATION);
                 case WIKI, UNSUBSCRIBE -> List.of(Common.USAGE);

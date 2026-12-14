@@ -8,6 +8,7 @@ import com.nnm.bot.core.plugin.api.ReplyBlock.Markdown;
 import com.nnm.bot.core.plugin.api.ReplyBlock.Text;
 import com.nnm.bot.core.config.ReplyProperties;
 import com.nnm.bot.core.channel.constant.BotChannelCapability;
+import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.core.messaging.constant.BotMessageConstants.PartKind;
 import com.nnm.bot.core.messaging.sender.BotMessageSenderRouter;
@@ -38,32 +39,43 @@ public class ReplyPlanner {
     private ReplyProperties limits;
 
     /**
-     * 将命令内容编排到一条平台消息。发送额度由路由实际认领。
+     * 将命令内容编排为平台消息。发送额度由路由实际认领。
      *
      * @param botMessageContext 候选会话。
      * @param configuration 当前命令的呈现配置。
      * @param commandResult 已完成渲染的命令结果。
-     * @return 单条回复方案，当前会话无法承载时为空。
+     * @return 回复方案，当前会话无法承载时为空。
      */
     public Optional<List<ResponsePlan>> plan(BotMessageContext botMessageContext,
         CommandExecutionConfigurationDTO configuration, CommandResult commandResult) {
         ReplyTarget replyTarget = target(botMessageContext, configuration.mentionInvoker());
         PresentationPolicy presentation = PresentationPolicy.defaults();
-        // 在文字降级移除按钮元数据前校验总量，防止未获准账号绕过回复预算。
-        int buttonCount = commandResult.blocks().stream().filter(Markdown.class::isInstance).map(Markdown.class::cast)
+        List<ReplyBlock> blocks = commandResult.blocks().stream()
+            .filter(block -> !(block instanceof ReplyBlock.Actions)).toList();
+        List<ReplyAction> actions = commandResult.blocks().stream().filter(ReplyBlock.Actions.class::isInstance)
+            .map(ReplyBlock.Actions.class::cast).flatMap(block -> block.items().stream()).toList();
+        // 在渠道降级前校验正文按钮和关联操作的总量。
+        int buttonCount = blocks.stream().filter(Markdown.class::isInstance).map(Markdown.class::cast)
             .mapToInt(block -> block.message().buttons().size()).sum();
-        if (buttonCount > limits.getMaxActions())
-            throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Markdown action limit exceeded");
-        List<ReplyBlock> blocks = commandResult.blocks();
+        if (buttonCount + actions.size() > limits.getMaxActions())
+            throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Reply action limit exceeded");
         if (blocks.stream().anyMatch(ReplyBlock.HtmlData.class::isInstance))
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID,
                 "HTML data must be rendered before reply planning");
-        if (limits.getMaxLogicalMessages() < 1 || blocks.size() > limits.getMaxBlocks())
+        if (limits.getMaxLogicalMessages() < 1 || commandResult.blocks().size() > limits.getMaxBlocks())
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Reply message/block limit exceeded");
         if (limits.getMaxPlatformMessages() < 1)
             return Optional.empty();
-        ReplyMessage reply = new ReplyMessage(adaptMarkdownButtons(replyTarget, blocks, presentation.interaction()),
-            List.of(), CompositionPolicy.REQUIRE_SINGLE);
+        boolean literalContent = botMessageContext.platform() == BotPlatform.QQ_OFFICIAL
+            && blocks.stream().anyMatch(block -> block instanceof Text text && text.copyable());
+        // 纯文本回复的导航使用独立键盘，正文内已有的 Markdown 按钮转成命令文字。
+        InteractionPolicy markdownInteraction = literalContent ? InteractionPolicy.COMMAND_TEXT : presentation.interaction();
+        List<ReplyBlock> adaptedBlocks = adaptMarkdownButtons(replyTarget, blocks, markdownInteraction);
+        if (literalContent) {
+            adaptedBlocks = adaptedBlocks.stream().map(block -> block instanceof Markdown markdown
+                ? new Text(markdown.plainTextContent()) : block).toList();
+        }
+        ReplyMessage reply = new ReplyMessage(adaptedBlocks, actions, CompositionPolicy.REQUIRE_SINGLE);
         return candidates(replyTarget, presentation, reply, 0).stream().findFirst().map(candidate -> {
             List<ResponsePlan> plans = List.of(candidate.plan());
             validateText(plans);
@@ -324,7 +336,7 @@ public class ReplyPlanner {
             blocks.add(block);
         }
         List<String> text = actions.stream().filter(action -> action.presentation().usesText())
-            .map(PlannedReplyAction::action).map(action -> action.label() + "：" + action.value()).toList();
+            .map(PlannedReplyAction::action).map(ReplyAction::text).toList();
         if (!text.isEmpty())
             blocks.add(new ReplyBlock.Text(String.join("\n", text)));
         return mergeText(blocks);
@@ -430,7 +442,8 @@ public class ReplyPlanner {
         List<ReplyBlock> blocks = new ArrayList<>();
         for (ReplyBlock block : source) {
             if (block instanceof Text text && !blocks.isEmpty() && blocks.getLast() instanceof Text previous) {
-                blocks.set(blocks.size() - 1, new ReplyBlock.Text(previous.content() + "\n" + text.content()));
+                blocks.set(blocks.size() - 1, new ReplyBlock.Text(previous.content() + "\n" + text.content(),
+                    previous.copyable() || text.copyable()));
             } else
                 blocks.add(block);
         }
@@ -491,6 +504,8 @@ public class ReplyPlanner {
                 throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Unrendered HTML data");
             case ReplyBlock.Navigation ignored ->
                 throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Unresolved navigation");
+            case ReplyBlock.Actions ignored ->
+                throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Unplanned reply actions");
             case Image ignored -> PartKind.IMAGE;
             case File ignored -> PartKind.FILE;
             case Markdown ignored -> plainMarkdown ? PartKind.TEXT : PartKind.MARKDOWN;
@@ -576,6 +591,9 @@ public class ReplyPlanner {
     private void validateText(List<ResponsePlan> plans) {
         long chars = 0;
         for (ResponsePlan plan : plans) {
+            chars += plan.actions().stream().filter(action -> action.presentation() == Presentation.NATIVE)
+                .map(PlannedReplyAction::action).mapToLong(action -> action.label().length() + action.value().length())
+                .sum();
             for (ReplyBlock block : plan.blocks()) {
                 chars += switch (block) {
                     case Text text -> text.content().length();

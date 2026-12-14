@@ -20,6 +20,10 @@ public final class WarframeWorldStateDisplayConstants {
     private static final String CREDIT_CACHE_PREFIX = "/Lotus/Types/PickUps/Credits/";
     /** 世界数据公用的商城白金币种与受管图片角色。 */
     public static final String PLATINUM_CURRENCY_KEY = "platinum";
+    /** 市场订单和紫卡拍卖共用的社区配图角色。 */
+    public static final String MARKET_REPUTATION_IMAGE = "market-reputation";
+    /** 杜卡德币种与受管图片角色。 */
+    public static final String DUCATS_CURRENCY_KEY = "ducats";
     private static final String CREDIT_BUNDLE_PREFIX = "/Lotus/Types/StoreItems/CreditBundles/";
     private static final Pattern CREDIT_AMOUNT_NAME = Pattern.compile("[1-9][0-9]*Credits");
 

@@ -40,3 +40,8 @@ src/main/resources/application-local.yaml
 
 # Test classes stay local; src/test/resources fixtures remain versioned.
 **/src/test/java/
+
+# Offline template artwork. Restore from the VaultS3 export for local generation.
+/sql/templates/art/*.webp
+/sql/templates/ranking-art/*.webp
+/sql/templates/**/__pycache__/

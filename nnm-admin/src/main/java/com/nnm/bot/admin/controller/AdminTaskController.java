@@ -29,6 +29,8 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -47,6 +49,9 @@ public class AdminTaskController {
     private AdminTaskService taskService;
     @Resource(name = "taskScheduler")
     private ThreadPoolTaskScheduler taskScheduler;
+    /** 保活消息与进度事件共享写入上限。 */
+    @Resource(name = "botStatusSseExecutor")
+    private Executor progressWriter;
 
     /**
      * 返回读取。
@@ -128,7 +133,20 @@ public class AdminTaskController {
      * @param cleanup 清理
      */
     private void sendKeepAlive(SseEmitter emitter, UUID taskId, ReentrantLock sendLock, Runnable cleanup) {
-        send(emitter, taskId, sendLock, SseEmitter.event().name("keepalive").data("ping"), cleanup, "保活发送失败");
+        try {
+            progressWriter.execute(() -> {
+                if (sendLock.tryLock()) {
+                    try {
+                        send(emitter, taskId, sendLock, SseEmitter.event().name("keepalive").data("ping"), cleanup,
+                            "保活发送失败");
+                    } finally {
+                        sendLock.unlock();
+                    }
+                }
+            });
+        } catch (RejectedExecutionException busy) {
+            log.debug("SSE 写入繁忙，跳过本次保活, taskId={}", taskId);
+        }
     }
 
     /**

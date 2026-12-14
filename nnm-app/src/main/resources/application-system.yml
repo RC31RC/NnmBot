@@ -113,6 +113,13 @@ nnm:
       max-attempts: 3
       retry-backoff: 500ms
       retry-max-backoff: 5s
+      # HttpExchange 按实际请求的主机在各实例间共享出站间隔，包含每次重试。
+      exchange-rate-limit-wait: 1s
+      exchange-rate-limits:
+        "[api.warframe.market]": 350ms
+        "[browse.wf]": 500ms
+        "[oracle.browse.wf]": 500ms
+        "[www-static.warframe.com]": 500ms
       # 达到阈值记录慢请求。载荷日志默认关闭；开启后按字符数截断。
       slow-request-threshold: 3s
       payload-logging-enabled: false
@@ -138,6 +145,10 @@ nnm:
     render:
       # auto 按可用性和内存选择渲染引擎。可指定 openhtmltopdf 或 playwright。
       engine: auto
+      playwright:
+        # 有两个可用浏览器工作实例时，仅预热一个。单实例预算始终按需启动。
+        warmup: ${NNM_RENDER_WARMUP:true}
+      template-asset-origin: ${NNM_TEMPLATE_ASSET_ORIGIN:http://localhost:8080}
       # 如需指定字体文件，可覆盖 fonts.paths。默认按系统查找常见 CJK 字体。
       limits:
         # HTML 与变量的合计输入上限和最终图片上限，字节数与像素数分别约束。
@@ -154,11 +165,17 @@ nnm:
       allowed-origins: ${NNM_WEB_CORS_ALLOWED_ORIGINS:http://localhost:3006,http://127.0.0.1:3006}
       allowed-origin-patterns: ${NNM_WEB_CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:[*],http://127.0.0.1:[*],http://10.*:[*],http://192.168.*:[*],http://172.16.*:[*],http://172.17.*:[*],http://172.18.*:[*],http://172.19.*:[*],http://172.20.*:[*],http://172.21.*:[*],http://172.22.*:[*],http://172.23.*:[*],http://172.24.*:[*],http://172.25.*:[*],http://172.26.*:[*],http://172.27.*:[*],http://172.28.*:[*],http://172.29.*:[*],http://172.30.*:[*],http://172.31.*:[*]}
   admin:
+    performance:
+      # 当前本机 PostgreSQL 为 100 个连接，保留 3 个管理连接。按集群总预算告警，不改变每个池的上限。
+      database-connection-budget: ${NNM_DB_CLUSTER_BUDGET:97}
     bootstrap:
       # 本地空库初始化账户；这是系统业务行为，不属于认证 starter 的默认配置。
       enabled: true
       username: admin
       password: admin123
+  template-cache:
+    capacity: ${NNM_TEMPLATE_CACHE_CAPACITY:128}
+    ttl: ${NNM_TEMPLATE_CACHE_TTL:30s}
   executor:
     # 应用关闭时等待通用执行器和本地调度退出的上限。
     await-termination: 30s
@@ -171,14 +188,19 @@ nnm:
     # 平台线程承担 CPU、定时和需要固定工作线程数的任务。
     platform:
       task:
-        # OCR 和图片渲染共享的平台线程池，满载时拒绝提交。
+        # 渲染独立排队，排队超时后及时释放队列容量。
         core-size: 2
         max-size: 2
-        queue-capacity: 50
+        queue-capacity: 4
         keep-alive: 60s
       scheduler:
-        # 本地刷新、心跳和重连定时器共享的平台线程数。
+        # 普通短周期任务、连接生命周期、外部刷新分别使用独立调度器。
         pool-size: 2
+        lifecycle-size: 2
+        refresh-size: 2
+      # 管理长任务单独排队，避免持锁等待命令并发额度。
+      admin-workers: 4
+      admin-queue-capacity: 64
     command-ingress:
       # 待派发消息条数、单条及总编码字节预算、最长排队时间。
       queue-capacity: 32
@@ -186,7 +208,7 @@ nnm:
       max-pending-bytes: 2097152
       max-queue-wait: 10s
     computation:
-      # OCR 在途数包含排队和运行。排队与等待计算结果分别计时。
+      # OCR 在途数包含排队和运行。总超时从提交时开始计算。
       ocr-in-flight: 1
       max-queue-wait: 5s
       result-timeout: 30s

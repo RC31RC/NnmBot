@@ -44,6 +44,7 @@ import com.nnm.bot.warframe.persistent.official.service.record.OfficialRecordPer
 import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialDetailService;
 import jakarta.annotation.Resource;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -431,6 +432,8 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
      * @param changes 变更集合。
      */
     private void compare(Object before, Object after, String pointer, List<WarframeOfficialFieldChangeDTO> changes) {
+        if (Objects.equals(before, after))
+            return;
         if (before instanceof OfficialObjectDTO || after instanceof OfficialObjectDTO) {
             OfficialObjectDTO left = before instanceof OfficialObjectDTO object ? object : null;
             OfficialObjectDTO right = after instanceof OfficialObjectDTO object ? object : null;
@@ -463,10 +466,28 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
                     changes);
             return;
         }
+        // PostgreSQL NUMERIC 读回的十进制标度可能与输入不同，按精确数值比较。
+        if (before instanceof BigDecimal left && after instanceof BigDecimal right && left.compareTo(right) == 0)
+            return;
+        if (before instanceof List<?> left && after instanceof List<?> right && sameElements(left, right, pointer))
+            return;
         String oldValue = json(before);
         String newValue = json(after);
         if (!Objects.equals(oldValue, newValue))
             changes.add(new WarframeOfficialFieldChangeDTO(pointer, oldValue, newValue));
+    }
+
+    /** 逐位置检查集合成员的字段值，真正变化时仍以整个集合作为审核字段。 */
+    private boolean sameElements(List<?> before, List<?> after, String pointer) {
+        if (before.size() != after.size())
+            return false;
+        List<WarframeOfficialFieldChangeDTO> differences = new ArrayList<>(1);
+        for (int index = 0; index < before.size(); index++) {
+            compare(before.get(index), after.get(index), pointer, differences);
+            if (!differences.isEmpty())
+                return false;
+        }
+        return true;
     }
 
     /**

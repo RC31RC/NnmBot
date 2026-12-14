@@ -2,13 +2,10 @@ package com.nnm.bot.warframe.runtime.service.market.impl;
 
 import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.TrendWindow;
-import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.market.OfficialMarketItemDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
-import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialRecordReadService;
+import com.nnm.bot.warframe.runtime.mapper.market.WarframeMarketItemMapper;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.MarketStatisticDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemDTO;
-import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemDTO.WarframeMarketItemI18nDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemSummaryDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketStatisticsDTO;
 import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketProductTrendQuery;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketProductTrendVO;
@@ -33,9 +30,6 @@ public class WarframeMarketProductTrendServiceImpl implements WarframeMarketProd
     /** 复用市场元数据及成交统计缓存。 */
     @Resource
     private WarframeMarketService marketService;
-    /** 已采纳的市场资料提供同 slug 的名称和绝对图片地址。 */
-    @Resource
-    private WarframeOfficialRecordReadService officialRecords;
 
     /**
      * 查找Warframe Market商品趋势。
@@ -49,7 +43,7 @@ public class WarframeMarketProductTrendServiceImpl implements WarframeMarketProd
         if (snapshot.isEmpty())
             return Optional.empty();
         WarframeMarketStatisticsDTO warframeMarketStatistics = snapshot.get();
-        WarframeMarketItemDTO warframeMarketItem = marketService.fetchItem(query.slug()).orElse(null);
+        WarframeMarketItemDTO warframeMarketItem = marketService.itemDetails(query.slug()).orElse(null);
         Integer maxRank = warframeMarketItem == null ? null : warframeMarketItem.maxRank();
         boolean ranked = (maxRank != null && maxRank > 0)
             || warframeMarketStatistics.days90().stream().anyMatch(row -> row.modRank() != null)
@@ -65,19 +59,14 @@ public class WarframeMarketProductTrendServiceImpl implements WarframeMarketProd
         List<WarframePricePointVO> points = (query.window() == TrendWindow.HOURS_48 ? hours : days).stream()
             .map(WarframeMarketProductTrendServiceImpl::point).filter(Objects::nonNull)
             .sorted(Comparator.comparing(WarframePricePointVO::time)).distinct().toList();
-        WarframeMarketItemI18nDTO localized = warframeMarketItem == null ? null
-            : warframeMarketItem.i18n().getOrDefault("zh-hans", warframeMarketItem.i18n().get("en"));
-        WarframeOfficialRecordReadDTO accepted =
-            officialRecords.record(WarframeOfficialDataDomain.MARKET_ITEM, query.slug()).orElse(null);
-        String marketName = localized == null ? query.slug() : localized.name();
-        String name =
-            accepted == null ? marketName : CharSequenceUtil.blankToDefault(accepted.localizedName(), marketName);
-        String icon = localized == null ? "" : localized.icon();
-        if (accepted != null && accepted.data() instanceof OfficialMarketItemDTO official)
-            icon = CharSequenceUtil.blankToDefault(official.getIconUrl(), icon);
-        return Optional.of(new WarframeMarketProductTrendVO(CharSequenceUtil.blankToDefault(name, query.slug()),
-            localized == null ? "" : localized.description(), icon, warframeMarketStatistics.platform(), rank,
-            query.window(), summary(hours), summary(days), points));
+        WarframeMarketItemSummaryDTO item = warframeMarketItem == null ? null
+            : WarframeMarketItemSummaryDTO.from(warframeMarketItem,
+                WarframeMarketItemMapper.localizedDescription(warframeMarketItem));
+        String name = item == null ? query.slug() : CharSequenceUtil.blankToDefault(item.name(), query.slug());
+        String description = item == null ? null : item.description();
+        String icon = item == null ? null : item.icon();
+        return Optional.of(new WarframeMarketProductTrendVO(name, description, icon, warframeMarketStatistics.platform(),
+            rank, query.window(), summary(hours), summary(days), points));
     }
 
     /**
@@ -124,16 +113,7 @@ public class WarframeMarketProductTrendServiceImpl implements WarframeMarketProd
             return new SummaryVO(0, null, null, null);
         BigDecimal turnover = rows.stream().map(row -> row.average().multiply(BigDecimal.valueOf(row.volume())))
             .reduce(BigDecimal.ZERO, BigDecimal::add);
-        long seen = 0;
-        BigDecimal median = null;
-        for (MarketStatisticDTO row : rows.stream().sorted(Comparator.comparing(MarketStatisticDTO::median)).toList()) {
-            seen += row.volume();
-            if (seen >= (count + 1) / 2) {
-                median = row.median();
-                break;
-            }
-        }
         return new SummaryVO(count, turnover.setScale(0, RoundingMode.HALF_UP),
-            turnover.divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_UP), median);
+            turnover.divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_UP), MarketPriceStatistics.weightedMedian(rows, count));
     }
 }

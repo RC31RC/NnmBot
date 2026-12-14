@@ -12,11 +12,12 @@ import java.util.List;
 import lombok.Getter;
 
 /**
- * MOD 主定义。按升级身份读取名称、容量消耗、适配对象和等级效果，供 MOD 与奖励查询。 接收独立官方 JSON 的业务字段。由生成器和契约测试共同维护。
+ * MOD 主定义。按升级身份读取名称、容量消耗、适配对象和等级效果，供 MOD 与奖励查询。
+ * 接收独立官方 JSON 的业务字段。由生成器和契约测试共同维护。
  */
 @Getter
-@JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE, isGetterVisibility = JsonAutoDetect.Visibility.NONE,
-    setterVisibility = JsonAutoDetect.Visibility.NONE)
+@JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
+        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
 public class OfficialUpgradeDTO extends OfficialObjectDTO implements OfficialRecordDTO {
     /** 可用挑战列表；保留该字段的原始类型与缺省状态。 */
     @JsonProperty("availableChallenges")
@@ -393,6 +394,21 @@ public class OfficialUpgradeDTO extends OfficialObjectDTO implements OfficialRec
         markPresent("itemReferences");
     }
 
+    /** 裂罅复合词条配方列表；保留该字段的原始类型与缺省状态。 */
+    @JsonProperty("mergeOptions")
+    private List<MergeOptionsDTO> mergeOptions;
+
+    /**
+     * 记录裂罅复合词条配方列表是否出现，同时区分未提供与显式空值。
+     *
+     * @param value 裂罅复合词条配方列表，保留协议中的显式空值。
+     */
+    @JsonSetter("mergeOptions")
+    public void setMergeOptions(List<MergeOptionsDTO> value) {
+        this.mergeOptions = value;
+        markPresent("mergeOptions");
+    }
+
     /** 套装振幅晶体配置；保留该字段的原始类型与缺省状态。 */
     @JsonProperty("modSet")
     private String modSet;
@@ -640,8 +656,7 @@ public class OfficialUpgradeDTO extends OfficialObjectDTO implements OfficialRec
      */
     @Override
     public OfficialRecordHeaderDTO header() {
-        return new OfficialRecordHeaderDTO(OfficialInputText.first(nameEn, name), OfficialInputText.first(nameZh), null,
-            null, OfficialInputText.first(descriptionZh, descriptionEn, description));
+        return new OfficialRecordHeaderDTO(OfficialInputText.first(nameEn, name), OfficialInputText.first(nameZh), null, null, OfficialInputText.first(descriptionZh, descriptionEn, description));
     }
 
     /**
@@ -657,7 +672,7 @@ public class OfficialUpgradeDTO extends OfficialObjectDTO implements OfficialRec
     /** 官方嵌套对象 AvailableChallengesComplicationsItemReferencesDTO 的固定字段。 */
     @Getter
     @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
-        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
     public static class AvailableChallengesComplicationsItemReferencesDTO extends OfficialObjectDTO {
         /** 可用挑战列表的挑战附加条件列表的物品引用的字段；保留该字段的原始类型与缺省状态。 */
         @JsonProperty("field")
@@ -784,7 +799,7 @@ public class OfficialUpgradeDTO extends OfficialObjectDTO implements OfficialRec
     /** 官方嵌套对象 AvailableChallengesComplicationsDTO 的固定字段。 */
     @Getter
     @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
-        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
     public static class AvailableChallengesComplicationsDTO extends OfficialObjectDTO {
         /** 可用挑战列表的挑战附加条件列表的描述；保留该字段的原始类型与缺省状态。 */
         @JsonProperty("description")
@@ -851,7 +866,7 @@ public class OfficialUpgradeDTO extends OfficialObjectDTO implements OfficialRec
     /** 官方嵌套对象 AvailableChallengesItemReferencesDTO 的固定字段。 */
     @Getter
     @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
-        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
     public static class AvailableChallengesItemReferencesDTO extends OfficialObjectDTO {
         /** 可用挑战列表的物品引用的字段；保留该字段的原始类型与缺省状态。 */
         @JsonProperty("field")
@@ -978,7 +993,7 @@ public class OfficialUpgradeDTO extends OfficialObjectDTO implements OfficialRec
     /** 官方嵌套对象 AvailableChallengesDTO 的固定字段。 */
     @Getter
     @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
-        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
     public static class AvailableChallengesDTO extends OfficialObjectDTO {
         /** 可用挑战列表的挑战附加条件列表；保留该字段的原始类型与缺省状态。 */
         @JsonProperty("complications")
@@ -1045,7 +1060,7 @@ public class OfficialUpgradeDTO extends OfficialObjectDTO implements OfficialRec
     /** 官方嵌套对象 DescriptionLinesDTO 的固定字段。 */
     @Getter
     @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
-        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
     public static class DescriptionLinesDTO extends OfficialObjectDTO {
         /** 分行描述列表的文本行序号；保留该字段的原始类型与缺省状态。 */
         @JsonProperty("lineIndex")
@@ -1097,7 +1112,7 @@ public class OfficialUpgradeDTO extends OfficialObjectDTO implements OfficialRec
     /** 官方嵌套对象 ItemReferencesDTO 的固定字段。 */
     @Getter
     @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
-        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
     public static class ItemReferencesDTO extends OfficialObjectDTO {
         /** 物品引用的领域；保留该字段的原始类型与缺省状态。 */
         @JsonProperty("domain")
@@ -1251,10 +1266,62 @@ public class OfficialUpgradeDTO extends OfficialObjectDTO implements OfficialRec
 
     }
 
+    /** 官方嵌套对象 MergeOptionsDTO 的固定字段。 */
+    @Getter
+    @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+    public static class MergeOptionsDTO extends OfficialObjectDTO {
+        /** 裂罅复合词条配方列表的配方的第一条来源词条代码；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("primaryIngredient")
+        private String primaryIngredient;
+
+        /**
+         * 记录裂罅复合词条配方列表的配方的第一条来源词条代码是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 裂罅复合词条配方列表的配方的第一条来源词条代码，保留协议中的显式空值。
+         */
+        @JsonSetter("primaryIngredient")
+        public void setPrimaryIngredient(String value) {
+            this.primaryIngredient = value;
+            markPresent("primaryIngredient");
+        }
+
+        /** 裂罅复合词条配方列表的配方生成的复合词条代码；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("resultTag")
+        private String resultTag;
+
+        /**
+         * 记录裂罅复合词条配方列表的配方生成的复合词条代码是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 裂罅复合词条配方列表的配方生成的复合词条代码，保留协议中的显式空值。
+         */
+        @JsonSetter("resultTag")
+        public void setResultTag(String value) {
+            this.resultTag = value;
+            markPresent("resultTag");
+        }
+
+        /** 裂罅复合词条配方列表的配方的第二条来源词条代码；保留该字段的原始类型与缺省状态。 */
+        @JsonProperty("secondaryIngredient")
+        private String secondaryIngredient;
+
+        /**
+         * 记录裂罅复合词条配方列表的配方的第二条来源词条代码是否出现，同时区分未提供与显式空值。
+         *
+         * @param value 裂罅复合词条配方列表的配方的第二条来源词条代码，保留协议中的显式空值。
+         */
+        @JsonSetter("secondaryIngredient")
+        public void setSecondaryIngredient(String value) {
+            this.secondaryIngredient = value;
+            markPresent("secondaryIngredient");
+        }
+
+    }
+
     /** 官方嵌套对象 RanksStatsDTO 的固定字段。 */
     @Getter
     @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
-        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
     public static class RanksStatsDTO extends OfficialObjectDTO {
         /** 等级配置列表的属性统计的文本行序号；保留该字段的原始类型与缺省状态。 */
         @JsonProperty("lineIndex")
@@ -1306,7 +1373,7 @@ public class OfficialUpgradeDTO extends OfficialObjectDTO implements OfficialRec
     /** 官方嵌套对象 RanksDTO 的固定字段。 */
     @Getter
     @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
-        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
     public static class RanksDTO extends OfficialObjectDTO {
         /** 等级配置列表的等级；保留该字段的原始类型与缺省状态。 */
         @JsonProperty("rank")
@@ -1343,7 +1410,7 @@ public class OfficialUpgradeDTO extends OfficialObjectDTO implements OfficialRec
     /** 官方嵌套对象 UpgradeEntriesUpgradeValuesDTO 的固定字段。 */
     @Getter
     @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
-        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
     public static class UpgradeEntriesUpgradeValuesDTO extends OfficialObjectDTO {
         /** 强化条目列表的强化数值列表的本地化文本标签；保留该字段的原始类型与缺省状态。 */
         @JsonProperty("locTag")
@@ -1395,7 +1462,7 @@ public class OfficialUpgradeDTO extends OfficialObjectDTO implements OfficialRec
     /** 官方嵌套对象 UpgradeEntriesDTO 的固定字段。 */
     @Getter
     @JsonAutoDetect(getterVisibility = JsonAutoDetect.Visibility.NONE,
-        isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
+            isGetterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
     public static class UpgradeEntriesDTO extends OfficialObjectDTO {
         /** 强化条目列表的前缀标签；保留该字段的原始类型与缺省状态。 */
         @JsonProperty("prefixTag")

@@ -7,6 +7,7 @@ import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.runtime.pojo.query.steelincursion.WarframeSteelIncursionQuery;
+import com.nnm.bot.warframe.runtime.pojo.vo.steelincursion.WarframeSteelIncursionManagementVO;
 import com.nnm.bot.warframe.runtime.service.steelincursion.WarframeSteelIncursionService;
 import jakarta.annotation.Resource;
 
@@ -17,6 +18,12 @@ public final class SteelIncursionPlugin extends BotPlugin<Void> {
     @Resource
     private WarframeSteelIncursionService missions;
 
+    /** {@inheritDoc} */
+    @Override
+    public String resultUsage(CommandInvocation invocation) {
+        return "「%1$s 歼灭」「%1$s 防御」".formatted(invocation.matchedAlias());
+    }
+
     /**
      * 执行钢铁侵袭插件命令，并组装可供回复层投递的数据。
      *
@@ -26,7 +33,9 @@ public final class SteelIncursionPlugin extends BotPlugin<Void> {
      */
     @Override
     public CommandResult handle(CommandInvocation invocation, Void parsed) {
-        return CommandResult
-            .html(missions.page(new WarframeSteelIncursionQuery(null, null, invocation.arguments(), null, null)));
+        WarframeSteelIncursionManagementVO schedule =
+            missions.page(new WarframeSteelIncursionQuery(null, null, invocation.arguments(), null, null));
+        return !invocation.arguments().isBlank() && schedule.available() && schedule.entries().records().isEmpty()
+            ? null : CommandResult.html(schedule);
     }
 }

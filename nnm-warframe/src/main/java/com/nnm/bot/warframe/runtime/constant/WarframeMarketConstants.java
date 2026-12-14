@@ -11,9 +11,16 @@ import org.springframework.http.HttpStatus;
 
 /** 同一业务域的稳定枚举；持久化值与 API 枚举字符串保持不变。 */
 public final class WarframeMarketConstants {
+    /** 市场目录以此后缀标记整套商品。 */
+    public static final String SET_SUFFIX = "_set";
+    /** 控制一张批量查价图最多承载的待查物品数。 */
+    public static final int BATCH_PRICE_LIMIT = 30;
     /** 紫卡历史的日界线与夜间采样计划使用同一时区。 */
     public static final String MARKET_HISTORY_ZONE_ID = "Asia/Shanghai";
     public static final ZoneId MARKET_HISTORY_ZONE = ZoneId.of(MARKET_HISTORY_ZONE_ID);
+    /** 市场价格榜每日采样和启动补跑共用北京时间五点的轮次边界。 */
+    public static final int RANKING_REFRESH_HOUR = 5;
+    public static final String RANKING_DAILY_CRON = "0 0 " + RANKING_REFRESH_HOUR + " * * *";
 
     /** 普通市场订单与商品走势的独立模板。 */
     @Getter
@@ -190,13 +197,17 @@ public final class WarframeMarketConstants {
     public enum MarketErrorCode implements ErrorCode {
         RESPONSE_INVALID(502, "市场上游数据格式异常，请稍后重试", HttpStatus.BAD_GATEWAY),
         STATISTICS_UNAVAILABLE(503160, "该商品暂时没有可用的成交统计", HttpStatus.SERVICE_UNAVAILABLE),
+        STATISTICS_RATE_LIMITED(429160, "市场成交统计请求已限流，请稍后查询", HttpStatus.TOO_MANY_REQUESTS),
+        ITEM_NOT_FOUND(404160, "Warframe Market 没有对应的商品", HttpStatus.NOT_FOUND),
         UNSUPPORTED_AUCTION_TYPE(400160, "不支持的拍卖类型", HttpStatus.BAD_REQUEST),
         RIVEN_AUCTION_WEAPON_NOT_FOUND(404161, "没有找到对应的拍卖武器，请检查武器名称", HttpStatus.NOT_FOUND),
         RIVEN_NEGATIVE_ATTRIBUTE_EMPTY(400161, "负面词条不能为空", HttpStatus.BAD_REQUEST),
         RIVEN_AUCTION_ATTRIBUTE_UNKNOWN(400162, "无法识别词条，请检查或在管理端维护别名", HttpStatus.BAD_REQUEST),
         RIVEN_AUCTION_ATTRIBUTE_AMBIGUOUS(409161, "词条存在多个候选，请使用完整词条名称", HttpStatus.CONFLICT),
         RIVEN_AUCTION_ATTRIBUTES_INVALID(400163, "紫卡最多指定三个不同正面词条和一个负面词条，正负词条不能重复",
-            HttpStatus.BAD_REQUEST);
+            HttpStatus.BAD_REQUEST),
+        BATCH_PRICE_IMAGE_UNREADABLE(400164, "截图中没有读到物品名称，请裁剪物品区域或改用文字查价", HttpStatus.BAD_REQUEST),
+        BATCH_PRICE_ITEMS_TOO_MANY(400165, "一次最多查询 30 个不同名称，请分批查询", HttpStatus.BAD_REQUEST);
 
         private static final int MAX_ATTRIBUTE_HINT_LENGTH = 48;
         private static final Pattern NON_ATTRIBUTE_HINT =

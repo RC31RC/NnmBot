@@ -28,10 +28,12 @@ public class TemplateWarframeSubscriptionNotificationImageProvider
 
     /** {@inheritDoc} 使用订阅通知场景，渲染异常交给发送边界处理。 */
     @Override
-    public Optional<Image> render(long themeId, List<Map<String, Object>> events) {
-        return commandTemplateProvider.find(themeId, WarframeCommandCodes.SUBSCRIBE, SubscriptionTemplateScene.NOTIFICATION)
+    public Optional<Image> render(long groupId, List<Map<String, Object>> events) {
+        return commandTemplateProvider.findForGroup(groupId, WarframeCommandCodes.SUBSCRIBE,
+            SubscriptionTemplateScene.NOTIFICATION)
             .map(template -> {
-                RenderedCommandImage image = botImageRenderer.renderHtml(template.html(), Map.of("items", events));
+                RenderedCommandImage image = botImageRenderer.renderHtml(template.html(),
+                    botImageRenderer.snapshot(Map.of("items", events)));
                 return new Image(new BotFile("warframe-subscription.png", "image/png", image.content()));
             });
     }

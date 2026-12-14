@@ -1,25 +1,26 @@
 package com.nnm.bot.warframe.runtime.cache.arbitration;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nnm.bot.core.messaging.render.BotImageRenderer;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.core.plugin.api.CommandTemplateDTO;
 import com.nnm.bot.core.plugin.api.CommandTemplateProvider;
+import com.nnm.bot.core.plugin.api.ReplyBlock.HtmlData;
 import com.nnm.bot.core.plugin.constant.CommandTemplateConstants;
 import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nnm.bot.core.messaging.render.BotImageRenderer;
-import com.nnm.bot.core.plugin.registry.RuntimeCommand;
-import com.nnm.bot.core.plugin.api.ReplyBlock.HtmlData;
 import com.nnm.bot.core.plugin.registry.CommandRegistry;
-import com.nnm.bot.warframe.runtime.cache.worldstate.WorldStateCommandImageCache;
+import com.nnm.bot.core.plugin.registry.RuntimeCommand;
+import com.nnm.bot.core.plugin.response.TemplateVariables;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.plugin.runtime.arbitration.ArbitrationPlugin;
+import com.nnm.bot.warframe.runtime.cache.worldstate.WorldStateCommandImageCache;
 import jakarta.annotation.Resource;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
-import java.util.Map;
-import java.util.Optional;
 
 /**
  * 复用正常命令缓存入口预热每日仲裁图片。
@@ -73,9 +74,12 @@ public class ArbitrationImagePrewarmer {
             .map(block -> (HtmlData<?>)block).findFirst().orElse(null);
         if (dataBlock == null)
             return false;
-        Object value = jsonObjectMapper.convertValue(dataBlock.data(), Object.class);
-        Map<String, Object> data = value instanceof Map<?, ?>
-            ? jsonObjectMapper.convertValue(value, new TypeReference<>() {}) : Map.of("items", value);
+        Map<String, Object> data = TemplateVariables.from(jsonObjectMapper, dataBlock.data());
+        if (template.html().contains(CommandTemplateConstants.COMMAND_USAGE_VARIABLE)) {
+            data = new LinkedHashMap<>(data);
+            String alias = command.get().descriptor().lookupTriggers().getFirst().name();
+            data.put(CommandTemplateConstants.COMMAND_USAGE_VARIABLE, ArbitrationPlugin.filterUsage(alias));
+        }
         return imageCache.renderIfSupported(command.get(), template, data, renderer).isPresent();
     }
 }

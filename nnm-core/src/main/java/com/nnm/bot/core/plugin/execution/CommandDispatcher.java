@@ -1,5 +1,8 @@
 package com.nnm.bot.core.plugin.execution;
 
+import com.nnm.bot.core.metrics.BotMetrics;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
 import cn.hutool.core.util.StrUtil;
 import com.nnm.bot.common.error.ExceptionCause;
 import com.nnm.bot.core.resource.ResourceScope;
@@ -9,6 +12,7 @@ import com.nnm.bot.core.channel.model.BotChannelKey;
 import com.nnm.bot.core.channel.runtime.ClusterBotRuntime;
 import com.nnm.bot.core.plugin.registry.CommandRegistry;
 import com.nnm.bot.core.plugin.response.CommandResponseDispatcher;
+import com.nnm.bot.core.plugin.response.ReplyDeliveryException;
 import com.nnm.bot.core.plugin.CommandLog;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandInputMode;
@@ -41,6 +45,10 @@ import java.util.Optional;
 @Slf4j
 @Component
 public class CommandDispatcher {
+    /** 可选的本机运行指标。 */
+    @Autowired(required = false)
+    private MeterRegistry metrics;
+
 
     /** 执行前重新读取命令配置，避免排队中的任务继续使用过期规则。 */
     @Resource
@@ -90,7 +98,8 @@ public class CommandDispatcher {
             return;
         }
         match = new CommandMatch(current, match.invocation());
-        log.info("命令准入检查 trace={} 命令={}", trace, command);
+        log.info("命令准入检查 trace={} 命令={} 入站回执={}", trace, command,
+            CommandLog.receiptKey(GroupCommandCoordinator.nativeIdentity(botMessageContext)));
         CommandExecutionOutcome outcome;
         long businessStarted;
         try {
@@ -121,7 +130,7 @@ public class CommandDispatcher {
                 if (!executionPipeline.admitFunctionDescription(match))
                     return;
                 log.info("发送命令功能说明 trace={} 命令={}", trace, command);
-                responseDispatcher.dispatch(match.invocation().context(), match.command(),
+                responseDispatcher.dispatch(match.invocation(), match.command(),
                     CommandResult.of(List.of(usage)), resources);
                 return;
             }
@@ -142,8 +151,12 @@ public class CommandDispatcher {
                 if (!executionPipeline.admitReadOnlyExecution(prepared))
                     return;
                 CommandResult commandResult = prepared.execute();
-                if (commandResult != null)
-                    resources.addAll(commandResult.resources());
+                // 未命中的查询没有回复或积分结算，也无需为此开启事务。
+                if (commandResult == null) {
+                    log.info("命令业务未产生回复 trace={} 命令={}", trace, command);
+                    return;
+                }
+                resources.addAll(commandResult.resources());
                 if (!cluster.isLocalOwner(channel)) {
                     log.warn("命令未结算 trace={} 命令={} 原因=只读执行期间连接所有权已转移", trace, command);
                     return;
@@ -159,9 +172,10 @@ public class CommandDispatcher {
         // Pipeline 的事务代理已完成提交；渲染、平台 I/O 和回执处理在事务之外。
         if (outcome == null)
             return;
+        BotMetrics.duration(metrics, "business", System.nanoTime() - businessStarted);
         log.info("业务处理完成，交给回复处理器 trace={} 命令={} 回复段数={} 业务耗时ms={}", trace, command, outcome.result().blocks().size(),
             TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - businessStarted));
-        responseDispatcher.dispatch(match.invocation().context(), outcome.command(), outcome.result(), resources);
+        responseDispatcher.dispatch(match.invocation(), outcome.command(), outcome.result(), resources);
         log.info("命令流程结束 trace={} 命令={} 总耗时ms={}", trace, command,
             TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
     }
@@ -175,9 +189,11 @@ public class CommandDispatcher {
      */
     private HtmlData<?> missingInputUsage(CommandCall<?> call, CommandMatch match) {
         if (call.input().mode() != CommandInputMode.TEXT || match.command().descriptor().matchType() != MatchType.PREFIX
-            || StrUtil.isNotBlank(match.invocation().arguments())
-            || match.invocation().attachments().stream().anyMatch(BotIncomingAttachment::isImage)
-            || match.invocation().reference() != null)
+            || StrUtil.isNotBlank(match.invocation().arguments()))
+            return null;
+        if (match.command().plugin().acceptsImageInput()
+            && (match.invocation().attachments().stream().anyMatch(BotIncomingAttachment::isImage)
+                || match.invocation().reference() != null))
             return null;
         return match.command().plugin().usage(match.invocation());
     }
@@ -185,6 +201,9 @@ public class CommandDispatcher {
     /** 业务事务代理退出后才映射回复；是否向外传播由异常语义决定，不由回复形态决定。 */
     private void handleExecutionFailure(CommandMatch match, ResourceScope resources, RuntimeException failure) {
         Throwable cause = ExceptionCause.unwrap(failure);
+        // 空参说明也可能已经提交，任何 Advice 都不能再为这次调用发送替代回复。
+        if (cause instanceof ReplyDeliveryException deliveryFailure)
+            throw deliveryFailure;
         if (cause instanceof Error fatal)
             throw fatal;
         if (!(cause instanceof Exception exception))
@@ -202,7 +221,7 @@ public class CommandDispatcher {
         }
         BotFailureReply reply = decision.reply();
         if (reply instanceof BotFailureReply.Command command) {
-            responseDispatcher.dispatch(match.invocation().context(), match.command(), command.result(), resources);
+            responseDispatcher.dispatch(match.invocation(), match.command(), command.result(), resources);
         } else if (reply instanceof BotFailureReply.Notice notice) {
             dispatchFailureNotice(match, notice.text(), failure);
         }

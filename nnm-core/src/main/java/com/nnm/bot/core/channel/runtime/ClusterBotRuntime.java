@@ -1,18 +1,18 @@
 package com.nnm.bot.core.channel.runtime;
 
+import static com.nnm.bot.core.channel.constant.BotChannelStatus.CONNECTED;
 import cn.hutool.core.text.CharSequenceUtil;
-import com.nnm.bot.core.channel.topology.BotTopologySnapshot;
-import java.util.Map.Entry;
-import com.nnm.bot.core.channel.model.BotChannelInstanceRecord;
 import com.nnm.bot.core.channel.model.BotChannelInstanceMetadata;
+import com.nnm.bot.core.channel.model.BotChannelInstanceRecord;
 import com.nnm.bot.core.channel.model.BotChannelKey;
 import com.nnm.bot.core.channel.model.BotChannelSnapshot;
-import com.nnm.bot.core.channel.topology.BotTopologyStore;
 import com.nnm.bot.core.channel.registry.BotChannelRegistry;
+import com.nnm.bot.core.channel.topology.BotTopologySnapshot;
+import com.nnm.bot.core.channel.topology.BotTopologyStore;
 import com.nnm.bot.core.config.ClusterProperties;
-import io.github.rdt.runtime.RuntimeIdentity;
-import io.github.rdt.redisson.lease.RedisOwnerLeaseService;
 import io.github.rdt.redisson.lease.RedisOwnerLeaseService.Lease;
+import io.github.rdt.redisson.lease.RedisOwnerLeaseService;
+import io.github.rdt.runtime.RuntimeIdentity;
 import io.github.rdt.spring.lease.NodeIdentityLease;
 import io.github.rdt.spring.lease.NodeIdentityListener;
 import jakarta.annotation.PreDestroy;
@@ -21,21 +21,22 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map.Entry;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
-import java.util.function.LongSupplier;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import static com.nnm.bot.core.channel.constant.BotChannelStatus.CONNECTED;
-import java.util.stream.Collectors;
 
 /** 期望状态由集群共享，只有租约所有者建立连接，各节点独立校准本地状态。 */
 @Slf4j
@@ -162,10 +163,22 @@ public class ClusterBotRuntime implements NodeIdentityListener {
         }
     }
 
-    /** 续期仍由本节点持有的连接组件亲和租约。 */
+    /** 单租约直接续期。多租约独立核对令牌，任一通信异常交给协调入口整体撤销。 */
+    private Set<Lease> renewLeases(List<Lease> current) {
+        if (current.isEmpty())
+            return Set.of();
+        if (current.size() == 1) {
+            Lease lease = current.getFirst();
+            return leases.renew(lease, clusterProperties.ownerLease()) ? Set.of(lease) : Set.of();
+        }
+        return leases.renewAll(current, clusterProperties.ownerLease());
+    }
+
+    /** 先处理亲和租约丢失，再从仍存活的连接构造账号续期批次。 */
     private void renewAffinities() {
+        Set<Lease> renewed = renewLeases(List.copyOf(affinities.values()));
         for (Entry<String, Lease> entry : List.copyOf(affinities.entrySet())) {
-            if (!leases.renew(entry.getValue(), clusterProperties.ownerLease())) {
+            if (!renewed.contains(entry.getValue())) {
                 stopComponent(entry.getKey());
                 affinities.remove(entry.getKey());
                 componentUnhealthySince.remove(entry.getKey());
@@ -176,8 +189,9 @@ public class ClusterBotRuntime implements NodeIdentityListener {
 
     /** 续期归当前方持有{@code Connections}。 */
     private void renewOwnedConnections() {
+        Set<Lease> renewed = renewLeases(owned.values().stream().map(OwnedConnection::lease).toList());
         for (Entry<String, OwnedConnection> entry : List.copyOf(owned.entrySet())) {
-            if (!leases.renew(entry.getValue().lease(), clusterProperties.ownerLease())) {
+            if (!renewed.contains(entry.getValue().lease())) {
                 stopLocal(entry.getKey());
             }
         }
@@ -454,13 +468,15 @@ public class ClusterBotRuntime implements NodeIdentityListener {
         try {
             OwnedConnection connection =
                 owned.values().stream().filter(value -> key(value.record()).equals(key)).findFirst().orElse(null);
-            BooleanSupplier nodeOwnership = identity.guard();
+            Predicate<List<Lease>> ownership = identity.ownershipGuard();
             return () -> {
-                if (connection == null || !connection.active || !nodeOwnership.getAsBoolean())
+                if (connection == null || !connection.active)
                     return false;
+                // 每次发送重新取得亲和组并联查全部令牌。等待期间失去连接或更换归属时，旧结果不得放行。
                 ConnectionPlacement placement = connection.placement;
-                return leases.isHeld(connection.lease())
-                    && (placement.lease() == null || leases.isHeld(placement.lease()));
+                List<Lease> required = placement.lease() == null ? List.of(connection.lease())
+                    : List.of(connection.lease(), placement.lease());
+                return ownership.test(required) && connection.active && connection.placement == placement;
             };
         } finally {
             reconciliationLock.unlock();

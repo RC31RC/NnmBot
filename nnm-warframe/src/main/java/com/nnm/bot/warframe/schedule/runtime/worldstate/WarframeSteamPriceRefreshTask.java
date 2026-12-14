@@ -13,7 +13,7 @@ public class WarframeSteamPriceRefreshTask {
     private WarframeSteamPriceService warframeSteamPriceService;
 
     /** 刷新一次报价目录。 */
-    @Scheduled(initialDelayString = "0s", fixedDelayString = "1h")
+    @Scheduled(scheduler = "refreshScheduler", initialDelayString = "0s", fixedDelayString = "1h")
     public void refresh() {
         warframeSteamPriceService.refresh();
     }

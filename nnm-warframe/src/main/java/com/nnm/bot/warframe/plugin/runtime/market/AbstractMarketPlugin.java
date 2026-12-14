@@ -1,5 +1,9 @@
 package com.nnm.bot.warframe.plugin.runtime.market;
 
+import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.DUCATS_CURRENCY_KEY;
+import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.MARKET_REPUTATION_IMAGE;
+import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY;
+
 import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.RelatedCommand;
@@ -9,7 +13,9 @@ import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
 import com.nnm.bot.warframe.constant.WarframeCommandInputConstants.BareNumber;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments.PagedInput;
+import com.nnm.bot.warframe.runtime.mapper.market.WarframeCurrencyIconMapper;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionInputDTO;
+import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -19,6 +25,30 @@ abstract class AbstractMarketPlugin<A> extends BotPlugin<A> {
     private static final int AUCTION_NEXT_PAGES = 3;
     private static final RelatedParameter NAVIGATION_ARGUMENTS =
         new RelatedParameter("query", ParameterType.TEXT, WarframeCommandInputConstants.MAX_QUERY_LENGTH);
+
+    /** 市场订单、拍卖和走势使用同一个白金图标。 */
+    @Resource
+    private WarframeCurrencyIconMapper warframeCurrencyIconMapper;
+
+    /** @return 已采纳的白金图标，无法解析时为空 */
+    protected String platinumIcon() {
+        return warframeCurrencyIconMapper.resolve(PLATINUM_CURRENCY_KEY);
+    }
+
+    /** 市场信誉图标由社区配图映射维护。 */
+    protected String reputationIcon() {
+        return warframeCurrencyIconMapper.resolve(MARKET_REPUTATION_IMAGE);
+    }
+
+    /** 返回已采纳的杜卡德金币图标，缺图时保留文字单位。 */
+    protected String ducatsIcon() {
+        return warframeCurrencyIconMapper.resolve(DUCATS_CURRENCY_KEY);
+    }
+
+    /** 返回已采纳的市场文本图标，暂无资料时为空。 */
+    protected String textIcon(String token) {
+        return warframeCurrencyIconMapper.textIcon(token);
+    }
 
     /**
      * @param code 目标命令编码
@@ -50,32 +80,30 @@ abstract class AbstractMarketPlugin<A> extends BotPlugin<A> {
         return pages;
     }
 
-    protected static final int MAX_CANDIDATES = 10;
     protected static final Pattern PAGE_NUMBER = Pattern.compile("\\d+");
 
     /**
      * @param input 已匹配的拍卖参数
-     * @param usage 空参数时的用法提示
-     * @return 武器和筛选词段及请求页码
+     * @return 武器、筛选词段及请求页码，参数无效时返回 null
      */
-    protected static WarframeMarketAuctionInputDTO auctionInput(String input, String usage) {
+    protected static WarframeMarketAuctionInputDTO auctionInput(String input) {
         if (CharSequenceUtil.isBlank(input) || input.length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH)
-            return new WarframeMarketAuctionInputDTO(List.of(), 1, usage);
+            return null;
         PagedInput parsed = WarframeCommandArguments.page(input, BareNumber.ANY);
         if (parsed.page() < 1 || parsed.words().isEmpty())
-            return new WarframeMarketAuctionInputDTO(List.of(), 1, usage);
-        return new WarframeMarketAuctionInputDTO(parsed.words(), parsed.page(), null);
+            return null;
+        return new WarframeMarketAuctionInputDTO(parsed.words(), parsed.page());
     }
 
     /**
      * @param digits 已确认的数字页码
-     * @return 以 1 为起点的页码，超出整数范围时交由分页逻辑处理
+     * @return 原页码，超出整数范围时返回 0
      */
     protected static int pageNumber(String digits) {
         try {
-            return Math.max(1, Integer.parseInt(digits));
+            return Integer.parseInt(digits);
         } catch (NumberFormatException overflow) {
-            return Integer.MAX_VALUE;
+            return 0;
         }
     }
 }

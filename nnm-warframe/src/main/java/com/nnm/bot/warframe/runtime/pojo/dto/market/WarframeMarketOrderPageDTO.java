@@ -54,6 +54,11 @@ public record WarframeMarketOrderPageDTO(@JsonPropertyDescription("物品") Stri
         setItems = setItems == null ? List.of() : List.copyOf(setItems);
     }
 
+    /** 只取当前商品的杜卡德值，整套和单件分别使用各自的目录记录。 */
+    public Integer exchangeDucats() {
+        return item != null && item.ducats() != null && item.ducats() > 0 ? item.ducats() : null;
+    }
+
     /**
      * 读取当前查询结果中的有效订单。
      *

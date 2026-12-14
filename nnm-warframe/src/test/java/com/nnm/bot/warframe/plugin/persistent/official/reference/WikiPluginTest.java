@@ -5,9 +5,7 @@ import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeWikiPageDTO;
-import com.nnm.bot.warframe.persistent.official.constant.OfficialCommandErrorCode;
 import com.nnm.bot.core.messaging.model.BotMarkdownMessage;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeWikiSearchService;
@@ -20,7 +18,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -85,18 +82,14 @@ class WikiPluginTest {
         when(wikiSearch.search("暗影福马"))
             .thenReturn(List.of(new WarframeWikiPageDTO("Umbra Forma")));
 
-        assertThatThrownBy(() -> plugin.handle(invocation("暗影福马 2"), plugin.parse(invocation("暗影福马 2"))))
-            .isInstanceOfSatisfying(BusinessException.class,
-                error -> assertThat(error.getCode()).isEqualTo(OfficialCommandErrorCode.WIKI_CHOICE_INVALID.getCode()));
+        assertThat(plugin.handle(invocation("暗影福马 2"), plugin.parse(invocation("暗影福马 2")))).isNull();
     }
 
     @Test
     void rejectsUnmatchedInputWithoutMakingAUrl() {
         when(wikiSearch.search("未知物品")).thenReturn(List.of());
 
-        assertThatThrownBy(() -> plugin.handle(invocation("未知物品"), plugin.parse(invocation("未知物品"))))
-            .isInstanceOfSatisfying(BusinessException.class,
-                error -> assertThat(error.getCode()).isEqualTo(OfficialCommandErrorCode.WIKI_PAGE_NOT_FOUND.getCode()));
+        assertThat(plugin.handle(invocation("未知物品"), plugin.parse(invocation("未知物品")))).isNull();
     }
 
     private static CommandInvocation invocation(String arguments) {

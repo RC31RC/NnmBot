@@ -8,7 +8,7 @@ import java.util.List;
  * 供仲裁命令和模板消费的查询结果；提示随本次查询重新计算，不随窗口缓存冻结。
  *
  * @param entries 按开始时刻排序并应用视图数量上限的已采纳排期
- * @param notice 第三方预测、数据陈旧和时段缺口说明
+ * @param notice 数据陈旧、空排期与时段缺口说明，正常时为空
  * @param fetchedAt 查询窗口内最早的存档更新时间；当前采纳入口记录采纳时刻，空窗口为 null
  * @param zone 自然日筛选和展示采用的配置时区
  * @param evaluatedAt 本次查询时钟，用于标注当前任务

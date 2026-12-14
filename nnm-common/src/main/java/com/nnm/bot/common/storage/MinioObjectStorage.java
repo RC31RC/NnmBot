@@ -29,6 +29,8 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Semaphore;
@@ -115,6 +117,23 @@ public class MinioObjectStorage implements ObjectStorage {
     @Override
     public InputStream open(String objectId) throws IOException {
         return open(objectId, null, null);
+    }
+
+    /** {@inheritDoc} 不遍历子目录，也不逐个发起元数据请求。 */
+    @Override
+    public List<ObjectEntry> listDirectory(String prefix) {
+        validateId(prefix);
+        Assert.isTrue(prefix.endsWith("/"), "Listing requires a directory prefix");
+        return execute("list", () -> {
+            List<ObjectEntry> entries = new ArrayList<>();
+            for (Result<Item> result : objectStorageClient.listObjects(ListObjectsArgs.builder()
+                .bucket(objectStorageProperties.getBucket()).prefix(prefix).recursive(false).build())) {
+                Item item = result.get();
+                if (!item.isDir())
+                    entries.add(new ObjectEntry(item.objectName(), item.size(), item.lastModified().toInstant()));
+            }
+            return List.copyOf(entries);
+        });
     }
 
     /**

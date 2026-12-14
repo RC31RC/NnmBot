@@ -1,68 +1,67 @@
 package com.nnm.bot.core.qqofficial.gateway;
 
-import com.nnm.bot.qqsdk.config.QqOfficialConnection;
-import com.nnm.bot.qqsdk.config.QqOfficialGatewayOptions;
-import com.nnm.bot.core.messaging.model.BotMessageContext;
-import java.util.Optional;
-import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.text.CharSequenceUtil;
-
+import cn.hutool.core.util.ObjUtil;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nnm.bot.common.http.NnmRestClientFactory;
 import com.nnm.bot.common.config.http.HttpClientProperties;
+import com.nnm.bot.common.http.NnmRestClientFactory;
+import com.nnm.bot.core.channel.constant.BotPlatform;
+import com.nnm.bot.core.channel.model.BotChannelInstanceRecord;
 import com.nnm.bot.core.channel.model.BotChannelKey;
 import com.nnm.bot.core.channel.port.BotChannelConnector;
-import com.nnm.bot.core.channel.runtime.ClusterBotRuntime;
 import com.nnm.bot.core.channel.registry.BotChannelRegistry;
-import com.nnm.bot.core.channel.model.BotChannelInstanceRecord;
-import com.nnm.bot.qqsdk.constant.QqOfficialErrorCode;
-import com.nnm.bot.core.channel.constant.BotPlatform;
+import com.nnm.bot.core.channel.runtime.ClusterBotRuntime;
+import com.nnm.bot.core.messaging.model.BotMessageContext;
+import com.nnm.bot.core.messaging.model.BotMessagePart.Text;
+import com.nnm.bot.core.messaging.model.BotMessageSendPermit;
+import com.nnm.bot.core.messaging.model.PreparedBotMessage;
 import com.nnm.bot.core.plugin.execution.CommandIngressService;
 import com.nnm.bot.core.qqofficial.api.QqOfficialApiClient;
 import com.nnm.bot.core.qqofficial.api.QqOfficialBusinessException;
 import com.nnm.bot.core.qqofficial.api.QqOfficialMediaCache;
 import com.nnm.bot.core.qqofficial.config.QqMediaUploadProperties;
-import com.nnm.bot.qqsdk.config.QqOfficialGatewayProperties;
-import com.nnm.bot.qqsdk.gateway.dto.QqOfficialGatewayEventDTO;
-import com.nnm.bot.qqsdk.gateway.dto.QqOfficialGatewayFrameDTO;
-import com.nnm.bot.qqsdk.api.QqOfficialTokenClient;
+import com.nnm.bot.core.qqofficial.message.context.QqOfficialCommandInteraction;
+import com.nnm.bot.core.qqofficial.message.inbound.QqOfficialGroupActivation;
+import com.nnm.bot.core.qqofficial.message.inbound.QqOfficialMessageContextFactory;
+import com.nnm.bot.core.qqofficial.message.outbound.QqOfficialMessageSender;
 import com.nnm.bot.qqsdk.api.QqOfficialHttpExchange;
 import com.nnm.bot.qqsdk.api.QqOfficialSpringTransport;
+import com.nnm.bot.qqsdk.api.QqOfficialTokenClient;
 import com.nnm.bot.qqsdk.api.QqOfficialTransport;
+import com.nnm.bot.qqsdk.config.QqOfficialConnection;
+import com.nnm.bot.qqsdk.config.QqOfficialGatewayOptions;
+import com.nnm.bot.qqsdk.config.QqOfficialGatewayProperties;
 import com.nnm.bot.qqsdk.config.QqOfficialRequestPolicy;
+import com.nnm.bot.qqsdk.constant.QqOfficialErrorCode;
+import com.nnm.bot.qqsdk.constant.QqOfficialGatewayEventType;
 import com.nnm.bot.qqsdk.gateway.QqOfficialGatewayCodec;
+import com.nnm.bot.qqsdk.gateway.QqOfficialGatewayExecutor;
 import com.nnm.bot.qqsdk.gateway.QqOfficialGatewayListener;
 import com.nnm.bot.qqsdk.gateway.QqOfficialGatewaySession;
 import com.nnm.bot.qqsdk.gateway.QqOfficialGatewayTimers;
-import com.nnm.bot.qqsdk.gateway.QqOfficialGatewayExecutor;
-import com.nnm.bot.core.qqofficial.message.inbound.QqOfficialGroupActivation;
-import com.nnm.bot.core.qqofficial.message.outbound.QqOfficialMessageSender;
-import com.nnm.bot.core.messaging.model.BotMessagePart.Text;
-import com.nnm.bot.core.messaging.model.BotMessageSendPermit;
-
-import com.nnm.bot.core.qqofficial.message.inbound.QqOfficialMessageContextFactory;
-import com.nnm.bot.core.qqofficial.message.context.QqOfficialCommandInteraction;
-import com.nnm.bot.qqsdk.constant.QqOfficialGatewayEventType;
 import com.nnm.bot.qqsdk.gateway.dto.QqOfficialEventPayloadDTO.InteractionDTO;
-import jakarta.annotation.Resource;
+import com.nnm.bot.qqsdk.gateway.dto.QqOfficialGatewayEventDTO;
+import com.nnm.bot.qqsdk.gateway.dto.QqOfficialGatewayFrameDTO;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PreDestroy;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.context.SmartLifecycle;
-import org.springframework.core.task.AsyncTaskExecutor;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
-import org.springframework.http.client.ClientHttpRequestFactory;
-import org.springframework.stereotype.Component;
-
-import java.util.List;
+import jakarta.annotation.Resource;
 import java.net.URI;
-import java.util.regex.Pattern;
+import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
-import java.util.function.BooleanSupplier;
 import java.util.concurrent.locks.ReentrantLock;
-import com.nnm.bot.core.messaging.model.PreparedBotMessage;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.SmartLifecycle;
+import org.springframework.core.task.AsyncTaskExecutor;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.stereotype.Component;
 
 /**
  * 管理所有 QQ 官方机器人实例的 Gateway 连接及其配套 API 客户端。
@@ -100,6 +99,9 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
     /** 按机器人和目标会话复用仍有效的 QQ 素材引用。 */
     @Resource
     private QqOfficialMediaCache mediaCache;
+    /** 可选的上传、限流和创建耗时指标。 */
+    @Autowired(required = false)
+    private MeterRegistry metrics;
     /** 约束共享分片池及每次上传批次的并行度。 */
     @Resource
     private QqMediaUploadProperties mediaUploadProperties;
@@ -289,7 +291,7 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
             // API 请求与 Gateway 共享实例租约，SDK 负责单条连接的协议状态。
             this.apiClient = new QqOfficialApiClient(qqOfficialTransport, tokens, connection,
                 () -> sessionActive() && lease.getAsBoolean(), mediaCache, mediaPartExecutor,
-                mediaUploadProperties.partWorkers());
+                mediaUploadProperties.partWorkers(), metrics);
             QqOfficialGatewayOptions qqOfficialGatewayOptions =
                 new QqOfficialGatewayOptions(record.gatewayConnectTimeout(), record.reconnectDelay(),
                     record.intents() | QqOfficialGatewayEventType.INTERACTION_CREATE.intent(), 0, 1,

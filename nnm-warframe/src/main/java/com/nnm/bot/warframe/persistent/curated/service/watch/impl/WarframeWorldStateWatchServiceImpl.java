@@ -90,7 +90,6 @@ import java.util.stream.Collectors;
 public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWatchService {
 
     private static final int MAX_LOG_VALUE_LENGTH = 160;
-    private static final String NOTIFICATION_TITLE = "Warframe 蹲任务命中";
     @Resource
     private WarframeGroupWatchRuleService ruleService;
     /** 在同一进程内防止重复处理已认领的事件。 */
@@ -661,7 +660,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                 BotProactiveTarget target = new BotProactiveTarget(channel.platform(), channel.instance().botAccountId(),
                     channel.binding().getScopeKey(), mentions);
                 List<WatchCandidate> candidates = notification.candidates(activeMembers);
-                sendNotification(target, channel.binding().getGroup().getTemplateThemeId(), candidates);
+                sendNotification(target, notification.groupId(), candidates);
             } catch (RuntimeException exception) {
                 log.warn("Warframe watch notification failed and will not be retried: groupId={}",
                     notification.groupId(), exception);
@@ -673,19 +672,18 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
      * 在提交前准备图片和提醒。缺少模板、渲染或图片素材准备失败时，保留完整文字和同一批被提醒成员。
      *
      * @param target 已选定的群组与被提醒成员
-     * @param themeId 群组选择的主题
+     * @param groupId 被通知的逻辑群组标识
      * @param candidates 去重后的命中事件
      */
-    private void sendNotification(BotProactiveTarget target, long themeId,
+    private void sendNotification(BotProactiveTarget target, long groupId,
         List<WatchCandidate> candidates) {
         List<Map<String, Object>> rows = candidates.stream().map(WatchCandidate::displayRow).toList();
         PreparedBotMessage preparedImage = null;
-        if (messageSenderRouter.target(target).supportsComposition(List.of(PartKind.TEXT, PartKind.IMAGE))) {
+        if (messageSenderRouter.target(target).supportsComposition(List.of(PartKind.IMAGE))) {
             try {
-                Optional<BotMessagePart.Image> image = subscriptionNotificationImageProvider.render(themeId, rows);
+                Optional<BotMessagePart.Image> image = subscriptionNotificationImageProvider.render(groupId, rows);
                 if (image.isPresent())
-                    preparedImage = messageSenderRouter.prepare(target,
-                        List.of(new BotMessagePart.Text(NOTIFICATION_TITLE), image.get()));
+                    preparedImage = messageSenderRouter.prepare(target, List.of(image.get()));
             } catch (RuntimeException exception) {
                 log.warn("订阅图片准备失败，使用文字通知", exception);
             }
@@ -696,8 +694,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
             }
             return;
         }
-        String text = NOTIFICATION_TITLE + "\n"
-            + rows.stream().map(WatchCandidate::messageLine).collect(Collectors.joining("\n"));
+        String text = rows.stream().map(WatchCandidate::messageLine).collect(Collectors.joining("\n"));
         messageSenderRouter.sendGroupText(target.platform(), new BotProactiveGroupMessage(target.botAccountId(),
             target.conversationId(), text, target.mentionUserIds()));
     }

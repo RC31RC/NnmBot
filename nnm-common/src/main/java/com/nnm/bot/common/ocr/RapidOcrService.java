@@ -8,7 +8,9 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
 
 import com.benjaminwan.ocrlibrary.OcrResult;
+import com.benjaminwan.ocrlibrary.Point;
 import com.benjaminwan.ocrlibrary.TextBlock;
+import com.nnm.bot.common.ocr.OcrTextResult.TextRegion;
 import com.nnm.bot.common.config.ocr.OcrProperties;
 import com.nnm.bot.common.concurrent.BoundedTaskExecutor;
 import com.nnm.bot.common.constant.OcrErrorCode;
@@ -95,7 +97,7 @@ public class RapidOcrService implements OcrService {
     private OcrTextResult recognizeImage(byte[] image, OcrProfile profile) {
         BufferedImage bufferedImage = this.decodeAndValidate(image);
         try (TemporaryImage temporary = new TemporaryImage(Files.createTempFile("nnmbot-ocr-", ".png"))) {
-            OcrCandidate best = recognizeVariant(bufferedImage, temporary.path());
+            OcrCandidate best = recognizeOriginal(bufferedImage, temporary.path(), profile);
             int bestScore = profile.score().applyAsInt(best.toTextResult());
             if (!ocrProperties.isEnhancedRecognition() || bestScore >= profile.acceptScore())
                 return checkedResult(best);
@@ -125,6 +127,35 @@ public class RapidOcrService implements OcrService {
             throw new SystemException(OcrErrorCode.TEMPORARY_FILE_FAILED, "OCR 临时图片处理失败", exception);
         } finally {
             bufferedImage.flush();
+        }
+    }
+
+    /** 在长边及像素上限内放大小图的细字，并将识别坐标还原到原图。 */
+    private OcrCandidate recognizeOriginal(BufferedImage image, Path temporaryFile, OcrProfile profile)
+        throws IOException {
+        if (!profile.enlargeSmallInput())
+            return recognizeVariant(image, temporaryFile);
+        int longestSide = Math.max(image.getWidth(), image.getHeight());
+        double scale = Math.min(ocrProperties.getMaxSideLength() / (double)longestSide, Math.sqrt(
+            ocrProperties.getMaxImagePixels() / ((double)image.getWidth() * image.getHeight())));
+        if (scale <= 1)
+            return recognizeVariant(image, temporaryFile);
+
+        int width = (int)Math.floor(image.getWidth() * scale);
+        int height = (int)Math.floor(image.getHeight() * scale);
+        BufferedImage enlarged = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = enlarged.createGraphics();
+        try {
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            graphics.drawImage(image, 0, 0, width, height, null);
+        } finally {
+            graphics.dispose();
+        }
+        try {
+            return recognizeVariant(enlarged, temporaryFile)
+                .withOriginalCoordinates(image.getWidth() / (double)width, image.getHeight() / (double)height);
+        } finally {
+            enlarged.flush();
         }
     }
 
@@ -348,7 +379,7 @@ public class RapidOcrService implements OcrService {
     private record ImageMetadata(int width, int height) {
     }
 
-    private record OcrCandidate(String text, List<String> lines, double confidence) {
+    private record OcrCandidate(String text, List<String> lines, List<TextRegion> regions, double confidence) {
 
         /**
          * 使用给定数据构造OCR候选。
@@ -358,13 +389,27 @@ public class RapidOcrService implements OcrService {
          */
         private static OcrCandidate from(OcrResult result) {
             if (ObjUtil.isNull(result)) {
-                return new OcrCandidate("", List.of(), 0D);
+                return new OcrCandidate("", List.of(), List.of(), 0D);
             }
             String rawText = CharSequenceUtil.trim(CharSequenceUtil.nullToEmpty(result.getStrRes()).replace("\r", ""));
             List<String> lines = Arrays.stream(rawText.split("\n")).map(CharSequenceUtil::trim)
                 .filter(CharSequenceUtil::isNotBlank).toList();
             String text = String.join("\n", lines);
-            return new OcrCandidate(text, lines, confidence(result.getTextBlocks()));
+            List<TextBlock> blocks = CollUtil.emptyIfNull(result.getTextBlocks());
+            List<TextRegion> regions = blocks.stream().filter(block -> block != null
+                && CharSequenceUtil.isNotBlank(block.getText()) && CollUtil.isNotEmpty(block.getBoxPoint()))
+                .map(OcrCandidate::region).toList();
+            return new OcrCandidate(text, lines, regions, confidence(blocks));
+        }
+
+        /** 保留文本块位置，供需要恢复表格或物品格的命令使用。 */
+        private static TextRegion region(TextBlock block) {
+            List<Point> points = block.getBoxPoint();
+            int left = points.stream().mapToInt(Point::getX).min().orElseThrow();
+            int top = points.stream().mapToInt(Point::getY).min().orElseThrow();
+            int right = points.stream().mapToInt(Point::getX).max().orElseThrow();
+            int bottom = points.stream().mapToInt(Point::getY).max().orElseThrow();
+            return new TextRegion(block.getText().replace("\r", "").strip(), left, top, right, bottom);
         }
 
         /**
@@ -429,7 +474,16 @@ public class RapidOcrService implements OcrService {
          * @return OCR文本结果
          */
         private OcrTextResult toTextResult() {
-            return new OcrTextResult(this.text, this.lines);
+            return new OcrTextResult(this.text, this.lines, this.regions);
+        }
+
+        /** 对每个文本框恢复原图边界，便于业务按位置取回同一格。 */
+        private OcrCandidate withOriginalCoordinates(double horizontalScale, double verticalScale) {
+            List<TextRegion> mapped = regions.stream().map(region -> new TextRegion(region.text(),
+                (int)Math.floor(region.left() * horizontalScale), (int)Math.floor(region.top() * verticalScale),
+                (int)Math.ceil(region.right() * horizontalScale), (int)Math.ceil(region.bottom() * verticalScale)))
+                .toList();
+            return new OcrCandidate(text, lines, mapped, confidence);
         }
     }
 }

@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 import static com.nnm.bot.qqsdk.constant.QqOfficialGatewayEvents.AT_MESSAGE_CREATE;
 import static com.nnm.bot.qqsdk.constant.QqOfficialGatewayEvents.C2C_MESSAGE_CREATE;
@@ -30,6 +31,7 @@ import static com.nnm.bot.qqsdk.constant.QqOfficialGatewayEvents.GROUP_MESSAGE_C
 /** 将类型化 QQ Gateway 事件转换为平台无关上下文；原始 JSON 用于源协议追踪。 */
 public final class QqOfficialMessageContextFactory {
     private static final int REFERENCE_MESSAGE_TYPE = 103;
+    private static final Pattern MEMBER_MENTION = Pattern.compile("<@!?[A-Za-z0-9_-]+>");
 
     /** 此类型通过静态成员使用，无需创建实例。 */
     private QqOfficialMessageContextFactory() {}
@@ -58,7 +60,7 @@ public final class QqOfficialMessageContextFactory {
         String messageId = text(event.id());
         if (CharSequenceUtil.isBlank(appId) || senderId == null || targetId == null || messageId == null)
             return Optional.empty();
-        String content = normalizeContent(ObjUtil.defaultIfNull(event.content(), ""), appId);
+        String content = normalizeContent(ObjUtil.defaultIfNull(event.content(), ""));
         BotMessageScope scope = switch (chatType) {
             case GROUP -> BotMessageScope.GROUP;
             case CHANNEL -> BotMessageScope.CHANNEL;
@@ -234,16 +236,13 @@ public final class QqOfficialMessageContextFactory {
     }
 
     /**
-     * 规范化内容。
+     * 将 QQ 正文里的成员提及替换成分隔空格，保留原始事件供引用与诊断。
      *
      * @param content 内容
-     * @param appId AppID
-     * @return 规范化内容文本
+     * @return 供命令匹配和参数解析使用的文本
      */
-    private static String normalizeContent(String content, String appId) {
-        if (CharSequenceUtil.isBlank(content) || CharSequenceUtil.isBlank(appId))
-            return content;
-        return content.replace("<@!" + appId + ">", "").replace("<@" + appId + ">", "");
+    private static String normalizeContent(String content) {
+        return MEMBER_MENTION.matcher(content).replaceAll(" ").strip();
     }
 
 }

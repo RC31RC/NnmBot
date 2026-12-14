@@ -1,7 +1,6 @@
 package com.nnm.bot.warframe.plugin.persistent.official.rewards;
 
 import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
-import com.nnm.bot.warframe.persistent.official.constant.OfficialCommandErrorCode;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.WarframeRelicDetailsDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.WarframeRelicCommandDTO;
 import com.nnm.bot.core.plugin.api.BotPlugin;
@@ -29,7 +28,6 @@ abstract class AbstractRelicPlugin extends BotPlugin<WarframeRelicCommandDTO> {
      * 将末尾的页码从遗物检索文本中分离。
      *
      * @param invocation 当前命令调用。
-     * @param prepared 普通命令不需要准备输入。
      * @return 查询对象；非法分页时为 null。
      */
     @Override
@@ -43,23 +41,27 @@ abstract class AbstractRelicPlugin extends BotPlugin<WarframeRelicCommandDTO> {
     @Resource
     private WarframeImageResolver imageResolver;
 
+    /** {@inheritDoc} */
+    @Override
+    public String resultUsage(CommandInvocation invocation) {
+        return "「%1$s 古纪 A1」「%1$s 福马 2」".formatted(invocation.matchedAlias());
+    }
+
     /**
      * 查询遗物与奖励的对应资料。
      *
-     * @param arguments 当前命令或操作的参数。
-     * @return 命令结果对象。
+     * @param query 遗物名称及页码。
+     * @return 当前页的展示结果，空结果返回 null。
      */
     protected CommandResult relics(WarframeRelicCommandDTO query) {
-        if (query == null) {
-            return CommandResult.rejected("页码必须为正整数，放在遗物名后，例如「遗物 古纪 A1 2」。");
-        }
-        if (query.keyword().length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH) {
-            return CommandResult.rejected(OfficialCommandErrorCode.QUERY_TOO_LONG.getMessage());
-        }
+        if (query == null || query.keyword().length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH)
+            return null;
         List<WarframeRelicDetailsDTO> details = relicService.findDetails(query.keyword());
+        if (details.isEmpty())
+            return null;
         WarframeRelicVO display = WarframeRelicVO.relics(query.keyword(), details, query.page(),
             relic -> imageResolver.resolve(relic.icon(), relic.sourceCode()));
-        return CommandResult.html(display);
+        return display.items().isEmpty() ? null : CommandResult.html(display);
     }
 
     /**

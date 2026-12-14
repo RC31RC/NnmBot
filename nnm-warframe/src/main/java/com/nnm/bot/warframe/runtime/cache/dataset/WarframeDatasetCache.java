@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.stream.Stream;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
@@ -35,21 +36,29 @@ public class WarframeDatasetCache {
     private CacheManager cacheManager;
     @Resource
     private WarframeCacheProperties cacheProperties;
-    @Resource(name = "applicationTaskExecutor")
+    @Resource(name = "snapshotRebuildExecutor")
     private AsyncTaskExecutor asyncTaskExecutor;
 
     private final Map<String, State> states = new ConcurrentHashMap<>();
     // 一个实例同时只重建一份快照，避免旧快照、新快照与临时对象叠加放大内存。
     private final ReentrantLock rebuildLock = new ReentrantLock();
+    private final AtomicLong projectionVersion = new AtomicLong();
     private final AtomicBoolean rebuildScheduled = new AtomicBoolean();
 
     /**
      * 记录单调递增的数据版本；重复、乱序广播不会撤销较新版本。
      *
-     * @param change 数据集及已提交版本。
+     * @param dataset 数据集名称。
+     * @param revision 已提交版本。
      */
     public void observe(String dataset, long revision) {
-        state(dataset).revision.accumulateAndGet(revision, Math::max);
+        if (state(dataset).revision.getAndAccumulate(revision, Math::max) < revision)
+            projectionVersion.incrementAndGet();
+    }
+
+    /** 每次版本推进及新快照真正发布时使旧解析结果失效。 */
+    public long projectionVersion() {
+        return projectionVersion.get();
     }
 
     /**
@@ -126,17 +135,25 @@ public class WarframeDatasetCache {
         State state = state(dataset);
         Cache cache = region(dataset, WarframeDatasetCacheNames.RECORDS);
         LinkedHashSet<K> unique = new LinkedHashSet<>(keys);
-        long observed = state.revision.get();
-        Map<K, T> hits = new LinkedHashMap<>();
-        if (collectRecords(cache, observed, unique, hits).isEmpty() && observed == state.revision.get())
-            return Collections.unmodifiableMap(hits);
-        // 同数据集并发冷查询在互斥内复核，避免每个调用者重复补查相同键。
-        state.recordLock.lock();
-        try {
-            while (true) {
-                long revision = state.revision.get();
-                Map<K, T> result = new LinkedHashMap<>();
-                LinkedHashSet<K> missing = collectRecords(cache, revision, unique, result);
+        while (true) {
+            long revision = state.revision.get();
+            Map<K, T> result = new LinkedHashMap<>();
+            LinkedHashSet<K> cold = collectRecords(cache, revision, unique, result);
+            if (revision != state.revision.get())
+                continue;
+            if (cold.isEmpty())
+                return Collections.unmodifiableMap(result);
+
+            // 热键不参与竞争。只为缺失键按固定顺序加锁，避免交叉批次死锁。
+            int[] stripes = cold.stream().mapToInt(key -> Math.floorMod(Objects.hashCode(key), state.locks.length))
+                .distinct().sorted().toArray();
+            for (int stripe : stripes)
+                state.locks[stripe].lock();
+            try {
+                // 失效后必须释放旧锁并重算缺失集合，不能在旧分段锁内装载新版本。
+                if (revision != state.revision.get())
+                    continue;
+                LinkedHashSet<K> missing = collectRecords(cache, revision, cold, result);
                 if (!missing.isEmpty()) {
                     long started = System.nanoTime();
                     Map<K, T> loaded = Objects.requireNonNull(loader.apply(missing), "batch loader result");
@@ -154,9 +171,10 @@ public class WarframeDatasetCache {
                 }
                 if (revision == state.revision.get())
                     return Collections.unmodifiableMap(result);
+            } finally {
+                for (int index = stripes.length - 1; index >= 0; index--)
+                    state.locks[stripes[index]].unlock();
             }
-        } finally {
-            state.recordLock.unlock();
         }
     }
 
@@ -206,6 +224,7 @@ public class WarframeDatasetCache {
                     continue;
                 Snapshot next = new Snapshot(revision, value);
                 cache.put(view, next);
+                projectionVersion.incrementAndGet();
                 long size = value instanceof DatasetSnapshotMetrics snapshot ? snapshot.entryCount()
                     : value instanceof Map<?, ?> map ? map.size()
                         : value instanceof Collection<?> collection ? collection.size() : -1;
@@ -234,7 +253,8 @@ public class WarframeDatasetCache {
     private static final class State {
         private final AtomicLong revision = new AtomicLong();
         private final ReentrantLock snapshotLock = new ReentrantLock();
-        private final ReentrantLock recordLock = new ReentrantLock();
+        private final ReentrantLock[] locks = Stream.generate(ReentrantLock::new)
+            .limit(16).toArray(ReentrantLock[]::new);
     }
 
     private record Snapshot(long revision, Object value) {

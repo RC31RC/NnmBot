@@ -1,6 +1,9 @@
 package com.nnm.bot.warframe.persistent.curated.service.reference.impl;
 
 import cn.hutool.core.text.CharSequenceUtil;
+import com.nnm.bot.core.plugin.constant.CommandTemplateConstants;
+import com.nnm.bot.core.render.config.RenderProperties;
+import com.nnm.bot.warframe.persistent.official.service.image.WarframeImageResolver;
 
 import com.nnm.bot.warframe.runtime.cache.dataset.WarframeDatasetCache;
 import com.nnm.bot.warframe.constant.WarframeDatasetCacheNames;
@@ -31,6 +34,13 @@ import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommun
 /** 查询社区维护资料，在各自数据集的缓存代际中保留用途与真实候选。 */
 @Service
 public class WarframeCommunityCatalogServiceImpl implements WarframeCommunityCatalogService {
+    /** 提供当前环境的模板静态资源访问源。 */
+    @Resource
+    private RenderProperties renderProperties;
+    /** 游戏资源继续由官方索引解析。 */
+    @Resource
+    private WarframeImageResolver imageResolver;
+
     @Resource
     private WarframeDatasetCache warframeDatasetCache;
     @Resource
@@ -105,6 +115,18 @@ public class WarframeCommunityCatalogServiceImpl implements WarframeCommunityCat
                         new TermDTO(row.getTermGroup(), row.getEnglishText(), row.getChineseText())))
                     .toList(),
                 TermDTO::chineseText, TermDTO::englishText));
+    }
+
+    /** {@inheritDoc} 只拼接受管相对 URI，游戏内部路径不进入对象存储。 */
+    @Override
+    public String imageUrl(Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings, String role) {
+        WarframeCommunityMappingScope scope = WarframeCommunityMappingScope.WORLD_STATE_IMAGE;
+        String reference = scope.target(mappings, role).filter(scope::acceptsTarget).orElse(null);
+        if (reference == null)
+            return null;
+        if (reference.startsWith(CommandTemplateConstants.PUBLIC_ASSET_PATH + "/"))
+            return renderProperties.getTemplateAssetOrigin().resolve(reference).toASCIIString();
+        return imageResolver.resolve(reference, null);
     }
 
     /**
