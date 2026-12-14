@@ -233,21 +233,21 @@ public final class WarframeWorldStateDisplayMapper {
             default -> throw new IllegalArgumentException("Missing world state display: " + command);
         };
         // 图片需要保留管理页面使用的时点、图层和嵌套奖励字段。
-        List<Map<?, ?>> visualItems = rows(WarframeWorldStateMarkupCleaner.cleanValue(playerData.get("items")));
+        List<? extends Map<?, ?>> visualItems = rows(WarframeWorldStateMarkupCleaner.cleanValue(playerData.get("items")));
         visualItems = switch (command) {
             case WarframeCommandCodes.OSTRONS, WarframeCommandCodes.SOLARIS, WarframeCommandCodes.ENTRATI,
                 WarframeCommandCodes.CAVIA, WarframeCommandCodes.HOLDFASTS, WarframeCommandCodes.HEX_BOUNTIES,
-                WarframeCommandCodes.SYNDICATE_MISSIONS -> WarframeBountyRewardSummaryMapper.summarize(visualItems);
-            case WarframeCommandCodes.TAU_BOUNTIES -> WarframeBountyRewardSummaryMapper.summarizeFornax(visualItems);
+                WarframeCommandCodes.SYNDICATE_MISSIONS -> WarframeBountyRewardSummaryMapper.summarize((List<Map<?, ?>>) visualItems);
+            case WarframeCommandCodes.TAU_BOUNTIES -> WarframeBountyRewardSummaryMapper.summarizeFornax((List<Map<?, ?>>) visualItems);
             default -> visualItems;
         };
         if (WarframeCommandCodes.INVASIONS.equals(command))
             visualItems = visualItems.stream().filter(row -> !Boolean.TRUE.equals(row.get("completed"))).toList();
         if (WarframeCommandCodes.DESCENTS.equals(command))
             visualItems = visualItems.stream().map(WarframeWorldStateDisplayMapper::confirmedDescentVisual).toList();
-        return new WarframeWorldStateVO(items,
+        return new WarframeWorldStateVO((List<?>) items,
             first(text(cleanData, "notice"), Boolean.TRUE.equals(cleanData.get("stale")) ? "上游刷新暂未成功，当前为缓存数据" : null),
-            visualItems, text(cleanData, "headerImageUrl"));
+                (List<Map<?, ?>>) visualItems, text(cleanData, "headerImageUrl"));
     }
 
     /** 使用管理端同一批未完成引用精确定位字段，避免误删其他行的同名展示文本。 */
