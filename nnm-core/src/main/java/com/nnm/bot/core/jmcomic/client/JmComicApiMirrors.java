@@ -8,7 +8,9 @@ import jakarta.annotation.PreDestroy;
 import jakarta.annotation.Resource;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
@@ -35,12 +37,14 @@ public class JmComicApiMirrors {
     private JmComicProperties jmComicProperties;
     /** 解析名单和移动端探活返回。 */
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
 
     private final ReentrantLock refreshLock = new ReentrantLock();
     private List<HttpUrl> configured;
     private List<HttpUrl> publishers;
     private volatile List<HttpUrl> available;
+    /** 进程内最近验证的最高版本。刷新期间的登录请求无需等待探测结束。 */
+    private volatile String appVersion;
     private OkHttpClient http;
 
     /** 初始化JM API镜像集合使用的 HTTP 客户端与请求配置。 */
@@ -50,6 +54,7 @@ public class JmComicApiMirrors {
         publishers =
             jmComicProperties.getApiDiscoveryUrls().stream().map(JmComicHttp::url).distinct().limit(2).toList();
         available = configured;
+        appVersion = jmComicProperties.getAppVersion();
         http = JmComicHttp.client(jmComicProperties, jmComicProperties.getMirrorProbeTimeout()).build();
     }
 
@@ -69,6 +74,28 @@ public class JmComicApiMirrors {
         return available;
     }
 
+    /** 仅登录 POST 使用版本号，普通 GET 保持移动端协议的空版本字段。 */
+    String appVersion() {
+        return appVersion;
+    }
+
+    /** 镜像探活与阅读接口共用设置。忽略缺失、无效和比当前版本更低的值。 */
+    synchronized void observeSettings(JsonNode settings) {
+        String version = settings.path("jm3_version").asText("").trim();
+        if (!JmComicProperties.isValidAppVersion(version) || version.equals(appVersion)) {
+            return;
+        }
+        if (Arrays.compare(versionNumbers(version), versionNumbers(appVersion)) > 0) {
+            log.info("JM 移动端登录版本更新 {} -> {}", appVersion, version);
+            appVersion = version;
+        }
+    }
+
+    /** 按主、次、修订版本的数值逐段比较。 */
+    private static int[] versionNumbers(String version) {
+        return Arrays.stream(version.split("\\.")).mapToInt(Integer::parseInt).toArray();
+    }
+
     /**
      * 获取新名单并验证移动端响应。轮次全部失败时保留最近的可用快照及配置地址。
      */
@@ -80,7 +107,15 @@ public class JmComicApiMirrors {
             List<HttpUrl> published = discover();
             LinkedHashSet<HttpUrl> candidates = new LinkedHashSet<>(published.isEmpty() ? available : published);
             candidates.addAll(configured);
-            List<HttpUrl> healthy = candidates.stream().limit(MAX_CANDIDATES).filter(this::probe).toList();
+            List<HttpUrl> healthy = candidates.stream().limit(MAX_CANDIDATES)
+                .filter(host -> probe(host, http)).toList();
+            // 全部短探针失败时只给上轮首选镜像一次常规请求预算，避免逐个镜像长时间占用刷新线程。
+            Duration timeout = jmComicProperties.getRequestTimeout();
+            if (healthy.isEmpty() && !available.isEmpty() && timeout.compareTo(jmComicProperties.getMirrorProbeTimeout()) > 0) {
+                OkHttpClient settingsClient = http.newBuilder().callTimeout(timeout).readTimeout(timeout)
+                    .connectTimeout(timeout).build();
+                probe(available.getFirst(), settingsClient);
+            }
             if (!healthy.isEmpty()) {
                 LinkedHashSet<HttpUrl> next = new LinkedHashSet<>(healthy);
                 next.addAll(configured);
@@ -105,7 +140,7 @@ public class JmComicApiMirrors {
                 }
                 byte[] raw = JmComicHttp.readBytes(response.body(), MAX_DIRECTORY_BYTES);
                 JsonNode serverList = JmComicMobileProtocol
-                    .decode(jsonObjectMapper, new String(raw, StandardCharsets.UTF_8), DIRECTORY_SALT).path("Server");
+                    .decode(objectMapper, new String(raw, StandardCharsets.UTF_8), DIRECTORY_SALT).path("Server");
                 List<HttpUrl> next = parseServerList(serverList);
                 if (!next.isEmpty()) {
                     return next;
@@ -141,23 +176,32 @@ public class JmComicApiMirrors {
     }
 
     /**
-     * 检查探测是否满足条件。
+     * 匿名验证设置响应并更新移动端版本。
      *
-     * @param host {@code host}
+     * @param host 待检查的镜像
+     * @param settingsClient 带有本次超时预算的匿名客户端
      * @return 检查通过时返回 true
      */
-    private boolean probe(HttpUrl host) {
+    private boolean probe(HttpUrl host, OkHttpClient settingsClient) {
         String timestamp = JmComicMobileProtocol.timestamp();
         Request request =
             JmComicMobileProtocol.request(host.newBuilder().addPathSegment("setting").build(), timestamp, "").build();
-        try (Response response = http.newCall(request).execute()) {
+        try (Response response = settingsClient.newCall(request).execute()) {
             if (!response.isSuccessful()) {
                 return false;
             }
-            JsonNode responseNode = jsonObjectMapper
+            JsonNode responseNode = objectMapper
                 .readTree(JmComicHttp.readBytes(response.body(), JmComicMobileProtocol.MAX_METADATA_BYTES));
-            return responseNode != null && responseNode.path("code").asInt() == 200 && JmComicMobileProtocol
-                .decodeMetadata(jsonObjectMapper, responseNode.path("data").asText(), timestamp).isObject();
+            if (responseNode == null || responseNode.path("code").asInt() != 200) {
+                return false;
+            }
+            JsonNode settings = JmComicMobileProtocol.decodeMetadata(objectMapper, responseNode.path("data").asText(),
+                timestamp);
+            if (!settings.isObject()) {
+                return false;
+            }
+            observeSettings(settings);
+            return true;
         } catch (IOException failure) {
             return false;
         }

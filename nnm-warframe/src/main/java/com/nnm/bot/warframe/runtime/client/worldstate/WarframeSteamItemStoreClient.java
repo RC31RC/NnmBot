@@ -33,7 +33,7 @@ public class WarframeSteamItemStoreClient {
 
     /** Steam 商店通过应用的 HTTP 工厂执行受限、只读请求。 */
     @Resource
-    private WarframeSteamItemStoreHttpExchange exchange;
+    private WarframeSteamItemStoreHttpExchange warframeSteamItemStoreHttpExchange;
 
     /**
      * 读取完整目录。任何页验证失败都由调用方保留原快照。
@@ -47,7 +47,8 @@ public class WarframeSteamItemStoreClient {
         int total = 0;
         for (int pageIndex = 0; pageIndex < MAX_PAGES; pageIndex++) {
             int offset = seen.size();
-            ResponseEntity<SteamItemStorePageRawData> response = exchange.fetch(offset, PAGE_SIZE);
+            ResponseEntity<SteamItemStorePageRawData> response =
+                warframeSteamItemStoreHttpExchange.fetch(offset, PAGE_SIZE);
             SteamItemStorePageRawData page = response.getBody();
             if (!response.getStatusCode().is2xxSuccessful() || page == null || !Boolean.TRUE.equals(page.success())
                 || page.start() == null || page.start() != offset || page.totalCount() == null || page.totalCount() < 0

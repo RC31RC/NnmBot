@@ -1,5 +1,7 @@
 package com.nnm.bot.admin.service.auth;
 
+import com.nnm.bot.admin.pojo.dto.auth.RbacAuthoritiesDTO;
+
 /** 提供认证流程使用的账号状态校验。 */
 public interface RbacAccountService {
 
@@ -9,4 +11,10 @@ public interface RbacAccountService {
      * @param userId 用户主键
      */
     void checkEnabled(long userId);
+
+    /** 按账号加载授权，未知用户返回空的权限集合。 */
+    RbacAuthoritiesDTO authorities(long userId);
+
+    /** 仅在显式启用初始化且账号尚未创建时写入管理员账户。 */
+    void initializeAdministrator();
 }

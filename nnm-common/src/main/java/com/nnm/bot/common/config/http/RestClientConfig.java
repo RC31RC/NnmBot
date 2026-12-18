@@ -62,15 +62,15 @@ public class RestClientConfig {
     /**
      * 组装使用应用请求工厂和响应处理规则的 REST 客户端。
      *
-     * @param requestFactory 请求工厂
+     * @param clientHttpRequestFactory 请求工厂
      * @return REST客户端
      */
     @Bean
     @ConditionalOnMissingBean(RestClient.class)
-    public RestClient restClient(ClientHttpRequestFactory requestFactory) {
+    public RestClient restClient(ClientHttpRequestFactory clientHttpRequestFactory) {
         httpClientProperties.validate();
 
-        return RestClient.builder().requestFactory(requestFactory)
+        return RestClient.builder().requestFactory(clientHttpRequestFactory)
             .requestInterceptor(new ResponseSizeLimitInterceptor(httpClientProperties)).build();
     }
 

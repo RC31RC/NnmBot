@@ -50,11 +50,11 @@ public final class SubscribePlugin extends BotPlugin<WarframeSubscriptionSpecDTO
     }
 
     @Resource
-    private BotGroupCommandContextResolver groupResolver;
+    private BotGroupCommandContextResolver botGroupCommandContextResolver;
     @Resource
-    private BotGroupMemberIdentityResolver memberResolver;
+    private BotGroupMemberIdentityResolver botGroupMemberIdentityResolver;
     @Resource
-    private WarframeGroupWatchRuleService ruleService;
+    private WarframeGroupWatchRuleService warframeGroupWatchRuleService;
 
     /**
      * 根据命令参数调用业务服务并组装命令结果。
@@ -67,13 +67,14 @@ public final class SubscribePlugin extends BotPlugin<WarframeSubscriptionSpecDTO
         if (parsed == null) {
             return CommandResult.rejected(usage(invocation));
         }
-        Optional<BotGroupCommandContext> group = groupResolver.resolve(invocation.context());
+        Optional<BotGroupCommandContext> group = botGroupCommandContextResolver.resolve(invocation.context());
         if (group.isEmpty()) {
             return CommandResult.rejected("订阅只能在已绑定逻辑群组的群聊中使用");
         }
-        BotGroupMember member = memberResolver.requireMember(group.get().group().getId(), invocation.context());
-        WarframeGroupWatchRuleDTO rule = ruleService.create(group.get().group().getId(), member.getId(), parsed.type(),
-            parsed.key(), parsed.value());
+        BotGroupMember member =
+            botGroupMemberIdentityResolver.requireMember(group.get().group().getId(), invocation.context());
+        WarframeGroupWatchRuleDTO rule = warframeGroupWatchRuleService.create(group.get().group().getId(),
+            member.getId(), parsed.type(), parsed.key(), parsed.value());
         return CommandResult
             .text("订阅成功：" + rule.getWatchType() + " / " + rule.getWatchKey() + " / " + rule.getWatchValue());
     }

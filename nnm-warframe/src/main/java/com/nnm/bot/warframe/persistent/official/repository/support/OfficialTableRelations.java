@@ -46,7 +46,7 @@ public class OfficialTableRelations {
     @PersistenceContext
     private EntityManager entityManager;
     @Resource
-    private WarframeOfficialModels models;
+    private WarframeOfficialModels warframeOfficialModels;
 
     /**
      * 返回查询工厂。
@@ -66,12 +66,12 @@ public class OfficialTableRelations {
     public void replace(List<OfficialRecord> records, Map<Long, OfficialRecordDTO> inputs) {
         List<OfficialRow> persisted = new ArrayList<>();
         for (OfficialRecord record : records) {
-            WarframeOfficialDataDomain domain = models.domain(record.getClass());
+            WarframeOfficialDataDomain domain = warframeOfficialModels.domain(record.getClass());
             OfficialObjectDTO officialObject = (OfficialObjectDTO)inputs.get(record.getId());
             if (officialObject == null || !OfficialInputTypes.type(domain).isInstance(officialObject)) {
                 throw new IllegalArgumentException("Missing typed input for " + domain + "#" + record.getId());
             }
-            RowModel main = models.root(domain.domainCode());
+            RowModel main = warframeOfficialModels.root(domain.domainCode());
             deleteChildren(domain.domainCode(), List.of(record.getId()));
             encode(main, main.definition().fields(), record, officialObject, true);
             persistChildren(main.definition().fields(), record.getId(), officialObject, persisted);
@@ -89,7 +89,7 @@ public class OfficialTableRelations {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Map<Long, OfficialRecordDTO> load(String domain, Collection<Long> mainIds) {
         Map<Long, OfficialRecordDTO> result = new LinkedHashMap<>();
-        RowModel model = models.root(domain);
+        RowModel model = warframeOfficialModels.root(domain);
         Class<? extends OfficialRecordDTO> type = OfficialInputTypes.type(WarframeOfficialDataDomain.fromCode(domain));
         batches(mainIds, batch -> decode(model, select(model, batch), type)
             .forEach((id, value) -> result.put(id, (OfficialRecordDTO)value)));
@@ -133,10 +133,10 @@ public class OfficialTableRelations {
      * @param mainIds 主表标识集合。
      */
     public void deleteChildren(String domain, Collection<Long> mainIds) {
-        RowModel main = models.root(domain);
+        RowModel main = warframeOfficialModels.root(domain);
         List<DeleteStep> steps = new ArrayList<>();
         for (String child : main.definition().children())
-            collect(models.table(child), mainIds, steps);
+            collect(warframeOfficialModels.table(child), mainIds, steps);
         for (int index = steps.size() - 1; index >= 0; index--) {
             DeleteStep step = steps.get(index);
             batches(step.ids(), batch -> deleteRows(step.model(), batch));
@@ -169,7 +169,7 @@ public class OfficialTableRelations {
             return;
         steps.add(new DeleteStep(model, ids));
         for (String child : model.definition().children())
-            collect(models.table(child), ids, steps);
+            collect(warframeOfficialModels.table(child), ids, steps);
     }
 
     /**
@@ -186,8 +186,8 @@ public class OfficialTableRelations {
         List<OfficialRow> persisted) {
         OfficialChildRow officialChildRow = (OfficialChildRow)model.create();
         officialChildRow.setBkey(parentId);
-        model.set(officialChildRow, "parent",
-            entityManager.getReference(models.table(model.definition().parentTable()).type(), parentId));
+        model.set(officialChildRow, "parent", entityManager
+            .getReference(warframeOfficialModels.table(model.definition().parentTable()).type(), parentId));
         officialChildRow.setMemberKey(memberKey);
         officialChildRow.setSortOrder(order);
         encode(model, model.definition().fields(), officialChildRow, value, true);
@@ -239,7 +239,7 @@ public class OfficialTableRelations {
         if (value == null)
             return;
         if (field.relation() != null && (value instanceof List<?> || BooleanUtil.isTrue(field.dictionary()))) {
-            RowModel child = models.table(field.relation());
+            RowModel child = warframeOfficialModels.table(field.relation());
             int order = 0;
             if (value instanceof Map<?, ?> dictionary) {
                 for (Entry<?, ?> entry : dictionary.entrySet())
@@ -326,7 +326,7 @@ public class OfficialTableRelations {
      */
     private void attach(SchemaField field, List<Long> parentIds, Map<Long, Object> parents, Type parentType) {
         if (field.relation() != null) {
-            RowModel child = models.table(field.relation());
+            RowModel child = warframeOfficialModels.table(field.relation());
             // 缺失或 null 的集合没有子行；先过滤父项，避免稀疏资料每批查询所有空子表。
             List<Long> presentIds = parentIds.stream()
                 .filter(id -> relationTarget(parents.get(id), parentType, field.path()).container() != null).toList();

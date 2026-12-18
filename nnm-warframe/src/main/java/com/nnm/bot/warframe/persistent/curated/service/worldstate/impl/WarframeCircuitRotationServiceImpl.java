@@ -49,16 +49,16 @@ public class WarframeCircuitRotationServiceImpl implements WarframeCircuitRotati
 
     /** 保存有顺序的社区周配置。 */
     @Resource
-    private WarframeCommunityCircuitWeekRepository circuitWeeks;
+    private WarframeCommunityCircuitWeekRepository warframeCommunityCircuitWeekRepository;
     /** 按战甲或武器域验证稳定身份并取展示名。 */
     @Resource
-    private WarframeOfficialLookupService officialLookup;
+    private WarframeOfficialLookupService warframeOfficialLookupService;
     /** 统一转换已采纳战甲与武器的图标引用。 */
     @Resource
-    private WarframeImageResolver imageResolver;
+    private WarframeImageResolver warframeImageResolver;
     /** 提供官方实时的当前候选。 */
     @Resource
-    private WarframeWorldStateService worldStateService;
+    private WarframeWorldStateService warframeWorldStateService;
     /** 比较候选的有效期并记录编辑时间。 */
     @Resource
     private Clock warframeClock;
@@ -66,20 +66,23 @@ public class WarframeCircuitRotationServiceImpl implements WarframeCircuitRotati
     /** {@inheritDoc} */
     @Override
     public List<WarframeCircuitWeekVO> timeline() {
-        List<WarframeCommunityCircuitWeek> weeks = circuitWeeks.findAllByOrderByTrackAscWeekNumberAsc();
-        WorldStateDTO worldState = worldStateService.getCurrentState();
+        List<WarframeCommunityCircuitWeek> weeks =
+            warframeCommunityCircuitWeekRepository.findAllByOrderByTrackAscWeekNumberAsc();
+        WorldStateDTO worldState = warframeWorldStateService.getCurrentState();
         Instant now = warframeClock.instant();
         List<WarframeCircuitWeekVO> timeline = new ArrayList<>();
         for (WarframeCircuitRotationTrack track : WarframeCircuitRotationTrack.values()) {
             List<WarframeCommunityCircuitWeek> trackWeeks = weeks.stream().filter(week -> week.getTrack() == track).toList();
             if (trackWeeks.isEmpty())
                 continue;
-            WarframeOfficialNameIndexDTO names = officialLookup.nameIndex(track.getItemDomain());
+            WarframeOfficialNameIndexDTO names = warframeOfficialLookupService.nameIndex(track.getItemDomain());
             CircuitChoiceDTO active = currentChoice(worldState, track, now);
             int currentWeek = matchedWeek(trackWeeks, names, active);
             boolean hasSchedule = currentWeek != 0 && contiguous(trackWeeks);
-            Set<String> itemKeys = trackWeeks.stream().flatMap(week -> week.getItemKeys().stream()).collect(Collectors.toSet());
-            Map<String, WarframeOfficialRecordReadDTO> details = officialLookup.records(track.getItemDomain(), itemKeys);
+            Set<String> itemKeys =
+                trackWeeks.stream().flatMap(week -> week.getItemKeys().stream()).collect(Collectors.toSet());
+            Map<String, WarframeOfficialRecordReadDTO> details =
+                warframeOfficialLookupService.records(track.getItemDomain(), itemKeys);
             for (WarframeCommunityCircuitWeek week : trackWeeks) {
                 boolean current = week.getWeekNumber() == currentWeek;
                 int offset = Math.floorMod(week.getWeekNumber() - currentWeek, trackWeeks.size());
@@ -98,10 +101,11 @@ public class WarframeCircuitRotationServiceImpl implements WarframeCircuitRotati
     public List<String> nextItems(WarframeCircuitRotationTrack track, CircuitChoiceDTO current) {
         if (current == null || !track.acceptsCategory(current.category()) || !isActive(current, warframeClock.instant()))
             return List.of();
-        List<WarframeCommunityCircuitWeek> weeks = circuitWeeks.findAllByTrackOrderByWeekNumberAsc(track);
+        List<WarframeCommunityCircuitWeek> weeks =
+            warframeCommunityCircuitWeekRepository.findAllByTrackOrderByWeekNumberAsc(track);
         if (weeks.size() < 2 || !contiguous(weeks))
             return List.of();
-        WarframeOfficialNameIndexDTO names = officialLookup.nameIndex(track.getItemDomain());
+        WarframeOfficialNameIndexDTO names = warframeOfficialLookupService.nameIndex(track.getItemDomain());
         int currentWeek = matchedWeek(weeks, names, current);
         return currentWeek == 0 ? List.of() : List.copyOf(weeks.get(currentWeek % weeks.size()).getItemKeys());
     }
@@ -110,7 +114,7 @@ public class WarframeCircuitRotationServiceImpl implements WarframeCircuitRotati
     @Override
     public List<ChoiceVO> choices(WarframeCircuitRotationTrack track, String keyword) {
         String search = WarframeNameNormalizer.item(keyword);
-        return officialLookup.nameIndex(track.getItemDomain()).items().values().stream()
+        return warframeOfficialLookupService.nameIndex(track.getItemDomain()).items().values().stream()
             .filter(item -> WarframeNameNormalizer.item(item.localizedName()).contains(search)
                 || WarframeNameNormalizer.item(item.officialName()).contains(search))
             .map(item -> choice(item.bkey(), item, null))
@@ -121,14 +125,14 @@ public class WarframeCircuitRotationServiceImpl implements WarframeCircuitRotati
     /** {@inheritDoc} */
     @Override
     @Transactional
-    public void save(WarframeCircuitWeekDTO input) {
-        BusinessAssert.isTrue(input.track() != null && input.weekNumber() >= 1 && input.weekNumber() <= MAX_WEEK,
-            WarframeCommunityErrorCode.CIRCUIT_WEEK_INVALID);
-        List<String> itemKeys = input.itemKeys();
+    public void save(WarframeCircuitWeekDTO warframeCircuitWeekDTO) {
+        BusinessAssert.isTrue(warframeCircuitWeekDTO.track() != null && warframeCircuitWeekDTO.weekNumber() >= 1
+            && warframeCircuitWeekDTO.weekNumber() <= MAX_WEEK, WarframeCommunityErrorCode.CIRCUIT_WEEK_INVALID);
+        List<String> itemKeys = warframeCircuitWeekDTO.itemKeys();
         BusinessAssert.isTrue(itemKeys != null && !itemKeys.isEmpty() && itemKeys.size() <= MAX_CHOICES
             && itemKeys.stream().allMatch(StrUtil::isNotBlank), WarframeCommunityErrorCode.CIRCUIT_CHOICES_INVALID);
-        WarframeCircuitRotationTrack track = input.track();
-        WarframeOfficialNameIndexDTO names = officialLookup.nameIndex(track.getItemDomain());
+        WarframeCircuitRotationTrack track = warframeCircuitWeekDTO.track();
+        WarframeOfficialNameIndexDTO names = warframeOfficialLookupService.nameIndex(track.getItemDomain());
         List<String> identities = itemKeys.stream().map(key -> findItem(track, names, key))
             .map(item -> {
                 BusinessAssert.notNull(item, WarframeCommunityErrorCode.CIRCUIT_CHOICES_INVALID);
@@ -137,24 +141,28 @@ public class WarframeCircuitRotationServiceImpl implements WarframeCircuitRotati
         BusinessAssert.isTrue(new HashSet<>(identities).size() == identities.size(),
             WarframeCommunityErrorCode.CIRCUIT_CHOICES_INVALID);
 
-        WarframeCommunityCircuitWeek week = circuitWeeks.findByTrackAndWeekNumber(track, input.weekNumber()).orElse(null);
+        WarframeCommunityCircuitWeek week = warframeCommunityCircuitWeekRepository
+            .findByTrackAndWeekNumber(track, warframeCircuitWeekDTO.weekNumber()).orElse(null);
         if (week == null) {
-            BusinessAssert.isTrue(input.version() == null, WarframeCommunityErrorCode.CIRCUIT_WEEK_CONFLICT);
-            int last = circuitWeeks.findFirstByTrackOrderByWeekNumberDesc(track)
+            BusinessAssert.isTrue(warframeCircuitWeekDTO.version() == null,
+                WarframeCommunityErrorCode.CIRCUIT_WEEK_CONFLICT);
+            int last = warframeCommunityCircuitWeekRepository.findFirstByTrackOrderByWeekNumberDesc(track)
                 .map(WarframeCommunityCircuitWeek::getWeekNumber).orElse(0);
-            BusinessAssert.isTrue(input.weekNumber() == last + 1, WarframeCommunityErrorCode.CIRCUIT_WEEK_CONFLICT);
+            BusinessAssert.isTrue(warframeCircuitWeekDTO.weekNumber() == last + 1,
+                WarframeCommunityErrorCode.CIRCUIT_WEEK_CONFLICT);
             week = new WarframeCommunityCircuitWeek();
             week.setTrack(track);
-            week.setWeekNumber(input.weekNumber());
-            week.setRecordKey("circuit:" + track.getCategory() + ":" + input.weekNumber());
+            week.setWeekNumber(warframeCircuitWeekDTO.weekNumber());
+            week.setRecordKey("circuit:" + track.getCategory() + ":" + warframeCircuitWeekDTO.weekNumber());
         } else {
-            BusinessAssert.isTrue(input.version() != null && input.version() == week.getVersion(),
+            BusinessAssert.isTrue(
+                warframeCircuitWeekDTO.version() != null && warframeCircuitWeekDTO.version() == week.getVersion(),
                 WarframeCommunityErrorCode.CIRCUIT_WEEK_CONFLICT);
         }
         week.setItemKeys(identities);
         week.setUpdatedAt(warframeClock.instant());
         try {
-            circuitWeeks.saveAndFlush(week);
+            warframeCommunityCircuitWeekRepository.saveAndFlush(week);
         } catch (OptimisticLockingFailureException | DataIntegrityViolationException failure) {
             throw new BusinessException(WarframeCommunityErrorCode.CIRCUIT_WEEK_CONFLICT, failure);
         }
@@ -220,12 +228,15 @@ public class WarframeCircuitRotationServiceImpl implements WarframeCircuitRotati
     }
 
     /** 按中文名、英文名、原始键顺序展示，配图仅取同一身份的静态资料。 */
-    private ChoiceVO choice(String key, WarframeOfficialNameDTO item, WarframeOfficialRecordReadDTO record) {
-        if (item == null)
+    private ChoiceVO choice(String key, WarframeOfficialNameDTO warframeOfficialNameDTO,
+        WarframeOfficialRecordReadDTO record) {
+        if (warframeOfficialNameDTO == null)
             return new ChoiceVO(key, key, null, null);
         String imageUrl = adoptedIcon(record);
-        return new ChoiceVO(key, StrUtil.blankToDefault(item.localizedName(),
-            StrUtil.blankToDefault(item.officialName(), key)), item.officialName(), imageUrl);
+        return new ChoiceVO(key,
+            StrUtil.blankToDefault(warframeOfficialNameDTO.localizedName(),
+                StrUtil.blankToDefault(warframeOfficialNameDTO.officialName(), key)),
+            warframeOfficialNameDTO.officialName(), imageUrl);
     }
 
     /** 优先显示物品自带的公开地址，其次从已采纳的图片表解析图标路径。 */
@@ -234,7 +245,7 @@ public class WarframeCircuitRotationServiceImpl implements WarframeCircuitRotati
             return null;
         String imageUrl = WarframeOfficialValues.iconUrl(record.data());
         if (!StrUtil.startWith(imageUrl, "https://"))
-            imageUrl = imageResolver.resolve(WarframeOfficialValues.icon(record.data()), null);
+            imageUrl = warframeImageResolver.resolve(WarframeOfficialValues.icon(record.data()), null);
         return StrUtil.startWith(imageUrl, "https://") ? imageUrl : null;
     }
 }

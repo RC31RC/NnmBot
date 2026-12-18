@@ -45,9 +45,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 @Service
 public class RedisAdminTaskService implements AdminTaskService {
     @Resource
-    private SharedStateStore stateStore;
+    private SharedStateStore sharedStateStore;
     @Resource
-    private AdminTaskCoordination coordination;
+    private AdminTaskCoordination adminTaskCoordination;
     @Resource
     private ClusterProperties clusterProperties;
     /** 执行已经取得调度资格的管理任务。 */
@@ -61,7 +61,7 @@ public class RedisAdminTaskService implements AdminTaskService {
     private ThreadPoolTaskScheduler threadPoolTaskScheduler;
     // 独立模块可订阅终态以持久化通知；不让 core 反向依赖 admin。
     @Autowired(required = false)
-    private ApplicationEventPublisher events;
+    private ApplicationEventPublisher applicationEventPublisher;
     private final AtomicInteger subscribers = new AtomicInteger();
 
     /**
@@ -79,14 +79,14 @@ public class RedisAdminTaskService implements AdminTaskService {
             throw new IllegalArgumentException("Task type, permission and work are required");
         }
         // 预留成功后再提交，拒绝时将已发布的任务转为明确失败。
-        Reservation reservation = coordination.reserve(type, () -> {
+        Reservation reservation = adminTaskCoordination.reserve(type, () -> {
             Optional<UUID> active = findActive(type);
             if (active.isPresent())
                 return new Reservation(active.get(), false);
             UUID id = UUID.randomUUID();
             save(new StoredTask(permission, Instant.now().plus(clusterProperties.taskTimeout()),
                 createTaskEvent(id, type, AdminTaskStatus.QUEUED, "QUEUED", "任务已排队", 0, 0, null, null, null, 1)));
-            stateStore.put("admin-task-active:" + type, id,
+            sharedStateStore.put("admin-task-active:" + type, id,
                 clusterProperties.taskTimeout().plus(clusterProperties.taskRetention()));
             log.info("管理端任务已提交, type={}, taskId={}, mode=redis", type, id);
             return new Reservation(id, true);
@@ -137,7 +137,7 @@ public class RedisAdminTaskService implements AdminTaskService {
      */
     @Override
     public Optional<UUID> findActive(String type) {
-        return stateStore.<UUID>get("admin-task-active:" + type, UUID.class).flatMap(this::find)
+        return sharedStateStore.<UUID>get("admin-task-active:" + type, UUID.class).flatMap(this::find)
             .filter(RedisAdminTaskService::isActiveTask).map(AdminTaskDTO::taskId);
     }
 
@@ -149,10 +149,10 @@ public class RedisAdminTaskService implements AdminTaskService {
     @Override
     public void cancel(UUID id) {
         StoredTask task = load(id).orElseThrow(() -> new BusinessException(AdminTaskErrorCode.EXPIRED));
-        coordination.reserve(task.event().taskType(), () -> {
+        adminTaskCoordination.reserve(task.event().taskType(), () -> {
             if (find(id).filter(RedisAdminTaskService::isActiveTask).isPresent()) {
                 // 不提前改变状态或清除活动索引：正在运行的 worker 必须先停止。
-                stateStore.put("admin-task-cancel:" + id, true,
+                sharedStateStore.put("admin-task-cancel:" + id, true,
                     clusterProperties.taskTimeout().plus(clusterProperties.taskRetention()));
             }
             return null;
@@ -165,7 +165,7 @@ public class RedisAdminTaskService implements AdminTaskService {
      * @param id 当前业务对象的唯一标识
      */
     private void checkCancelled(UUID id) {
-        if (stateStore.<Boolean>get("admin-task-cancel:" + id, Boolean.class).orElse(false)) {
+        if (sharedStateStore.<Boolean>get("admin-task-cancel:" + id, Boolean.class).orElse(false)) {
             throw new CancellationException("管理员已取消任务");
         }
     }
@@ -245,7 +245,7 @@ public class RedisAdminTaskService implements AdminTaskService {
     private boolean executeWork(UUID id, AdminTaskWork work) throws Exception {
         StoredTask task = load(id).orElseThrow();
         try {
-            coordination.execute(task.event().taskType(), () -> {
+            adminTaskCoordination.execute(task.event().taskType(), () -> {
                 if (find(id).filter(RedisAdminTaskService::isActiveTask).isEmpty()) {
                     return null;
                 }
@@ -307,7 +307,7 @@ public class RedisAdminTaskService implements AdminTaskService {
     private void update(UUID id, AdminTaskStatus status, String stage, String message, long current, long total,
         Object result, Integer code, String errorType) {
         StoredTask task = load(id).orElseThrow();
-        AdminTaskDTO published = coordination.reserve(task.event().taskType(), () -> {
+        AdminTaskDTO published = adminTaskCoordination.reserve(task.event().taskType(), () -> {
             StoredTask latest = load(id).orElseThrow();
             StoredTask currentTask = expireIfNecessary(latest);
             if (!isActiveTask(currentTask.event())) {
@@ -324,9 +324,9 @@ public class RedisAdminTaskService implements AdminTaskService {
             }
             return isActiveTask(status) ? null : nextEvent;
         });
-        if (published != null && events != null) {
+        if (published != null && applicationEventPublisher != null) {
             try {
-                events.publishEvent(new AdminTaskFinishedEvent(published, task.permission()));
+                applicationEventPublisher.publishEvent(new AdminTaskFinishedEvent(published, task.permission()));
             } catch (RuntimeException exception) {
                 // 任务状态已经落 Redis；通知失败不能将业务成功回滚成任务失败。
                 log.warn("管理任务终态通知发布失败, taskId={}", id, exception);
@@ -344,7 +344,7 @@ public class RedisAdminTaskService implements AdminTaskService {
         if (!isActiveTask(task.event()) || !Instant.now().isAfter(task.deadline())) {
             return task;
         }
-        return coordination.reserve(task.event().taskType(), () -> {
+        return adminTaskCoordination.reserve(task.event().taskType(), () -> {
             StoredTask latest = load(task.event().taskId()).orElse(task);
             if (!isActiveTask(latest.event()) || !Instant.now().isAfter(latest.deadline())) {
                 return latest;
@@ -368,8 +368,8 @@ public class RedisAdminTaskService implements AdminTaskService {
      * @param taskId 任务标识
      */
     private void clearActive(String type, UUID taskId) {
-        if (stateStore.<UUID>get("admin-task-active:" + type, UUID.class).filter(taskId::equals).isPresent()) {
-            stateStore.evict("admin-task-active:" + type);
+        if (sharedStateStore.<UUID>get("admin-task-active:" + type, UUID.class).filter(taskId::equals).isPresent()) {
+            sharedStateStore.evict("admin-task-active:" + type);
         }
     }
 
@@ -380,7 +380,7 @@ public class RedisAdminTaskService implements AdminTaskService {
      * @param taskId 任务标识
      */
     private void refreshActive(String type, UUID taskId) {
-        stateStore.put("admin-task-active:" + type, taskId,
+        sharedStateStore.put("admin-task-active:" + type, taskId,
             clusterProperties.taskTimeout().plus(clusterProperties.taskRetention()));
     }
 
@@ -391,7 +391,7 @@ public class RedisAdminTaskService implements AdminTaskService {
      * @return 匹配到的结果，找不到时为空
      */
     private Optional<StoredTask> load(UUID id) {
-        return stateStore.get("admin-task:" + id, StoredTask.class);
+        return sharedStateStore.get("admin-task:" + id, StoredTask.class);
     }
 
     /**
@@ -400,7 +400,7 @@ public class RedisAdminTaskService implements AdminTaskService {
      * @param task 任务
      */
     private void save(StoredTask task) {
-        stateStore.put("admin-task:" + task.event().taskId(), task,
+        sharedStateStore.put("admin-task:" + task.event().taskId(), task,
             clusterProperties.taskRetention().plus(clusterProperties.taskTimeout()));
     }
 

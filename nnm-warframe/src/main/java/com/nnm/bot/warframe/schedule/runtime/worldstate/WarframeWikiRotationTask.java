@@ -10,12 +10,11 @@ import org.springframework.stereotype.Component;
 public class WarframeWikiRotationTask {
     /** 同轮失败保留上次有效结果。 */
     @Resource
-    private WarframeRotationWikiSource source;
+    private WarframeRotationWikiSource warframeRotationWikiSource;
 
     /** 启动后错峰补齐，随后定期查找迟到或修正的报告。 */
-    @Scheduled(scheduler = "refreshScheduler", initialDelayString = "${warframe.pull.rotation-wiki.initial-delay:30s}",
-        fixedDelayString = "${warframe.pull.rotation-wiki.interval:5m}")
+    @Scheduled(scheduler = "refreshScheduler", initialDelayString = "30s", fixedDelayString = "1h")
     public void refresh() {
-        source.refresh();
+        warframeRotationWikiSource.refresh();
     }
 }

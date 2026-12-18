@@ -19,25 +19,25 @@ public final class QqOfficialGatewayCodec {
     }
 
     /** 解码消息、HELLO 或 READY 载荷。 */
-    public static QqOfficialGatewayEventDTO event(ObjectMapper mapper, Object data) {
-        return mapper.convertValue(data, QqOfficialGatewayEventDTO.class);
+    public static QqOfficialGatewayEventDTO event(ObjectMapper objectMapper, Object data) {
+        return objectMapper.convertValue(data, QqOfficialGatewayEventDTO.class);
     }
 
     /**
      * 按官方事件名解码载荷。保留未知事件的原始载荷，便于接入新出现的官方能力。
      *
-     * @param mapper JSON 映射器
+     * @param objectMapper JSON 映射器
      * @param name Gateway 事件名称
      * @param data 原始事件数据
      * @return 已知事件的 DTO 或未知事件的原始数据
      */
-    public static Object decode(ObjectMapper mapper, String name, Object data) {
+    public static Object decode(ObjectMapper objectMapper, String name, Object data) {
         QqOfficialGatewayEventType event = QqOfficialGatewayEventType.fromWireName(name);
-        return event == null ? data : mapper.convertValue(data, event.payloadType());
+        return event == null ? data : objectMapper.convertValue(data, event.payloadType());
     }
 
     /** 解码群成员进出事件，时间戳使用 Unix 秒。 */
-    public static QqOfficialGroupMemberEventDTO groupMember(ObjectMapper mapper, Object data) {
-        return mapper.convertValue(data, QqOfficialGroupMemberEventDTO.class);
+    public static QqOfficialGroupMemberEventDTO groupMember(ObjectMapper objectMapper, Object data) {
+        return objectMapper.convertValue(data, QqOfficialGroupMemberEventDTO.class);
     }
 }

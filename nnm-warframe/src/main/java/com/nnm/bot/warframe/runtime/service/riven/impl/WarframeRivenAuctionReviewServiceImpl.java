@@ -30,22 +30,21 @@ import org.springframework.stereotype.Service;
 public class WarframeRivenAuctionReviewServiceImpl implements WarframeRivenAuctionReviewService {
     /** 读取拍卖所选武器的紫卡族及倾向。 */
     @Resource
-    private WarframeRivenWeaponService weaponCatalog;
+    private WarframeRivenWeaponService warframeRivenWeaponService;
 
     /** 读取已核实的市场分类和卡面系数类别差异。 */
     @Resource
-    private WarframeCommunityCatalogService communityCatalog;
+    private WarframeCommunityCatalogService warframeCommunityCatalogService;
 
     /** {@inheritDoc} 武器、等级或词条参数缺失时仍保留数值，不生成推测评级。 */
     @Override
     public Map<String, AuctionReviewVO> review(ResolvedDTO selection, WarframeMarketAuctionPageDTO page) {
         String weaponKey = selection.weapon().gameRef();
         WarframeRivenFamilyDTO family = CharSequenceUtil.isBlank(weaponKey) ? null
-            : weaponCatalog.family(weaponKey).orElse(null);
-        Map<String, WarframeRivenAttributeDTO> definitions = new LinkedHashMap<>();
-        selection.attributeDefinitions().stream().filter(WarframeRivenAttributeText::cardAttribute)
-            .forEach(definition -> definitions.putIfAbsent(definition.code(), definition));
-        WarframeRivenStatType weaponType = WarframeRivenStatType.resolve(family, communityCatalog.mappingTargets());
+            : warframeRivenWeaponService.family(weaponKey).orElse(null);
+        Map<String, WarframeRivenAttributeDTO> definitions =
+            WarframeRivenAttributeText.indexCardDefinitions(selection.attributeDefinitions());
+        WarframeRivenStatType weaponType = WarframeRivenStatType.resolve(family, warframeCommunityCatalogService.mappingTargets());
         Map<String, AuctionReviewVO> reviews = new LinkedHashMap<>();
         for (WarframeMarketAuctionEntryDTO auction : page.auctions().records()) {
             if (auction.item() != null)
@@ -55,16 +54,16 @@ public class WarframeRivenAuctionReviewServiceImpl implements WarframeRivenAucti
     }
 
     /** 优先按挂牌等级评分。整张卡均不符合时，用多条词条共同确认估算等级。 */
-    private static AuctionReviewVO reviewCard(AuctionItemDTO item,
+    private static AuctionReviewVO reviewCard(AuctionItemDTO auctionItemDTO,
         Map<String, WarframeRivenAttributeDTO> definitions, WarframeRivenFamilyDTO family, WarframeRivenStatType weaponType) {
-        List<AttributeDTO> attributes = item.attributes().stream().map(attribute -> {
+        List<AttributeDTO> attributes = auctionItemDTO.attributes().stream().map(attribute -> {
             WarframeRivenAttributeDTO definition = definitions.get(attribute.urlName());
             String name = definition == null ? attribute.urlName()
                 : CharSequenceUtil.blankToDefault(definition.effect(), attribute.urlName());
             return new AttributeDTO(attribute.urlName(), AuctionStatVO.normalizeName(name), attribute.value(),
                 !attribute.positive(), false, "", "", WarframeRivenCardRules.unit(definition));
         }).toList();
-        LayoutDTO card = LayoutDTO.from(attributes, false, item.modRank());
+        LayoutDTO card = LayoutDTO.from(attributes, false, auctionItemDTO.modRank());
         Double disposition = family == null || family.disposition() == null ? null : family.disposition().doubleValue();
         String weaponKey = family == null ? null : family.selected().uniqueName();
         List<ReferenceRangeVO> ranges = WarframeRivenCardRules.ranges(attributes, definitions, card, weaponType,

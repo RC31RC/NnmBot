@@ -38,9 +38,9 @@ public class WarframeMarketApiClient {
     @Resource
     private HttpClient httpClient;
     @Resource
-    private WarframeMarketV1HttpExchange v1HttpExchange;
+    private WarframeMarketV1HttpExchange warframeMarketV1HttpExchange;
     @Resource
-    private WarframeMarketV2HttpExchange v2HttpExchange;
+    private WarframeMarketV2HttpExchange warframeMarketV2HttpExchange;
     /** 声明 Warframe Market 接口版本、地址和请求头。 */
     @Resource
     private WarframeMarketApiProperties warframeMarketApiProperties;
@@ -77,13 +77,14 @@ public class WarframeMarketApiClient {
         String path = v2 ? "/orders/item/" + itemUrlName : "/items/" + itemUrlName + "/orders";
         if (v2) {
             return execute(buildUrl(warframeMarketApiProperties.getV2BaseUrl(), path), "v2", itemUrlName,
-                () -> v2HttpExchange.fetchOrders(itemUrlName, requestPlatform,
+                () -> warframeMarketV2HttpExchange.fetchOrders(itemUrlName, requestPlatform,
                     warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(),
                     authorization()));
         }
         return execute(buildUrl(warframeMarketApiProperties.getV1BaseUrl(), path), "v1", itemUrlName,
-            () -> v1HttpExchange.fetchOrders(itemUrlName, requestPlatform, warframeMarketApiProperties.getLanguage(),
-                warframeMarketApiProperties.getUserAgent(), authorization()));
+            () -> warframeMarketV1HttpExchange.fetchOrders(itemUrlName, requestPlatform,
+                warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(),
+                authorization()));
     }
 
     /**
@@ -94,7 +95,7 @@ public class WarframeMarketApiClient {
      */
     public HttpClient.HttpResult fetchMarketItemSetResult(String slug) {
         return executeV2("/items/" + slug + "/set", "item set " + slug,
-            () -> v2HttpExchange.fetchItemSet(slug, warframeMarketApiProperties.getPlatform(),
+            () -> warframeMarketV2HttpExchange.fetchItemSet(slug, warframeMarketApiProperties.getPlatform(),
                 warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(),
                 authorization()));
     }
@@ -105,8 +106,10 @@ public class WarframeMarketApiClient {
      * @return HTTP结果对象。
      */
     public HttpClient.HttpResult fetchMarketItemsResult() {
-        return executeV2("/items", "items", () -> v2HttpExchange.fetchItems(warframeMarketApiProperties.getPlatform(),
-            warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(), authorization()));
+        return executeV2("/items", "items",
+            () -> warframeMarketV2HttpExchange.fetchItems(warframeMarketApiProperties.getPlatform(),
+                warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(),
+                authorization()));
     }
 
     /**
@@ -120,7 +123,7 @@ public class WarframeMarketApiClient {
             throw new BusinessException(MarketErrorCode.UNSUPPORTED_AUCTION_TYPE);
         }
         return executeV2("/" + type + "/weapons", type + " weapons",
-            () -> v2HttpExchange.fetchAuctionWeapons(type, warframeMarketApiProperties.getPlatform(),
+            () -> warframeMarketV2HttpExchange.fetchAuctionWeapons(type, warframeMarketApiProperties.getPlatform(),
                 warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(),
                 authorization()));
     }
@@ -132,7 +135,7 @@ public class WarframeMarketApiClient {
      */
     public HttpClient.HttpResult fetchDucatsResult() {
         return executeV1("/tools/ducats", "ducats",
-            () -> v1HttpExchange.fetchDucats(warframeMarketApiProperties.getPlatform(),
+            () -> warframeMarketV1HttpExchange.fetchDucats(warframeMarketApiProperties.getPlatform(),
                 warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(),
                 authorization()));
     }
@@ -150,7 +153,7 @@ public class WarframeMarketApiClient {
 
     /** 使用当前平台及语言提交指定商品的统计请求。 */
     private ResponseEntity<String> requestStatistics(String slug) {
-        return v1HttpExchange.fetchStatistics(slug, warframeMarketApiProperties.getPlatform(),
+        return warframeMarketV1HttpExchange.fetchStatistics(slug, warframeMarketApiProperties.getPlatform(),
             warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(), authorization());
     }
 
@@ -165,7 +168,19 @@ public class WarframeMarketApiClient {
      */
     public HttpClient.HttpResult fetchAuctionSearchResult(String type, String weaponUrlName, List<String> positiveStats,
         List<String> negativeStats) {
+        // 仅前台首批查询允许再试一次。后台采样与补查窗口仍各消耗一次市场配额。
+        HttpResult first = searchAuctions(type, weaponUrlName, positiveStats, negativeStats,
+            AuctionPriceSort.LOWEST_FIRST, null);
+        if (!first.isTimeout() || Thread.currentThread().isInterrupted())
+            return first;
+        log.info("WM 拍卖首查超时，按原条件重试一次");
         return searchAuctions(type, weaponUrlName, positiveStats, negativeStats, AuctionPriceSort.LOWEST_FIRST, null);
+    }
+
+    /** 首批低价挂牌全部离线时，在同平台按段位补查，保留原词条约束。 */
+    public HttpResult fetchRivenSearchWindow(String slug, List<String> positive, List<String> negative,
+        RivenMasteryWindow window) {
+        return searchAuctions(AuctionType.RIVEN.getCode(), slug, positive, negative, AuctionPriceSort.LOWEST_FIRST, window);
     }
 
     /**
@@ -217,11 +232,11 @@ public class WarframeMarketApiClient {
             builder.queryParam("mastery_rank_min", masteryMin).queryParam("mastery_rank_max", masteryMax);
         }
         String url = builder.build().encode().toUriString();
-        String crossplay = window == null ? null : "true";
-        Supplier<ResponseEntity<String>> request = () -> v1HttpExchange.searchAuctions(type, weaponUrlName, "any",
-            "direct", sort.getCode(), positiveStatsValue, negativeStatsValue, warframeMarketApiProperties.getPlatform(),
-            crossplay, warframeMarketApiProperties.getLanguage(), warframeMarketApiProperties.getUserAgent(),
-            authorization(), masteryMin, masteryMax);
+        String crossplay = window != null && sort == AuctionPriceSort.HIGHEST_FIRST ? "true" : null;
+        Supplier<ResponseEntity<String>> request = () -> warframeMarketV1HttpExchange.searchAuctions(type,
+            weaponUrlName, "any", "direct", sort.getCode(), positiveStatsValue, negativeStatsValue,
+            warframeMarketApiProperties.getPlatform(), crossplay, warframeMarketApiProperties.getLanguage(),
+            warframeMarketApiProperties.getUserAgent(), authorization(), masteryMin, masteryMax);
         String description = "auction search " + weaponUrlName;
         return execute(url, "v1", description, request);
     }

@@ -8,18 +8,18 @@ public interface WarframeRivenWeeklyService {
     /**
      * 按给定业务条件查询周紫卡成交统计。
      *
-     * @param query 平台、武器、洗练状态及分页条件。
+     * @param warframeRivenWeeklyQuery 平台、武器、洗练状态及分页条件。
      * @return 当前平台周紫卡成交统计的分页视图。
      */
-    WarframeRivenWeeklyVO find(WarframeRivenWeeklyQuery query);
+    WarframeRivenWeeklyVO find(WarframeRivenWeeklyQuery warframeRivenWeeklyQuery);
 
     /**
      * 分页读取已采集快照，管理端查询不触发上游请求。
      *
-     * @param query 平台、武器、洗练状态及分页条件。
+     * @param warframeRivenWeeklyQuery 平台、武器、洗练状态及分页条件。
      * @return 采集状态与当前页统计。
      */
-    WarframeRivenWeeklyManagementVO page(WarframeRivenWeeklyQuery query);
+    WarframeRivenWeeklyManagementVO page(WarframeRivenWeeklyQuery warframeRivenWeeklyQuery);
 
     /**
      * 获取当前上游数据并更新本地有效状态。

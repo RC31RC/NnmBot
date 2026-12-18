@@ -40,15 +40,15 @@ final class WarframeOpenWorldBountyProjection {
 
     /** 按完整任务路径批量取得已采纳的赏金和阶段定义。 */
     @Resource
-    private WarframeBountyDefinitionService bountyDefinitionService;
+    private WarframeBountyDefinitionService warframeBountyDefinitionService;
 
     /** 按当前轮换给出的完整奖池路径读取带分组的官方奖励。 */
     @Resource
-    private WarframeRewardPoolService rewardPoolService;
+    private WarframeRewardPoolService warframeRewardPoolService;
 
     /** 提供隔离库阶段名称、场所和核对过的完成奖池别名。 */
     @Resource
-    private WarframeCommunityCatalogService communityCatalog;
+    private WarframeCommunityCatalogService warframeCommunityCatalogService;
 
     /**
      * 判断投影是否包含赏金行，供调用方决定是否查询静态资料。
@@ -78,19 +78,19 @@ final class WarframeOpenWorldBountyProjection {
         List<String> poolKeys = jobs.stream().flatMap(job -> poolReferences(job).stream())
             .flatMap(key -> rotations.getOrDefault(normalize(key), List.of(key)).stream()).distinct().toList();
         LinkedHashMap<String, WarframeBountyDefinitionDetailsDTO> definitions =
-            new LinkedHashMap<>(bountyDefinitionService.findAll(jobKeys));
+            new LinkedHashMap<>(warframeBountyDefinitionService.findAll(jobKeys));
         List<String> stageKeys = definitions.values().stream().flatMap(definition -> definition.stages().stream())
             .map(WarframeBountyDefinitionDetailsDTO.StageOptionDTO::jobReference)
             .filter(key -> !definitions.containsKey(key)).distinct().toList();
         if (!stageKeys.isEmpty())
-            definitions.putAll(bountyDefinitionService.findAll(stageKeys));
-        Map<String, List<EntryVO>> pools = rewardPoolService.findAll(poolKeys).stream()
+            definitions.putAll(warframeBountyDefinitionService.findAll(stageKeys));
+        Map<String, List<EntryVO>> pools = warframeRewardPoolService.findAll(poolKeys).stream()
             .collect(Collectors.groupingBy(entry -> normalize(entry.poolKey())));
         Map<String, WarframeStateTranslationDetailsDTO> rules = new LinkedHashMap<>();
         translations.forEach(rule -> rules.putIfAbsent(normalize(rule.uniqueName()), rule));
         Map<WarframeCommunityMappingScope,
             Map<String, List<String>>> vaults = jobs.stream().anyMatch(job -> Boolean.TRUE.equals(job.get("isVault")))
-                ? communityCatalog.mappingTargets()
+                ? warframeCommunityCatalogService.mappingTargets()
                 : Map.<WarframeCommunityMappingScope, Map<String, List<String>>>of();
         return outputs.stream().map(output -> {
             if (!hasJobs(output))
@@ -202,7 +202,7 @@ final class WarframeOpenWorldBountyProjection {
         }
         if (active.isEmpty())
             return Map.of();
-        for (String key : rewardPoolService.availablePoolKeys()) {
+        for (String key : warframeRewardPoolService.availablePoolKeys()) {
             Matcher match = ROTATION_POOL.matcher(normalize(key));
             List<String> family = match.matches() ? families.get(match.group(1)) : null;
             if (family != null)
@@ -290,17 +290,17 @@ final class WarframeOpenWorldBountyProjection {
     /**
      * 返回奖励。
      *
-     * @param item 条目
+     * @param entryVO 条目
      * @return 按键组织的对象映射
      */
-    private static Map<String, Object> reward(EntryVO item) {
+    private static Map<String, Object> reward(EntryVO entryVO) {
         Map<String, Object> reward = new LinkedHashMap<>();
-        reward.put("itemKey", item.itemKey());
-        reward.put("displayName", item.itemName());
-        reward.put("count", item.count());
-        reward.put("probability", item.probability());
-        reward.put("rarity", item.rarity());
-        reward.put("imageUrl", item.imageUrl());
+        reward.put("itemKey", entryVO.itemKey());
+        reward.put("displayName", entryVO.itemName());
+        reward.put("count", entryVO.count());
+        reward.put("probability", entryVO.probability());
+        reward.put("rarity", entryVO.rarity());
+        reward.put("imageUrl", entryVO.imageUrl());
         return reward;
     }
 

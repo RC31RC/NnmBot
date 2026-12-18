@@ -24,9 +24,9 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.WarframeWorl
 @Service
 public class WarframeItemNameServiceImpl implements WarframeItemNameService {
     @Resource
-    private WarframeOfficialLookupService officialLookup;
+    private WarframeOfficialLookupService warframeOfficialLookupService;
     @Resource
-    private WarframeWorldStateCodebookService codebook;
+    private WarframeWorldStateCodebookService warframeWorldStateCodebookService;
 
     /**
      * 使用各表轻量名称索引批量匹配；同名多身份保留歧义，语言键按需补查。
@@ -45,7 +45,7 @@ public class WarframeItemNameServiceImpl implements WarframeItemNameService {
                 || (!domain.itemIndex() && domain != WarframeOfficialDataDomain.ITEM_LOCALIZATION
                     && domain != WarframeOfficialDataDomain.ACTIVITY && domain != WarframeOfficialDataDomain.CHALLENGE))
                 continue;
-            WarframeOfficialNameIndexDTO index = officialLookup.nameIndex(domain);
+            WarframeOfficialNameIndexDTO index = warframeOfficialLookupService.nameIndex(domain);
             for (String key : keys) {
                 for (String identity : index.matches(domain, key)) {
                     WarframeOfficialNameDTO warframeOfficialName = index.items().get(identity);
@@ -65,9 +65,10 @@ public class WarframeItemNameServiceImpl implements WarframeItemNameService {
                 }
             }
         }
-        Map<String, WarframeWorldStateCodebookEntryDTO> languages =
-            codebook.findLanguages(keys.stream().filter(key -> !matches.containsKey(key) || matches.get(key).values()
-                .stream().noneMatch(item -> WarframeNameNormalizer.hasChinese(item.localizedName()))).toList());
+        Map<String,
+            WarframeWorldStateCodebookEntryDTO> languages = warframeWorldStateCodebookService
+                .findLanguages(keys.stream().filter(key -> !matches.containsKey(key) || matches.get(key).values()
+                    .stream().noneMatch(item -> WarframeNameNormalizer.hasChinese(item.localizedName()))).toList());
         Map<String, WarframeReferenceResolutionDTO> result = new LinkedHashMap<>();
         for (String key : keys) {
             Map<String, WarframeOfficialNameDTO> found = matches.getOrDefault(key, Map.of());
@@ -108,12 +109,13 @@ public class WarframeItemNameServiceImpl implements WarframeItemNameService {
     /**
      * 取已命中唯一官方业务身份的可读名称；没有中文译名也不影响解析结果。
      *
-     * @param item 官方记录的名称投影。
+     * @param warframeOfficialNameDTO 官方记录的名称投影。
      * @return 真实可展示名称，或 null。
      */
-    private static String displayName(WarframeOfficialNameDTO item) {
-        if (WarframeNameNormalizer.isReadableDisplayName(item.localizedName()))
-            return item.localizedName();
-        return WarframeNameNormalizer.isReadableDisplayName(item.officialName()) ? item.officialName() : null;
+    private static String displayName(WarframeOfficialNameDTO warframeOfficialNameDTO) {
+        if (WarframeNameNormalizer.isReadableDisplayName(warframeOfficialNameDTO.localizedName()))
+            return warframeOfficialNameDTO.localizedName();
+        return WarframeNameNormalizer.isReadableDisplayName(warframeOfficialNameDTO.officialName())
+            ? warframeOfficialNameDTO.officialName() : null;
     }
 }

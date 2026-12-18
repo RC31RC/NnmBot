@@ -1,41 +1,41 @@
 package com.nnm.bot.warframe.persistent.curated.service.watch.impl;
 
-import com.nnm.bot.warframe.persistent.curated.constant.WarframeWatchErrorCode;
-import com.nnm.bot.core.group.domain.BotGroupMember;
 import com.nnm.bot.common.validation.BusinessAssert;
-import com.nnm.bot.core.group.repository.BotGroupMemberRepository;
-import com.nnm.bot.core.group.repository.BotGroupRepository;
+import com.nnm.bot.core.group.domain.BotGroupMember;
+import com.nnm.bot.core.group.service.BotGroupMemberService;
+import com.nnm.bot.core.group.service.BotGroupService;
 import com.nnm.bot.core.group.service.CanonicalMemberResolver;
-import com.nnm.bot.warframe.persistent.curated.pojo.entity.watch.WarframeGroupWatchRule;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeWatchErrorCode;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
-import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeMemberSubscriptionVO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionCreateDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionSpecDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionUpdateDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.entity.watch.WarframeGroupWatchRule;
+import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeMemberSubscriptionVO;
+import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeSubscriptionTopicVO;
 import com.nnm.bot.warframe.persistent.curated.repository.watch.WarframeGroupWatchRuleRepository;
+import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeGroupWatchRuleService;
 import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeSubscriptionManagementService;
 import jakarta.annotation.Resource;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionCreateDTO;
-import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeSubscriptionTopicVO;
-import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionSpecDTO;
-import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeGroupWatchRuleService;
 import java.util.Comparator;
 import java.util.List;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class WarframeSubscriptionManagementServiceImpl implements WarframeSubscriptionManagementService {
     @Resource
-    private BotGroupRepository groups;
+    private BotGroupService botGroupService;
     @Resource
-    private BotGroupMemberRepository botGroupMemberRepository;
+    private BotGroupMemberService botGroupMemberService;
     @Resource
-    private CanonicalMemberResolver canonicalMembers;
+    private CanonicalMemberResolver canonicalMemberResolver;
     @Resource
-    private WarframeGroupWatchRuleRepository rules;
+    private WarframeGroupWatchRuleRepository warframeGroupWatchRuleRepository;
     /** 与机器人命令共用订阅创建和重新启用逻辑。 */
     @Resource
-    private WarframeGroupWatchRuleService ruleService;
+    private WarframeGroupWatchRuleService warframeGroupWatchRuleService;
 
     /**
      * 返回符合当前条件的{@code topics}集合。
@@ -64,7 +64,7 @@ public class WarframeSubscriptionManagementServiceImpl implements WarframeSubscr
             BusinessAssert.notNull(WarframeSubscriptionSpecDTO.fromSelection(warframeSubscriptionCreate.type(),
                 warframeSubscriptionCreate.condition()), WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
         long canonicalId = requireMember(groupId, memberId, true);
-        ruleService.create(groupId, canonicalId, spec.type(), spec.key(), spec.value());
+        warframeGroupWatchRuleService.create(groupId, canonicalId, spec.type(), spec.key(), spec.value());
     }
 
     /**
@@ -77,7 +77,7 @@ public class WarframeSubscriptionManagementServiceImpl implements WarframeSubscr
     @Override
     public List<WarframeMemberSubscriptionVO> list(long groupId, long memberId) {
         long canonicalId = requireMember(groupId, memberId, false);
-        return rules.findAllProjectedByGroupIdAndMemberId(groupId, canonicalId).stream()
+        return warframeGroupWatchRuleRepository.findAllProjectedByGroupIdAndMemberId(groupId, canonicalId).stream()
             .sorted(Comparator.comparing(WarframeGroupWatchRuleDTO::getId))
             .map(rule -> new WarframeMemberSubscriptionVO(rule.getId(), rule.getWatchType(), rule.getWatchKey(),
                 rule.getWatchValue(), rule.isEnabled(), rule.isNotifyEnabled(), rule.getCreatedAt(),
@@ -101,7 +101,7 @@ public class WarframeSubscriptionManagementServiceImpl implements WarframeSubscr
         WarframeGroupWatchRule rule = requireRule(groupId, canonicalId, ruleId);
         rule.setEnabled(warframeSubscriptionUpdate.enabled());
         rule.setNotifyEnabled(warframeSubscriptionUpdate.notifyEnabled());
-        rules.save(rule);
+        warframeGroupWatchRuleRepository.save(rule);
     }
 
     /**
@@ -115,7 +115,7 @@ public class WarframeSubscriptionManagementServiceImpl implements WarframeSubscr
     @Transactional
     public void delete(long groupId, long memberId, long ruleId) {
         long canonicalId = requireMember(groupId, memberId, true);
-        rules.delete(requireRule(groupId, canonicalId, ruleId));
+        warframeGroupWatchRuleRepository.delete(requireRule(groupId, canonicalId, ruleId));
     }
 
     /**
@@ -127,10 +127,10 @@ public class WarframeSubscriptionManagementServiceImpl implements WarframeSubscr
      * @return 当前操作计算或读取的数值。
      */
     private long requireMember(long groupId, long memberId, boolean forWrite) {
-        BusinessAssert.isTrue(groups.existsById(groupId), WarframeWatchErrorCode.GROUP_NOT_FOUND);
-        long canonicalId = canonicalMembers.resolve(groupId, memberId);
-        BotGroupMember member = (forWrite ? botGroupMemberRepository.findByIdAndGroupId(canonicalId, groupId)
-            : botGroupMemberRepository.findById(canonicalId).filter(value -> value.getGroupId().equals(groupId)))
+        BusinessAssert.isTrue(botGroupService.groupExists(groupId), WarframeWatchErrorCode.GROUP_NOT_FOUND);
+        long canonicalId = canonicalMemberResolver.resolve(groupId, memberId);
+        BotGroupMember member = (forWrite ? botGroupMemberService.lockMember(canonicalId, groupId)
+            : botGroupMemberService.findMember(canonicalId).filter(value -> value.getGroupId().equals(groupId)))
             .orElse(null);
         BusinessAssert.notNull(member, WarframeWatchErrorCode.MEMBER_NOT_FOUND);
         return canonicalId;
@@ -145,7 +145,7 @@ public class WarframeSubscriptionManagementServiceImpl implements WarframeSubscr
      * @return 游戏资料分组订阅监控规则对象。
      */
     private WarframeGroupWatchRule requireRule(long groupId, long memberId, long ruleId) {
-        WarframeGroupWatchRule rule = rules.findFirstById(ruleId)
+        WarframeGroupWatchRule rule = warframeGroupWatchRuleRepository.findFirstById(ruleId)
             .filter(value -> value.getGroupId().equals(groupId) && value.getMemberId().equals(memberId)).orElse(null);
         return BusinessAssert.notNull(rule, WarframeWatchErrorCode.SUBSCRIPTION_NOT_FOUND);
     }

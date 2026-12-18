@@ -9,10 +9,12 @@ import com.nnm.bot.core.messaging.render.RenderInput;
 import com.nnm.bot.core.messaging.render.RenderedCommandImage;
 import com.nnm.bot.core.metrics.BotMetrics;
 import com.nnm.bot.core.plugin.api.CommandTemplateDTO;
+import com.nnm.bot.core.plugin.constant.SystemCommandCodes;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 import com.nnm.bot.core.plugin.response.CommandImageCache;
 import com.nnm.bot.warframe.constant.WarframeCacheNames;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
+import com.nnm.bot.warframe.runtime.config.cache.WarframeCacheProperties;
 import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateErrorCode;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
@@ -30,7 +32,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
-import org.cache2k.expiry.ExpiryTimeValues;
 import org.cache2k.operation.CacheInfo;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
@@ -48,7 +49,7 @@ import org.springframework.stereotype.Service;
 public class WorldStateCommandImageCache implements CommandImageCache {
     /** 可选的本机运行指标。 */
     @Autowired(required = false)
-    private MeterRegistry metrics;
+    private MeterRegistry meterRegistry;
 
     private static final ZoneId CHINA_ZONE = ZoneId.of("Asia/Shanghai");
     private static final Set<String> DAILY_COMMANDS =
@@ -60,9 +61,9 @@ public class WorldStateCommandImageCache implements CommandImageCache {
     /** 只读取 cache2k 的容量统计，不遍历缓存条目。 */
     @PostConstruct
     void bindMetrics() {
-        if (metrics != null && requireCache().getNativeCache() instanceof org.cache2k.Cache<?, ?> images) {
-            metrics.gauge("nnm.image.weight", images, cache -> CacheInfo.of(cache).getTotalWeight());
-            metrics.gauge("nnm.image.budget", images, cache -> CacheInfo.of(cache).getMaximumWeight());
+        if (meterRegistry != null && requireCache().getNativeCache() instanceof org.cache2k.Cache<?, ?> images) {
+            meterRegistry.gauge("nnm.image.weight", images, cache -> CacheInfo.of(cache).getTotalWeight());
+            meterRegistry.gauge("nnm.image.budget", images, cache -> CacheInfo.of(cache).getMaximumWeight());
         }
     }
 
@@ -74,15 +75,15 @@ public class WorldStateCommandImageCache implements CommandImageCache {
      * @param command 命令。
      * @param template 当前群组和场景选中的模板。
      * @param data 当前操作的数据。
-     * @param renderer 渲染器。
+     * @param botImageRenderer 渲染器。
      * @return 匹配的业务结果；没有有效数据时为空。
      */
     @Override
     public Optional<RenderedCommandImage> renderIfSupported(RuntimeCommand command, CommandTemplateDTO template,
-        Map<String, Object> data, BotImageRenderer renderer) {
+        Map<String, Object> data, BotImageRenderer botImageRenderer) {
         RenderInput input;
         try {
-            input = renderer.snapshot(data);
+            input = botImageRenderer.snapshot(data);
         } catch (BotImageRenderException failure) {
             throw new SystemException(WarframeWorldStateErrorCode.IMAGE_CACHE_SERIALIZATION_FAILED, failure);
         }
@@ -90,7 +91,7 @@ public class WorldStateCommandImageCache implements CommandImageCache {
         Cache cache = requireCache();
         RenderedCommandImage cached = cache.get(key, RenderedCommandImage.class);
         if (cached != null) {
-            BotMetrics.event(metrics, "image.hit");
+            recordEvent(key, "image.hit");
             return Optional.of(copy(cached));
         }
 
@@ -98,17 +99,17 @@ public class WorldStateCommandImageCache implements CommandImageCache {
             // 成为加载者之前，前一个请求可能已经完成并退出了合并窗口。
             RenderedCommandImage rechecked = cache.get(key, RenderedCommandImage.class);
             if (rechecked != null) {
-                BotMetrics.event(metrics, "image.hit");
+                recordEvent(key, "image.hit");
                 return rechecked;
             }
-            BotMetrics.event(metrics, "image.miss");
-            RenderedCommandImage rendered = Objects.requireNonNull(renderer.renderHtml(template.html(), input),
+            recordEvent(key, "image.miss");
+            RenderedCommandImage rendered = Objects.requireNonNull(botImageRenderer.renderHtml(template.html(), input),
                 "command image renderer returned null");
             // 不完整的图片只共享本次计算，下次请求仍会重新加载缺失素材。
             if (rendered.assetsComplete())
                 cache.put(key, rendered);
             return rendered;
-        }, () -> BotMetrics.event(metrics, "image.join"));
+        }, () -> recordEvent(key, "image.join"));
         return Optional.of(copy(image));
     }
 
@@ -146,11 +147,32 @@ public class WorldStateCommandImageCache implements CommandImageCache {
         }
     }
 
-    /** 按最短的展示周期回收倒计时旧图，普通图片和所有周期均受缓存区域配置的 TTL 上限约束。 */
-    public static long expiryTime(Object key, long startMillis) {
-        if (key instanceof ImageCacheKey image && image.tickMillis() != Long.MAX_VALUE)
-            return startMillis + image.tickMillis();
-        return ExpiryTimeValues.ETERNAL;
+    /** 保留全局指标，按注册命令统计复用效果，不记录用户输入或商品名。 */
+    private void recordEvent(ImageCacheKey key, String event) {
+        BotMetrics.event(meterRegistry, event);
+        if (meterRegistry != null)
+            meterRegistry.counter("nnm.image.requests", "command", key.commandCode(), "event", event).increment();
+    }
+
+    /** 数据始终先查，成图只复用完全相同的展示快照。动态卡片默认保留一个世界状态轮询周期。 */
+    public static long expiryTime(Object key, long startMillis, WarframeCacheProperties warframeCacheProperties) {
+        long ceiling = warframeCacheProperties.getWorldStateImages().getExpireAfterWrite().toMillis();
+        if (!(key instanceof ImageCacheKey image))
+            return startMillis + ceiling;
+        long lifetime = switch (image.commandCode()) {
+            case WarframeCommandCodes.MARKET, WarframeCommandCodes.MARKET_BATCH_PRICE ->
+                warframeCacheProperties.getMarketOrders().getExpireAfterWrite().toMillis();
+            case WarframeCommandCodes.MARKET_RIVEN, WarframeCommandCodes.MARKET_LICH ->
+                warframeCacheProperties.getMarketAuctions().getExpireAfterWrite().toMillis();
+            case WarframeCommandCodes.ARBITRATION, WarframeCommandCodes.EFFICIENT_ARBITRATION,
+                WarframeCommandCodes.WEEKLY_REWARDS, WarframeCommandCodes.CALENDAR_1999,
+                WarframeCommandCodes.CIRCUIT, WarframeCommandCodes.CLAN_INITIATIVE,
+                WarframeCommandCodes.DESCENTS, WarframeCommandCodes.WEAPON_VENDORS,
+                WarframeCommandCodes.RANKING, WarframeCommandCodes.RIVEN_PRICE_TREND,
+                WarframeCommandCodes.WIKI, SystemCommandCodes.HELP -> TimeUnit.HOURS.toMillis(1);
+            default -> TimeUnit.MINUTES.toMillis(2);
+        };
+        return startMillis + Math.min(ceiling, Math.min(lifetime, image.tickMillis()));
     }
 
     /** 倒计时原文始终参与摘要。精度只控制旧图回收，不向下取整任何业务时间。 */

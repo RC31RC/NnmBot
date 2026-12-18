@@ -33,9 +33,9 @@ public final class QqOfficialSpringTransport implements QqOfficialTransport {
     /** JSON 端点代理，保留上游状态码与响应头供协议层判断。 */
     private final QqOfficialHttpExchange exchange;
     /** 直接向签名地址流式写入素材时使用的请求工厂。 */
-    private final ClientHttpRequestFactory requestFactory;
+    private final ClientHttpRequestFactory clientHttpRequestFactory;
     /** 将 QQ 原始响应绑定为接入方指定的类型。 */
-    private final ObjectMapper mapper;
+    private final ObjectMapper objectMapper;
     /** 约束读取字节数与 GET 重试次数。 */
     private final QqOfficialRequestPolicy policy;
 
@@ -43,15 +43,15 @@ public final class QqOfficialSpringTransport implements QqOfficialTransport {
      * 创建声明式 JSON 调用和流式签名上传共用的传输。
      *
      * @param exchange 保留错误 HTTP 响应的 JSON 接口代理
-     * @param requestFactory 创建签名 PUT 请求的工厂
-     * @param mapper 响应反序列化器
+     * @param clientHttpRequestFactory 创建签名 PUT 请求的工厂
+     * @param objectMapper 响应反序列化器
      * @param policy 响应容量与重试配置
      */
-    public QqOfficialSpringTransport(QqOfficialHttpExchange exchange, ClientHttpRequestFactory requestFactory,
-        ObjectMapper mapper, QqOfficialRequestPolicy policy) {
+    public QqOfficialSpringTransport(QqOfficialHttpExchange exchange, ClientHttpRequestFactory clientHttpRequestFactory,
+        ObjectMapper objectMapper, QqOfficialRequestPolicy policy) {
         this.exchange = Objects.requireNonNull(exchange);
-        this.requestFactory = Objects.requireNonNull(requestFactory);
-        this.mapper = Objects.requireNonNull(mapper);
+        this.clientHttpRequestFactory = Objects.requireNonNull(clientHttpRequestFactory);
+        this.objectMapper = Objects.requireNonNull(objectMapper);
         this.policy = Objects.requireNonNull(policy);
     }
 
@@ -117,7 +117,7 @@ public final class QqOfficialSpringTransport implements QqOfficialTransport {
         }
         Objects.requireNonNull(body, "body must not be null");
         try {
-            ClientHttpRequest clientHttpRequest = requestFactory.createRequest(uri, HttpMethod.PUT);
+            ClientHttpRequest clientHttpRequest = clientHttpRequestFactory.createRequest(uri, HttpMethod.PUT);
             clientHttpRequest.getHeaders().setContentType(MediaType.parseMediaType(contentType));
             clientHttpRequest.getHeaders().setContentLength(length);
             if (clientHttpRequest instanceof StreamingHttpOutputMessage streaming) {
@@ -162,12 +162,12 @@ public final class QqOfficialSpringTransport implements QqOfficialTransport {
     /**
      * 在响应大小预算内读取 QQ HTTP 响应体。
      *
-     * @param response 当前操作使用的客户端HTTP响应
+     * @param clientHttpResponse 当前操作使用的客户端HTTP响应
      * @return 响应体文本
      * @throws IOException 发生读取、写入或传输错误
      */
-    private String readResponseBody(ClientHttpResponse response) throws IOException {
-        byte[] body = response.getBody().readNBytes(policy.maxResponseBytes() + 1);
+    private String readResponseBody(ClientHttpResponse clientHttpResponse) throws IOException {
+        byte[] body = clientHttpResponse.getBody().readNBytes(policy.maxResponseBytes() + 1);
         if (body.length > policy.maxResponseBytes()) {
             throw new QqOfficialException(QqOfficialErrorCode.RESPONSE_INVALID);
         }
@@ -206,12 +206,12 @@ public final class QqOfficialSpringTransport implements QqOfficialTransport {
             return null;
         }
         try {
-            JsonNode jsonNode = mapper.readTree(body);
+            JsonNode jsonNode = objectMapper.readTree(body);
             JsonNode error = jsonNode.path("err_code");
             if (!error.isMissingNode() && error.asInt() != 0) {
                 throw new QqOfficialHttpException(200, body, jsonNode.path("trace_id").asText(null), null);
             }
-            return mapper.readerFor(responseType).without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            return objectMapper.readerFor(responseType).without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                 .readValue(jsonNode);
         } catch (IOException failure) {
             throw new QqOfficialException(QqOfficialErrorCode.RESPONSE_INVALID, failure);

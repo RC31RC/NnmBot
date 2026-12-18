@@ -54,13 +54,13 @@ public class ForumArticleServiceImpl implements ForumArticleService {
     private ForumArticleRepository forumArticleRepository;
 
     @Resource
-    private ForumFileService fileService;
+    private ForumFileService forumFileService;
 
     @Resource
-    private ForumUserAuthorityProvider authorityProvider;
+    private ForumUserAuthorityProvider forumUserAuthorityProvider;
 
     @Resource
-    private ObjectProvider<ForumIdService> distributedIds;
+    private ObjectProvider<ForumIdService> forumIdServiceProvider;
 
     @Resource
     private ForumProperties forumProperties;
@@ -107,17 +107,18 @@ public class ForumArticleServiceImpl implements ForumArticleService {
     /**
      * 在已启用文章中按关键词搜索，并按相关度返回展示条目。
      *
-     * @param query 当前业务的查询条件。
+     * @param forumArticleSearchQuery 当前业务的查询条件。
      * @return 文章详情及当前用户可用的操作组成的列表。
      */
     @Override
     @Transactional(readOnly = true)
-    public List<ForumArticleVO> searchEnabled(ForumArticleSearchQuery query) {
-        if (query == null || query.isBlank()) {
+    public List<ForumArticleVO> searchEnabled(ForumArticleSearchQuery forumArticleSearchQuery) {
+        if (forumArticleSearchQuery == null || forumArticleSearchQuery.isBlank()) {
             return List.of();
         }
         return forumArticleRepository.findAllProjectedByEnabledTrue().stream()
-            .map(article -> new ScoredArticle(article, score(article, query))).filter(scored -> scored.score() > 0)
+            .map(article -> new ScoredArticle(article, score(article, forumArticleSearchQuery)))
+            .filter(scored -> scored.score() > 0)
             .sorted(Comparator.comparingInt(ScoredArticle::score).reversed()
                 .thenComparing(scored -> scored.article().getSortOrder())
                 .thenComparing(scored -> scored.article().getId()))
@@ -166,13 +167,13 @@ public class ForumArticleServiceImpl implements ForumArticleService {
         String slug = requiredTrimmed(forumArticleSave.slug());
         ensureSlugAvailable(slug, null);
         ForumMetadata metadata = normalizeMetadata(forumArticleSave.category(), forumArticleSave.tags());
-        ForumIdService ids = distributedIds.getIfAvailable();
+        ForumIdService ids = forumIdServiceProvider.getIfAvailable();
         if (ids == null) {
             throw new IllegalStateException("论坛文章写入需要 RDT 分布式 ID 服务");
         }
         // 在提升附件前完成 ID 分配；RDT 不可用时不切换算法，也不产生对象存储副作用。
         long articleId = ids.next();
-        ForumPreparedContentDTO content = fileService.promoteReferencedFiles(forumArticleSave.coverUrl(),
+        ForumPreparedContentDTO content = forumFileService.promoteReferencedFiles(forumArticleSave.coverUrl(),
             forumArticleSave.contentHtml(), forumArticleSave.contentMarkdown());
         ForumArticle article = new ForumArticle();
         article.setId(articleId);
@@ -187,21 +188,22 @@ public class ForumArticleServiceImpl implements ForumArticleService {
     /**
      * 校验权限与输入后更新论坛文章。
      *
-     * @param request 本次新增、修改或执行操作使用的已接收参数。
+     * @param forumArticleSaveDTO 本次新增、修改或执行操作使用的已接收参数。
      * @param operator 操作者。
      */
     @Override
     @Transactional
-    public void update(ForumArticleSaveDTO request, ForumOperatorDTO operator) {
-        BusinessAssert.isTrue(request.id() != null && request.id() > 0, ForumErrorCode.ARTICLE_ID_REQUIRED);
-        ForumArticle article = findArticle(request.id());
+    public void update(ForumArticleSaveDTO forumArticleSaveDTO, ForumOperatorDTO operator) {
+        BusinessAssert.isTrue(forumArticleSaveDTO.id() != null && forumArticleSaveDTO.id() > 0,
+            ForumErrorCode.ARTICLE_ID_REQUIRED);
+        ForumArticle article = findArticle(forumArticleSaveDTO.id());
         checkCanUpdate(article, operator);
-        String slug = requiredTrimmed(request.slug());
-        ensureSlugAvailable(slug, request.id());
-        ForumMetadata metadata = normalizeMetadata(request.category(), request.tags());
-        ForumPreparedContentDTO content =
-            fileService.promoteReferencedFiles(request.coverUrl(), request.contentHtml(), request.contentMarkdown());
-        apply(article, request, metadata);
+        String slug = requiredTrimmed(forumArticleSaveDTO.slug());
+        ensureSlugAvailable(slug, forumArticleSaveDTO.id());
+        ForumMetadata metadata = normalizeMetadata(forumArticleSaveDTO.category(), forumArticleSaveDTO.tags());
+        ForumPreparedContentDTO content = forumFileService.promoteReferencedFiles(forumArticleSaveDTO.coverUrl(),
+            forumArticleSaveDTO.contentHtml(), forumArticleSaveDTO.contentMarkdown());
+        apply(article, forumArticleSaveDTO, metadata);
         applyPreparedContent(article, storageContent(content));
         article.setSlug(slug);
         article.setPageUrl(forumProperties.publicArticleUri(article.getId()));
@@ -221,11 +223,12 @@ public class ForumArticleServiceImpl implements ForumArticleService {
             ForumErrorCode.ARTICLE_ID_REQUIRED);
         ForumArticle article = findArticle(forumArticleDelete.id());
         checkCanDelete(article, operator);
-        Set<String> filesToDelete = new LinkedHashSet<>(fileService.referencedPermanentFiles(article.getCoverObjectId(),
-            article.getContentHtml(), article.getContentMarkdown()));
+        Set<String> filesToDelete =
+            new LinkedHashSet<>(forumFileService.referencedPermanentFiles(article.getCoverObjectId(),
+                article.getContentHtml(), article.getContentMarkdown()));
         if (CollUtil.isNotEmpty(filesToDelete)) {
             for (ForumArticleDTO otherArticle : forumArticleRepository.findAllProjectedByIdNot(article.getId())) {
-                filesToDelete.removeAll(fileService.referencedPermanentFiles(otherArticle.getCoverObjectId(),
+                filesToDelete.removeAll(forumFileService.referencedPermanentFiles(otherArticle.getCoverObjectId(),
                     otherArticle.getContentHtml(), otherArticle.getContentMarkdown()));
                 if (CollUtil.isEmpty(filesToDelete)) {
                     break;
@@ -234,7 +237,7 @@ public class ForumArticleServiceImpl implements ForumArticleService {
         }
         forumArticleRepository.delete(article);
         forumArticleRepository.flush();
-        fileService.deletePermanentFilesAfterCommit(filesToDelete);
+        forumFileService.deletePermanentFilesAfterCommit(filesToDelete);
     }
 
     /**
@@ -248,7 +251,7 @@ public class ForumArticleServiceImpl implements ForumArticleService {
         ForumOperatorDTO operator) {
         Set<Long> ownerIds =
             articles.stream().map(ForumArticleContentDTO::getCreatedByUserId).collect(Collectors.toSet());
-        Map<Long, Integer> levels = authorityProvider.assignedLevels(ownerIds);
+        Map<Long, Integer> levels = forumUserAuthorityProvider.assignedLevels(ownerIds);
         return articles.stream().map(
             article -> toItem(article, operator, levels.getOrDefault(article.getCreatedByUserId(), Integer.MAX_VALUE)))
             .toList();
@@ -274,7 +277,7 @@ public class ForumArticleServiceImpl implements ForumArticleService {
      * @return 论坛已准备内容对象。
      */
     private ForumPreparedContentDTO storageContent(ForumPreparedContentDTO content) {
-        ForumPreparedContentDTO storage = fileService.toStorageContent(content);
+        ForumPreparedContentDTO storage = forumFileService.toStorageContent(content);
         return storage == null ? content : storage;
     }
 
@@ -285,7 +288,7 @@ public class ForumArticleServiceImpl implements ForumArticleService {
      * @return 论坛已准备内容对象。
      */
     private ForumPreparedContentDTO publicContent(ForumArticleContentDTO article) {
-        ForumPreparedContentDTO content = fileService.toPublicContent(article.getCoverObjectId(),
+        ForumPreparedContentDTO content = forumFileService.toPublicContent(article.getCoverObjectId(),
             article.getContentHtml(), article.getContentMarkdown());
         return content == null ? new ForumPreparedContentDTO(article.getCoverObjectId(), article.getContentHtml(),
             article.getContentMarkdown()) : content;
@@ -305,10 +308,10 @@ public class ForumArticleServiceImpl implements ForumArticleService {
      * 计算文章与查询关键词的匹配分值，供搜索排序使用。
      *
      * @param article 文章。
-     * @param query 当前业务的查询条件。
+     * @param forumArticleSearchQuery 当前业务的查询条件。
      * @return 文章与查询条件的匹配分值；不匹配时为零。
      */
-    private static int score(ForumArticleContentDTO article, ForumArticleSearchQuery query) {
+    private static int score(ForumArticleContentDTO article, ForumArticleSearchQuery forumArticleSearchQuery) {
         String title = normalize(article.getTitle());
         String slug = normalize(article.getSlug());
         String category = normalize(article.getCategory());
@@ -316,8 +319,8 @@ public class ForumArticleServiceImpl implements ForumArticleService {
         List<String> tags = splitTags(article.getTags()).stream().map(ForumArticleServiceImpl::normalize).toList();
 
         int score = 0;
-        if (CharSequenceUtil.isNotBlank(query.title())) {
-            String requested = normalize(query.title());
+        if (CharSequenceUtil.isNotBlank(forumArticleSearchQuery.title())) {
+            String requested = normalize(forumArticleSearchQuery.title());
             if (title.equals(requested)) {
                 score += 100;
             } else if (title.contains(requested)) {
@@ -326,8 +329,8 @@ public class ForumArticleServiceImpl implements ForumArticleService {
                 return 0;
             }
         }
-        if (CharSequenceUtil.isNotBlank(query.category())) {
-            String requested = normalize(query.category());
+        if (CharSequenceUtil.isNotBlank(forumArticleSearchQuery.category())) {
+            String requested = normalize(forumArticleSearchQuery.category());
             if (category.equals(requested)) {
                 score += 45;
             } else if (category.contains(requested)) {
@@ -336,7 +339,7 @@ public class ForumArticleServiceImpl implements ForumArticleService {
                 return 0;
             }
         }
-        for (String requestedTag : query.tags()) {
+        for (String requestedTag : forumArticleSearchQuery.tags()) {
             String normalizedTag = normalize(requestedTag);
             boolean matched = tags.stream().anyMatch(tag -> tag.equals(normalizedTag));
             if (!matched) {
@@ -344,7 +347,7 @@ public class ForumArticleServiceImpl implements ForumArticleService {
             }
             score += 35;
         }
-        for (String keyword : query.keywords()) {
+        for (String keyword : forumArticleSearchQuery.keywords()) {
             String requested = normalize(keyword);
             if (title.equals(requested)) {
                 score += 80;
@@ -531,7 +534,7 @@ public class ForumArticleServiceImpl implements ForumArticleService {
      * @return 当前操作计算或读取的数值。
      */
     private int assignedLevel(long userId) {
-        return authorityProvider.assignedLevels(Set.of(userId)).getOrDefault(userId, Integer.MAX_VALUE);
+        return forumUserAuthorityProvider.assignedLevels(Set.of(userId)).getOrDefault(userId, Integer.MAX_VALUE);
     }
 
     /**
@@ -552,19 +555,19 @@ public class ForumArticleServiceImpl implements ForumArticleService {
      * 采纳已经确认的业务变更。
      *
      * @param article 文章。
-     * @param request 本次新增、修改或执行操作使用的已接收参数。
+     * @param forumArticleSaveDTO 本次新增、修改或执行操作使用的已接收参数。
      * @param metadata 元数据。
      */
-    private static void apply(ForumArticle article, ForumArticleSaveDTO request, ForumMetadata metadata) {
-        article.setTitle(request.title());
-        article.setSummary(request.summary());
+    private static void apply(ForumArticle article, ForumArticleSaveDTO forumArticleSaveDTO, ForumMetadata metadata) {
+        article.setTitle(forumArticleSaveDTO.title());
+        article.setSummary(forumArticleSaveDTO.summary());
         article.setTags(metadata.tags());
         article.setCategory(metadata.category());
-        article.setCoverObjectId(request.coverUrl());
-        article.setContentHtml(request.contentHtml());
-        article.setContentMarkdown(request.contentMarkdown());
-        article.setEnabled(request.enabled());
-        article.setSortOrder(request.sortOrder());
+        article.setCoverObjectId(forumArticleSaveDTO.coverUrl());
+        article.setContentHtml(forumArticleSaveDTO.contentHtml());
+        article.setContentMarkdown(forumArticleSaveDTO.contentMarkdown());
+        article.setEnabled(forumArticleSaveDTO.enabled());
+        article.setSortOrder(forumArticleSaveDTO.sortOrder());
     }
 
     /**

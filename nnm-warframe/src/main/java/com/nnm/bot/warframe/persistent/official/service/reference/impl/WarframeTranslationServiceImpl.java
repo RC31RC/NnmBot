@@ -23,15 +23,16 @@ public class WarframeTranslationServiceImpl implements WarframeTranslationServic
 
     /** 复用官方表的启用和自维护覆盖规则，避免全量装载语言字典。 */
     @Resource
-    private OfficialLanguageStringRepository languageStrings;
+    private OfficialLanguageStringRepository officialLanguageStringRepository;
 
     /** 多取一条判断是否需要缩小关键词范围，不额外执行计数查询。 */
     @Override
     public WarframeTranslationCommandVO translations(String keyword) {
         String query = keyword == null ? "" : CharSequenceUtil.trim(keyword).toLowerCase(Locale.ROOT);
-        Specification<OfficialLanguageStringRoot> criteria = languageStrings.preferredEnabled().and(LanguageTextSpecification.matches(query));
-        List<LanguageTextDTO> selected = languageStrings.findBy(criteria, rows -> rows.as(LanguageTextDTO.class)
-            .sortBy(Sort.by("id")).limit(DISPLAY_LIMIT + 1).all());
+        Specification<OfficialLanguageStringRoot> criteria =
+            officialLanguageStringRepository.preferredEnabled().and(LanguageTextSpecification.matches(query));
+        List<LanguageTextDTO> selected = officialLanguageStringRepository.findBy(criteria,
+            rows -> rows.as(LanguageTextDTO.class).sortBy(Sort.by("id")).limit(DISPLAY_LIMIT + 1).all());
         List<TranslationVO> entries = new ArrayList<>();
         selected.stream().limit(DISPLAY_LIMIT).forEach(row -> {
             if (CharSequenceUtil.isNotBlank(row.text()))

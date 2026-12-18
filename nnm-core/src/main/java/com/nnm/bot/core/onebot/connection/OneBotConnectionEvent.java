@@ -19,7 +19,7 @@ public class OneBotConnectionEvent extends CoreEvent {
 
     private static final Logger log = LoggerFactory.getLogger(OneBotConnectionEvent.class);
     @Resource
-    private BotChannelRegistry channelRegistry;
+    private BotChannelRegistry botChannelRegistry;
 
     /**
      * 构建 OneBot 连接进入在线状态的事件。
@@ -28,7 +28,7 @@ public class OneBotConnectionEvent extends CoreEvent {
      */
     @Override
     public void online(Bot bot) {
-        this.channelRegistry.connected(key(bot.getSelfId()));
+        this.botChannelRegistry.connected(key(bot.getSelfId()));
         log.info("OneBot connected, botId={}", bot.getSelfId());
     }
 
@@ -39,7 +39,7 @@ public class OneBotConnectionEvent extends CoreEvent {
      */
     @Override
     public void offline(long account) {
-        this.channelRegistry.disconnected(key(account));
+        this.botChannelRegistry.disconnected(key(account));
         log.warn("OneBot disconnected, botId={}", account);
     }
 

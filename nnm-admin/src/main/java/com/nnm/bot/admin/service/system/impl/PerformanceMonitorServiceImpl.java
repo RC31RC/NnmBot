@@ -53,16 +53,16 @@ public class PerformanceMonitorServiceImpl implements PerformanceMonitorService 
     private static final String INSTANCES = "instances";
     /** 由 RDT 隔离环境，监控只使用缓存连接。 */
     @Autowired
-    private ObjectProvider<RdtClientRouter> clients;
+    private ObjectProvider<RdtClientRouter> rdtClientRouterProvider;
     /** 当前 RDT 采样口径，默认直接使用已经完成的进程采样。 */
     @Autowired(required = false)
-    private RdtAdmissionProperties admission;
+    private RdtAdmissionProperties rdtAdmissionProperties;
     @Resource
-    private KeySpace keys;
+    private KeySpace keySpace;
     @Resource
-    private JsonCodec json;
+    private JsonCodec jsonCodec;
     @Resource
-    private PerformanceProperties properties;
+    private PerformanceProperties performanceProperties;
     /** 当前进程共享一次异步读取，等待和解码不占用同步锁。 */
     private RFuture<Map<String, String>> reading;
     private long requestedAt;
@@ -76,27 +76,27 @@ public class PerformanceMonitorServiceImpl implements PerformanceMonitorService 
         "rdt.schedule.reservation", "rdt.schedule.lease.remaining.ms");
     /** 本机 Actuator 仪表。 */
     @Resource
-    private MeterRegistry registry;
+    private MeterRegistry meterRegistry;
     /** 未启用 RDT 时保留空值。 */
     @Autowired
-    private ObjectProvider<RuntimeIdentity> identityProvider;
+    private ObjectProvider<RuntimeIdentity> runtimeIdentityProvider;
     /** 展示实际生效的队列和虚拟线程预算。 */
     @Resource
     private ExecutorProperties executorProperties;
     /** 读取已初始化的执行器，不触发后台任务。 */
     @Autowired
-    private Map<String, ThreadPoolTaskExecutor> executors;
+    private Map<String, ThreadPoolTaskExecutor> taskExecutorsByName;
 
     /** 仅在独立调度器上写入。字段按稳定实例 ID 覆盖，重启不重复计数。 */
     @Override
     public void publish() {
         try {
-            RdtClientRouter router = clients.getIfAvailable();
+            RdtClientRouter router = rdtClientRouterProvider.getIfAvailable();
             if (router == null)
                 return;
             PerformanceVO local = snapshot();
-            snapshots(router).fastPut(local.instance(), json.write(local), properties.getTtl().toMillis(),
-                TimeUnit.MILLISECONDS);
+            snapshots(router).fastPut(local.instance(), jsonCodec.write(local),
+                performanceProperties.getTtl().toMillis(), TimeUnit.MILLISECONDS);
             writeFailed = false;
         } catch (RuntimeException failure) {
             if (!writeFailed)
@@ -113,17 +113,17 @@ public class PerformanceMonitorServiceImpl implements PerformanceMonitorService 
         nodes.put(local.instance(), local);
         boolean shared = false;
         try {
-            RdtClientRouter router = clients.getIfAvailable();
+            RdtClientRouter router = rdtClientRouterProvider.getIfAvailable();
             if (router != null) {
-                Map<String, String> encoded = read(router).get(properties.getReadTimeout().toMillis(),
+                Map<String, String> encoded = read(router).get(performanceProperties.getReadTimeout().toMillis(),
                     TimeUnit.MILLISECONDS);
-                Instant cutoff = Instant.now().minus(properties.getTtl());
+                Instant cutoff = Instant.now().minus(performanceProperties.getTtl());
                 shared = !writeFailed;
                 for (Map.Entry<String, String> entry : encoded.entrySet()) {
                     if (local.instance().equals(entry.getKey()))
                         continue;
                     try {
-                        PerformanceVO remote = json.read(entry.getValue(), PerformanceVO.class);
+                        PerformanceVO remote = jsonCodec.read(entry.getValue(), PerformanceVO.class);
                         if (entry.getKey().equals(remote.instance()) && remote.sampledAt().isAfter(cutoff))
                             nodes.put(remote.instance(), remote);
                     } catch (RuntimeException invalid) {
@@ -143,7 +143,7 @@ public class PerformanceMonitorServiceImpl implements PerformanceMonitorService 
 
     /** 仅使用管理查询已经取得的有效节点快照。采样不完整时不宣告恢复，不触发额外探测。 */
     private void checkConnectionBudget(Map<String, PerformanceVO> nodes, boolean shared) {
-        int budget = properties.getDatabaseConnectionBudget();
+        int budget = performanceProperties.getDatabaseConnectionBudget();
         if (budget == 0)
             return;
         long planned = 0;
@@ -168,7 +168,8 @@ public class PerformanceMonitorServiceImpl implements PerformanceMonitorService 
     /** 读超时不取消其他页面的请求，Redis 操作尚未结束时也不重复提交。 */
     private synchronized RFuture<Map<String, String>> read(RdtClientRouter router) {
         long now = System.nanoTime();
-        if (reading == null || (reading.isDone() && now - requestedAt >= properties.getReadInterval().toNanos())) {
+        if (reading == null
+            || (reading.isDone() && now - requestedAt >= performanceProperties.getReadInterval().toNanos())) {
             reading = snapshots(router).readAllMapAsync();
             requestedAt = now;
         }
@@ -177,7 +178,7 @@ public class PerformanceMonitorServiceImpl implements PerformanceMonitorService 
 
     /** 各节点使用同一个环境内的监控专用映射，独立于命令缓存和运行租约。 */
     private RMapCache<String, String> snapshots(RdtClientRouter router) {
-        return router.cache().getMapCache(keys.key(FEATURE, INSTANCES), StringCodec.INSTANCE);
+        return router.cache().getMapCache(keySpace.key(FEATURE, INSTANCES), StringCodec.INSTANCE);
     }
 
     /** 按实例汇总累计计数与当前资源水位，不采样请求正文。 */
@@ -191,32 +192,32 @@ public class PerformanceMonitorServiceImpl implements PerformanceMonitorService 
         resources.put("ingress.capacity", (double)executorProperties.getCommandIngress().getQueueCapacity());
         resources.put("ingress.bytes", (double)executorProperties.getCommandIngress().getMaxPendingBytes());
         resources.put("application.capacity", (double)executorProperties.getVirtual().getApplicationConcurrency());
-        RuntimeIdentity identity = identityProvider.getIfAvailable();
+        RuntimeIdentity identity = runtimeIdentityProvider.getIfAvailable();
         PressureSnapshot pressure = identity == null ? null : identity.pressure();
         for (String name : GAUGES) {
             // 避免监控刷新改变 RDT 进程 CPU 采样间隔。系统或混合负载不能冒充进程占用。
-            if (PROCESS_CPU.equals(name) && pressure != null && admission != null && admission.enabled()
-                && admission.cpuSource() == CpuSource.PROCESS) {
+            if (PROCESS_CPU.equals(name) && pressure != null && rdtAdmissionProperties != null
+                && rdtAdmissionProperties.enabled() && rdtAdmissionProperties.cpuSource() == CpuSource.PROCESS) {
                 if (pressure.cpuLoad() >= 0 && Double.isFinite(pressure.cpuLoad()))
                     resources.put(name, pressure.cpuLoad());
                 continue;
             }
-            Gauge gauge = registry.find(name).gauge();
+            Gauge gauge = meterRegistry.find(name).gauge();
             double value = gauge == null ? Double.NaN : gauge.value();
             if (Double.isFinite(value) && value >= 0)
                 resources.put(name, value);
         }
-        Timer acquire = registry.find("hikaricp.connections.acquire").timer();
+        Timer acquire = meterRegistry.find("hikaricp.connections.acquire").timer();
         if (acquire != null && acquire.count() > 0)
             resources.put("db.acquire", acquire.mean(TimeUnit.MILLISECONDS));
         Map<String, Long> events = new TreeMap<>();
-        registry.find(BotMetrics.EVENT).counters().forEach(counter ->
+        meterRegistry.find(BotMetrics.EVENT).counters().forEach(counter ->
             events.merge(counter.getId().getTag("event"), (long)counter.count(), Long::sum));
-        registry.find("nnm.command.ingress.events").counters().forEach(counter ->
+        meterRegistry.find("nnm.command.ingress.events").counters().forEach(counter ->
             events.merge("ingress." + counter.getId().getTag("outcome"), (long)counter.count(), Long::sum));
-        List<StageVO> stages = registry.find(BotMetrics.STAGE).timers().stream().map(this::stage)
+        List<StageVO> stages = meterRegistry.find(BotMetrics.STAGE).timers().stream().map(this::stage)
             .sorted(Comparator.comparingDouble(StageVO::mean).reversed()).toList();
-        List<PoolVO> pools = executors.entrySet().stream().sorted(Map.Entry.comparingByKey())
+        List<PoolVO> pools = taskExecutorsByName.entrySet().stream().sorted(Map.Entry.comparingByKey())
             .map(entry -> pool(entry.getKey(), entry.getValue())).toList();
         return new PerformanceVO(Instant.now(), ManagementFactory.getRuntimeMXBean().getUptime(),
             identity == null ? "local" : identity.instanceId(), pressure == null ? null : pressure.paused(),
@@ -248,7 +249,7 @@ public class PerformanceMonitorServiceImpl implements PerformanceMonitorService 
 
     /** 同主机不同状态码合并后按请求次数加权。 */
     private List<HostVO> hosts() {
-        return registry.find("nnm.http.client.requests").timers().stream()
+        return meterRegistry.find("nnm.http.client.requests").timers().stream()
             .collect(Collectors.groupingBy(timer -> timer.getId().getTag("host"))).entrySet().stream()
             .map(entry -> host(entry.getKey(), entry.getValue()))
             .sorted(Comparator.comparingLong(HostVO::count).reversed()).toList();

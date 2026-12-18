@@ -28,7 +28,7 @@ public class ForumArticleController {
     private ForumArticleService forumArticleService;
 
     @Resource
-    private ForumUserAuthorityProvider authorityProvider;
+    private ForumUserAuthorityProvider forumUserAuthorityProvider;
 
     /**
      * 执行当前业务域的查询并组织结果。
@@ -110,7 +110,7 @@ public class ForumArticleController {
      */
     private ForumOperatorDTO currentOperator() {
         long userId = StpUtil.getLoginIdAsLong();
-        return new ForumOperatorDTO(userId, authorityProvider.effectiveLevel(userId),
+        return new ForumOperatorDTO(userId, forumUserAuthorityProvider.effectiveLevel(userId),
             StpUtil.hasPermission("warframe:forum:update"), StpUtil.hasPermission("warframe:forum:delete"));
     }
 }

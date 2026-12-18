@@ -20,26 +20,26 @@ public final class ResponseSizeLimitInterceptor implements ClientHttpRequestInte
 
     // 仅为进程内请求属性，不作为 Header 发送给上游。
     static final String STREAMING_DOWNLOAD = ResponseSizeLimitInterceptor.class.getName() + ".download";
-    private final HttpClientProperties properties;
+    private final HttpClientProperties httpClientProperties;
     private final long maxResponseBodyBytes;
 
     /**
      * 初始化响应大小上限拦截器持有的状态与依赖。
      *
-     * @param properties 配置项
+     * @param httpClientProperties 配置项
      */
-    public ResponseSizeLimitInterceptor(HttpClientProperties properties) {
-        this(properties, Long.MAX_VALUE);
+    public ResponseSizeLimitInterceptor(HttpClientProperties httpClientProperties) {
+        this(httpClientProperties, Long.MAX_VALUE);
     }
 
     /**
      * 初始化响应大小上限拦截器持有的状态与依赖。
      *
-     * @param properties 配置项
+     * @param httpClientProperties 配置项
      * @param maxResponseBodyBytes 最大响应体字节
      */
-    public ResponseSizeLimitInterceptor(HttpClientProperties properties, long maxResponseBodyBytes) {
-        this.properties = properties;
+    public ResponseSizeLimitInterceptor(HttpClientProperties httpClientProperties, long maxResponseBodyBytes) {
+        this.httpClientProperties = httpClientProperties;
         if (maxResponseBodyBytes < 1) {
             throw new IllegalArgumentException("maxResponseBodyBytes must be positive");
         }
@@ -63,22 +63,22 @@ public final class ResponseSizeLimitInterceptor implements ClientHttpRequestInte
     }
 
     /** 限制绕过请求拦截器的流式 PUT 响应。 */
-    ClientHttpResponse limit(HttpRequest request, ClientHttpResponse response) throws IOException {
+    ClientHttpResponse limit(HttpRequest httpRequest, ClientHttpResponse clientHttpResponse) throws IOException {
         try {
-            long limit = Boolean.TRUE.equals(request.getAttributes().get(STREAMING_DOWNLOAD))
-                && response.getStatusCode().is2xxSuccessful() ? properties.getMaxDownloadBytes()
-                    : Math.min(maxResponseBodyBytes, properties.getMaxResponseBodyBytes());
+            long limit = Boolean.TRUE.equals(httpRequest.getAttributes().get(STREAMING_DOWNLOAD))
+                && clientHttpResponse.getStatusCode().is2xxSuccessful() ? httpClientProperties.getMaxDownloadBytes()
+                    : Math.min(maxResponseBodyBytes, httpClientProperties.getMaxResponseBodyBytes());
             // HEAD 的 Content-Length 描述 GET 实体，而非本次响应体，不能据此拒绝。
-            String contentEncoding = response.getHeaders().getFirst(HttpHeaders.CONTENT_ENCODING);
-            if (!"HEAD".equals(request.getMethod().name())
+            String contentEncoding = clientHttpResponse.getHeaders().getFirst(HttpHeaders.CONTENT_ENCODING);
+            if (!"HEAD".equals(httpRequest.getMethod().name())
                 && (contentEncoding == null || CharSequenceUtil.isBlank(contentEncoding)
                     || "identity".equalsIgnoreCase(CharSequenceUtil.trim(contentEncoding)))
-                && response.getHeaders().getContentLength() > limit) {
-                throw tooLarge(request, limit);
+                && clientHttpResponse.getHeaders().getContentLength() > limit) {
+                throw tooLarge(httpRequest, limit);
             }
-            return new LimitedResponse(response, request, limit);
+            return new LimitedResponse(clientHttpResponse, httpRequest, limit);
         } catch (IOException | RuntimeException exception) {
-            response.close();
+            clientHttpResponse.close();
             throw exception;
         }
     }
@@ -86,13 +86,13 @@ public final class ResponseSizeLimitInterceptor implements ClientHttpRequestInte
     /**
      * 返回超过限制过大。
      *
-     * @param request 业务输入中的HTTP请求
+     * @param httpRequest 业务输入中的HTTP请求
      * @param limit 最多处理的条目数
      * @return 外部响应超过限制过大异常
      */
-    private static ExternalResponseTooLargeException tooLarge(HttpRequest request, long limit) {
-        return new ExternalResponseTooLargeException(request.getMethod().name(),
-            HttpClient.sanitizeUrl(request.getURI().toString()), limit, null);
+    private static ExternalResponseTooLargeException tooLarge(HttpRequest httpRequest, long limit) {
+        return new ExternalResponseTooLargeException(httpRequest.getMethod().name(),
+            HttpClient.sanitizeUrl(httpRequest.getURI().toString()), limit, null);
     }
 
     private static final class LimitedResponse implements ClientHttpResponse {
@@ -105,12 +105,12 @@ public final class ResponseSizeLimitInterceptor implements ClientHttpRequestInte
          * 初始化受限的响应持有的状态与依赖。
          *
          * @param delegate {@code delegate}
-         * @param request 业务输入中的HTTP请求
+         * @param httpRequest 业务输入中的HTTP请求
          * @param limit 最多处理的条目数
          */
-        private LimitedResponse(ClientHttpResponse delegate, HttpRequest request, long limit) {
+        private LimitedResponse(ClientHttpResponse delegate, HttpRequest httpRequest, long limit) {
             this.delegate = delegate;
-            this.request = request;
+            this.request = httpRequest;
             this.limit = limit;
         }
 

@@ -15,7 +15,7 @@ public class WarframeWorldStateApiClient {
     @Resource
     private HttpClient httpClient;
     @Resource
-    private WarframeWorldStateHttpExchange httpExchange;
+    private WarframeWorldStateHttpExchange warframeWorldStateHttpExchange;
     @Resource
     private WarframeOfficialApiProperties warframeOfficialApiProperties;
 
@@ -26,7 +26,7 @@ public class WarframeWorldStateApiClient {
      */
     public HttpClient.HttpResult fetchWorldStateResult() {
         HttpResult httpResult = httpClient.executeGet(warframeOfficialApiProperties.getWorldStateUrl().toString(),
-            () -> httpExchange.fetch(warframeOfficialApiProperties.getLanguage()));
+            () -> warframeWorldStateHttpExchange.fetch(warframeOfficialApiProperties.getLanguage()));
         if (!httpResult.isSuccess())
             log.warn("Failed to fetch Warframe world state: {}", httpResult.statusCode());
         return httpResult;

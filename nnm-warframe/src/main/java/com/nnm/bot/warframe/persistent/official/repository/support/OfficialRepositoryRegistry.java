@@ -15,7 +15,7 @@ import java.util.Map;
 @Component
 public class OfficialRepositoryRegistry {
     @Resource
-    private List<OfficialMainRepository<?>> repositories;
+    private List<OfficialMainRepository<?>> officialMainRepositories;
 
     private Map<WarframeOfficialDataDomain, OfficialMainRepository<?>> byDomain;
     private Map<Class<?>, OfficialMainRepository<?>> byEntityType;
@@ -28,7 +28,7 @@ public class OfficialRepositoryRegistry {
         Map<WarframeOfficialDataDomain, OfficialMainRepository<?>> indexed =
             new EnumMap<>(WarframeOfficialDataDomain.class);
         Map<Class<?>, OfficialMainRepository<?>> entityTypes = new HashMap<>();
-        for (OfficialMainRepository<?> officialMainRepository : repositories) {
+        for (OfficialMainRepository<?> officialMainRepository : officialMainRepositories) {
             if (indexed.put(officialMainRepository.domain(), officialMainRepository) != null) {
                 throw new IllegalStateException("Duplicate official repository: " + officialMainRepository.domain());
             }

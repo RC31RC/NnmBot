@@ -3,6 +3,7 @@ package com.nnm.bot.common.response;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Function;
 
 /**
  * 与具体框架无关的分页响应，供各业务模块复用。
@@ -46,5 +47,19 @@ public record PageResult<T>(@JsonPropertyDescription("记录") List<T> records, 
      */
     public static <T> PageResult<T> of(List<T> records, int current, int size, long total) {
         return new PageResult<>(records, current, size, total);
+    }
+
+    /** 对已过滤且排序的内存结果按一基页码切片。页码超出时保留总数，偏移量运算避免整数溢出。 */
+    public static <T> PageResult<T> slice(List<T> records, int current, int size) {
+        if (current < 1 || size < 1)
+            throw new IllegalArgumentException("current and size must be positive");
+        int from = (int)Math.min((current - 1L) * size, records.size());
+        int to = (int)Math.min((long)from + size, records.size());
+        return new PageResult<>(records.subList(from, to), current, size, records.size());
+    }
+
+    /** 只转换当前页记录，原样保留页码、每页数量和查询总数。 */
+    public <R> PageResult<R> mapRecords(Function<? super T, R> mapper) {
+        return new PageResult<>(records.stream().map(mapper).toList(), current, size, total);
     }
 }

@@ -11,10 +11,10 @@ import org.springframework.context.annotation.Primary;
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(QqReplyProperties.class)
 public class QqReplyConfiguration {
-    /** @param properties 富媒体引用缓存配置；@return 该节点的缓存 */
+    /** @param qqMediaUploadProperties 富媒体引用缓存配置；@return 该节点的缓存 */
     @Bean(destroyMethod = "close")
-    public QqOfficialMediaCache qqOfficialMediaCache(QqMediaUploadProperties properties) {
-        return new QqOfficialMediaCache(properties);
+    public QqOfficialMediaCache qqOfficialMediaCache(QqMediaUploadProperties qqMediaUploadProperties) {
+        return new QqOfficialMediaCache(qqMediaUploadProperties);
     }
 
     /**

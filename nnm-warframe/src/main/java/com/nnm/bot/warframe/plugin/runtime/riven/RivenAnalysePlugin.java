@@ -13,7 +13,6 @@ import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.runtime.constant.WarframeRivenAnalysisConstants.ReferenceRangeStatus;
-import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenInputDTO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenAnalysisVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO.DpsVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO.GuidanceVO;
@@ -30,17 +29,17 @@ import lombok.extern.slf4j.Slf4j;
 /** 分析紫卡截图或文本。 */
 @Slf4j
 @BotPluginCommand(code = WarframeCommandCodes.RIVEN_ANALYSE, matchType = MatchType.PREFIX)
-public final class RivenAnalysePlugin extends BotPlugin<WarframeRivenInputDTO> {
+public final class RivenAnalysePlugin extends BotPlugin<OcrTextResult> {
 
     /** 平台图片/引用读取由 core 适配，不依赖具体 SDK。 */
     @Resource
-    private MessageInputService messageInputs;
+    private MessageInputService messageInputService;
     /** 图片识别入口；不在插件中重复实现下载与 OCR。 */
     @Resource
     private OcrService ocrService;
     /** 图片与文本共用的结构化分析服务。 */
     @Resource
-    private WarframeRivenAnalysisService rivenAnalysisService;
+    private WarframeRivenAnalysisService warframeRivenAnalysisService;
 
     /**
      * 提供命令的使用说明回复块。
@@ -72,79 +71,79 @@ public final class RivenAnalysePlugin extends BotPlugin<WarframeRivenInputDTO> {
      * @return Warframe紫卡输入
      */
     @Override
-    public WarframeRivenInputDTO parse(CommandInvocation invocation) {
+    public OcrTextResult parse(CommandInvocation invocation) {
         long started = System.nanoTime();
-        Optional<byte[]> image = messageInputs.readFirstImage(invocation);
+        Optional<byte[]> image = messageInputService.readFirstImage(invocation);
         if (image.isPresent()) {
             long downloaded = System.nanoTime();
-            OcrTextResult recognition = ocrService.recognize(image.get(), rivenAnalysisService.ocrProfile());
+            OcrTextResult recognition = ocrService.recognize(image.get(), warframeRivenAnalysisService.ocrProfile());
             log.info("紫卡图片预处理完成 trace={} 读取耗时ms={} OCR耗时ms={} 行数={}", invocation.context().traceId(),
                 TimeUnit.NANOSECONDS.toMillis(downloaded - started),
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - downloaded), recognition.lines().size());
-            return CharSequenceUtil.isBlank(recognition.text()) ? null : new WarframeRivenInputDTO(null, recognition);
+            return CharSequenceUtil.isBlank(recognition.text()) ? null : recognition;
         }
-        return new WarframeRivenInputDTO(invocation.arguments(), null);
+        return new OcrTextResult(invocation.arguments(), List.of());
     }
 
     /**
      * 执行紫卡分析插件命令，并组装可供回复层投递的数据。
      *
      * @param invocation 已经匹配的命令及其触发消息上下文
-     * @param warframeRivenInput Warframe紫卡输入
+     * @param ocrTextResult Warframe紫卡输入
      * @return 包含业务状态和待回复内容的命令结果
      */
     @Override
-    public CommandResult handle(CommandInvocation invocation, WarframeRivenInputDTO warframeRivenInput) {
-        if (warframeRivenInput == null
-            || (warframeRivenInput.recognition() == null && CharSequenceUtil.isBlank(warframeRivenInput.text())))
+    public CommandResult handle(CommandInvocation invocation, OcrTextResult ocrTextResult) {
+        if (ocrTextResult == null || CharSequenceUtil.isBlank(ocrTextResult.text()))
             return null;
-        WarframeRivenAnalysisVO warframeRivenAnalysis =
-            warframeRivenInput.recognition() == null ? rivenAnalysisService.analyze(warframeRivenInput.text())
-                : rivenAnalysisService.analyze(warframeRivenInput.recognition());
+        WarframeRivenAnalysisVO warframeRivenAnalysis = warframeRivenAnalysisService.analyze(ocrTextResult);
         if (CharSequenceUtil.isBlank(warframeRivenAnalysis.weaponName()) && warframeRivenAnalysis.weaponCandidates().isEmpty()
             && warframeRivenAnalysis.attributes().isEmpty() && !warframeRivenAnalysis.negativeAny())
             return null;
-        return CommandResult.htmlWithFallback(warframeRivenAnalysis, format(warframeRivenAnalysis));
+        return CommandResult.htmlWithFallback(warframeRivenAnalysis, formatTextFallback(warframeRivenAnalysis));
     }
 
     /**
      * 原始证据与参考项目区间分开展示，不把范围比较描述为现行合法性或品质评级。
      *
-     * @param result 当前正在组装的业务结果。
+     * @param warframeRivenAnalysisVO 当前正在组装的业务结果。
      * @return 将业务数据格式化为展示文本对应的文本。
      */
-    private static String format(WarframeRivenAnalysisVO result) {
+    private static String formatTextFallback(WarframeRivenAnalysisVO warframeRivenAnalysisVO) {
         StringBuilder text = new StringBuilder("紫卡结构化分析");
-        text.append("\n武器：").append(CharSequenceUtil.isBlank(result.weaponName()) ? "未确认" : result.weaponName());
-        if (CollUtil.isNotEmpty(result.weaponCandidates())) {
-            text.append("\n武器候选：").append(String.join("、", result.weaponCandidates()));
+        text.append("\n武器：").append(CharSequenceUtil.isBlank(warframeRivenAnalysisVO.weaponName()) ? "未确认"
+            : warframeRivenAnalysisVO.weaponName());
+        if (CollUtil.isNotEmpty(warframeRivenAnalysisVO.weaponCandidates())) {
+            text.append("\n武器候选：").append(String.join("、", warframeRivenAnalysisVO.weaponCandidates()));
         }
-        if (CharSequenceUtil.isNotBlank(result.weaponType())) {
-            text.append("\n类型：").append(result.weaponType());
+        if (CharSequenceUtil.isNotBlank(warframeRivenAnalysisVO.weaponType())) {
+            text.append("\n类型：").append(warframeRivenAnalysisVO.weaponType());
         }
-        text.append("\n卡片等级：").append(result.rank() == null ? "未确认" : result.rank());
-        if (CollUtil.isNotEmpty(result.rankCandidates()))
-            text.append("，可能为 ").append(result.rankCandidates());
-        text.append("\n紫卡段位需求：").append(result.masteryRank() == null ? "未确认" : result.masteryRank());
+        text.append("\n卡片等级：").append(warframeRivenAnalysisVO.rank() == null ? "未确认" : warframeRivenAnalysisVO.rank());
+        if (CollUtil.isNotEmpty(warframeRivenAnalysisVO.rankCandidates()))
+            text.append("，可能为 ").append(warframeRivenAnalysisVO.rankCandidates());
+        text.append("\n紫卡段位需求：")
+            .append(warframeRivenAnalysisVO.masteryRank() == null ? "未确认" : warframeRivenAnalysisVO.masteryRank());
         text.append("\n词条：");
-        if (CollUtil.isEmpty(result.attributes()) && !result.negativeAny()) {
+        if (CollUtil.isEmpty(warframeRivenAnalysisVO.attributes()) && !warframeRivenAnalysisVO.negativeAny()) {
             text.append("未确认");
         } else {
-            result.attributes()
+            warframeRivenAnalysisVO.attributes()
                 .forEach(attribute -> text.append("\n").append(attribute.negative() ? "负 " : "正 ")
-                    .append(attribute.displayName()).append(" [").append(attribute.code()).append("]")
+                    .append(attribute.displayName())
+                    .append(attribute.code() == null ? "" : " [" + attribute.code() + "]")
                     .append(attribute.value() == null ? "" : " = " + attribute.value()));
-            if (result.negativeAny())
+            if (warframeRivenAnalysisVO.negativeAny())
                 text.append("\n负面：任意");
         }
-        if (result.insights() == null && CollUtil.isNotEmpty(result.trends())) {
+        if (warframeRivenAnalysisVO.insights() == null && CollUtil.isNotEmpty(warframeRivenAnalysisVO.trends())) {
             text.append("\n官方属性原始参数：");
-            result.trends().forEach(trend -> text.append("\n").append(trend.displayName()).append("（")
+            warframeRivenAnalysisVO.trends().forEach(trend -> text.append("\n").append(trend.displayName()).append("（")
                 .append(CollUtil.isEmpty(trend.parameters()) ? "未收录参数" : trend.parameters()).append("）"));
         }
-        if (CollUtil.isNotEmpty(result.referenceRanges())) {
+        if (CollUtil.isNotEmpty(warframeRivenAnalysisVO.referenceRanges())) {
             text.append("\n满级词条及参考评级：");
-            result.referenceRanges().forEach(range -> {
+            warframeRivenAnalysisVO.referenceRanges().forEach(range -> {
                 text.append("\n").append(range.displayName()).append("：");
                 if (range.status() == ReferenceRangeStatus.UNAVAILABLE) {
                     text.append("待确认 [").append(range.reason()).append("]");
@@ -164,10 +163,10 @@ public final class RivenAnalysePlugin extends BotPlugin<WarframeRivenInputDTO> {
                 }
             });
         }
-        if (CollUtil.isNotEmpty(result.missingFields())) {
-            text.append("\n待确认：").append(String.join("、", result.missingFields()));
+        if (CollUtil.isNotEmpty(warframeRivenAnalysisVO.missingFields())) {
+            text.append("\n待确认：").append(String.join("、", warframeRivenAnalysisVO.missingFields()));
         }
-        appendInsights(text, result.insights());
+        appendInsights(text, warframeRivenAnalysisVO.insights());
         return text.toString();
     }
 

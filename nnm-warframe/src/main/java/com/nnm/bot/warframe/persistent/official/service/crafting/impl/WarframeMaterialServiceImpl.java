@@ -1,18 +1,18 @@
 package com.nnm.bot.warframe.persistent.official.service.crafting.impl;
 
-import com.nnm.bot.warframe.persistent.official.mapper.crafting.OfficialMaterialMapper;
+import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
+
 import com.nnm.bot.warframe.constant.WarframeCommandCatalog.Category;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import com.nnm.bot.warframe.persistent.official.mapper.crafting.OfficialMaterialMapper;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.pojo.vo.crafting.WarframeMaterialVO.EntryVO;
+import com.nnm.bot.warframe.persistent.official.pojo.vo.crafting.WarframeMaterialVO;
+import com.nnm.bot.warframe.persistent.official.service.crafting.WarframeMaterialService;
 import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialSelectionService;
 import jakarta.annotation.Resource;
-import org.springframework.stereotype.Service;
 import java.util.List;
 import java.util.Objects;
-import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
-import com.nnm.bot.warframe.persistent.official.service.crafting.WarframeMaterialService;
-import com.nnm.bot.warframe.persistent.official.pojo.vo.crafting.WarframeMaterialVO;
-import com.nnm.bot.warframe.persistent.official.pojo.vo.crafting.WarframeMaterialVO.EntryVO;
-import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import org.springframework.stereotype.Service;
 
 @Service
 public class WarframeMaterialServiceImpl implements WarframeMaterialService {
@@ -21,17 +21,6 @@ public class WarframeMaterialServiceImpl implements WarframeMaterialService {
     private OfficialMaterialMapper officialMaterialMapper;
     @Resource
     private WarframeOfficialSelectionService warframeOfficialSelectionService;
-
-    /**
-     * 读取本业务直接使用的已采纳材料及资源资料。
-     *
-     * @param dataset 本次操作所属的数据文件或社区资料类型。
-     * @return 当前独立官方记录的摘要及类型化详情组成的列表。
-     */
-    @Override
-    public List<WarframeOfficialRecordReadDTO> selectedRecords(Category dataset) {
-        return warframeOfficialSelectionService.records(dataset);
-    }
 
     /**
      * 按给定业务条件查询材料及资源资料。

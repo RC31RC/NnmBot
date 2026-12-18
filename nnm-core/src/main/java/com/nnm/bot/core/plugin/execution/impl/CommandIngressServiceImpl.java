@@ -65,22 +65,22 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
 
     /** 非命令图片只登记有界摘要，供后续显式引用使用。 */
     @Resource
-    private MessageReferenceCache referenceCache;
+    private MessageReferenceCache messageReferenceCache;
     /** 决定命令队列容量、排队期限和在途消息字节预算。 */
     @Resource
     private ExecutorProperties executorProperties;
     /** 确保回执保留时间覆盖排队及跨渠道关联窗口。 */
     @Resource
-    private CommandRoutingProperties routingProperties;
+    private CommandRoutingProperties commandRoutingProperties;
     /** 入站只读拓扑快照，避免未纳管群消息占用派发与引用缓存容量。 */
     @Resource
-    private BotGroupCommandContextResolver groups;
+    private BotGroupCommandContextResolver botGroupCommandContextResolver;
     /** 提供当前可匹配命令与触发词的内存快照。 */
     @Resource
     private CommandRegistry commandRegistry;
     /** 在应用执行器中运行已经匹配的命令。 */
     @Resource
-    private CommandDispatcher dispatcher;
+    private CommandDispatcher commandDispatcher;
     /** 承担命令业务与外部 I/O，只有派发线程可以等待执行容量。 */
     @Resource(name = "applicationTaskExecutor")
     private AsyncTaskExecutor applicationExecutor;
@@ -106,8 +106,8 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
     @PostConstruct
     public void initialize() {
         executorProperties.validate();
-        if (routingProperties.receiptRetention().compareTo(
-            executorProperties.getCommandIngress().getMaxQueueWait().plus(routingProperties.correlationWindow())) < 0) {
+        if (commandRoutingProperties.receiptRetention().compareTo(executorProperties.getCommandIngress()
+            .getMaxQueueWait().plus(commandRoutingProperties.correlationWindow())) < 0) {
             throw new IllegalArgumentException("回执保留时长必须覆盖命令排队与关联窗口");
         }
         queue = new ArrayBlockingQueue<>(executorProperties.getCommandIngress().getQueueCapacity());
@@ -132,7 +132,7 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
         Objects.requireNonNull(context, "context must not be null");
         Objects.requireNonNull(connectionValid, "connectionValid must not be null");
         event(IngressEvent.RECEIVED);
-        if (!groups.isSourceAllowed(context)) {
+        if (!botGroupCommandContextResolver.isSourceAllowed(context)) {
             event(IngressEvent.REJECTED_UNMANAGED_GROUP);
             log.debug("群消息未进入命令匹配 trace={} 渠道={} 机器人={} 原因={}", context.traceId(), context.platform(),
                 context.botAccountId(), CommandIngressResult.REJECTED_UNMANAGED_GROUP.getDescription());
@@ -142,7 +142,7 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
         if (bytes > executorProperties.getCommandIngress().getMaxMessageBytes()) {
             return rejected(CommandIngressResult.REJECTED_TOO_LARGE, context, null);
         }
-        referenceCache.observe(context);
+        messageReferenceCache.observe(context);
         CommandMatch match = matchObserved(context);
         if (match == null) {
             event(IngressEvent.UNMATCHED);
@@ -255,7 +255,7 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
             }
             log.info("命令开始执行 trace={} 命令={} 排队耗时ms={}", trace, invocation.commandCode(),
                 TimeUnit.NANOSECONDS.toMillis(started - task.submitted));
-            dispatcher.dispatch(CommandCall.text(task.match));
+            commandDispatcher.dispatch(CommandCall.text(task.match));
             outcome = IngressEvent.COMPLETED;
         } catch (ReplyDeliveryException failure) {
             // 回复层已记录失败阶段。此处是异步任务终点，保留失败指标和可选堆栈。

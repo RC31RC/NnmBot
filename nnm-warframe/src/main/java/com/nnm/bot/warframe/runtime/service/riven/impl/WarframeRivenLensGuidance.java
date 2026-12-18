@@ -46,7 +46,7 @@ class WarframeRivenLensGuidance {
     private WarframeRivenLensClient warframeRivenLensClient;
     /** 将已核验的变体分档提供给其它实例复用。 */
     @Resource
-    private WarframeRivenSharedCache sharedCache;
+    private WarframeRivenSharedCache warframeRivenSharedCache;
     /** 控制可选资料的读取。 */
     @Resource
     private WarframeRivenLensProperties warframeRivenLensProperties;
@@ -55,14 +55,15 @@ class WarframeRivenLensGuidance {
      * 返回挂牌证据。
      *
      * @param day 统计、缓存或查询使用的业务日期
-     * @param query 查询
+     * @param warframeRivenInsightsQuery 查询
      * @return 证据
      */
-    Evidence marketEvidence(LocalDate day, WarframeRivenInsightsQuery query) {
-        String weapon = recommendationName(query);
+    Evidence marketEvidence(LocalDate day, WarframeRivenInsightsQuery warframeRivenInsightsQuery) {
+        String weapon = recommendationName(warframeRivenInsightsQuery);
         if (!warframeRivenLensProperties.isEnabled() || CharSequenceUtil.isBlank(weapon))
             return Evidence.EMPTY;
-        return sharedCache.get(day, snapshotKey(key(query, weapon)), WarframeRivenLensSnapshotDTO.class)
+        return warframeRivenSharedCache
+            .get(day, snapshotKey(key(warframeRivenInsightsQuery, weapon)), WarframeRivenLensSnapshotDTO.class)
             .map(WarframeRivenLensSnapshotDTO::profile).map(WarframeRivenLensGuidance::tierEvidence)
             .orElse(Evidence.EMPTY);
     }
@@ -70,22 +71,22 @@ class WarframeRivenLensGuidance {
     /**
      * 返回快照键。
      *
-     * @param query 查询
+     * @param warframeRivenInsightsQuery 查询
      * @return 对应的快照键
      */
-    String snapshotKey(WarframeRivenInsightsQuery query) {
-        return snapshotKey(key(query, recommendationName(query)));
+    String snapshotKey(WarframeRivenInsightsQuery warframeRivenInsightsQuery) {
+        return snapshotKey(key(warframeRivenInsightsQuery, recommendationName(warframeRivenInsightsQuery)));
     }
 
     /**
      * 返回获取。
      *
-     * @param query 查询
+     * @param warframeRivenInsightsQuery 查询
      * @return 匹配到的结果，找不到时为空
      */
-    Optional<WarframeRivenLensSnapshotDTO> fetch(WarframeRivenInsightsQuery query) {
-        String weapon = recommendationName(query);
-        ProfileKey identity = key(query, weapon);
+    Optional<WarframeRivenLensSnapshotDTO> fetch(WarframeRivenInsightsQuery warframeRivenInsightsQuery) {
+        String weapon = recommendationName(warframeRivenInsightsQuery);
+        ProfileKey identity = key(warframeRivenInsightsQuery, weapon);
         String filter = SUPPORTED_CLASSES.contains(identity.weaponClass()) ? identity.weaponClass() : null;
         return warframeRivenLensClient.read(weapon, filter).map(
             response -> response.profile() != null && matches(response.profile(), identity) ? response : UNAVAILABLE);
@@ -105,24 +106,25 @@ class WarframeRivenLensGuidance {
     /**
      * 返回推荐名称。
      *
-     * @param query 查询
+     * @param warframeRivenInsightsQuery 查询
      * @return 推荐名称文本
      */
-    private static String recommendationName(WarframeRivenInsightsQuery query) {
-        return CharSequenceUtil.blankToDefault(query.recommendationVariantNameEn(), query.weaponEnglishName());
+    private static String recommendationName(WarframeRivenInsightsQuery warframeRivenInsightsQuery) {
+        return CharSequenceUtil.blankToDefault(warframeRivenInsightsQuery.recommendationVariantNameEn(),
+            warframeRivenInsightsQuery.weaponEnglishName());
     }
 
     /**
      * 提供对象在相应命名空间下的键。
      *
-     * @param query 查询
+     * @param warframeRivenInsightsQuery 查询
      * @param weapon 武器
      * @return 对象在相应命名空间下的键
      */
-    private static ProfileKey key(WarframeRivenInsightsQuery query, String weapon) {
-        String weaponClass = query.statType().recommendationCode();
+    private static ProfileKey key(WarframeRivenInsightsQuery warframeRivenInsightsQuery, String weapon) {
+        String weaponClass = warframeRivenInsightsQuery.statType().recommendationCode();
         return new ProfileKey(WarframeNameNormalizer.phrase(weapon), weaponClass,
-            CharSequenceUtil.isNotBlank(query.recommendationVariantNameEn()));
+            CharSequenceUtil.isNotBlank(warframeRivenInsightsQuery.recommendationVariantNameEn()));
     }
 
     /**

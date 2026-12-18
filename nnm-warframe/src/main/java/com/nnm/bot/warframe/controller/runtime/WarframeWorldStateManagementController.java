@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class WarframeWorldStateManagementController {
 
     @Resource
-    private WarframeWorldStateManagementService worldStateManagementService;
+    private WarframeWorldStateManagementService warframeWorldStateManagementService;
 
     /**
      * 查询当前已解析动态数据的管理端视图。
@@ -29,7 +29,7 @@ public class WarframeWorldStateManagementController {
     @PostMapping("/query")
     @SaCheckPermission("warframe:world:view")
     public ApiResponse<WarframeWorldStateManagementVO> worldState() {
-        return ApiResponse.ok(worldStateManagementService.current());
+        return ApiResponse.ok(warframeWorldStateManagementService.current());
     }
 
     /**
@@ -40,11 +40,11 @@ public class WarframeWorldStateManagementController {
     @PostMapping("/fields/query")
     @SaCheckPermission("warframe:world:view")
     public ApiResponse<WarframeWorldStateFieldInspectionVO> fields() {
-        return ApiResponse.ok(worldStateManagementService.fields());
+        return ApiResponse.ok(warframeWorldStateManagementService.fields());
     }
 
     @Resource
-    private WarframeDescendiaService descendiaService;
+    private WarframeDescendiaService warframeDescendiaService;
 
     /**
      * @param selection 当前周的楼层奖励确认。
@@ -53,7 +53,7 @@ public class WarframeWorldStateManagementController {
     @PostMapping("/descendia/reward")
     @SaCheckPermission("warframe:world:refresh")
     public ApiResponse<Void> confirmReward(@RequestBody DescendiaRewardSelectionDTO selection) {
-        descendiaService.confirm(selection);
+        warframeDescendiaService.confirm(selection);
         return ApiResponse.ok(null);
     }
 }

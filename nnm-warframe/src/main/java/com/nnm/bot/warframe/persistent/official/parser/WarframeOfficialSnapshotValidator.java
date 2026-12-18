@@ -65,7 +65,7 @@ public class WarframeOfficialSnapshotValidator {
         "upgrades/riven-weapons.json.gz", Set.of("/weapons"));
 
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     @Resource
     private WarframeOfficialImportProperties warframeOfficialImportProperties;
 
@@ -77,7 +77,7 @@ public class WarframeOfficialSnapshotValidator {
      */
     public WarframeOfficialManifest manifest(Path path) {
         try (JsonParser jsonParser = strictParser(path)) {
-            WarframeOfficialManifest manifest = jsonObjectMapper.readValue(jsonParser, WarframeOfficialManifest.class);
+            WarframeOfficialManifest manifest = objectMapper.readValue(jsonParser, WarframeOfficialManifest.class);
             check(jsonParser.nextToken() == null, OfficialSnapshotErrorCode.MANIFEST_TRAILING_JSON);
             check(manifest != null, OfficialSnapshotErrorCode.MANIFEST_EMPTY);
             check(manifest.schemaVersion() == OfficialSnapshotProtocol.SCHEMA_VERSION,
@@ -137,7 +137,7 @@ public class WarframeOfficialSnapshotValidator {
                 OfficialSnapshotErrorCode.FILE_DIGEST_MISMATCH);
             try (InputStream compressed = Files.newInputStream(path);
                 InputStream input = new GZIPInputStream(compressed);
-                JsonParser parser = jsonObjectMapper.getFactory().createParser(input)) {
+                JsonParser parser = objectMapper.getFactory().createParser(input)) {
                 parser.enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION.mappedFeature());
                 JsonToken root = parser.nextToken();
                 boolean expectedArray = ARRAY_PATHS.contains(entry.path());
@@ -178,34 +178,34 @@ public class WarframeOfficialSnapshotValidator {
     /**
      * 包装文件按契约统计业务集合；星图跨星系累加节点，不能拿顶层字段数替代。
      *
-     * @param parser 已定位到当前输入值的流式解析器。
+     * @param jsonParser 已定位到当前输入值的流式解析器。
      * @param pointer 用于定位错误或差异的协议字段路径。
      * @param targets 目标集合。
      * @return 当前范围内符合条件的条目数。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
-    private long count(JsonParser parser, String pointer, Set<String> targets) throws IOException {
+    private long count(JsonParser jsonParser, String pointer, Set<String> targets) throws IOException {
         boolean counted = targets.contains(pointer);
         if (!counted && targets.stream().noneMatch(target -> target.startsWith(pointer + "/"))) {
-            parser.skipChildren();
+            jsonParser.skipChildren();
             return 0;
         }
-        JsonToken token = parser.currentToken();
+        JsonToken token = jsonParser.currentToken();
         check(token == JsonToken.START_ARRAY || token == JsonToken.START_OBJECT,
             OfficialSnapshotErrorCode.RECORD_COLLECTION_INVALID);
         boolean array = token == JsonToken.START_ARRAY;
         long size = 0;
-        while (parser.nextToken() != (array ? JsonToken.END_ARRAY : JsonToken.END_OBJECT)) {
-            check(parser.currentToken() != null, OfficialSnapshotErrorCode.RECORD_COLLECTION_TRUNCATED);
+        while (jsonParser.nextToken() != (array ? JsonToken.END_ARRAY : JsonToken.END_OBJECT)) {
+            check(jsonParser.currentToken() != null, OfficialSnapshotErrorCode.RECORD_COLLECTION_TRUNCATED);
             String child = "*";
             if (!array) {
                 child = targets.stream()
                     .anyMatch(target -> target.equals(pointer + "/*") || target.startsWith(pointer + "/*/")) ? "*"
-                        : parser.currentName();
-                parser.nextToken();
+                        : jsonParser.currentName();
+                jsonParser.nextToken();
             }
-            size += counted ? 1 : count(parser, pointer + "/" + child, targets);
-            parser.skipChildren();
+            size += counted ? 1 : count(jsonParser, pointer + "/" + child, targets);
+            jsonParser.skipChildren();
         }
         return size;
     }
@@ -213,22 +213,23 @@ public class WarframeOfficialSnapshotValidator {
     /**
      * 按发布协议统计奖励记录数量。
      *
-     * @param parser 已定位到当前输入值的流式解析器。
+     * @param jsonParser 已定位到当前输入值的流式解析器。
      * @return 当前操作计算或读取的数值。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
-    private long countRewards(JsonParser parser) throws IOException {
-        JsonToken token = parser.currentToken();
+    private long countRewards(JsonParser jsonParser) throws IOException {
+        JsonToken token = jsonParser.currentToken();
         if (token != JsonToken.START_OBJECT && token != JsonToken.START_ARRAY)
             return 0;
         boolean array = token == JsonToken.START_ARRAY;
         long count = 0;
-        while (parser.nextToken() != (array ? JsonToken.END_ARRAY : JsonToken.END_OBJECT)) {
-            check(parser.currentToken() != null, OfficialSnapshotErrorCode.REWARD_COLLECTION_TRUNCATED);
-            String field = array ? "" : parser.currentName();
+        while (jsonParser.nextToken() != (array ? JsonToken.END_ARRAY : JsonToken.END_OBJECT)) {
+            check(jsonParser.currentToken() != null, OfficialSnapshotErrorCode.REWARD_COLLECTION_TRUNCATED);
+            String field = array ? "" : jsonParser.currentName();
             if (!array)
-                parser.nextToken();
-            count += "rewards".equals(field) ? count(parser, "/rewards", Set.of("/rewards")) : countRewards(parser);
+                jsonParser.nextToken();
+            count +=
+                "rewards".equals(field) ? count(jsonParser, "/rewards", Set.of("/rewards")) : countRewards(jsonParser);
         }
         return count;
     }
@@ -259,7 +260,7 @@ public class WarframeOfficialSnapshotValidator {
             OfficialSnapshotErrorCode.MANIFEST_SIZE_INVALID);
         InputStream compressed = Files.newInputStream(path);
         try {
-            JsonParser parser = jsonObjectMapper.getFactory().createParser(new GZIPInputStream(compressed));
+            JsonParser parser = objectMapper.getFactory().createParser(new GZIPInputStream(compressed));
             parser.enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION.mappedFeature());
             return parser;
         } catch (IOException | RuntimeException exception) {

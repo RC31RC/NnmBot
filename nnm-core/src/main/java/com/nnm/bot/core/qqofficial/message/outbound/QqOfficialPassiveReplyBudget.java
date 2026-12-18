@@ -33,9 +33,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class QqOfficialPassiveReplyBudget {
     @Resource
-    private SharedStateStore states;
+    private SharedStateStore sharedStateStore;
     @Resource
-    private DistributedLockManager locks;
+    private DistributedLockManager distributedLockManager;
     @Resource
     private QqReplyProperties qqReplyProperties;
     @Resource(name = "qqReplyClock")
@@ -58,7 +58,7 @@ public class QqOfficialPassiveReplyBudget {
         if (!limited(qqOfficialMessageSource.chatType()))
             return true;
         String key = key(context, qqOfficialMessageSource);
-        locks.lock(LockKey.forResource(QqOfficialPassiveReplyBudget.class, key));
+        distributedLockManager.lock(LockKey.forResource(QqOfficialPassiveReplyBudget.class, key));
         Ledger ledger = ledger(key, deadline(context, qqOfficialMessageSource));
         return live(ledger.deadline()) && ledger.slots().size() + count <= limit(qqOfficialMessageSource.chatType())
             && ledger.nextSequence() + count <= 65536;
@@ -86,7 +86,7 @@ public class QqOfficialPassiveReplyBudget {
                 .mapToObj(index -> (BotMessageSendPermit)new WindowPermit(deadline(context, source))).toList();
         }
         String key = key(context, source);
-        locks.lock(LockKey.forResource(QqOfficialPassiveReplyBudget.class, key));
+        distributedLockManager.lock(LockKey.forResource(QqOfficialPassiveReplyBudget.class, key));
         Ledger ledger = ledger(key, deadline(context, source));
         if (!live(ledger.deadline()) || ledger.slots().size() + count > limit(source.chatType())
             || ledger.nextSequence() + count > 65536)
@@ -111,9 +111,9 @@ public class QqOfficialPassiveReplyBudget {
      * @param id 当前业务对象的唯一标识
      */
     private void beginSend(String key, String id) {
-        try (LockScope ignored = locks.beginScope()) {
-            locks.lock(LockKey.forResource(QqOfficialPassiveReplyBudget.class, key));
-            Ledger ledger = states.<Ledger>get(key, Ledger.class).orElseThrow(this::unavailable);
+        try (LockScope ignored = distributedLockManager.beginScope()) {
+            distributedLockManager.lock(LockKey.forResource(QqOfficialPassiveReplyBudget.class, key));
+            Ledger ledger = sharedStateStore.<Ledger>get(key, Ledger.class).orElseThrow(this::unavailable);
             if (!live(ledger.deadline()) || ledger.slots().get(id) != SlotStatus.RESERVED)
                 throw unavailable();
             Map<String, SlotStatus> slots = new LinkedHashMap<>(ledger.slots());
@@ -132,9 +132,9 @@ public class QqOfficialPassiveReplyBudget {
      * @param afterAttempt 之后尝试
      */
     private void release(String key, String id, boolean afterAttempt) {
-        try (LockScope ignored = locks.beginScope()) {
-            locks.lock(LockKey.forResource(QqOfficialPassiveReplyBudget.class, key));
-            Ledger ledger = states.<Ledger>get(key, Ledger.class).orElse(null);
+        try (LockScope ignored = distributedLockManager.beginScope()) {
+            distributedLockManager.lock(LockKey.forResource(QqOfficialPassiveReplyBudget.class, key));
+            Ledger ledger = sharedStateStore.<Ledger>get(key, Ledger.class).orElse(null);
             if (ledger == null)
                 return;
             SlotStatus status = ledger.slots().get(id);
@@ -193,7 +193,7 @@ public class QqOfficialPassiveReplyBudget {
      */
     private Ledger ledger(String key, long deadline) {
         // 重复事件或另一实例的接收时间不同，不能据此重建账本、延长时限或重置次数。
-        return states.<Ledger>get(key, Ledger.class).map(
+        return sharedStateStore.<Ledger>get(key, Ledger.class).map(
             existing -> new Ledger(Math.min(existing.deadline(), deadline), existing.nextSequence(), existing.slots()))
             .orElseGet(() -> new Ledger(deadline, 1, Map.of()));
     }
@@ -207,7 +207,7 @@ public class QqOfficialPassiveReplyBudget {
     private void save(String key, Ledger ledger) {
         Duration ttl = Duration.ofMillis(Math.max(1, ledger.deadline() - clock.millis()))
             .plus(qqReplyProperties.getLedgerRetention());
-        states.put(key, ledger, ttl);
+        sharedStateStore.put(key, ledger, ttl);
     }
 
     /**

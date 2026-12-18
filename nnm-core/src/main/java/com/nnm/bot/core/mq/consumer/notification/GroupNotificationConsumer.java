@@ -30,15 +30,15 @@ import lombok.extern.slf4j.Slf4j;
 @RdtQueueListener(topic = GroupNotificationMessageDescriptor.TOPIC, group = GroupNotificationConsumerDescriptor.GROUP)
 public class GroupNotificationConsumer implements RdtMessageConsumer<GroupNotificationMessage> {
     @Resource
-    private ClusterBotRuntime runtime;
+    private ClusterBotRuntime clusterBotRuntime;
     @Resource
-    private ProactiveReplyDispatcher dispatcher;
+    private ProactiveReplyDispatcher proactiveReplyDispatcher;
     @Resource
-    private GroupNotificationResultStore results;
+    private GroupNotificationResultStore groupNotificationResultStore;
     @Resource
-    private DistributedLockManager locks;
+    private DistributedLockManager distributedLockManager;
     @Resource
-    private NotificationCancellationStore cancellations;
+    private NotificationCancellationStore notificationCancellationStore;
 
     /**
      * 接收组通知事件并交给对应的业务处理。
@@ -54,30 +54,30 @@ public class GroupNotificationConsumer implements RdtMessageConsumer<GroupNotifi
             return;
         BotProactiveTarget botProactiveTarget = groupNotification.target();
         BotChannelKey key = new BotChannelKey(botProactiveTarget.platform(), botProactiveTarget.botAccountId());
-        if (!runtime.isLocalOwner(key))
+        if (!clusterBotRuntime.isLocalOwner(key))
             return;
-        locks.lock(LockKey.forOperation(GroupNotificationConsumer.class, LockPurpose.REQUEST.key(),
+        distributedLockManager.lock(LockKey.forOperation(GroupNotificationConsumer.class, LockPurpose.REQUEST.key(),
             groupNotification.requestId()));
-        if (results.find(groupNotification.requestId()).isPresent() || !runtime.isLocalOwner(key)
-            || !Instant.now().isBefore(groupNotification.expiresAt()))
+        if (groupNotificationResultStore.find(groupNotification.requestId()).isPresent()
+            || !clusterBotRuntime.isLocalOwner(key) || !Instant.now().isBefore(groupNotification.expiresAt()))
             return;
-        if (cancellations.cancelled(groupNotification.resources().submissionId())) {
-            results.save(groupNotification.requestId(),
+        if (notificationCancellationStore.cancelled(groupNotification.resources().submissionId())) {
+            groupNotificationResultStore.save(groupNotification.requestId(),
                 new GroupNotificationResult(GroupResultStatus.CANCELLED, "通知已取消，尚未发送", null));
             return;
         }
-        results.save(groupNotification.requestId(),
+        groupNotificationResultStore.save(groupNotification.requestId(),
             new GroupNotificationResult(GroupResultStatus.IN_PROGRESS, "通知正在发送", null));
         try {
-            DeliveryReport report = dispatcher.dispatch(botProactiveTarget, groupNotification.content(),
+            DeliveryReport report = proactiveReplyDispatcher.dispatch(botProactiveTarget, groupNotification.content(),
                 groupNotification.resources(), groupNotification.expiresAt());
-            results.save(groupNotification.requestId(), outcome(report));
+            groupNotificationResultStore.save(groupNotification.requestId(), outcome(report));
         } catch (RuntimeException error) {
             GroupNotificationResult groupNotificationResult =
                 error instanceof ReplyDeliveryException delivery ? outcome(delivery.report())
                     : new GroupNotificationResult(GroupResultStatus.UNKNOWN, "渠道发送结果未知，请核实后再决定是否重试", null);
             try {
-                results.save(groupNotification.requestId(), groupNotificationResult);
+                groupNotificationResultStore.save(groupNotification.requestId(), groupNotificationResult);
             } catch (RuntimeException persistenceFailure) {
                 error.addSuppressed(persistenceFailure);
             }

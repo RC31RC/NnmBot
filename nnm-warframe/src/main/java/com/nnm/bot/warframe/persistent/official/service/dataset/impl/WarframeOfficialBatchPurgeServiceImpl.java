@@ -11,9 +11,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class WarframeOfficialBatchPurgeServiceImpl implements WarframeOfficialBatchPurgeService {
     @Resource
-    private WarframeOfficialApplyFileRepository applyFiles;
+    private WarframeOfficialApplyFileRepository warframeOfficialApplyFileRepository;
     @Resource
-    private WarframeOfficialImportBatchRepository batches;
+    private WarframeOfficialImportBatchRepository warframeOfficialImportBatchRepository;
 
     /**
      * 删除指定批次的文件工作项和批次记录，并保证两类删除原子提交。
@@ -23,7 +23,7 @@ public class WarframeOfficialBatchPurgeServiceImpl implements WarframeOfficialBa
     @Override
     @Transactional
     public void delete(String batchId) {
-        applyFiles.deleteAllByBatchId(batchId);
-        batches.deleteById(batchId);
+        warframeOfficialApplyFileRepository.deleteAllByBatchId(batchId);
+        warframeOfficialImportBatchRepository.deleteById(batchId);
     }
 }

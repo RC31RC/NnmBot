@@ -2,7 +2,7 @@ package com.nnm.bot.core.group.port;
 
 import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.group.domain.BotGroupMember;
-import com.nnm.bot.core.group.repository.BotGroupMemberRepository;
+import com.nnm.bot.core.group.service.BotGroupMemberService;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
 
@@ -23,15 +23,15 @@ public class OneBotMemberIdentityAdapter implements BotGroupMemberIdentityAdapte
     /**
      * 查找OneBot成员身份适配器。
      *
-     * @param botGroupMemberRepository 机器人业务群成员仓储
+     * @param botGroupMemberService 群成员查询服务
      * @param groupId 群组标识
      * @param platformUserId 平台用户标识
      * @return 匹配到的结果，找不到时为空
      */
     @Override
-    public Optional<BotGroupMember> find(BotGroupMemberRepository botGroupMemberRepository, long groupId,
+    public Optional<BotGroupMember> find(BotGroupMemberService botGroupMemberService, long groupId,
         String platformUserId) {
-        return botGroupMemberRepository.findByGroupIdAndQqId(groupId, platformUserId);
+        return botGroupMemberService.findByQqId(groupId, platformUserId);
     }
 
     /**

@@ -59,11 +59,11 @@ import java.util.Map.Entry;
 @Component
 public class WarframeOfficialSnapshotStore {
     @Resource
-    private ObjectStorage storage;
+    private ObjectStorage objectStorage;
     @Resource
-    private WarframeOfficialSnapshotValidator validator;
+    private WarframeOfficialSnapshotValidator warframeOfficialSnapshotValidator;
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     @Resource
     private WarframeOfficialSnapshotParser warframeOfficialSnapshotParser;
 
@@ -83,8 +83,8 @@ public class WarframeOfficialSnapshotStore {
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 unavailable", exception);
         }
-        try (InputStream inputStream =
-            new DigestInputStream(storage.open(DATASET_OBJECT_PREFIX + sha256 + "/" + domain.productPath()), digest)) {
+        try (InputStream inputStream = new DigestInputStream(
+            objectStorage.open(DATASET_OBJECT_PREFIX + sha256 + "/" + domain.productPath()), digest)) {
             // 解析器会关闭传入流；校验边界仍需保留压缩流以复核完整原件摘要。
             warframeOfficialSnapshotParser.forEachRecord(new FilterInputStream(inputStream) {
                 /** 保持摘要流开放，供解析结束后继续校验完整原件。 */
@@ -178,7 +178,7 @@ public class WarframeOfficialSnapshotStore {
                 output = new BufferedOutputStream(Files.newOutputStream(file, StandardOpenOption.APPEND));
             if (count % INDEX_STRIDE == 0)
                 offsets.add(bytes);
-            byte[] record = jsonObjectMapper.writeValueAsBytes(
+            byte[] record = objectMapper.writeValueAsBytes(
                 new StoredChangeDTO(change.recordKey(), change.displayName(), change.fieldChanges()));
             output.write(record);
             output.write('\n');
@@ -275,16 +275,16 @@ public class WarframeOfficialSnapshotStore {
                 indexed.put(entry.getKey(), fileIndex);
                 counts.put(entry.getKey(), fileCounts);
             }
-            byte[] indexBytes = jsonObjectMapper.writeValueAsBytes(new ChangeIndex(indexed));
+            byte[] indexBytes = objectMapper.writeValueAsBytes(new ChangeIndex(indexed));
             uploaded.add(indexKey(key));
             try (InputStream input = new ByteArrayInputStream(indexBytes)) {
-                storage.put(indexKey(key), input, indexBytes.length, "application/json");
+                objectStorage.put(indexKey(key), input, indexBytes.length, "application/json");
             }
             return new OfficialChangeCountsDTO(counts);
         } catch (IOException | RuntimeException | LinkageError exception) {
             for (String objectKey : uploaded) {
                 try {
-                    storage.delete(objectKey);
+                    objectStorage.delete(objectKey);
                 } catch (RuntimeException cleanup) {
                     exception.addSuppressed(cleanup);
                 }
@@ -326,7 +326,7 @@ public class WarframeOfficialSnapshotStore {
             channel.force(true);
         }
         try (InputStream input = Files.newInputStream(file)) {
-            storage.put(key, input, Files.size(file), "application/x-ndjson");
+            objectStorage.put(key, input, Files.size(file), "application/x-ndjson");
         }
     }
 
@@ -338,8 +338,8 @@ public class WarframeOfficialSnapshotStore {
      * @throws IOException 发生读取、写入或传输错误
      */
     private ChangeIndex readIndex(String key) throws IOException {
-        try (InputStream input = storage.open(indexKey(key))) {
-            ChangeIndex index = jsonObjectMapper.readValue(input, ChangeIndex.class);
+        try (InputStream input = objectStorage.open(indexKey(key))) {
+            ChangeIndex index = objectMapper.readValue(input, ChangeIndex.class);
             if (index == null || index.files() == null)
                 throw new IOException("Invalid preview index");
             for (Entry<String, Map<String, GroupIndex>> file : index.files().entrySet()) {
@@ -370,10 +370,10 @@ public class WarframeOfficialSnapshotStore {
         long from = group.offsets().get(first / INDEX_STRIDE);
         long to = end == group.count() ? group.bytes() : group.offsets().get(end / INDEX_STRIDE);
         int read = 0;
-        try (InputStream input = storage.openRange(groupKey(key, path, category), from, to - from);
-            JsonParser jsonParser = jsonObjectMapper.getFactory().createParser(input)) {
+        try (InputStream input = objectStorage.openRange(groupKey(key, path, category), from, to - from);
+            JsonParser jsonParser = objectMapper.getFactory().createParser(input)) {
             while (jsonParser.nextToken() != null) {
-                StoredChangeDTO stored = jsonObjectMapper.readValue(jsonParser, StoredChangeDTO.class);
+                StoredChangeDTO stored = objectMapper.readValue(jsonParser, StoredChangeDTO.class);
                 consumer.accept(new WarframeOfficialRecordChangeDTO(path, stored.recordKey(), stored.displayName(),
                     category.name(), stored.fieldChanges()));
                 read++;
@@ -535,7 +535,7 @@ public class WarframeOfficialSnapshotStore {
                             selectedPaths.add(path);
                         } else {
                             uploaded.add(destination);
-                            storage.copy(groupKey(sourceKey, path, category), destination);
+                            objectStorage.copy(groupKey(sourceKey, path, category), destination);
                             kept.put(category.name(), group);
                         }
                         continue;
@@ -585,10 +585,10 @@ public class WarframeOfficialSnapshotStore {
             }
             if (!matchedSelected.equals(selected) || !matchedExcluded.equals(excluded))
                 throw new BusinessException(OfficialApprovalErrorCode.SELECTED_RECORD_CHANGED);
-            byte[] indexBytes = jsonObjectMapper.writeValueAsBytes(new ChangeIndex(remaining));
+            byte[] indexBytes = objectMapper.writeValueAsBytes(new ChangeIndex(remaining));
             uploaded.add(indexKey(targetKey));
             try (InputStream input = new ByteArrayInputStream(indexBytes)) {
-                storage.put(indexKey(targetKey), input, indexBytes.length, "application/json");
+                objectStorage.put(indexKey(targetKey), input, indexBytes.length, "application/json");
             }
             Map<String, Map<String, Integer>> counts = new TreeMap<>();
             remaining.forEach((path, groups) -> {
@@ -602,7 +602,7 @@ public class WarframeOfficialSnapshotStore {
         } catch (IOException | RuntimeException exception) {
             for (String objectKey : uploaded) {
                 try {
-                    storage.delete(objectKey);
+                    objectStorage.delete(objectKey);
                 } catch (RuntimeException cleanup) {
                     exception.addSuppressed(cleanup);
                 }
@@ -617,7 +617,7 @@ public class WarframeOfficialSnapshotStore {
      * @param batchId 本轮上传账本标识。
      */
     public void deleteAbandonedChanges(String batchId) {
-        storage.deleteExpired(PREVIEW_OBJECT_PREFIX + batchId + "/", Instant.now());
+        objectStorage.deleteExpired(PREVIEW_OBJECT_PREFIX + batchId + "/", Instant.now());
     }
 
     /** 审核事务切换对象键前，写入新的三类对象键前缀。 */
@@ -639,7 +639,7 @@ public class WarframeOfficialSnapshotStore {
      */
     public void put(FileEntry fileEntry, Path file) throws IOException {
         try (InputStream input = Files.newInputStream(file)) {
-            storage.put(key(fileEntry), input, fileEntry.bytes(), fileEntry.mediaType());
+            objectStorage.put(key(fileEntry), input, fileEntry.bytes(), fileEntry.mediaType());
         }
     }
 
@@ -654,7 +654,7 @@ public class WarframeOfficialSnapshotStore {
         Files.createDirectories(target.getParent());
         Path temporary = Files.createTempFile(target.getParent(), ".dataset-", ".part");
         try {
-            try (InputStream input = storage.open(key(entry));
+            try (InputStream input = objectStorage.open(key(entry));
                 OutputStream outputStream = Files.newOutputStream(temporary)) {
                 byte[] buffer = new byte[32 * 1024];
                 long size = 0;
@@ -668,7 +668,7 @@ public class WarframeOfficialSnapshotStore {
                 }
             }
             // 对象存储也不是信任边界：审批前重新校验，不能让损坏对象进入事务。
-            validator.file(entry, temporary);
+            warframeOfficialSnapshotValidator.file(entry, temporary);
             try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE)) {
                 channel.force(true);
             }
@@ -684,7 +684,7 @@ public class WarframeOfficialSnapshotStore {
      * @param entry 条目。
      */
     public void delete(FileEntry entry) {
-        storage.delete(key(entry));
+        objectStorage.delete(key(entry));
     }
 
     /**
@@ -694,7 +694,7 @@ public class WarframeOfficialSnapshotStore {
      * @param requiredPaths 仍会读取差异分组的文件路径。
      */
     public void deleteUnusedChangeGroups(String objectKey, Set<String> requiredPaths) {
-        if (storage.stat(indexKey(objectKey)).isEmpty())
+        if (objectStorage.stat(indexKey(objectKey)).isEmpty())
             return;
         ChangeIndex index;
         try {
@@ -707,7 +707,7 @@ public class WarframeOfficialSnapshotStore {
             if (requiredPaths.contains(file.getKey()))
                 continue;
             for (String category : file.getValue().keySet())
-                storage.delete(groupKey(objectKey, file.getKey(), ChangeType.valueOf(category)));
+                objectStorage.delete(groupKey(objectKey, file.getKey(), ChangeType.valueOf(category)));
         }
     }
 
@@ -717,7 +717,7 @@ public class WarframeOfficialSnapshotStore {
      * @param batchId 当前冻结导入批次的标识。
      */
     public void deleteChanges(String objectKey) {
-        if (storage.stat(indexKey(objectKey)).isEmpty())
+        if (objectStorage.stat(indexKey(objectKey)).isEmpty())
             return;
         ChangeIndex index;
         try {
@@ -728,8 +728,8 @@ public class WarframeOfficialSnapshotStore {
         }
         for (Entry<String, Map<String, GroupIndex>> entry : index.files().entrySet())
             for (String category : entry.getValue().keySet())
-                storage.delete(groupKey(objectKey, entry.getKey(), ChangeType.valueOf(category)));
-        storage.delete(indexKey(objectKey));
+                objectStorage.delete(groupKey(objectKey, entry.getKey(), ChangeType.valueOf(category)));
+        objectStorage.delete(indexKey(objectKey));
     }
 
     /**

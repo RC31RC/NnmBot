@@ -32,9 +32,9 @@ public class WarframeKuvaMissionParser {
     private static final Duration END_BUFFER = Duration.ofMinutes(1);
     private static final Duration MAX_MISSION_DURATION = Duration.ofHours(2);
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     @Resource
-    private WarframeWorldStateCodebookService codebook;
+    private WarframeWorldStateCodebookService warframeWorldStateCodebookService;
     @Resource
     private Clock warframeClock;
     private ObjectReader inputReader;
@@ -43,7 +43,7 @@ public class WarframeKuvaMissionParser {
     @PostConstruct
     void initialize() {
         inputReader =
-            WarframeInputBinding.strictMapper(jsonObjectMapper).readerFor(new TypeReference<List<KuvaLogRawData>>() {});
+            WarframeInputBinding.strictMapper(objectMapper).readerFor(new TypeReference<List<KuvaLogRawData>>() {});
     }
 
     /** @param body 上游 JSON 字节。 @return 当前有效的去重任务。 @throws IOException 输入不符合 JSON 合同时抛出。 */
@@ -69,11 +69,13 @@ public class WarframeKuvaMissionParser {
                 String nodeName = kuvaLogRawData.solnode();
                 String missionName = missionCode;
                 try {
-                    WarframeWorldStateCodebookEntryDTO node = codebook.findNode(kuvaLogRawData.solnode()).orElse(null);
+                    WarframeWorldStateCodebookEntryDTO node =
+                        warframeWorldStateCodebookService.findNode(kuvaLogRawData.solnode()).orElse(null);
                     if (ObjUtil.isNotNull(node)) {
                         nodeName = node.displayName();
                     }
-                    missionName = codebook.findMissionType(node == null ? missionCode : node.relatedReference())
+                    missionName = warframeWorldStateCodebookService
+                        .findMissionType(node == null ? missionCode : node.relatedReference())
                         .filter(entry -> entry.resolved()).map(entry -> entry.displayName()).orElse(missionCode);
                 } catch (RuntimeException exception) {
                     // 静态代码簿不可用时保留结构化任务和来源引用，不因此清空成功动态数据。

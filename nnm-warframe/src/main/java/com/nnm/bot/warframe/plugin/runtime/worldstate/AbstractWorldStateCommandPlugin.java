@@ -28,11 +28,11 @@ public abstract class AbstractWorldStateCommandPlugin extends BotPlugin<Void> {
 
     /** 最新有效的官方世界状态快照。 */
     @Resource
-    private WarframeWorldStateService worldStateService;
+    private WarframeWorldStateService warframeWorldStateService;
 
     /** 与管理端共用的引用解析与图片补全。 */
     @Resource
-    private WarframeReferenceProjectionEnrichmentService projectionEnricher;
+    private WarframeReferenceProjectionEnrichmentService warframeReferenceProjectionEnrichmentService;
 
     /**
      * 构造基础世界状态命令插件，并保存初始化参数。
@@ -51,12 +51,12 @@ public abstract class AbstractWorldStateCommandPlugin extends BotPlugin<Void> {
      */
     @Override
     public CommandResult handle(CommandInvocation invocation, Void parsed) {
-        WorldStateDTO state = worldStateService.getCurrentState();
+        WorldStateDTO state = warframeWorldStateService.getCurrentState();
         if (ObjUtil.isNull(state)) {
             return unavailable("Warframe 世界状态暂时还没有加载，请稍后再试");
         }
-        WarframeWorldStateCommandVO warframeWorldStateCommand =
-            projectionEnricher.enrichCommand(state, handler.apply(state), invocation.commandCode());
+        WarframeWorldStateCommandVO warframeWorldStateCommand = warframeReferenceProjectionEnrichmentService
+            .enrichCommand(state, handler.apply(state), invocation.commandCode());
         if (ObjUtil.isNull(warframeWorldStateCommand)) {
             return unavailable("当前没有可用数据");
         }

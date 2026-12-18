@@ -23,7 +23,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 public final class QqOfficialMediaCache implements AutoCloseable {
     /** 可选的节点缓存与实际加载指标。 */
     @Autowired(required = false)
-    private MeterRegistry metrics;
+    private MeterRegistry meterRegistry;
     private final Cache<Key, FileUploadDTO> uploads;
     /** 弱键按不可变内存文件实例复用摘要，不延长附件生命周期，路径文件始终重读。 */
     private final Map<BotFile, FileMetadata> metadata = Collections.synchronizedMap(new WeakHashMap<>());
@@ -34,7 +34,7 @@ public final class QqOfficialMediaCache implements AutoCloseable {
         if (cached != null) {
             if (!ownership.getAsBoolean())
                 throw new QqOfficialBusinessException(QqOfficialErrorCode.CONNECTION_LEASE_EXPIRED);
-            BotMetrics.event(metrics, "qqMedia.digestHit");
+            BotMetrics.event(meterRegistry, "qqMedia.digestHit");
             return cached;
         }
         long started = System.nanoTime();
@@ -44,14 +44,14 @@ public final class QqOfficialMediaCache implements AutoCloseable {
                 metadata.put(file, computed);
             return computed;
         } finally {
-            BotMetrics.duration(metrics, "qqMediaInspect", System.nanoTime() - started);
+            BotMetrics.duration(meterRegistry, "qqMediaInspect", System.nanoTime() - started);
         }
     }
 
-    /** @param properties 素材缓存的容量和最长保留时间 */
-    public QqOfficialMediaCache(QqMediaUploadProperties properties) {
-        long maxAgeMs = properties.maxCacheAge().toMillis();
-        uploads = new Cache2kBuilder<Key, FileUploadDTO>() {}.entryCapacity(properties.cacheCapacity())
+    /** @param qqMediaUploadProperties 素材缓存的容量和最长保留时间 */
+    public QqOfficialMediaCache(QqMediaUploadProperties qqMediaUploadProperties) {
+        long maxAgeMs = qqMediaUploadProperties.maxCacheAge().toMillis();
+        uploads = new Cache2kBuilder<Key, FileUploadDTO>() {}.entryCapacity(qqMediaUploadProperties.cacheCapacity())
             .strictEviction(true).sharpExpiry(true)
             .expiryPolicy((key, value, started, previous) -> expiry(value, started, maxAgeMs)).build();
     }
@@ -64,14 +64,14 @@ public final class QqOfficialMediaCache implements AutoCloseable {
      * @return 当前会话可用的 QQ 素材引用
      */
     public String fileInfo(Key key, Supplier<FileUploadDTO> upload) {
-        BotMetrics.event(metrics, "qqMedia.request");
+        BotMetrics.event(meterRegistry, "qqMedia.request");
         return uploads.computeIfAbsent(key, ignored -> {
-            BotMetrics.event(metrics, "qqMedia.load");
+            BotMetrics.event(meterRegistry, "qqMedia.load");
             long start = System.nanoTime();
             try {
                 return upload.get();
             } finally {
-                BotMetrics.duration(metrics, "qqMediaLoad", System.nanoTime() - start);
+                BotMetrics.duration(meterRegistry, "qqMediaLoad", System.nanoTime() - start);
             }
         }).fileInfo();
     }

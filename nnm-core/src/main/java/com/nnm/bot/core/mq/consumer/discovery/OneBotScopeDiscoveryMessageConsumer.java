@@ -22,11 +22,11 @@ import java.util.List;
     group = OneBotScopeDiscoveryConsumerDescriptor.GROUP)
 public class OneBotScopeDiscoveryMessageConsumer implements RdtMessageConsumer<OneBotScopeDiscoveryMessage> {
     @Resource
-    private ClusterBotRuntime runtime;
+    private ClusterBotRuntime clusterBotRuntime;
     @Resource
-    private List<BotLocalScopeDiscoveryProvider> providers;
+    private List<BotLocalScopeDiscoveryProvider> botLocalScopeDiscoveryProviders;
     @Resource
-    private OneBotScopeDiscoveryResponseStore responses;
+    private OneBotScopeDiscoveryResponseStore oneBotScopeDiscoveryResponseStore;
 
     /**
      * 接收OneBot作用域发现事件并交给对应的业务处理。
@@ -43,15 +43,15 @@ public class OneBotScopeDiscoveryMessageConsumer implements RdtMessageConsumer<O
         BotPlatform platform =
             oneBotScopeDiscovery.platform() == null ? BotPlatform.ONEBOT : oneBotScopeDiscovery.platform();
         BotChannelKey key = new BotChannelKey(platform, oneBotScopeDiscovery.accountId());
-        if (!runtime.isLocalOwner(key)) {
+        if (!clusterBotRuntime.isLocalOwner(key)) {
             return;
         }
-        BotLocalScopeDiscoveryProvider botLocalScopeDiscoveryProvider =
-            providers.stream().filter(item -> item.platform() == platform).findFirst().orElse(null);
+        BotLocalScopeDiscoveryProvider botLocalScopeDiscoveryProvider = botLocalScopeDiscoveryProviders.stream()
+            .filter(item -> item.platform() == platform).findFirst().orElse(null);
         if (botLocalScopeDiscoveryProvider == null)
             return;
         BotScopeDiscoveryResult botScopeDiscoveryResult =
             botLocalScopeDiscoveryProvider.discoverLocal(oneBotScopeDiscovery.accountId());
-        responses.save(oneBotScopeDiscovery.requestId(), botScopeDiscoveryResult);
+        oneBotScopeDiscoveryResponseStore.save(oneBotScopeDiscovery.requestId(), botScopeDiscoveryResult);
     }
 }

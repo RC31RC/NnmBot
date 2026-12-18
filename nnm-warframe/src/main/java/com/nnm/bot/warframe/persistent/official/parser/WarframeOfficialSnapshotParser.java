@@ -54,7 +54,7 @@ public class WarframeOfficialSnapshotParser {
     private static final int MAX_RECORD_KEY_LENGTH = 500;
     public static final int CONTRACT_VERSION = 11;
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
 
     /**
      * 列出当前官方文件适配器已经登记的业务领域代码。
@@ -171,7 +171,7 @@ public class WarframeOfficialSnapshotParser {
     public void forEachRecord(InputStream input, WarframeOfficialDataDomain domain,
         Consumer<OfficialImportRecordDTO> consumer) throws IOException {
         RecordSink records = new RecordSink(consumer);
-        try (JsonParser jsonParser = jsonObjectMapper.getFactory().createParser(new GZIPInputStream(input))) {
+        try (JsonParser jsonParser = objectMapper.getFactory().createParser(new GZIPInputStream(input))) {
             JsonToken token = jsonParser.nextToken();
             if (domain.name().startsWith("USAGE_")) {
                 array(jsonParser, records, domain, "");
@@ -200,68 +200,69 @@ public class WarframeOfficialSnapshotParser {
     /**
      * 读取具有明确业务分区的文件；其余包头字段绑定同文件的具体元数据字段。
      *
-     * @param parser 已定位到当前输入值的流式解析器。
+     * @param jsonParser 已定位到当前输入值的流式解析器。
      * @param records 待批量处理的业务记录。
      * @param domain 官方数据文件所属的业务领域。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
-    private void wrapped(JsonParser parser, RecordSink records, WarframeOfficialDataDomain domain) throws IOException {
-        check(parser.currentToken() == JsonToken.START_OBJECT, OfficialSnapshotErrorCode.WRAPPED_ROOT_INVALID);
+    private void wrapped(JsonParser jsonParser, RecordSink records, WarframeOfficialDataDomain domain)
+        throws IOException {
+        check(jsonParser.currentToken() == JsonToken.START_OBJECT, OfficialSnapshotErrorCode.WRAPPED_ROOT_INVALID);
         OfficialObjectDTO metadata = newInput(domain);
-        while (parser.nextToken() != JsonToken.END_OBJECT) {
-            check(parser.currentToken() == JsonToken.FIELD_NAME, OfficialSnapshotErrorCode.WRAPPED_FIELD_INVALID);
-            String field = parser.currentName();
-            parser.nextToken();
+        while (jsonParser.nextToken() != JsonToken.END_OBJECT) {
+            check(jsonParser.currentToken() == JsonToken.FIELD_NAME, OfficialSnapshotErrorCode.WRAPPED_FIELD_INVALID);
+            String field = jsonParser.currentName();
+            jsonParser.nextToken();
             switch (domain) {
                 case REGION -> {
                     if ("systems".equals(field))
-                        systems(parser, records, domain, (OfficialRegionDTO)metadata);
+                        systems(jsonParser, records, domain, (OfficialRegionDTO)metadata);
                     else
-                        OfficialObjectFields.read(jsonObjectMapper, parser, metadata, field);
+                        OfficialObjectFields.read(objectMapper, jsonParser, metadata, field);
                 }
                 case RELIC -> {
                     if ("relics".equals(field))
-                        array(parser, records, domain, "");
+                        array(jsonParser, records, domain, "");
                     else
-                        OfficialObjectFields.read(jsonObjectMapper, parser, metadata, field);
+                        OfficialObjectFields.read(objectMapper, jsonParser, metadata, field);
                 }
                 case RIVEN_WEAPON -> {
                     if ("weapons".equals(field))
-                        array(parser, records, domain, "");
+                        array(jsonParser, records, domain, "");
                     else
-                        OfficialObjectFields.read(jsonObjectMapper, parser, metadata, field);
+                        OfficialObjectFields.read(objectMapper, jsonParser, metadata, field);
                 }
                 case NIGHTWAVE -> {
                     if ("challenges".equals(field))
-                        dictionary(parser, records, domain, "challenges");
+                        dictionary(jsonParser, records, domain, "challenges");
                     else if ("rewards".equals(field))
-                        nightwaveRewards(parser, records, domain);
+                        nightwaveRewards(jsonParser, records, domain);
                     else
-                        OfficialObjectFields.read(jsonObjectMapper, parser, metadata, field);
+                        OfficialObjectFields.read(objectMapper, jsonParser, metadata, field);
                 }
                 case BOUNTY -> {
                     if ("definitions".equals(field) || "rewardPools".equals(field))
-                        dictionary(parser, records, domain, field);
+                        dictionary(jsonParser, records, domain, field);
                     else
-                        OfficialObjectFields.read(jsonObjectMapper, parser, metadata, field);
+                        OfficialObjectFields.read(objectMapper, jsonParser, metadata, field);
                 }
                 case DROP_TABLE -> {
                     if ("contexts".equals(field) || "regionResources".equals(field))
-                        array(parser, records, domain, field);
+                        array(jsonParser, records, domain, field);
                     else
-                        OfficialObjectFields.read(jsonObjectMapper, parser, metadata, field);
+                        OfficialObjectFields.read(objectMapper, jsonParser, metadata, field);
                 }
                 case ACTIVITY -> {
                     if ("conquests__missionVariants".equals(field)) {
-                        while (parser.nextToken() != JsonToken.END_OBJECT) {
-                            String variant = parser.currentName();
-                            parser.nextToken();
-                            dictionary(parser, records, domain, "conquests/missionVariants/" + variant);
+                        while (jsonParser.nextToken() != JsonToken.END_OBJECT) {
+                            String variant = jsonParser.currentName();
+                            jsonParser.nextToken();
+                            dictionary(jsonParser, records, domain, "conquests/missionVariants/" + variant);
                         }
                     } else if (field.startsWith("conquests__") || field.startsWith("descents__")) {
-                        dictionary(parser, records, domain, field.replace("__", "/"));
+                        dictionary(jsonParser, records, domain, field.replace("__", "/"));
                     } else
-                        OfficialObjectFields.read(jsonObjectMapper, parser, metadata, field);
+                        OfficialObjectFields.read(objectMapper, jsonParser, metadata, field);
                 }
                 default -> throw new IllegalArgumentException("未定义包装文件：" + domain);
             }
@@ -273,25 +274,25 @@ public class WarframeOfficialSnapshotParser {
     /**
      * 星图节点逐条导入，星系单值元数据仍保留在该 JSON 的元数据记录。
      *
-     * @param parser 已定位到当前输入值的流式解析器。
+     * @param jsonParser 已定位到当前输入值的流式解析器。
      * @param records 待批量处理的业务记录。
      * @param domain 官方数据文件所属的业务领域。
      * @param metadata 元数据。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
-    private void systems(JsonParser parser, RecordSink records, WarframeOfficialDataDomain domain,
+    private void systems(JsonParser jsonParser, RecordSink records, WarframeOfficialDataDomain domain,
         OfficialRegionDTO metadata) throws IOException {
-        check(parser.currentToken() == JsonToken.START_ARRAY, OfficialSnapshotErrorCode.SYSTEMS_ARRAY_REQUIRED);
+        check(jsonParser.currentToken() == JsonToken.START_ARRAY, OfficialSnapshotErrorCode.SYSTEMS_ARRAY_REQUIRED);
         List<OfficialRegionDTO.SystemsDTO> systems = new ArrayList<>();
-        while (parser.nextToken() != JsonToken.END_ARRAY) {
+        while (jsonParser.nextToken() != JsonToken.END_ARRAY) {
             OfficialRegionDTO.SystemsDTO system = new OfficialRegionDTO.SystemsDTO();
-            while (parser.nextToken() != JsonToken.END_OBJECT) {
-                String field = parser.currentName();
-                parser.nextToken();
+            while (jsonParser.nextToken() != JsonToken.END_OBJECT) {
+                String field = jsonParser.currentName();
+                jsonParser.nextToken();
                 if ("nodes".equals(field))
-                    array(parser, records, domain, "");
+                    array(jsonParser, records, domain, "");
                 else
-                    OfficialObjectFields.read(jsonObjectMapper, parser, system, field);
+                    OfficialObjectFields.read(objectMapper, jsonParser, system, field);
             }
             systems.add(system);
         }
@@ -301,19 +302,20 @@ public class WarframeOfficialSnapshotParser {
     /**
      * 数组记录从具体字段获得稳定身份，不使用数组序号作为业务键。
      *
-     * @param parser 已定位到当前输入值的流式解析器。
+     * @param jsonParser 已定位到当前输入值的流式解析器。
      * @param records 待批量处理的业务记录。
      * @param domain 官方数据文件所属的业务领域。
      * @param group 分组。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
-    private void array(JsonParser parser, RecordSink records, WarframeOfficialDataDomain domain, String group)
+    private void array(JsonParser jsonParser, RecordSink records, WarframeOfficialDataDomain domain, String group)
         throws IOException {
-        check(parser.currentToken() == JsonToken.START_ARRAY, OfficialSnapshotErrorCode.RECORD_ARRAY_REQUIRED);
-        while (parser.nextToken() != JsonToken.END_ARRAY) {
-            check(parser.currentToken() == JsonToken.START_OBJECT, OfficialSnapshotErrorCode.RECORD_OBJECT_REQUIRED);
+        check(jsonParser.currentToken() == JsonToken.START_ARRAY, OfficialSnapshotErrorCode.RECORD_ARRAY_REQUIRED);
+        while (jsonParser.nextToken() != JsonToken.END_ARRAY) {
+            check(jsonParser.currentToken() == JsonToken.START_OBJECT,
+                OfficialSnapshotErrorCode.RECORD_OBJECT_REQUIRED);
             OfficialRecordDTO officialRecord =
-                WarframeOfficialInputParser.parseCurrentValue(jsonObjectMapper, domain, parser);
+                WarframeOfficialInputParser.parseCurrentValue(objectMapper, domain, jsonParser);
             String key = officialRecord.stableKey();
             if (domain.name().startsWith("USAGE_"))
                 key = usageKey(officialRecord);
@@ -330,59 +332,60 @@ public class WarframeOfficialSnapshotParser {
     /**
      * 使用统计的五个固定身份字段组成稳定组合键。
      *
-     * @param value 待处理的字段值。
+     * @param officialRecordDTO 待处理的字段值。
      * @return 使用统计键对应的文本。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
-    private String usageKey(OfficialRecordDTO value) throws IOException {
-        OfficialObjectDTO officialObject = (OfficialObjectDTO)value;
+    private String usageKey(OfficialRecordDTO officialRecordDTO) throws IOException {
+        OfficialObjectDTO officialObject = (OfficialObjectDTO)officialRecordDTO;
         List<Object> keys = new ArrayList<>();
         for (String field : List.of("year", "platform", "category", "item", "rank")) {
             Object item = OfficialObjectFields.get(officialObject, field);
             check(item != null, OfficialSnapshotErrorCode.USAGE_ID_MISSING);
             keys.add(item);
         }
-        return jsonObjectMapper.writeValueAsString(keys);
+        return objectMapper.writeValueAsString(keys);
     }
 
     /**
      * 字典键只表达记录身份，成员值直接自动绑定具体模型。
      *
-     * @param parser 已定位到当前输入值的流式解析器。
+     * @param jsonParser 已定位到当前输入值的流式解析器。
      * @param records 待批量处理的业务记录。
      * @param domain 官方数据文件所属的业务领域。
      * @param group 分组。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
-    private void dictionary(JsonParser parser, RecordSink records, WarframeOfficialDataDomain domain, String group)
+    private void dictionary(JsonParser jsonParser, RecordSink records, WarframeOfficialDataDomain domain, String group)
         throws IOException {
-        check(parser.currentToken() == JsonToken.START_OBJECT, OfficialSnapshotErrorCode.RECORD_DICTIONARY_REQUIRED);
-        while (parser.nextToken() != JsonToken.END_OBJECT) {
-            check(parser.currentToken() == JsonToken.FIELD_NAME,
+        check(jsonParser.currentToken() == JsonToken.START_OBJECT,
+            OfficialSnapshotErrorCode.RECORD_DICTIONARY_REQUIRED);
+        while (jsonParser.nextToken() != JsonToken.END_OBJECT) {
+            check(jsonParser.currentToken() == JsonToken.FIELD_NAME,
                 OfficialSnapshotErrorCode.RECORD_DICTIONARY_MEMBER_MISSING);
-            String key = parser.currentName();
-            parser.nextToken();
+            String key = jsonParser.currentName();
+            jsonParser.nextToken();
             OfficialRecordDTO value;
-            if (domain == WarframeOfficialDataDomain.BOUNTY && parser.currentToken() == JsonToken.START_ARRAY) {
+            if (domain == WarframeOfficialDataDomain.BOUNTY && jsonParser.currentToken() == JsonToken.START_ARRAY) {
                 OfficialBountyDTO pool = new OfficialBountyDTO();
                 pool.setPoolKey(key);
-                pool.setStages(jsonObjectMapper.readerForListOf(OfficialBountyStageDTO.class).readValue(parser));
+                pool.setStages(objectMapper.readerForListOf(OfficialBountyStageDTO.class).readValue(jsonParser));
                 value = pool;
             } else if (domain == WarframeOfficialDataDomain.ENEMY && "droptables".equals(group)) {
                 OfficialEnemyDTO dropTable = new OfficialEnemyDTO();
                 dropTable.setPoolKey(key);
                 dropTable
-                    .setStages(jsonObjectMapper.readerForListOf(OfficialEnemyDTO.StagesDTO.class).readValue(parser));
+                    .setStages(objectMapper.readerForListOf(OfficialEnemyDTO.StagesDTO.class).readValue(jsonParser));
                 value = dropTable;
             } else if (domain == WarframeOfficialDataDomain.REWARD_POOL
-                && parser.currentToken() == JsonToken.START_ARRAY) {
+                && jsonParser.currentToken() == JsonToken.START_ARRAY) {
                 OfficialRewardPoolDTO pool = new OfficialRewardPoolDTO();
                 pool.setPoolKey(key);
-                pool.setStages(jsonObjectMapper.readValue(parser,
+                pool.setStages(objectMapper.readValue(jsonParser,
                     new TypeReference<List<List<OfficialRewardPoolDTO.StagesDTO>>>() {}));
                 value = pool;
             } else {
-                value = WarframeOfficialInputParser.parseCurrentValue(jsonObjectMapper, domain, parser);
+                value = WarframeOfficialInputParser.parseCurrentValue(objectMapper, domain, jsonParser);
             }
             if (CharSequenceUtil.isEmpty(group) && key.startsWith("/") && value.stableKey() != null) {
                 check(key.equals(value.stableKey()), OfficialSnapshotErrorCode.DICTIONARY_KEY_MISMATCH);
@@ -394,25 +397,25 @@ public class WarframeOfficialSnapshotParser {
     /**
      * 夜波奖励以物品和数量去重，不依赖列表排序。
      *
-     * @param parser 已定位到当前输入值的流式解析器。
+     * @param jsonParser 已定位到当前输入值的流式解析器。
      * @param records 待批量处理的业务记录。
      * @param domain 官方数据文件所属的业务领域。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
-    private void nightwaveRewards(JsonParser parser, RecordSink records, WarframeOfficialDataDomain domain)
+    private void nightwaveRewards(JsonParser jsonParser, RecordSink records, WarframeOfficialDataDomain domain)
         throws IOException {
-        check(parser.currentToken() == JsonToken.START_ARRAY, OfficialSnapshotErrorCode.NIGHTWAVE_REWARDS_INVALID);
+        check(jsonParser.currentToken() == JsonToken.START_ARRAY, OfficialSnapshotErrorCode.NIGHTWAVE_REWARDS_INVALID);
         Map<String, OfficialNightwaveDTO> rewards = new LinkedHashMap<>();
-        while (parser.nextToken() != JsonToken.END_ARRAY) {
+        while (jsonParser.nextToken() != JsonToken.END_ARRAY) {
             OfficialNightwaveDTO reward =
-                (OfficialNightwaveDTO)WarframeOfficialInputParser.parseCurrentValue(jsonObjectMapper, domain, parser);
+                (OfficialNightwaveDTO)WarframeOfficialInputParser.parseCurrentValue(objectMapper, domain, jsonParser);
             check(reward.stableKey() != null, OfficialSnapshotErrorCode.NIGHTWAVE_REWARD_KEY_MISSING);
             String key = "rewards/" + reward.stableKey() + "/"
                 + (reward.getItemCount() == null ? "unit" : reward.getItemCount().stripTrailingZeros().toPlainString());
             OfficialNightwaveDTO before = rewards.putIfAbsent(key, reward);
             check(
                 before == null
-                    || jsonObjectMapper.writeValueAsString(before).equals(jsonObjectMapper.writeValueAsString(reward)),
+                    || objectMapper.writeValueAsString(before).equals(objectMapper.writeValueAsString(reward)),
                 OfficialSnapshotErrorCode.NIGHTWAVE_REWARD_KEY_DUPLICATE);
         }
         for (Entry<String, OfficialNightwaveDTO> entry : rewards.entrySet())
@@ -453,15 +456,15 @@ public class WarframeOfficialSnapshotParser {
      * @param records 待批量处理的业务记录。
      * @param domain 官方数据文件所属的业务领域。
      * @param key 当前记录或字段的查找键。
-     * @param value 待处理的字段值。
+     * @param officialRecordDTO 待处理的字段值。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
-    private void add(RecordSink records, WarframeOfficialDataDomain domain, String key, OfficialRecordDTO value)
-        throws IOException {
+    private void add(RecordSink records, WarframeOfficialDataDomain domain, String key,
+        OfficialRecordDTO officialRecordDTO) throws IOException {
         check(CharSequenceUtil.isNotBlank(key) && key.length() <= MAX_RECORD_KEY_LENGTH,
             OfficialSnapshotErrorCode.RECORD_KEY_TOO_LONG);
-        OfficialRecordHeaderDTO header = value.header();
-        String json = jsonObjectMapper.writeValueAsString(value);
+        OfficialRecordHeaderDTO header = officialRecordDTO.header();
+        String json = objectMapper.writeValueAsString(officialRecordDTO);
         OfficialImportRecordDTO record = new OfficialImportRecordDTO(domain.productPath(), domain, key,
             header.officialName(), header.localizedName(), header.parentName(), header.productCategory(),
             header.description(), json, json);

@@ -51,26 +51,27 @@ class WarframeRivenDpsGuidance {
 
     /** 请求 WFSim 已发布的排名。 */
     @Resource
-    private WarframeRivenDpsClient dpsClient;
+    private WarframeRivenDpsClient warframeRivenDpsClient;
     /** 固定测试基准和接口来源。 */
     @Resource
-    private WarframeRivenDpsProperties dpsProperties;
+    private WarframeRivenDpsProperties warframeRivenDpsProperties;
     /** 校准 WFSim 与官方词条编码的对应关系。 */
     @Resource
-    private WarframeCommunityCatalogService communityCatalog;
+    private WarframeCommunityCatalogService warframeCommunityCatalogService;
     /** 提供已采纳的官方词条。 */
     @Resource
-    private WarframeRivenAttributeService attributeService;
+    private WarframeRivenAttributeService warframeRivenAttributeService;
     /** 读取已发布的单一结果。 */
     @Resource
-    private WarframeRivenSharedCache sharedCache;
+    private WarframeRivenSharedCache warframeRivenSharedCache;
 
     /** @return 该武器的领先组合与词条摘要，尚未生成摘要时仍可读旧第一名。 */
     DpsVO dps(String name, Map<String, String> names) {
-        if (!dpsProperties.isEnabled() || CharSequenceUtil.isBlank(name))
+        if (!warframeRivenDpsProperties.isEnabled() || CharSequenceUtil.isBlank(name))
             return null;
-        return sharedCache.latest(recommendationKey(name), WarframeRivenDpsSnapshotDTO.class)
-            .or(() -> sharedCache.latest(boardKey(name, FIRST_BUILD_ONLY), WarframeRivenDpsSnapshotDTO.class))
+        return warframeRivenSharedCache
+            .latest(recommendationKey(name), WarframeRivenDpsSnapshotDTO.class).or(() -> warframeRivenSharedCache
+                .latest(boardKey(name, FIRST_BUILD_ONLY), WarframeRivenDpsSnapshotDTO.class))
             .filter(snapshot -> snapshot.winner() != null).map(snapshot -> {
                 WinnerDTO winner = snapshot.winner();
                 return new DpsVO(name, benchmarkName(), MODE_NAMES.getOrDefault(winner.mode(), winner.mode()),
@@ -89,7 +90,8 @@ class WarframeRivenDpsGuidance {
 
     /** @return 武器身份查找的日内缓存键。 */
     String identityKey(String name) {
-        return CACHE_PREFIX + dpsProperties.getBaseUrl() + ":weapon:" + WarframeNameNormalizer.phrase(name);
+        return CACHE_PREFIX + warframeRivenDpsProperties.getBaseUrl() + ":weapon:"
+            + WarframeNameNormalizer.phrase(name);
     }
 
     /** @return 按固定基准及武器区分的唯一发布键。 */
@@ -99,8 +101,8 @@ class WarframeRivenDpsGuidance {
 
     /** 使用同一个基准和武器身份构造相应格式的快照键。 */
     private String boardKey(String name, String format) {
-        return CACHE_PREFIX + dpsProperties.getBaseUrl() + ":" + format + WarframeNameNormalizer.phrase(name)
-            + ":" + dpsProperties.getRuler();
+        return CACHE_PREFIX + warframeRivenDpsProperties.getBaseUrl() + ":" + format
+            + WarframeNameNormalizer.phrase(name) + ":" + warframeRivenDpsProperties.getRuler();
     }
 
     /**
@@ -108,15 +110,15 @@ class WarframeRivenDpsGuidance {
      * @return 由其跨形态第一名替换的旧基础形态及卡型榜单键
      */
     List<String> supersededBoards(String name) {
-        String scope = CACHE_PREFIX + dpsProperties.getBaseUrl() + ":" + RETIRED_BASE_BOARD
-            + WarframeNameNormalizer.phrase(name) + ":" + dpsProperties.getRuler() + ":base:";
+        String scope = CACHE_PREFIX + warframeRivenDpsProperties.getBaseUrl() + ":" + RETIRED_BASE_BOARD
+            + WarframeNameNormalizer.phrase(name) + ":" + warframeRivenDpsProperties.getRuler() + ":base:";
         return List.of(scope + "any", scope + NO_MALUS, boardKey(name, FIRST_BUILD_ONLY));
     }
 
     /** @return 唯一匹配的 WFSim 身份或明确的空身份；请求失败由刷新任务重试。 */
     Optional<WeaponDTO> fetchIdentity(String name) {
         String normalizedName = WarframeNameNormalizer.phrase(name);
-        return dpsClient.read(WEAPON_SEARCH_TOOL, Map.of("query", name, "limit", 5))
+        return warframeRivenDpsClient.read(WEAPON_SEARCH_TOOL, Map.of("query", name, "limit", 5))
             .filter(found -> Boolean.TRUE.equals(found.ok()) && found.rows() != null).map(found -> {
                 List<String> exact = found.rows().stream().filter(Objects::nonNull)
                     .filter(row -> normalizedName.equals(WarframeNameNormalizer.phrase(row.name())))
@@ -129,8 +131,10 @@ class WarframeRivenDpsGuidance {
     Optional<WarframeRivenDpsSnapshotDTO> fetchRecommendation(String weapon, WarframeRivenStatType type) {
         if (weapon.isEmpty())
             return Optional.of(new WarframeRivenDpsSnapshotDTO(null, 0, List.of(), List.of()));
-        return dpsClient.read(LEADERBOARD_TOOL, Map.of("weapon", weapon, "ruler", dpsProperties.getRuler(),
-            "riven", "with", "limit", BOARD_SAMPLE_LIMIT, "distinct", true, "pooled", true))
+        return warframeRivenDpsClient
+            .read(LEADERBOARD_TOOL,
+                Map.of("weapon", weapon, "ruler", warframeRivenDpsProperties.getRuler(), "riven", "with", "limit",
+                    BOARD_SAMPLE_LIMIT, "distinct", true, "pooled", true))
             .filter(board -> Boolean.TRUE.equals(board.ok()) && weapon.equalsIgnoreCase(board.weapon())
                 && board.rows() != null)
             .flatMap(board -> {
@@ -138,7 +142,7 @@ class WarframeRivenDpsGuidance {
                     return Optional.of(new WarframeRivenDpsSnapshotDTO(null, 0, List.of(), List.of()));
                 List<RowRawData> rows = board.rows().stream().filter(Objects::nonNull)
                     .filter(row -> row.rank() != null && row.rank() > 0 && Boolean.TRUE.equals(row.riven())
-                        && dpsProperties.getRuler().equals(row.rulerId()) && row.score() != null
+                        && warframeRivenDpsProperties.getRuler().equals(row.rulerId()) && row.score() != null
                         && Double.isFinite(row.score()) && row.score() > 0 && CharSequenceUtil.isNotBlank(row.mode())
                         && row.rivenStats() != null && CollUtil.isNotEmpty(row.rivenStats().bonuses())
                         && row.rivenStats().bonuses().stream().allMatch(CharSequenceUtil::isNotBlank))
@@ -161,16 +165,18 @@ class WarframeRivenDpsGuidance {
 
     /** @return 固定基准的显示名称。 */
     private String benchmarkName() {
-        return "standard_single_target".equals(dpsProperties.getRuler()) ? "标准单体" : dpsProperties.getRuler();
+        return "standard_single_target".equals(warframeRivenDpsProperties.getRuler()) ? "标准单体"
+            : warframeRivenDpsProperties.getRuler();
     }
 
     /** 建立 WFSim 词条与已采纳官方词条编码的映射。 */
     private Map<String, String> officialCodes(WarframeRivenStatType type) {
         WarframeCommunityMappingScope scope = WarframeCommunityMappingScope.RIVEN_WFSIM;
-        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings = communityCatalog.mappingTargets();
+        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings =
+            warframeCommunityCatalogService.mappingTargets();
         String family = type.recommendationCode();
         Map<String, String> canonical = new HashMap<>();
-        attributeService.definitions().stream().filter(WarframeRivenAttributeText::cardAttribute)
+        warframeRivenAttributeService.definitions().stream().filter(WarframeRivenAttributeText::cardAttribute)
             .map(WarframeRivenAttributeDTO::code).sorted().forEach(code -> {
                 String upstream = scope.target(mappings, family + ":" + code).or(() -> scope.target(mappings, code))
                     .orElse(code);

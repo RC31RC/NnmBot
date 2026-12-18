@@ -1,10 +1,10 @@
 package com.nnm.bot.core.jmcomic.service.impl;
 
-import cn.hutool.core.util.ObjUtil;
 
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.core.jmcomic.config.JmComicProperties;
 import com.nnm.bot.core.jmcomic.constant.JmComicErrorCode;
+import com.nnm.bot.core.jmcomic.model.JmComicPageFileDTO;
 import com.nnm.bot.core.jmcomic.service.JmComicPdfService;
 import jakarta.annotation.Resource;
 import org.apache.pdfbox.multipdf.LayerUtility;
@@ -19,18 +19,10 @@ import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.util.Matrix;
 import org.springframework.stereotype.Service;
 
-import javax.imageio.ImageIO;
-import javax.imageio.ImageReader;
-import javax.imageio.stream.ImageInputStream;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 
 /**
@@ -57,9 +49,9 @@ public class DefaultJmComicPdfService implements JmComicPdfService {
      * @throws IOException 发生读取、写入或传输错误
      */
     @Override
-    public void appendPages(PDDocument document, List<Path> imageFiles) throws IOException {
+    public void appendPages(PDDocument document, List<JmComicPageFileDTO> imageFiles) throws IOException {
         List<Strip> strips = new ArrayList<>(imageFiles.size());
-        for (Path image : imageFiles) {
+        for (JmComicPageFileDTO image : imageFiles) {
             strips.add(encode(document, image));
         }
         if (!strips.isEmpty()) {
@@ -115,18 +107,14 @@ public class DefaultJmComicPdfService implements JmComicPdfService {
      * @return {@code Strip}
      * @throws IOException 发生读取、写入或传输错误
      */
-    private Strip encode(PDDocument document, Path imageFile) throws IOException {
-        BufferedImage bufferedImage = this.readImage(imageFile);
-        BufferedImage compressedImage = null;
+    private Strip encode(PDDocument document, JmComicPageFileDTO imageFile) throws IOException {
+        BufferedImage image = JmComicPageImages.read(imageFile, jmComicProperties.getMaxImagePixels(),
+            jmComicProperties.getMaxImageWidth());
         try {
-            compressedImage = this.prepareJpegImage(bufferedImage);
-            return new Strip(JPEGFactory.createFromImage(document, compressedImage, jmComicProperties.getJpegQuality()),
-                compressedImage.getWidth(), compressedImage.getHeight());
+            return new Strip(JPEGFactory.createFromImage(document, image, jmComicProperties.getJpegQuality()),
+                image.getWidth(), image.getHeight());
         } finally {
-            if (ObjUtil.isNotNull(compressedImage) && compressedImage != bufferedImage) {
-                compressedImage.flush();
-            }
-            bufferedImage.flush();
+            image.flush();
         }
     }
 
@@ -173,71 +161,4 @@ public class DefaultJmComicPdfService implements JmComicPdfService {
             return (double)height / width;
         }
     }
-
-    /**
-     * 读取图像。
-     *
-     * @param imageFile 图像文件
-     * @return 带缓冲的图像
-     * @throws IOException 发生读取、写入或传输错误
-     */
-    private BufferedImage readImage(Path imageFile) throws IOException {
-        if (!Files.isRegularFile(imageFile) || !Files.isReadable(imageFile)) {
-            throw new BusinessException(JmComicErrorCode.IMAGE_FILE_UNREADABLE);
-        }
-        try (ImageInputStream imageInputStream = ImageIO.createImageInputStream(imageFile.toFile())) {
-            if (ObjUtil.isNull(imageInputStream)) {
-                throw new BusinessException(JmComicErrorCode.IMAGE_READ_FAILED);
-            }
-            Iterator<ImageReader> readers = ImageIO.getImageReaders(imageInputStream);
-            if (!readers.hasNext()) {
-                throw new BusinessException(JmComicErrorCode.IMAGE_FORMAT_INVALID);
-            }
-            ImageReader imageReader = readers.next();
-            try {
-                imageReader.setInput(imageInputStream, true, true);
-                int width = imageReader.getWidth(0);
-                int height = imageReader.getHeight(0);
-                if (width <= 0 || height <= 0) {
-                    throw new BusinessException(JmComicErrorCode.IMAGE_DIMENSIONS_INVALID);
-                }
-                if ((long)width * height > this.jmComicProperties.getMaxImagePixels()) {
-                    throw new BusinessException(JmComicErrorCode.IMAGE_PIXEL_LIMIT);
-                }
-                // 在同一读取器上验证尺寸并解码，避免每页重新打开文件和识别格式。
-                BufferedImage image = imageReader.read(0);
-                if (ObjUtil.isNull(image)) {
-                    throw new BusinessException(JmComicErrorCode.IMAGE_FORMAT_INVALID);
-                }
-                return image;
-            } finally {
-                imageReader.dispose();
-            }
-        }
-    }
-
-    /**
-     * 准备JPEG图像。
-     *
-     * @param source 业务输入中的带缓冲的图像
-     * @return 带缓冲的图像
-     */
-    private BufferedImage prepareJpegImage(BufferedImage source) {
-        int targetWidth = Math.min(source.getWidth(), this.jmComicProperties.getMaxImageWidth());
-        int targetHeight = Math.max(1, Math.round((float)source.getHeight() * targetWidth / source.getWidth()));
-        if (source.getType() == BufferedImage.TYPE_INT_RGB && source.getWidth() == targetWidth) {
-            return source;
-        }
-        BufferedImage target = new BufferedImage(targetWidth, targetHeight, BufferedImage.TYPE_INT_RGB);
-        Graphics2D graphics = target.createGraphics();
-        try {
-            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-            graphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-            graphics.drawImage(source, 0, 0, targetWidth, targetHeight, null);
-        } finally {
-            graphics.dispose();
-        }
-        return target;
-    }
-
 }

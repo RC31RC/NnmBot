@@ -1,6 +1,7 @@
 package com.nnm.bot.core.group.repository;
 
 import com.nnm.bot.core.group.domain.BotGroupMember;
+import com.nnm.bot.core.group.pojo.dto.BotGroupMemberCountDTO;
 import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
@@ -89,4 +90,8 @@ public interface BotGroupMemberRepository extends JpaRepository<BotGroupMember, 
      * @param groupId 群组标识
      */
     void deleteAllByGroupId(Long groupId);
+
+    /** 按群聚合，不加载成员实体。 */
+    @Query("select m.groupId, count(m) from BotGroupMember m group by m.groupId")
+    List<BotGroupMemberCountDTO> countMembersByGroup();
 }

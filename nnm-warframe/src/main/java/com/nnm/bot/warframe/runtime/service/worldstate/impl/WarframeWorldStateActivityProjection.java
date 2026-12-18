@@ -55,8 +55,8 @@ final class WarframeWorldStateActivityProjection {
     private static final String DESCENT_FALLBACK = "descents/fallback/";
     private static final List<String> DESCENT_GROUPS = List.of(DESCENT_CHALLENGES, DESCENT_MODES, DESCENT_PROTOFRAMES);
 
-    private final WarframeOfficialLookupService officialLookup;
-    private final WarframeWorldStateCodebookService codebookService;
+    private final WarframeOfficialLookupService warframeOfficialLookupService;
+    private final WarframeWorldStateCodebookService warframeWorldStateCodebookService;
     private final boolean requested;
     private final Map<String, ActivityPresentation> activities;
 
@@ -64,13 +64,14 @@ final class WarframeWorldStateActivityProjection {
      * 同一批投影只读取一次活动定义；缺失时仍保留待核对的原始引用。
      *
      * @param originals 尚未翻译的动态业务分区。
-     * @param officialLookup 已采纳活动记录的查询入口。
-     * @param codebookService 按语言键补查官方文本的入口。
+     * @param warframeOfficialLookupService 已采纳活动记录的查询入口。
+     * @param warframeWorldStateCodebookService 按语言键补查官方文本的入口。
      */
     WarframeWorldStateActivityProjection(List<WarframeWorldStateCommandVO> originals,
-        WarframeOfficialLookupService officialLookup, WarframeWorldStateCodebookService codebookService) {
-        this.officialLookup = officialLookup;
-        this.codebookService = codebookService;
+        WarframeOfficialLookupService warframeOfficialLookupService,
+        WarframeWorldStateCodebookService warframeWorldStateCodebookService) {
+        this.warframeOfficialLookupService = warframeOfficialLookupService;
+        this.warframeWorldStateCodebookService = warframeWorldStateCodebookService;
         Set<String> keys = new LinkedHashSet<>();
         originals.forEach(output -> {
             String title = String.valueOf(output.data().get("title"));
@@ -80,7 +81,7 @@ final class WarframeWorldStateActivityProjection {
         requested = !keys.isEmpty();
         if (requested) {
             Map<String, WarframeOfficialRecordReadDTO> records =
-                officialLookup.records(WarframeOfficialDataDomain.ACTIVITY, keys);
+                warframeOfficialLookupService.records(WarframeOfficialDataDomain.ACTIVITY, keys);
             LinkedHashMap<String, ActivityPresentation> resolved = new LinkedHashMap<>(activityPresentations(records));
             addMissingConquestTexts(keys, resolved);
             addDescentFallbacks(keys, resolved);
@@ -114,7 +115,8 @@ final class WarframeWorldStateActivityProjection {
         }
         if (unresolved.isEmpty())
             return;
-        WarframeOfficialNameIndexDTO index = officialLookup.nameIndex(WarframeOfficialDataDomain.ACTIVITY);
+        WarframeOfficialNameIndexDTO index =
+            warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.ACTIVITY);
         if (index == null || index.items() == null)
             return;
         List<String> available =
@@ -140,8 +142,8 @@ final class WarframeWorldStateActivityProjection {
         }
         if (fallback.isEmpty())
             return;
-        Map<String, ActivityPresentation> matched = activityPresentations(
-            officialLookup.records(WarframeOfficialDataDomain.ACTIVITY, new LinkedHashSet<>(fallback.values())));
+        Map<String, ActivityPresentation> matched = activityPresentations(warframeOfficialLookupService
+            .records(WarframeOfficialDataDomain.ACTIVITY, new LinkedHashSet<>(fallback.values())));
         fallback.forEach((key, resolved) -> {
             ActivityPresentation activityPresentation = matched.get(normalize(resolved));
             if (activityPresentation != null)
@@ -216,7 +218,7 @@ final class WarframeWorldStateActivityProjection {
             }
         });
         Map<String, WarframeWorldStateCodebookEntryDTO> languages =
-            languageKeys.isEmpty() ? Map.of() : codebookService.findLanguages(languageKeys);
+            languageKeys.isEmpty() ? Map.of() : warframeWorldStateCodebookService.findLanguages(languageKeys);
         Map<String, ActivityPresentation> result = new LinkedHashMap<>();
         records.forEach((key, row) -> {
             if (!(row.data() instanceof OfficialActivityDTO activity))
@@ -257,7 +259,8 @@ final class WarframeWorldStateActivityProjection {
         }
         if (languageKeys.isEmpty())
             return;
-        Map<String, WarframeWorldStateCodebookEntryDTO> languages = codebookService.findLanguages(languageKeys);
+        Map<String, WarframeWorldStateCodebookEntryDTO> languages =
+            warframeWorldStateCodebookService.findLanguages(languageKeys);
         missing.forEach((key, languageKey) -> {
             ActivityPresentation adopted = activities.get(key);
             String name = first(adopted == null ? null : adopted.name(), languageName(languages, languageKey));

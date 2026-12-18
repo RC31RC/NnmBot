@@ -19,13 +19,13 @@ import org.springframework.stereotype.Component;
 public class ChannelProviderRegistry {
 
     @Resource
-    private List<BotScopeDiscoveryProvider> scopeDiscoveryProviders = List.of();
+    private List<BotScopeDiscoveryProvider> botScopeDiscoveryProviders = List.of();
     @Resource
-    private List<BotLocalScopeDiscoveryProvider> localScopeDiscoveryProviders = List.of();
+    private List<BotLocalScopeDiscoveryProvider> botLocalScopeDiscoveryProviders = List.of();
     @Resource
-    private List<BotGroupMemberQueryProvider> groupMemberQueryProviders = List.of();
+    private List<BotGroupMemberQueryProvider> botGroupMemberQueryProviders = List.of();
     @Resource
-    private List<BotMessageReadProvider> messageReadProviders = List.of();
+    private List<BotMessageReadProvider> botMessageReadProviders = List.of();
 
     private Map<BotPlatform, BotScopeDiscoveryProvider> scopeDiscoveryByPlatform = Map.of();
     private Map<BotPlatform, BotLocalScopeDiscoveryProvider> localScopeDiscoveryByPlatform = Map.of();
@@ -35,11 +35,12 @@ public class ChannelProviderRegistry {
     /** 在所有 Provider 注入后构建不可变索引；配置冲突在应用启动时失败。 */
     @PostConstruct
     void initialize() {
-        scopeDiscoveryByPlatform = index(scopeDiscoveryProviders, BotScopeDiscoveryProvider::platform, "作用域发现");
+        scopeDiscoveryByPlatform = index(botScopeDiscoveryProviders, BotScopeDiscoveryProvider::platform, "作用域发现");
         localScopeDiscoveryByPlatform =
-            index(localScopeDiscoveryProviders, BotLocalScopeDiscoveryProvider::platform, "本地作用域发现");
-        groupMemberQueryByPlatform = index(groupMemberQueryProviders, BotGroupMemberQueryProvider::platform, "群成员查询");
-        messageReadByPlatform = index(messageReadProviders, BotMessageReadProvider::platform, "消息读取");
+            index(botLocalScopeDiscoveryProviders, BotLocalScopeDiscoveryProvider::platform, "本地作用域发现");
+        groupMemberQueryByPlatform =
+            index(botGroupMemberQueryProviders, BotGroupMemberQueryProvider::platform, "群成员查询");
+        messageReadByPlatform = index(botMessageReadProviders, BotMessageReadProvider::platform, "消息读取");
     }
 
     /** 返回平台的作用域发现 Provider。 */

@@ -23,11 +23,11 @@ public abstract class AbstractArbitrationCommandPlugin extends BotPlugin<Void> {
 
     /** 读取已解析的本地仲裁排期。 */
     @Resource
-    protected WarframeArbitrationService arbitrationService;
+    protected WarframeArbitrationService warframeArbitrationService;
 
     /** 让仲裁查询与高效仲裁共用同一份受管标题素材。 */
     @Resource
-    private WarframeWorldStateRecordEnrichmentService worldStateRecordEnrichmentService;
+    private WarframeWorldStateRecordEnrichmentService warframeWorldStateRecordEnrichmentService;
 
     /**
      * @param entry 有效排期中的一场仲裁
@@ -80,8 +80,8 @@ public abstract class AbstractArbitrationCommandPlugin extends BotPlugin<Void> {
         Map<String, Object> display = new LinkedHashMap<>();
         display.put("items", rows);
         display.put("notice", notice);
-        if (worldStateRecordEnrichmentService != null) {
-            String image = worldStateRecordEnrichmentService.commandImage(WarframeCommandCodes.ARBITRATION);
+        if (warframeWorldStateRecordEnrichmentService != null) {
+            String image = warframeWorldStateRecordEnrichmentService.commandImage(WarframeCommandCodes.ARBITRATION);
             if (image != null)
                 display.put("headerImageUrl", image);
         }

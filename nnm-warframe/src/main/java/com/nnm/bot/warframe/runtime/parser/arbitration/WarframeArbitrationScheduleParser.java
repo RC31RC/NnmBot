@@ -32,15 +32,15 @@ import java.util.Map.Entry;
 public class WarframeArbitrationScheduleParser {
 
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     @Resource
     private WarframeArbitrationSourceProperties warframeArbitrationSourceProperties;
     @Resource
-    private WarframeWorldStateCodebookService codebook;
+    private WarframeWorldStateCodebookService warframeWorldStateCodebookService;
     @Resource
     private Clock warframeClock;
     @Resource
-    private WarframeArbitrationProperties arbitrationProperties;
+    private WarframeArbitrationProperties warframeArbitrationProperties;
 
     /** 独立绑定器只校验该输入，不影响共用的 HTTP 序列化配置。 */
     private ObjectMapper inputMapper;
@@ -50,7 +50,7 @@ public class WarframeArbitrationScheduleParser {
      */
     @PostConstruct
     void initialize() {
-        inputMapper = WarframeInputBinding.strictMapper(jsonObjectMapper);
+        inputMapper = WarframeInputBinding.strictMapper(objectMapper);
     }
 
     /**
@@ -104,7 +104,7 @@ public class WarframeArbitrationScheduleParser {
                 String planet = display(entryRawData.getPlanetZh(), entryRawData.getPlanet(), "planet", 100);
                 Map<String, Object> bounds = entryRawData.getBounds();
                 entries.add(new ArbitrationScheduleEntryDTO(id, activation, expiry, node, mission, enemy, planet,
-                    bounds == null ? "{}" : jsonObjectMapper.writeValueAsString(bounds), null, null, null));
+                    bounds == null ? "{}" : objectMapper.writeValueAsString(bounds), null, null, null));
                 if (entries.size() > warframeArbitrationSourceProperties.getMaxRecords())
                     throw new IllegalArgumentException("仲裁排期窗口超过记录数上限");
             }
@@ -156,8 +156,8 @@ public class WarframeArbitrationScheduleParser {
 
     /** @return 仲裁展示时区的今日零点，作为本次数据窗口起点。 */
     private Instant windowStart() {
-        return LocalDate.ofInstant(warframeClock.instant(), arbitrationProperties.getZone())
-            .atStartOfDay(arbitrationProperties.getZone()).toInstant();
+        return LocalDate.ofInstant(warframeClock.instant(), warframeArbitrationProperties.getZone())
+            .atStartOfDay(warframeArbitrationProperties.getZone()).toInstant();
     }
 
     /**
@@ -168,12 +168,14 @@ public class WarframeArbitrationScheduleParser {
      * @return 仲裁排期条目对象。
      */
     private ArbitrationScheduleEntryDTO resolveTextEntry(Instant activation, String nodeReference) {
-        WarframeWorldStateCodebookEntryDTO node = codebook.findNode(nodeReference)
+        WarframeWorldStateCodebookEntryDTO node = warframeWorldStateCodebookService.findNode(nodeReference)
             .orElseThrow(() -> new IllegalArgumentException("Unknown arbitration node: " + nodeReference));
-        WarframeWorldStateCodebookEntryDTO mission = codebook.findMissionType(node.relatedReference()).orElseThrow(
-            () -> new IllegalArgumentException("Unknown arbitration mission type: " + node.relatedReference()));
-        WarframeWorldStateCodebookEntryDTO faction = codebook.findFaction(node.factionReference())
-            .orElseThrow(() -> new IllegalArgumentException("Unknown arbitration faction: " + node.factionReference()));
+        WarframeWorldStateCodebookEntryDTO mission =
+            warframeWorldStateCodebookService.findMissionType(node.relatedReference()).orElseThrow(
+                () -> new IllegalArgumentException("Unknown arbitration mission type: " + node.relatedReference()));
+        WarframeWorldStateCodebookEntryDTO faction =
+            warframeWorldStateCodebookService.findFaction(node.factionReference()).orElseThrow(
+                () -> new IllegalArgumentException("Unknown arbitration faction: " + node.factionReference()));
         String planet = extractPlanet(node.displayName());
         if (CharSequenceUtil.isBlank(planet))
             throw new IllegalArgumentException("Arbitration node has no planet: " + nodeReference);
@@ -192,11 +194,14 @@ public class WarframeArbitrationScheduleParser {
         return entries.stream().map(entry -> {
             if (entry.nodeReference() == null)
                 return entry;
-            WarframeWorldStateCodebookEntryDTO node = codebook.findNode(entry.nodeReference()).orElse(null);
+            WarframeWorldStateCodebookEntryDTO node =
+                warframeWorldStateCodebookService.findNode(entry.nodeReference()).orElse(null);
             if (ObjUtil.isNull(node))
                 return entry;
-            WarframeWorldStateCodebookEntryDTO mission = codebook.findMissionType(node.relatedReference()).orElse(null);
-            WarframeWorldStateCodebookEntryDTO faction = codebook.findFaction(node.factionReference()).orElse(null);
+            WarframeWorldStateCodebookEntryDTO mission =
+                warframeWorldStateCodebookService.findMissionType(node.relatedReference()).orElse(null);
+            WarframeWorldStateCodebookEntryDTO faction =
+                warframeWorldStateCodebookService.findFaction(node.factionReference()).orElse(null);
             String planet = extractPlanet(node.displayName());
             return new ArbitrationScheduleEntryDTO(entry.id(), entry.activation(), entry.expiry(), node.displayName(),
                 ObjUtil.isNull(mission) ? entry.missionType() : mission.displayName(),

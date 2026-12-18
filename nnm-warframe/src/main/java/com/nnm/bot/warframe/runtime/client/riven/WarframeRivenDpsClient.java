@@ -24,10 +24,10 @@ import org.springframework.web.client.RestClientException;
 public class WarframeRivenDpsClient {
     /** 外部协议的一次性、有响应大小上限的 HTTP 调用。 */
     @Resource
-    private WarframeRivenDpsHttpExchange exchange;
+    private WarframeRivenDpsHttpExchange warframeRivenDpsHttpExchange;
     /** 复用应用的类型化 JSON 绑定。 */
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
 
     /**
      * 读取可公开查询的 WFSim 工具结果。
@@ -38,8 +38,8 @@ public class WarframeRivenDpsClient {
      */
     public Optional<PayloadRawData> read(String tool, Map<String, ?> arguments) {
         try {
-            ResponseEntity<String> response =
-                exchange.call(new RivenDpsMcpRequestRawData("2.0", 1, "tools/call", new ToolRawData(tool, arguments)));
+            ResponseEntity<String> response = warframeRivenDpsHttpExchange
+                .call(new RivenDpsMcpRequestRawData("2.0", 1, "tools/call", new ToolRawData(tool, arguments)));
             if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null)
                 return Optional.empty();
             String body = response.getBody().strip();
@@ -47,7 +47,7 @@ public class WarframeRivenDpsClient {
                 body = body.lines().filter(line -> line.startsWith("data:"))
                     .map(line -> line.substring("data:".length()).stripLeading()).collect(Collectors.joining("\n"));
             }
-            RivenDpsMcpResponseRawData envelope = jsonObjectMapper.readValue(body, RivenDpsMcpResponseRawData.class);
+            RivenDpsMcpResponseRawData envelope = objectMapper.readValue(body, RivenDpsMcpResponseRawData.class);
             ResultRawData resultRawData = envelope == null ? null : envelope.result();
             if (resultRawData == null || resultRawData.isError())
                 return Optional.empty();
@@ -70,7 +70,7 @@ public class WarframeRivenDpsClient {
     private Optional<PayloadRawData> readTextPayload(ResultRawData result) throws JsonProcessingException {
         for (ContentRawData content : CollUtil.emptyIfNull(result.content())) {
             if (content != null && content.text() != null && content.text().stripLeading().startsWith("{"))
-                return Optional.of(jsonObjectMapper.readValue(content.text(), PayloadRawData.class));
+                return Optional.of(objectMapper.readValue(content.text(), PayloadRawData.class));
         }
         return Optional.empty();
     }

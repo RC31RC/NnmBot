@@ -1,25 +1,29 @@
 package com.nnm.bot.warframe.runtime.service.market.impl;
 
+import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.DUCATS_CURRENCY_KEY;
+import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY;
+
 import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.common.error.BusinessException;
-import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.MarketErrorCode;
 import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
+import com.nnm.bot.warframe.persistent.official.mapper.market.WarframeMarketImages;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.market.OfficialMarketItemDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameIndexDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
+import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.MarketErrorCode;
 import com.nnm.bot.warframe.runtime.mapper.market.WarframeCurrencyIconMapper;
-import com.nnm.bot.warframe.runtime.mapper.market.WarframeMarketItemMapper;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.MarketStatisticDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemMatchDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketScreenshotDTO;
 import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketBatchPriceQuery;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeDucatRankingVO.ItemVO;
-import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketBatchPriceVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketBatchPriceVO.QuoteVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketBatchPriceVO.TotalsVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketBatchPriceVO;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketBatchPriceService;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketDucatsService;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketItemMatcher;
@@ -37,9 +41,6 @@ import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.DUCATS_CURRENCY_KEY;
-import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY;
-
 /** 批量命中同一份杜卡德行情，对目录之外的统计使用有界逐件补查。 */
 @Slf4j
 @Service
@@ -54,44 +55,45 @@ public class WarframeMarketBatchPriceServiceImpl implements WarframeMarketBatchP
     private static final WarframeOfficialDataDomain CATALOG = WarframeOfficialDataDomain.MARKET_ITEM;
     /** 批量补齐已确认商品的 Market ID、图标及金币值。 */
     @Resource
-    private WarframeOfficialLookupService officialLookup;
+    private WarframeOfficialLookupService warframeOfficialLookupService;
     /** 保留文本输入的交易别名及错字处理规则。 */
     @Resource
-    private WarframeMarketItemMatcher itemMatcher;
+    private WarframeMarketItemMatcher warframeMarketItemMatcher;
     /** 与杜卡德排行共享上一日成交统计。 */
     @Resource
-    private WarframeMarketDucatsService ducatsService;
+    private WarframeMarketDucatsService warframeMarketDucatsService;
     /** 补查没有出现在杜卡德快照中的物品。 */
     @Resource
-    private WarframeMarketService marketService;
+    private WarframeMarketService warframeMarketService;
     /** 读取已采纳的货币图标映射。 */
     @Resource
     private WarframeCurrencyIconMapper warframeCurrencyIconMapper;
     /** 识别游戏的物品网格并按需放大补读。 */
     @Resource
-    private WarframeMarketScreenshotReader screenshotReader;
+    private WarframeMarketScreenshotReader warframeMarketScreenshotReader;
 
     /** {@inheritDoc} */
     @Override
-    public List<String> screenshotNames(byte[] screenshot) {
-        WarframeOfficialNameIndexDTO catalog = officialLookup.nameIndex(CATALOG);
-        return screenshotReader.read(screenshot, name -> WarframeMarketScreenshotNames.hasName(name)
-            && !WarframeNameNormalizer.item(name).endsWith("prime") && exact(catalog, completeLabel(name)) != null);
+    public WarframeMarketScreenshotDTO readScreenshot(byte[] screenshot) {
+        WarframeOfficialNameIndexDTO catalog = warframeOfficialLookupService.nameIndex(CATALOG);
+        return warframeMarketScreenshotReader.read(screenshot, name -> WarframeMarketScreenshotNames.hasName(name)
+            && !WarframeNameNormalizer.item(name).endsWith("prime") && (exact(catalog, name) != null
+                || exact(catalog, completeLabel(name)) != null));
     }
 
     /** {@inheritDoc} */
     @Override
-    public WarframeMarketBatchPriceVO quote(WarframeMarketBatchPriceQuery query) {
-        WarframeOfficialNameIndexDTO catalog = officialLookup.nameIndex(CATALOG);
+    public WarframeMarketBatchPriceVO quote(WarframeMarketBatchPriceQuery warframeMarketBatchPriceQuery) {
+        WarframeOfficialNameIndexDTO catalog = warframeOfficialLookupService.nameIndex(CATALOG);
         Map<String, Lookup> distinctItems = new LinkedHashMap<>();
-        for (String name : query.names()) {
+        for (String name : warframeMarketBatchPriceQuery.names()) {
             Lookup lookup = lookup(catalog, name);
             distinctItems.putIfAbsent(lookup.key(), lookup);
         }
         // 截图格数用于汇总。重复格或同一商品的不同标签共用一条报价。
         Map<String, Lookup> screenshotLookups = new HashMap<>();
         Map<String, Integer> screenshotQuantities = new HashMap<>();
-        for (String screenshotName : query.screenshotNames()) {
+        for (String screenshotName : warframeMarketBatchPriceQuery.screenshot().names()) {
             Lookup lookup = screenshotLookups.computeIfAbsent(screenshotName, name -> screenshotLookup(catalog, name));
             String key = lookup.key();
             distinctItems.putIfAbsent(key, lookup);
@@ -99,7 +101,7 @@ public class WarframeMarketBatchPriceServiceImpl implements WarframeMarketBatchP
         }
         List<String> slugs = distinctItems.values().stream().map(Lookup::slug).filter(slug -> slug != null).toList();
         Map<String, WarframeOfficialRecordReadDTO> approved = slugs.isEmpty() ? Map.of()
-            : officialLookup.records(CATALOG, slugs);
+            : warframeOfficialLookupService.records(CATALOG, slugs);
         Map<String, ItemVO> daily = slugs.isEmpty() ? Map.of() : dailyQuotes();
         List<QuoteVO> quotes = new ArrayList<>(distinctItems.size());
         int lookupsLeft = MAX_STATISTIC_LOOKUPS;
@@ -128,11 +130,12 @@ public class WarframeMarketBatchPriceServiceImpl implements WarframeMarketBatchP
             }
             BigDecimal ratio = ducats == null || ducats <= 0 || price == null ? null
                 : BigDecimal.valueOf(ducats).divide(price, 1, RoundingMode.HALF_UP);
-            quotes.add(new QuoteVO(lookup.name(), item == null ? null : WarframeMarketItemMapper.adoptedIcon(item),
+            quotes.add(new QuoteVO(lookup.name(), item == null ? null : WarframeMarketImages.adoptedIcon(item),
                 ducats, ratio, price, notice, screenshotQuantity));
         }
-        int screenshotCount = query.screenshotNames().size();
-        TotalsVO totals = screenshotCount > SCREENSHOT_TOTAL_THRESHOLD ? screenshotTotals(quotes, screenshotCount) : null;
+        int screenshotCount = warframeMarketBatchPriceQuery.screenshot().names().size();
+        TotalsVO totals = !warframeMarketBatchPriceQuery.screenshot().rewardSelection()
+            && screenshotCount > SCREENSHOT_TOTAL_THRESHOLD ? screenshotTotals(quotes, screenshotCount) : null;
         return new WarframeMarketBatchPriceVO(quotes, warframeCurrencyIconMapper.resolve(DUCATS_CURRENCY_KEY),
             warframeCurrencyIconMapper.resolve(PLATINUM_CURRENCY_KEY), totals, !slugs.isEmpty());
     }
@@ -165,8 +168,13 @@ public class WarframeMarketBatchPriceServiceImpl implements WarframeMarketBatchP
         String compact = WarframeNameNormalizer.item(name);
         if (!WarframeMarketScreenshotNames.hasName(name) || compact.endsWith("prime") || compact.endsWith("prime枪"))
             return new Lookup(name, null, "图片标签不完整，请补全物品名称");
-        Lookup lookup = lookup(catalog, completeLabel(name));
+        Lookup lookup = lookup(catalog, catalogLabel(catalog, name));
         return lookup.slug() != null ? lookup : new Lookup(name, null, lookup.notice());
+    }
+
+    /** 先核对完整商品，避免把已识别的“枪机”末字当成截断的“机体蓝图”。 */
+    private static String catalogLabel(WarframeOfficialNameIndexDTO catalog, String name) {
+        return exact(catalog, name) != null ? name : completeLabel(name);
     }
 
     /** 将识别到的常用部件后缀补齐，最终仍以市场目录匹配结果为准。 */
@@ -188,7 +196,7 @@ public class WarframeMarketBatchPriceServiceImpl implements WarframeMarketBatchP
     /** 为其他物品保留逐件成交统计，即使批量接口的响应格式暂不可用。 */
     private Map<String, ItemVO> dailyQuotes() {
         try {
-            return ducatsService.dailyQuotes();
+            return warframeMarketDucatsService.dailyQuotes();
         } catch (SystemException failure) {
             log.warn("批量杜卡德成交统计不可用，使用逐件成交统计", failure);
             return Map.of();
@@ -198,7 +206,7 @@ public class WarframeMarketBatchPriceServiceImpl implements WarframeMarketBatchP
     /** 聚合 48 小时成交桶的中位数，限于未升级或无等级的同一规格。 */
     private BigDecimal individualPrice(String slug) {
         try {
-            List<MarketStatisticDTO> rows = marketService.fetchStatistics(slug).stream()
+            List<MarketStatisticDTO> rows = warframeMarketService.fetchStatistics(slug).stream()
                 .flatMap(snapshot -> snapshot.hours48().stream())
                 .filter(row -> (row.modRank() == null || row.modRank() == 0)
                     && (CharSequenceUtil.isBlank(row.subtype()) || "intact".equalsIgnoreCase(row.subtype()))
@@ -220,7 +228,7 @@ public class WarframeMarketBatchPriceServiceImpl implements WarframeMarketBatchP
     private Lookup lookup(WarframeOfficialNameIndexDTO catalog, String name) {
         WarframeOfficialNameDTO item = exact(catalog, name);
         if (item == null) {
-            List<WarframeMarketItemMatchDTO> matches = itemMatcher.match(name);
+            List<WarframeMarketItemMatchDTO> matches = warframeMarketItemMatcher.match(name);
             if (matches.size() != 1)
                 return new Lookup(name, null, matches.isEmpty() ? "未识别商品" : "有多个候选，请补全名称");
             item = matches.getFirst().item();

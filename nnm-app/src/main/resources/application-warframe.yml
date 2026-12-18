@@ -1,13 +1,19 @@
 # Warframe 业务配置由 application.yml 自动导入。时长带单位（如 2m、4h、1d），大小按字节填写。
 # 通用网络超时、重试及响应限制在 nnm.system.http，对象存储连接在 storage。
-# 官方仓库、协议地址及轮换锚点使用各属性类的默认值，有明确需要时再覆盖。
+# 固定刷新周期维护在 schedule 包。此处集中配置部署选项、来源开关、请求限制和缓存预算。
 warframe:
   cache:
-    # 普通成图默认最长保留 26 小时。含倒计时的成图按最短显示周期（秒或分钟）提前回收。
+    # 仅保存成功的分页前快照，写入后计时，读取不续期。
+    market-orders:
+      expire-after-write: ${NNM_MARKET_ORDERS_TTL:30s}
+    market-auctions:
+      expire-after-write: ${NNM_MARKET_AUCTIONS_TTL:60s}
+    # 成图共用容量和字节预算。实际期限取命令策略、倒计时精度和全局上限的最小值。
     world-state-images:
       capacity: ${NNM_IMAGE_CACHE_ENTRIES:32}
-      expire-after-write: ${NNM_IMAGE_CACHE_TTL:26h}
+      expire-after-write: ${NNM_IMAGE_CACHE_TTL:1h}
     image-cache-bytes: ${NNM_IMAGE_CACHE_BYTES:33554432}
+
   forum:
     # 机器人回复中公开文章链接的前端地址。
     public-base-url: ${NNM_WARFRAME_FORUM_PUBLIC_BASE_URL:http://localhost:3006}
@@ -25,34 +31,8 @@ warframe:
       source-mode: ${NNM_WARFRAME_DATASET_SOURCE_MODE:REMOTE}
       # GitHub API 请求可选凭据，供版本查询和 CDN 下载失败后的逐文件回退使用。
       github-token: ${NNM_WARFRAME_DATASET_GITHUB_TOKEN:}
-      # LOCAL 模式的成品目录和管理端版本标识。提交号留空时读取目录所在 Git 仓库的 HEAD。
+      # 仅 LOCAL 模式使用。文件限制、预览保留期和审批租约沿用 WarframeOfficialImportProperties。
       local-data-directory: ${NNM_WARFRAME_DATASET_DIRECTORY:${user.dir}/../warframe-datasource-nnm/data/latest}
-      local-ref: ${NNM_WARFRAME_DATASET_LOCAL_REF:local}
-      local-commit: ${NNM_WARFRAME_DATASET_LOCAL_COMMIT:}
-      # Git 版本探测允许等待 1ms～1m。
-      local-version-timeout: ${NNM_WARFRAME_DATASET_LOCAL_VERSION_TIMEOUT:5s}
-      # 清单和业务文件均按单个 gzip 原件限长，允许范围为 1～20,000,000 字节。
-      max-file-bytes: ${NNM_WARFRAME_DATASET_MAX_FILE_BYTES:20000000}
-      # 发布清单允许的文件数，范围 1～1024。
-      max-files: 128
-      # 远程 tag 查询最多翻 10 页，每次 GitHub API 响应上限 1 MiB。
-      max-tag-pages: 10
-      max-version-response-bytes: 1048576
-      # 活跃刷新任务标记的保留期。待审核批次到期后不可采纳，上限不能大于 max-files。
-      active-task-retention: 3h
-      preview-ttl: 30m
-      max-pending-previews: 128
-      # 部分失败批次的原件保留期。重试沿用原截止时间。
-      failed-retention: 24h
-      # 下载与采纳使用 JVM 本地暂存目录。
-      # staging-directory: ${user.dir}/data/warframe/dataset-staging
-      # 孤立暂存达到此年龄后由集群回收任务检查，最小 1h。
-      stale-staging-ttl: 1d
-      # 每个实例以固定延迟检查待采纳文件。文件按租约认领，超时可恢复。
-      # 租约最小 1m，自动认领次数上限范围 1～100。
-      apply-poll-interval: 5s
-      apply-lease-ttl: 30m
-      max-apply-attempts: 3
 
     market-api:
       read-timeout: ${NNM_MARKET_READ_TIMEOUT:8s}
@@ -70,29 +50,18 @@ warframe:
       # 控制北京时间每天 04:00 的刷新，启动缺项补齐始终保留。
       daily-refresh-enabled: ${NNM_WARFRAME_RIVEN_DAILY_REFRESH_ENABLED:true}
 
-    # 玩家上报仅在对应轮次有效，查询时不访问外部站点。
+    # Wiki 轮换仓库默认 RC31RC/warframe-wiki-rotation-nnm，人工确认优先。
     rotation-wiki:
       enabled: ${NNM_WARFRAME_ROTATION_WIKI_ENABLED:true}
-      # 仅从浏览器导出目录读取时关闭 HTTP，保留定时扫描。
-      http-enabled: ${NNM_WARFRAME_ROTATION_WIKI_HTTP_ENABLED:true}
-      initial-delay: 30s
-      # 每次一页。验证或限流后尊重服务端要求的更长等待时间。
-      interval: ${NNM_WARFRAME_ROTATION_WIKI_INTERVAL:5m}
-      blocked-delay: ${NNM_WARFRAME_ROTATION_WIKI_BLOCKED_DELAY:1h}
-      # 有效上报的更正检查间隔，换轮后立即恢复常规轮询。
-      report-interval: ${NNM_WARFRAME_ROTATION_WIKI_REPORT_INTERVAL:12h}
-      report-directory: ${NNM_WARFRAME_ROTATION_WIKI_REPORT_DIRECTORY:data/rotation-wiki}
+
     # 赏金轮换补充，仅使用通过身份及轮次校验的数据，失败时保留官方快照。
     bounty-cycle:
       enabled: ${NNM_WARFRAME_BOUNTY_CYCLE_ENABLED:true}
       fornax-wiki-enabled: ${NNM_WARFRAME_FORNAX_WIKI_ENABLED:true}
-      max-bytes: 1048576
-    # 入侵补充默认启用，仅补双方任务类型。可通过 warframe.pull.invasion-missions 覆盖。
 
     steam-item-store:
       # 仅给限时促销中确认身份的 TennoGen 单品补 Steam 国区实时报价。
       enabled: ${NNM_WARFRAME_STEAM_ITEM_STORE_ENABLED:true}
-      # 各实例独立刷新。查询页面或命令读取本机快照，超期后隐藏报价。
 
     arbitration:
       # 留空使用内置排期地址。
@@ -116,13 +85,3 @@ warframe:
       # 排期窗口使用整天，范围 1～30 天。响应上限默认 5 MiB。
       data-window: ${NNM_WARFRAME_STEEL_INCURSIONS_DATA_WINDOW:5d}
       max-response-bytes: ${NNM_WARFRAME_STEEL_INCURSIONS_MAX_RESPONSE_BYTES:5242880}
-
-    # 紫卡周成交的启用和数据源由 WarframeRivenWeeklyProperties 提供，可用 warframe.pull.riven-weekly 覆盖。
-
-    # image-data 的 URL 模板和主机白名单由 WarframeImageDataProperties 提供。
-    # 配置模板时，保留其必需占位符，并确保模板主机在 allowed-hosts 中。
-
-  # 展示语言、周期、仲裁与订阅查询默认值由 warframe.query 下各属性类提供。
-
-  # warframe.cache 的各区容量及写入过期时间使用 WarframeCacheProperties 默认值，允许按区覆盖。
-  # 社区资料导入限制与预览期限见 WarframeCommunityProperties，可用 warframe.community 覆盖。

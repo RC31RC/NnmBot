@@ -1,19 +1,21 @@
 package com.nnm.bot.core.render.impl;
 
-import java.util.Locale;
 import cn.hutool.core.map.MapUtil;
 import cn.hutool.core.text.CharSequenceUtil;
+import com.nnm.bot.core.render.TemplateImageDecorator;
 import com.nnm.bot.core.render.TemplateRenderer;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
-import org.springframework.stereotype.Component;
-import org.thymeleaf.templatemode.TemplateMode;
-import org.thymeleaf.context.Context;
-import org.thymeleaf.spring6.SpringTemplateEngine;
-import org.thymeleaf.templateresolver.StringTemplateResolver;
-
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+import org.thymeleaf.context.Context;
+import org.thymeleaf.spring6.SpringTemplateEngine;
+import org.thymeleaf.templatemode.TemplateMode;
+import org.thymeleaf.templateresolver.StringTemplateResolver;
 
 /** 使用受限的 Thymeleaf 内联模式处理 HTML 模板。 */
 @Component
@@ -26,12 +28,16 @@ public class ThymeleafTemplateRenderer implements TemplateRenderer {
 
     /** 应用启动时注册的 Thymeleaf 模板引擎。 */
     @Resource
-    private SpringTemplateEngine templateEngine;
+    private SpringTemplateEngine springTemplateEngine;
+
+    /** 可选的业务图片装饰器，核心模块独立运行时不依赖任何业务实现。 */
+    @Autowired(required = false)
+    private List<TemplateImageDecorator> templateImageDecorators = List.of();
 
     /** 配置只解析传入的字符串模板，不启用模板缓存。 */
     @PostConstruct
     void initialize() {
-        this.templateEngine.setTemplateResolver(inlineTemplateResolver());
+        this.springTemplateEngine.setTemplateResolver(inlineTemplateResolver());
     }
 
     /**
@@ -50,7 +56,10 @@ public class ThymeleafTemplateRenderer implements TemplateRenderer {
         validateInlineTemplate(html);
         Context context = new Context();
         context.setVariables(safeVariables);
-        return this.templateEngine.process(html, context);
+        String rendered = this.springTemplateEngine.process(html, context);
+        for (TemplateImageDecorator decorator : templateImageDecorators)
+            rendered = decorator.decorate(rendered);
+        return rendered;
     }
 
     /**

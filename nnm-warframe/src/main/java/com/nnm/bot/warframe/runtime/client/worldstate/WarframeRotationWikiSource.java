@@ -1,150 +1,144 @@
 package com.nnm.bot.warframe.runtime.client.worldstate;
 
-import com.nnm.bot.common.http.HttpClient;
-import com.nnm.bot.common.http.HttpClient.HttpResult;
-import com.nnm.bot.warframe.runtime.client.worldstate.exchange.WarframeEnglishWikiHttpExchange;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nnm.bot.common.http.HttpClient.TextResult;
+import com.nnm.bot.warframe.persistent.official.client.github.GithubVersionRawData;
+import com.nnm.bot.warframe.persistent.official.config.WarframeOfficialImportProperties;
+import com.nnm.bot.warframe.runtime.client.WarframeRuntimeDataClient;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeRotationWikiProperties;
 import com.nnm.bot.warframe.runtime.constant.WarframeWeaponVendor;
 import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiRotationRawData;
+import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiSnapshotRawData;
+import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiSnapshotRawData.Report;
 import jakarta.annotation.Resource;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
-import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
+import java.net.URI;
 import java.time.Clock;
-import java.util.HashMap;
-import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
-/** 后台刷新可重建的玩家上报。每个来源只保留一轮，查询不发起网络访问。 */
+/** 按不可变提交拉取玩家上报。一次刷新发布一份快照，查询不触发下载。 */
 @Component
 @Slf4j
 public class WarframeRotationWikiSource {
-    private static final String ACRITHIS = AcrithisOfferingsParser.PAGE;
-    private static final String DESCENDIA = "Descendia";
-    private static final String TENET = "Ergo_Glast";
-    private static final String CODA = "Eleanor_Nightingale";
-    private static final List<String> PAGES = List.of(DESCENDIA, ACRITHIS, TENET, CODA);
-    private static final String CF_MITIGATED = "cf-mitigated";
-    private static final String CHALLENGE = "challenge";
-    private final Map<String, Instant> nextCheck = new HashMap<>();
-    /** 同一个文件在未修改时不用每五分钟重新解析。 */
-    private final Map<Path, FileTime> loadedFiles = new HashMap<>();
-    private int nextPage;
-    private Instant retryAt = Instant.MIN;
-    private final Map<String, WikiRotationRawData> reports = new ConcurrentHashMap<>();
+    static final String ACRITHIS = "acrithis";
+    static final String DESCENDIA = "descendia";
+    static final String TENET = "tenet";
+    static final String CODA = "coda";
+    private static final String FILE = "/data/latest/rotations.json";
+    private static final String RAW = "application/vnd.github.raw+json";
+    private static final String JSON = "application/json";
+    private volatile Map<String, WikiRotationRawData> reports = Map.of();
+    private String lastTag = "";
 
-    /** 统一请求频率和响应错误处理。 */
+    /** 共用声明式 HTTP 客户端的连接、限流与响应体上限。 */
     @Resource
-    private HttpClient httpClient;
-    /** 英文表格端点。 */
+    private WarframeRuntimeDataClient warframeRuntimeDataClient;
+    /** 仅共享发布基础设施，独立仓库不参与静态导入。 */
     @Resource
-    private WarframeEnglishWikiHttpExchange english;
-    /** 英文站点请求范围和开关。 */
+    private WarframeOfficialImportProperties warframeOfficialImportProperties;
+    /** 动态轮换仓库与开关。 */
     @Resource
-    private WarframeRotationWikiProperties properties;
-    /** 本机 UTC 校验时钟。 */
+    private WarframeRotationWikiProperties warframeRotationWikiProperties;
+    /** 绑定版本和各页结构。 */
+    @Resource
+    private ObjectMapper objectMapper;
+    /** 当前轮次的校验时钟。 */
     @Resource(name = "warframeClock")
     private Clock clock;
 
-    /** 每次仅取一页。整个站点共享冷却时间，失败不清除同轮有效结果。 */
+    /** 标签单调递增。下载失败不推进版本，仍可查询同轮有效数据。 */
     public synchronized void refresh() {
-        if (!properties.isEnabled())
+        if (!warframeRotationWikiProperties.isEnabled())
             return;
-        Instant started = clock.instant();
-        for (String key : PAGES) {
-            String basename = key.replace('/', '_');
-            readSavedReport(key, properties.getReportDirectory().resolve(basename + ".html"), started);
-            readSavedReport(key, properties.getReportDirectory().resolve(basename + ".txt"), started);
-        }
-        if (!properties.isHttpEnabled() || started.isBefore(retryAt))
-            return;
-        String page = duePage(started);
-        if (page == null)
-            return;
+        String repository = warframeRotationWikiProperties.getRepository();
+        String api = warframeOfficialImportProperties.getApiBaseUrl() + "/repos/" + repository;
         try {
-            String url = properties.getBaseUrl().resolve("/w/" + page).toString();
-            HttpResult response = httpClient.executeGetOnce(url, () -> switch (page) {
-                case DESCENDIA -> english.descendia();
-                case ACRITHIS -> english.acrithis();
-                case TENET -> english.tenet();
-                case CODA -> english.coda();
-                default -> throw new IllegalStateException("未定义的英文 Wiki 页面");
-            });
-            Instant now = clock.instant();
-            boolean challenge = CHALLENGE.equalsIgnoreCase(response.headers().getFirst(CF_MITIGATED));
-            Duration retryAfter = response.retryAfter(now);
-            if (challenge || response.statusCode() == HttpStatus.FORBIDDEN.value() || response.isTooManyRequests()
-                || (!response.isSuccess() && retryAfter != null)) {
-                Duration delay = properties.getBlockedDelay();
-                if (retryAfter != null && retryAfter.compareTo(delay) > 0)
-                    delay = retryAfter;
-                retryAt = delay.compareTo(Duration.between(now, Instant.MAX)) >= 0 ? Instant.MAX : now.plus(delay);
-                log.info("英文 Wiki 暂停轮换读取，页面={}，HTTP={}，需要验证={}，下次允许时间={}",
-                    page, response.statusCode(), challenge, retryAt);
+            GithubVersionRawData[] tags = read(URI.create(api + "/tags?per_page=1"), githubHeaders(JSON),
+                GithubVersionRawData[].class);
+            if (tags.length != 1 || tags[0].getName() == null || !tags[0].getName().matches("rotation-[0-9]{14}")
+                || tags[0].getCommit() == null || tags[0].getCommit().getSha() == null
+                || !tags[0].getCommit().getSha().matches("[0-9a-f]{40}"))
+                throw new IllegalArgumentException("Invalid rotation version");
+            if (tags[0].getName().compareTo(lastTag) <= 0)
                 return;
+            String sha = tags[0].getCommit().getSha();
+            List<URI> mirrors = new ArrayList<>();
+            for (URI cdn : warframeOfficialImportProperties.getCdnBaseUrls())
+                mirrors.add(URI.create(cdn + "/gh/" + repository + "@" + sha + FILE));
+            URI contents = URI.create(api + "/contents" + FILE + "?ref=" + sha);
+            mirrors.add(contents);
+            for (URI endpoint : mirrors) {
+                try {
+                    WikiSnapshotRawData snapshot = read(endpoint, endpoint.equals(contents)
+                        ? githubHeaders(RAW) : Map.of("Accept", JSON), WikiSnapshotRawData.class);
+                    apply(snapshot);
+                    lastTag = tags[0].getName();
+                    log.info("轮换数据已刷新，版本={}，来源={}", lastTag, endpoint.getHost());
+                    return;
+                } catch (JsonProcessingException | RuntimeException failure) {
+                    log.warn("轮换数据读取失败，来源={}", endpoint.getHost(), failure);
+                }
             }
-            if (response.isSuccess())
-                WarframeWikiTableParser.read(response.body(), page, now).ifPresent(row -> remember(page, row, now));
-        } catch (RuntimeException failure) {
-            log.debug("英文 Wiki 轮换表未更新，页面={}", page, failure);
+        } catch (JsonProcessingException | RuntimeException failure) {
+            log.warn("轮换数据版本检查失败，保留同轮上报", failure);
         }
     }
 
-    /** 逐页跳过同轮缓存，全部已命中时本次不访问英文站。 */
-    private String duePage(Instant now) {
-        for (int i = 0; i < PAGES.size(); i++) {
-            String page = PAGES.get(nextPage);
-            nextPage = (nextPage + 1) % PAGES.size();
-            if (!now.isBefore(nextCheck.getOrDefault(page, Instant.MIN)))
-                return page;
-        }
-        return null;
+    /** 仅 GitHub API 请求可携带令牌。 */
+    private Map<String, String> githubHeaders(String accept) {
+        String token = warframeOfficialImportProperties.getGithubToken();
+        return token.isBlank() ? Map.of("Accept", accept)
+            : Map.of("Accept", accept, "Authorization", "Bearer " + token);
     }
 
-    /** 上报可能更正，最迟到换轮必须重查，绝不顺延旧报告。 */
-    private void remember(String page, WikiRotationRawData report, Instant now) {
-        reports.put(page, report);
-        Instant check = now.plus(properties.getReportInterval());
-        nextCheck.put(page, check.isBefore(report.expiry()) ? check : report.expiry());
+    /** 只接受成功的 JSON 正文，错误页交由下一个同版本镜像处理。 */
+    private <T> T read(URI endpoint, Map<String, String> headers, Class<T> type) throws JsonProcessingException {
+        TextResult response = warframeRuntimeDataClient.getText(endpoint, headers);
+        if (!response.isSuccess() || response.body() == null
+            || response.bytes() > warframeOfficialImportProperties.getMaxVersionResponseBytes())
+            throw new IllegalArgumentException("Invalid rotation response");
+        return objectMapper.readValue(response.body(), type);
     }
 
-    /** 仅接收手工保存的公开内容，和 HTTP 响应共用格式、时间及下游身份校验。 */
-    private void readSavedReport(String page, Path file, Instant now) {
-        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
-            loadedFiles.remove(file);
-            return;
-        }
-        try {
-            FileTime modified = Files.getLastModifiedTime(file, LinkOption.NOFOLLOW_LINKS);
-            if (modified.equals(loadedFiles.get(file)))
-                return;
-            byte[] bytes;
-            try (InputStream input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-                bytes = input.readNBytes(Math.toIntExact(properties.getMaxBytes()) + 1);
+    /** 单页失败不覆盖旧值，过期项仍由查询时钟过滤。重复身份的快照视为协议错误。 */
+    private void apply(WikiSnapshotRawData snapshot) {
+        if (snapshot.schema() != 1 || snapshot.reports() == null || snapshot.reports().isEmpty()
+            || snapshot.reports().size() > 4)
+            throw new IllegalArgumentException("Invalid rotation snapshot");
+        Map<String, WikiRotationRawData> updated = new HashMap<>(reports);
+        Set<String> seen = new HashSet<>();
+        Instant now = clock.instant();
+        boolean accepted = false;
+        boolean allExpired = true;
+        for (Report report : snapshot.reports()) {
+            if (report == null || report.kind() == null)
+                throw new IllegalArgumentException("Missing rotation identity");
+            String kind = report.kind();
+            if (!seen.add(kind))
+                throw new IllegalArgumentException("Duplicate rotation report");
+            try {
+                if (report.expiry() != null && !report.expiry().isAfter(now))
+                    continue;
+                allExpired = false;
+                updated.put(kind, WikiRotationParser.parse(report, now));
+                accepted = true;
+            } catch (RuntimeException failure) {
+                log.warn("忽略无效轮换记录，序号={}", seen.size(), failure);
             }
-            if (bytes.length > properties.getMaxBytes())
-                return;
-            WarframeWikiTableParser.read(new String(bytes, StandardCharsets.UTF_8), page, now)
-                .ifPresent(report -> {
-                    remember(page, report, now);
-                    loadedFiles.put(file, modified);
-                    log.info("本地轮换页格式与时间校验通过，页面={}，截止={}", page, report.expiry());
-                });
-        } catch (IOException | RuntimeException failure) {
-            log.debug("本地轮换页读取失败，保留本轮有效上报，页面={}", page, failure);
         }
+        if (!accepted && !allExpired)
+            throw new IllegalArgumentException("No current rotation reports");
+        reports = Map.copyOf(updated);
     }
 
     /** 查询有效期内的言录使上报。 */

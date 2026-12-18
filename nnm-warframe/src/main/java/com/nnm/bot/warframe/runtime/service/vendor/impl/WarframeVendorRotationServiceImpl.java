@@ -1,6 +1,8 @@
 package com.nnm.bot.warframe.runtime.service.vendor.impl;
 
-import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWeeklyRewardsVO.RewardVO;
+import com.nnm.bot.warframe.runtime.pojo.dto.vendor.AcrithisSelectionDTO;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.AcrithisVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.AcrithisVO.OfferVO;
 import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiRotationRawData.Reward;
 import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiRotationRawData;
 import com.nnm.bot.warframe.runtime.client.worldstate.WarframeRotationWikiSource;
@@ -34,6 +36,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -50,9 +53,9 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialVendorDTO
 public class WarframeVendorRotationServiceImpl implements WarframeVendorRotationService {
     private static final String ACRITHIS_VENDOR = "/Lotus/Types/Game/VendorManifests/Duviri/AcrithisVendorManifest";
     private static final BigDecimal WEEK_HOURS = BigDecimal.valueOf(168);
-    /** 查询后台已校验轮次的玩家上报，人工结果优先。 */
+    /** 查询后台采集的社区数据，人工结果优先。 */
     @Resource
-    private WarframeRotationWikiSource wikiSource;
+    private WarframeRotationWikiSource warframeRotationWikiSource;
 
     private static final String STEEL_VENDOR = "/Lotus/Types/Game/VendorManifests/Hubs/TeshinHardModeVendorManifest";
     // WFCD 2020-11-16 周的起始商品，只标定 Vendor 序列的起点。
@@ -67,7 +70,7 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
 
     /** 读取每个商人的已采纳完整清单和物品引用。 */
     @Resource
-    private WarframeOfficialLookupService officialLookup;
+    private WarframeOfficialLookupService warframeOfficialLookupService;
 
     /** 四日周期分别按各商人的 UTC 起点计算。 */
     @Resource(name = "warframeClock")
@@ -75,7 +78,7 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
 
     /** 按轮次读取和写入各实例共用的人工确认。 */
     @Resource
-    private WarframeRotationConfirmationCache confirmationCache;
+    private WarframeRotationConfirmationCache warframeRotationConfirmationCache;
 
     /**
      * 返回钢铁之路。
@@ -187,37 +190,60 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
         return name.equalsIgnoreCase(officialName) || (name + " Blueprint").equalsIgnoreCase(officialName);
     }
 
-    /** 上报必须整组命中本地周商品，每个名称和数量仅能确定一件。 */
+    /** 同一套目录用于展示、核对和人工选择，未知条目不影响其他已识别商品。 */
     @Override
-    public List<RewardVO> acrithis() {
-        WikiRotationRawData report = wikiSource.acrithis().orElse(null);
-        if (report == null)
-            return List.of();
+    public AcrithisVO acrithis() {
+        Instant expiry = WikiRotationRawData.nextMonday(clock.instant());
         OfficialVendorDTO manifest = vendor(ACRITHIS_VENDOR);
         List<ItemsDTO> weekly = items(manifest).stream().filter(row -> row.getDurationHours() != null
             && WEEK_HOURS.compareTo(row.getDurationHours()) == 0).toList();
+        AcrithisVO empty = new AcrithisVO(expiry, false, 0, List.of(), List.of());
         if (weekly.isEmpty() || manifest.getNumItemsPerBin() == null)
-            return List.of();
+            return empty;
         BigDecimal bin = weekly.getFirst().getBin();
         if (bin == null || bin.signum() < 0 || bin.stripTrailingZeros().scale() > 0
             || bin.compareTo(BigDecimal.valueOf(manifest.getNumItemsPerBin().size())) >= 0
-            || weekly.stream().anyMatch(row -> !bin.equals(row.getBin()))
-            || manifest.getNumItemsPerBin().get(bin.intValue()) == null
-            || BigDecimal.valueOf(report.offers().size()).compareTo(manifest.getNumItemsPerBin().get(bin.intValue())) != 0)
-            return List.of();
-        List<Product> products = weekly.stream().map(WarframeVendorRotationServiceImpl::product).toList();
-        Map<String, RewardVO> rewards = new LinkedHashMap<>();
-        for (Reward offer : report.offers()) {
-            List<Product> matched = products.stream().filter(row -> matchesOffering(offer.name(), row.english())
-                && row.quantity() != null && row.quantity().compareTo(BigDecimal.valueOf(offer.count())) == 0).toList();
-            if (matched.size() != 1)
-                return List.of();
-            Product item = matched.getFirst();
-            if (rewards.putIfAbsent(item.key(), new RewardVO(item.name(), item.image(),
-                offer.count() > 1 ? "×" + offer.count() : "")) != null)
-                return List.of();
-        }
-        return List.copyOf(rewards.values());
+            || weekly.stream().anyMatch(row -> !bin.equals(row.getBin())))
+            return empty;
+        BigDecimal size = manifest.getNumItemsPerBin().get(bin.intValue());
+        if (size == null || size.signum() <= 0 || size.stripTrailingZeros().scale() > 0
+            || size.compareTo(BigDecimal.valueOf(weekly.size())) > 0)
+            return empty;
+        List<Product> products = weekly.stream().map(WarframeVendorRotationServiceImpl::product)
+            .filter(item -> item.quantity() != null && item.quantity().signum() > 0
+                && item.quantity().stripTrailingZeros().scale() <= 0
+                && item.quantity().compareTo(BigDecimal.valueOf(Integer.MAX_VALUE)) <= 0).toList();
+        Map<String, OfferVO> options = new LinkedHashMap<>();
+        for (Product item : products)
+            options.put(item.key(), new OfferVO(item.key(), item.name(), item.image(), item.quantity().intValueExact()));
+        AcrithisSelectionDTO manual = warframeRotationConfirmationCache.acrithis(expiry);
+        List<String> selected = manual == null ? warframeRotationWikiSource.acrithis().stream()
+            .flatMap(row -> row.offers().stream()).map(offer -> matchOffering(offer, products)).filter(Objects::nonNull)
+            .distinct().limit(size.intValue()).toList() : manual.keys();
+        return new AcrithisVO(expiry, manual != null, size.intValue(), List.copyOf(options.values()),
+            selected.stream().map(options::get).filter(Objects::nonNull).toList());
+    }
+
+    /** 仅接收名称和数量能唯一确定的商品。 */
+    private static String matchOffering(Reward offer, List<Product> products) {
+        List<Product> matched = products.stream().filter(row -> matchesOffering(offer.name(), row.english())
+            && row.quantity().compareTo(BigDecimal.valueOf(offer.count())) == 0).toList();
+        return matched.size() == 1 ? matched.getFirst().key() : null;
+    }
+
+    /** 只接受当前目录的键，换周后拒绝旧表单。 */
+    @Override
+    public AcrithisVO confirmAcrithis(AcrithisSelectionDTO selection) {
+        AcrithisVO current = acrithis();
+        BusinessAssert.isTrue(selection != null && current.expiry().equals(selection.expiry()),
+            WarframeWorldStateErrorCode.ACRITHIS_WEEK_CHANGED);
+        List<String> selected = selection.keys();
+        BusinessAssert.isTrue(selected != null && selected.size() <= current.limit()
+            && selected.stream().distinct().count() == selected.size()
+            && current.options().stream().map(OfferVO::key).collect(Collectors.toSet()).containsAll(selected),
+            WarframeWorldStateErrorCode.ACRITHIS_SELECTION_INVALID);
+        warframeRotationConfirmationCache.saveAcrithis(selection);
+        return acrithis();
     }
 
     /**
@@ -252,9 +278,10 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
         BusinessAssert.isTrue(weaponRound(observationInput.vendor(), clock.instant()).equals(rotation),
             WarframeWorldStateErrorCode.VENDOR_ROUND_CHANGED);
         Bonus bonus = observationInput.bonus();
-        confirmationCache.saveVendorObservation(new WarframeVendorObservationDTO(observationInput.vendor().name(),
-            rotation.id(), observation.weaponKey(), bonus == null ? null : bonus.element().name(),
-            bonus == null ? null : bonus.percentage()), rotation.expiry());
+        warframeRotationConfirmationCache.saveVendorObservation(
+            new WarframeVendorObservationDTO(observationInput.vendor().name(), rotation.id(), observation.weaponKey(),
+                bonus == null ? null : bonus.element().name(), bonus == null ? null : bonus.percentage()),
+            rotation.expiry());
         return weapons();
     }
 
@@ -316,12 +343,13 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
             || !entries.stream().map(ItemsDTO::getBin).filter(Objects::nonNull).map(BigDecimal::stripTrailingZeros)
                 .collect(Collectors.toSet()).equals(Set.of(BigDecimal.ZERO, BigDecimal.ONE))))
             return new VendorVO(vendor.name(), vendor.getLabel(), rotation.id(), rotation.expiry(), null, List.of());
-        Map<String, WarframeVendorObservationDTO> bonuses = confirmationCache.vendorObservations(vendor.name(), rotation.id());
+        Map<String, WarframeVendorObservationDTO> bonuses =
+            warframeRotationConfirmationCache.vendorObservations(vendor.name(), rotation.id());
         String batch = grouped ? (bin == 0 ? "B" : "A") : null;
         List<Product> active = entries.stream()
             .filter(item -> !grouped || item.getBin() != null && item.getBin().compareTo(BigDecimal.valueOf(bin)) == 0)
             .map(WarframeVendorRotationServiceImpl::product).toList();
-        Map<String, Bonus> reported = wikiSource.weapons(vendor, rotation.expiry(), batch)
+        Map<String, Bonus> reported = warframeRotationWikiSource.weapons(vendor, rotation.expiry(), batch)
             .map(report -> reportedBonuses(report, active)).orElse(Map.of());
         List<WeaponVO> weapons = active.stream().map(item -> {
             WarframeVendorObservationDTO manual = bonuses.get(item.key());
@@ -334,18 +362,21 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
         return new VendorVO(vendor.name(), vendor.getLabel(), rotation.id(), rotation.expiry(), batch, weapons);
     }
 
-    /** 整组核对本地商品身份，不能用行号匹配，也不能将其他批次的加成套给本轮。 */
+    /** 逐件核对本地商品身份，不能用行号匹配，也不能将其他批次的加成套给本轮。 */
     private static Map<String, Bonus> reportedBonuses(WikiRotationRawData report, List<Product> active) {
-        if (report.bonuses().size() != active.size())
-            return Map.of();
         Map<String, Bonus> bonuses = new LinkedHashMap<>();
+        Set<String> seen = new HashSet<>();
         for (WikiRotationRawData.Bonus row : report.bonuses()) {
             List<Product> matched = active.stream().filter(item -> row.name().equalsIgnoreCase(item.english())
                 || row.name().equals(item.name())).toList();
             WarframeValenceElement element = WarframeValenceElement.find(row.element());
-            if (matched.size() != 1 || !validBonus(element, row.percent())
-                || bonuses.putIfAbsent(matched.getFirst().key(), new Bonus(element, row.percent())) != null)
-                return Map.of();
+            if (matched.size() != 1 || !validBonus(element, row.bonusPercent()))
+                continue;
+            String key = matched.getFirst().key();
+            if (seen.add(key))
+                bonuses.put(key, new Bonus(element, row.bonusPercent()));
+            else
+                bonuses.remove(key);
         }
         return Map.copyOf(bonuses);
     }
@@ -357,8 +388,8 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
      * @return 官方商人
      */
     private OfficialVendorDTO vendor(String key) {
-        WarframeOfficialRecordReadDTO warframeOfficialRecordRead =
-            officialLookup.records(WarframeOfficialDataDomain.VENDOR, List.of(key)).get(key.toLowerCase(Locale.ROOT));
+        WarframeOfficialRecordReadDTO warframeOfficialRecordRead = warframeOfficialLookupService
+            .records(WarframeOfficialDataDomain.VENDOR, List.of(key)).get(key.toLowerCase(Locale.ROOT));
         return warframeOfficialRecordRead != null && warframeOfficialRecordRead.data() instanceof OfficialVendorDTO dto
             ? dto : null;
     }
@@ -388,41 +419,31 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
                 .filter(ref -> identities.stream().anyMatch(identity -> identity.equalsIgnoreCase(ref.getUniqueName())))
                 .toList();
         ItemsItemReferencesDTO reference = references.size() == 1 ? references.getFirst() : null;
-        String name =
-            reference == null ? key : first(reference.getNameZh(), reference.getNameEn(), reference.getName(), key);
+        String name = reference == null ? key
+            : StrUtil.firstNonBlank(reference.getNameZh(), reference.getNameEn(), reference.getName(), key);
         List<Price> prices = entry.getItemPrices() == null ? List.of() : entry.getItemPrices().stream()
             .filter(amount -> amount != null && amount.getItemCount() != null).map(amount -> {
                 ItemsItemPricesItemReferencesDTO text = amount.getItemReferences() == null ? null
                     : amount.getItemReferences().stream().filter(Objects::nonNull).findFirst().orElse(null);
                 String currency = text == null ? amount.getItemType()
-                    : first(text.getNameZh(), text.getNameEn(), text.getName(), amount.getItemType());
+                    : StrUtil.firstNonBlank(text.getNameZh(), text.getNameEn(), text.getName(), amount.getItemType());
                 return new Price(amount.getItemType(), currency, amount.getItemCount(),
                     text == null ? null : text.getIconUrl());
             }).filter(amount -> StrUtil.isNotBlank(amount.name())).toList();
-        return new Product(key, name, reference == null ? null : first(reference.getNameEn(), reference.getName()),
-            reference == null ? null : reference.getIconUrl(), prices, entry.getQuantity(),
-            entry.getPurchaseLimit());
+        return new Product(key, name,
+            reference == null ? null : StrUtil.firstNonBlank(reference.getNameEn(), reference.getName()),
+            reference == null ? null : reference.getIconUrl(), prices, entry.getQuantity(), entry.getPurchaseLimit());
     }
 
     /**
      * 判断是否存在{@code Probability}。
      *
-     * @param item 条目
+     * @param itemsDTO 条目
      * @param probability {@code probability}
      * @return 是否存在{@code Probability}
      */
-    private static boolean hasProbability(ItemsDTO item, BigDecimal probability) {
-        return item.getProbability() != null && item.getProbability().compareTo(probability) == 0;
-    }
-
-    /**
-     * 返回第一项。
-     *
-     * @param values 值集合
-     * @return 第一项文本
-     */
-    private static String first(String... values) {
-        return Arrays.stream(values).filter(StrUtil::isNotBlank).findFirst().orElse(null);
+    private static boolean hasProbability(ItemsDTO itemsDTO, BigDecimal probability) {
+        return itemsDTO.getProbability() != null && itemsDTO.getProbability().compareTo(probability) == 0;
     }
 
     /**

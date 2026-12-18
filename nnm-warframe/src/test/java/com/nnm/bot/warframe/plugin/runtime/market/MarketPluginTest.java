@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.plugin.runtime.market;
 
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketScreenshotDTO;
 import com.nnm.bot.warframe.runtime.mapper.market.WarframeCurrencyIconMapper;
 import com.nnm.bot.core.messaging.service.MessageInputService;
 import com.nnm.bot.core.plugin.api.CommandInput;
@@ -74,13 +75,14 @@ class MarketPluginTest {
     @BeforeEach
     void setUp() {
         ReflectionTestUtils.setField(plugin, "warframeCurrencyIconMapper", mock(WarframeCurrencyIconMapper.class));
-        ReflectionTestUtils.setField(plugin, "recordEnricher", mock(WarframeWorldStateRecordEnrichmentService.class));
-        ReflectionTestUtils.setField(plugin, "itemMatcher", matcher);
-        ReflectionTestUtils.setField(matcher, "itemResolver", resolver);
-        ReflectionTestUtils.setField(matcher, "officialLookup", lookup);
-        ReflectionTestUtils.setField(matcher, "datasetCache", DatasetCacheTestSupport.cache());
+        ReflectionTestUtils.setField(plugin, "warframeWorldStateRecordEnrichmentService",
+            mock(WarframeWorldStateRecordEnrichmentService.class));
+        ReflectionTestUtils.setField(plugin, "warframeMarketItemMatcher", matcher);
+        ReflectionTestUtils.setField(matcher, "warframeItemResolverService", resolver);
+        ReflectionTestUtils.setField(matcher, "warframeOfficialLookupService", lookup);
+        ReflectionTestUtils.setField(matcher, "warframeDatasetCache", DatasetCacheTestSupport.cache());
         catalog(List.of());
-        ReflectionTestUtils.setField(plugin, "marketService", service);
+        ReflectionTestUtils.setField(plugin, "warframeMarketService", service);
         when(resolver.marketSearchTerms(anyString())).thenReturn(List.of());
         when(resolver.resolve(anyString())).thenReturn(WarframeItemResolutionDTO.notFound());
         when(service.queryOrders(any())).thenReturn(Optional.of(response));
@@ -126,20 +128,20 @@ class MarketPluginTest {
         MarketBatchPricePlugin batchPlugin = new MarketBatchPricePlugin();
         MessageInputService messageInputs = mock(MessageInputService.class);
         WarframeMarketBatchPriceService batchService = mock(WarframeMarketBatchPriceService.class);
-        ReflectionTestUtils.setField(batchPlugin, "messageInputs", messageInputs);
-        ReflectionTestUtils.setField(batchPlugin, "batchPriceService", batchService);
+        ReflectionTestUtils.setField(batchPlugin, "messageInputService", messageInputs);
+        ReflectionTestUtils.setField(batchPlugin, "warframeMarketBatchPriceService", batchService);
         String itemName = "Saryn Prime 蓝图";
         CommandInvocation command = new CommandInvocation(mock(BotMessageContext.class), "market-batch-price", "查价",
             itemName);
         List<String> screenshotNames = Collections.nCopies(36, itemName);
         byte[] image = {1};
         when(messageInputs.readFirstImage(command)).thenReturn(Optional.of(image));
-        when(batchService.screenshotNames(image)).thenReturn(screenshotNames);
+        when(batchService.readScreenshot(image)).thenReturn(new WarframeMarketScreenshotDTO(screenshotNames, false));
 
         WarframeMarketBatchPriceQuery query = batchPlugin.parse(command);
 
         assertThat(query.names()).containsExactly(itemName);
-        assertThat(query.screenshotNames()).containsExactlyElementsOf(screenshotNames);
+        assertThat(query.screenshot().names()).containsExactlyElementsOf(screenshotNames);
     }
 
     @Test
@@ -152,15 +154,15 @@ class MarketPluginTest {
             mock(WarframeCommunityCatalogService.class);
         com.nnm.bot.warframe.persistent.curated.service.reference.impl.WarframeItemResolverServiceImpl real =
             new WarframeItemResolverServiceImpl();
-        ReflectionTestUtils.setField(real, "officialLookup",
+        ReflectionTestUtils.setField(real, "warframeOfficialLookupService",
             com.nnm.bot.warframe.support.DatasetCacheTestSupport.lookup(official));
         com.nnm.bot.warframe.support.DatasetCacheTestSupport.communityTargets(community);
-        ReflectionTestUtils.setField(real, "communityCatalogService", community);
-        ReflectionTestUtils.setField(real, "datasetCache", DatasetCacheTestSupport.cache());
+        ReflectionTestUtils.setField(real, "warframeCommunityCatalogService", community);
+        ReflectionTestUtils.setField(real, "warframeDatasetCache", DatasetCacheTestSupport.cache());
         java.nio.file.Path directory = java.nio.file.Path.of(System.getProperty("nnm.test.dataset-directory"));
         com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialSnapshotParser snapshotParser =
             new com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialSnapshotParser();
-        ReflectionTestUtils.setField(snapshotParser, "jsonObjectMapper", mapper);
+        ReflectionTestUtils.setField(snapshotParser, "objectMapper", mapper);
         java.util.ArrayList<
             com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO> rows =
                 new java.util.ArrayList<WarframeOfficialRecordReadDTO>();
@@ -177,7 +179,7 @@ class MarketPluginTest {
         }
         when(official.records(WarframeOfficialDataDomain.MARKET_ITEM)).thenReturn(rows);
         catalog(items);
-        ReflectionTestUtils.setField(matcher, "itemResolver", real);
+        ReflectionTestUtils.setField(matcher, "warframeItemResolverService", real);
         for (String[] example : List.of(new String[] {"幻离子", "phantasma_prime_set"},
             new String[] {"幻离子枪管", "phantasma_prime_barrel"},
             new String[] {"Ash机体蓝图", "ash_prime_chassis_blueprint"},
@@ -522,10 +524,10 @@ class MarketPluginTest {
     private WarframeCommunityCatalogService installRealResolver() {
         WarframeItemResolverService real = new WarframeItemResolverServiceImpl();
         WarframeCommunityCatalogService community = mock(WarframeCommunityCatalogService.class);
-        ReflectionTestUtils.setField(real, "communityCatalogService", community);
-        ReflectionTestUtils.setField(real, "datasetCache", DatasetCacheTestSupport.cache());
+        ReflectionTestUtils.setField(real, "warframeCommunityCatalogService", community);
+        ReflectionTestUtils.setField(real, "warframeDatasetCache", DatasetCacheTestSupport.cache());
         WarframeOfficialRecordReadService official = mock(WarframeOfficialRecordReadService.class);
-        ReflectionTestUtils.setField(real, "officialLookup",
+        ReflectionTestUtils.setField(real, "warframeOfficialLookupService",
             com.nnm.bot.warframe.support.DatasetCacheTestSupport.lookup(official));
         com.nnm.bot.warframe.support.DatasetCacheTestSupport.communityTargets(community);
         when(official.records(WarframeOfficialDataDomain.WEAPON))
@@ -539,7 +541,7 @@ class MarketPluginTest {
                 "nekros_prime_chassis"),
             official(WarframeOfficialDataDomain.MARKET_ITEM, "Nekros Prime Neuroptics", "Nekros Prime 头部神经光元",
                 "nekros_prime_neuroptics")));
-        ReflectionTestUtils.setField(matcher, "itemResolver", real);
+        ReflectionTestUtils.setField(matcher, "warframeItemResolverService", real);
         return community;
     }
 

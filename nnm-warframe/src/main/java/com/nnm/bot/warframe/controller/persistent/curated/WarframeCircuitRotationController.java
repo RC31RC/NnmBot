@@ -21,13 +21,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class WarframeCircuitRotationController {
     /** 管理周配置及官方候选校验。 */
     @Resource
-    private WarframeCircuitRotationService circuitRotationService;
+    private WarframeCircuitRotationService warframeCircuitRotationService;
 
     /** @return 两条轨道的完整社区轮换。 */
     @PostMapping
     @SaCheckPermission("warframe:community:view")
     public ApiResponse<List<WarframeCircuitWeekVO>> timeline() {
-        return ApiResponse.ok(circuitRotationService.timeline());
+        return ApiResponse.ok(warframeCircuitRotationService.timeline());
     }
 
     /** @return 用于编辑候选的官方名称选项。 */
@@ -38,7 +38,7 @@ public class WarframeCircuitRotationController {
         WarframeCircuitRotationTrack track,
         @RequestParam(defaultValue = "")
         String keyword) {
-        return ApiResponse.ok(circuitRotationService.choices(track, keyword));
+        return ApiResponse.ok(warframeCircuitRotationService.choices(track, keyword));
     }
 
     /** 保存一周的候选和顺序。 */
@@ -47,7 +47,7 @@ public class WarframeCircuitRotationController {
     public ApiResponse<Void> save(
         @RequestBody
         WarframeCircuitWeekDTO input) {
-        circuitRotationService.save(input);
+        warframeCircuitRotationService.save(input);
         return ApiResponse.ok();
     }
 }

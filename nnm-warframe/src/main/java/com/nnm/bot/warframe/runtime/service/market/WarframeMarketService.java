@@ -1,18 +1,20 @@
 package com.nnm.bot.warframe.runtime.service.market;
 
+import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.AuctionType;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.RivenMasteryWindow;
-import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketOrderPageDTO;
-import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketAuctionQuery;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeAuctionWeaponDetailsDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionPageDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionSnapshotDTO;
-import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemSetDTO;
-import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketOrderQuery;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketOrderPageDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketOrderSnapshotDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketStatisticsDTO;
-import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenPriceSampleDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketListingDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenPriceSampleDTO;
+import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketAuctionQuery;
+import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketOrderQuery;
 import java.util.List;
 import java.util.Optional;
 
@@ -29,18 +31,18 @@ public interface WarframeMarketService {
     /**
      * 查询可见、在线订单，按买卖方向和满级条件筛选后返回指定页。
      *
-     * @param query 当前业务的查询条件。
+     * @param warframeMarketOrderQuery 当前业务的查询条件。
      * @return 匹配的业务结果；没有有效数据时为空。
      */
-    Optional<WarframeMarketOrderPageDTO> queryOrders(WarframeMarketOrderQuery query);
+    Optional<WarframeMarketOrderPageDTO> queryOrders(WarframeMarketOrderQuery warframeMarketOrderQuery);
 
     /**
      * 查询紫卡或玄骸/姐妹拍卖，并返回价格升序的指定页。
      *
-     * @param query 当前业务的查询条件。
+     * @param warframeMarketAuctionQuery 当前业务的查询条件。
      * @return 匹配的业务结果；没有有效数据时为空。
      */
-    Optional<WarframeMarketAuctionPageDTO> queryAuctions(WarframeMarketAuctionQuery query);
+    Optional<WarframeMarketAuctionPageDTO> queryAuctions(WarframeMarketAuctionQuery warframeMarketAuctionQuery);
 
     /**
      * 取得指定物品和平台的市场订单快照。
@@ -131,4 +133,7 @@ public interface WarframeMarketService {
      * 清除当前业务使用的缓存区域。
      */
     void clearCache();
+
+    /** 按已确认的游戏路径与拍卖类型读取武器图和说明，未收录时返回空。 */
+    Optional<WarframeAuctionWeaponDetailsDTO> auctionWeaponDetails(String gameRef, AuctionType auctionType);
 }

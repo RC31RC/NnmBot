@@ -28,7 +28,7 @@ public class OneBotMessageReadProvider implements BotMessageReadProvider {
     /** SDK 允许扩展动作，不另建 WebSocket 请求链。 */
     private static final String GET_IMAGE = "get_image";
     @Resource
-    private ActionHandler actions;
+    private ActionHandler actionHandler;
     @Resource
     private HttpClient httpClient;
 
@@ -107,7 +107,7 @@ public class OneBotMessageReadProvider implements BotMessageReadProvider {
             throw unavailable();
         Bot bot = context.nativeSource(OneBotMessageSource.class).bot();
         JsonObjectWrapper jsonObjectWrapper =
-            actions.action(bot.getSession(), () -> GET_IMAGE, Map.of("file", attachment.fileId()));
+            actionHandler.action(bot.getSession(), () -> GET_IMAGE, Map.of("file", attachment.fileId()));
         if (jsonObjectWrapper == null || !ResponseStatus.fromCode(jsonObjectWrapper.getString("status")).isSuccess())
             throw unavailable();
         // SDK 使用 Jackson 3，保留协议库类型在适配器内，不泄漏到核心模型。

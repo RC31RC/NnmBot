@@ -25,7 +25,7 @@ import java.util.stream.Collectors;
 public class RbacHierarchyServiceImpl implements RbacHierarchyService {
 
     @Resource
-    private SysUserRepository userRepository;
+    private SysUserRepository sysUserRepository;
 
     /**
      * 返回操作人。
@@ -34,7 +34,7 @@ public class RbacHierarchyServiceImpl implements RbacHierarchyService {
      * @return 后台用户
      */
     public SysUser operator(long operatorId) {
-        return this.userRepository.findWithAuthoritiesById(operatorId).filter(SysUser::isEnabled)
+        return this.sysUserRepository.findWithAuthoritiesById(operatorId).filter(SysUser::isEnabled)
             .orElseThrow(() -> new BusinessException(AdminAuthErrorCode.ACCOUNT_UNAVAILABLE));
     }
 
@@ -69,7 +69,7 @@ public class RbacHierarchyServiceImpl implements RbacHierarchyService {
         if (CollUtil.isEmpty(userIds)) {
             return Map.of();
         }
-        return userRepository.findAllWithRolesByIdIn(userIds).stream()
+        return sysUserRepository.findAllWithRolesByIdIn(userIds).stream()
             .collect(Collectors.toUnmodifiableMap(SysUser::getId, this::assignedLevel, Math::max));
     }
 

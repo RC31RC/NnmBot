@@ -27,13 +27,13 @@ public class BotChannelRuntimeManager {
     private final ReentrantLock lifecycleLock = new ReentrantLock();
 
     @Resource
-    private BotChannelInstanceProvider instanceProvider;
+    private BotChannelInstanceProvider botChannelInstanceProvider;
     @Resource
     private BotChannelRegistry botChannelRegistry;
     @Resource
-    private List<BotChannelConnector> connectors;
+    private List<BotChannelConnector> botChannelConnectors;
     @Resource
-    private ObjectProvider<ClusterBotRuntime> cluster;
+    private ObjectProvider<ClusterBotRuntime> clusterBotRuntimeProvider;
 
     /**
      * 启动机器人渠道运行时管理器。
@@ -45,7 +45,7 @@ public class BotChannelRuntimeManager {
         if (!record.enabled()) {
             throw new BusinessException(BotChannelErrorCode.INSTANCE_DISABLED);
         }
-        cluster.getObject().request(instanceId, true);
+        clusterBotRuntimeProvider.getObject().request(instanceId, true);
     }
 
     /**
@@ -72,7 +72,7 @@ public class BotChannelRuntimeManager {
         lifecycleLock.lock();
         try {
             // 获得租约后仍重新读取数据库，缓存中的启用状态不能作为最终启动授权。
-            BotChannelInstanceRecord record = instanceProvider.findForStart(instanceId)
+            BotChannelInstanceRecord record = botChannelInstanceProvider.findForStart(instanceId)
                 .orElseThrow(() -> new BusinessException(BotChannelErrorCode.INSTANCE_NOT_FOUND));
             if (!record.enabled()) {
                 throw new BusinessException(BotChannelErrorCode.INSTANCE_DISABLED);
@@ -81,7 +81,7 @@ public class BotChannelRuntimeManager {
             BotChannelKey key = new BotChannelKey(record.platform(), record.botAccountId());
             if (authorizedKey != null) {
                 BusinessAssert.isTrue(authorizedKey.equals(key), BotChannelErrorCode.INSTANCE_TOPOLOGY_CHANGED);
-                ClusterBotRuntime coordinator = cluster.getObject();
+                ClusterBotRuntime coordinator = clusterBotRuntimeProvider.getObject();
                 BusinessAssert.isTrue(coordinator.isLocalOwner(key), BotChannelErrorCode.LOCAL_OWNER_LEASE_EXPIRED);
             }
             this.removeRuntime(record.instanceId());
@@ -112,7 +112,7 @@ public class BotChannelRuntimeManager {
     public void stop(String instanceId) {
         BotChannelInstanceRecord record = this.find(instanceId);
         this.botChannelRegistry.stopping(new BotChannelKey(record.platform(), record.botAccountId()));
-        cluster.getObject().request(instanceId, false);
+        clusterBotRuntimeProvider.getObject().request(instanceId, false);
     }
 
     /**
@@ -123,7 +123,7 @@ public class BotChannelRuntimeManager {
     void stopLocal(String instanceId) {
         lifecycleLock.lock();
         try {
-            this.connectors.forEach(connector -> connector.stopInstance(instanceId));
+            this.botChannelConnectors.forEach(connector -> connector.stopInstance(instanceId));
             this.botChannelRegistry.stopped(instanceId);
         } finally {
             lifecycleLock.unlock();
@@ -136,7 +136,7 @@ public class BotChannelRuntimeManager {
      * @param instanceId 实例标识
      */
     public void remove(String instanceId) {
-        cluster.getObject().request(instanceId, false);
+        clusterBotRuntimeProvider.getObject().request(instanceId, false);
     }
 
     /**
@@ -147,7 +147,7 @@ public class BotChannelRuntimeManager {
     void removeRuntime(String instanceId) {
         lifecycleLock.lock();
         try {
-            this.connectors.forEach(connector -> connector.stopInstance(instanceId));
+            this.botChannelConnectors.forEach(connector -> connector.stopInstance(instanceId));
             this.botChannelRegistry.unregister(instanceId);
         } finally {
             lifecycleLock.unlock();
@@ -165,7 +165,7 @@ public class BotChannelRuntimeManager {
             throw new BusinessException(BotChannelErrorCode.INSTANCE_ID_REQUIRED);
         }
         String normalizedInstanceId = CharSequenceUtil.trim(instanceId);
-        return this.instanceProvider.findAll().stream()
+        return this.botChannelInstanceProvider.findAll().stream()
             .filter(record -> record.instanceId().equals(normalizedInstanceId)).findFirst()
             .orElseThrow(() -> new BusinessException(BotChannelErrorCode.INSTANCE_NOT_FOUND));
     }
@@ -188,7 +188,7 @@ public class BotChannelRuntimeManager {
      */
     private BotChannelConnector connector(BotPlatform platform) {
         List<BotChannelConnector> matches =
-            connectors.stream().filter(connector -> connector.platform() == platform).toList();
+            botChannelConnectors.stream().filter(connector -> connector.platform() == platform).toList();
         if (matches.size() != 1) {
             throw new BusinessException(BotChannelErrorCode.CONNECTOR_REGISTRATION_INVALID);
         }

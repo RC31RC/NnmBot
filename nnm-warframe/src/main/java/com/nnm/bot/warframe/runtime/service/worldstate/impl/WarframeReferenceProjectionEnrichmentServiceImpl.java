@@ -49,12 +49,12 @@ import java.util.Optional;
 public class WarframeReferenceProjectionEnrichmentServiceImpl implements WarframeReferenceProjectionEnrichmentService {
     /** 只供世界状态命令复用的静态引用解析。 */
     @Resource
-    private WorldStateProjectionCache projections;
+    private WorldStateProjectionCache worldStateProjectionCache;
 
     /** 按当前官方快照隔离解析结果，展示时间由调用方实时换算。 */
     @Override
     public WarframeWorldStateCommandVO enrichCommand(WorldStateDTO state, WarframeWorldStateCommandVO raw, String code) {
-        return projections.resolve(code, state, raw, () -> enrich(raw, code));
+        return worldStateProjectionCache.resolve(code, state, raw, () -> enrich(raw, code));
     }
 
 
@@ -74,24 +74,24 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         Set.of(RESEARCH_PROJECTION_CODE, WarframeCommandCodes.DEEP_ARCHIMEDEAS, WarframeCommandCodes.HEX_ARCHIMEDEAS);
 
     @Resource
-    private WarframeReferenceResolverService referenceResolver;
+    private WarframeReferenceResolverService warframeReferenceResolverService;
 
     @Resource
-    private WarframeCommunityCatalogService communityCatalog;
+    private WarframeCommunityCatalogService warframeCommunityCatalogService;
 
     /** 按当轮引用关联赏金静态定义与经核对的奖励阶段。 */
     @Resource
-    private WarframeOpenWorldBountyProjection bountyProjection;
+    private WarframeOpenWorldBountyProjection warframeOpenWorldBountyProjection;
 
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
 
     @Resource
-    private WarframeWorldStateRuleService worldStateRuleService;
+    private WarframeWorldStateRuleService warframeWorldStateRuleService;
 
     /** 为需要商品、价格或活动记录的单条命令复用管理端的展示投影。 */
     @Resource
-    private WarframeWorldStateRecordEnrichmentService recordEnricher;
+    private WarframeWorldStateRecordEnrichmentService warframeWorldStateRecordEnrichmentService;
 
     /**
      * 结合已采纳静态资料补全运行时数据。
@@ -139,11 +139,13 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         // 保留原始标识供图片和物品元数据查库，本地化结果用于最终展示。
         List<WarframeWorldStateCommandVO> displays = enrichAll(outputs, code);
         // 直接构造的解析器单元测试没有 Spring 协作依赖，生产容器始终注入完整展示增强器。
-        if (recordEnricher == null) {
+        if (warframeWorldStateRecordEnrichmentService == null) {
             return displays;
         }
-        List<WarframeWorldStateCommandVO> enriched = recordEnricher.enrich(outputs, displays);
-        String headerImageUrl = StrUtil.isBlank(code) ? null : recordEnricher.commandImage(code);
+        List<WarframeWorldStateCommandVO> enriched =
+            warframeWorldStateRecordEnrichmentService.enrich(outputs, displays);
+        String headerImageUrl =
+            StrUtil.isBlank(code) ? null : warframeWorldStateRecordEnrichmentService.commandImage(code);
         if (headerImageUrl == null) {
             return enriched;
         }
@@ -182,11 +184,11 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         }
         if (safeOutputs.stream()
             .anyMatch(output -> WarframeCommandCodes.CIRCUIT.equals(commandCode(commandCode, output)))) {
-            Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings = communityCatalog.mappingTargets();
-            safeOutputs = safeOutputs.stream()
-                .map(output -> WarframeCommandCodes.CIRCUIT.equals(commandCode(commandCode, output))
-                    ? circuitIdentities(output, mappings) : output)
-                .toList();
+            Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings =
+                warframeCommunityCatalogService.mappingTargets();
+            safeOutputs =
+                safeOutputs.stream().map(output -> WarframeCommandCodes.CIRCUIT.equals(commandCode(commandCode, output))
+                    ? circuitIdentities(output, mappings) : output).toList();
         }
         boolean containsBounties = safeOutputs.stream().anyMatch(WarframeOpenWorldBountyProjection::hasJobs);
         boolean containsNightwave =
@@ -199,11 +201,11 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         if (containsBounties || containsNightwave || containsCalendar || containsResearch)
             safeOutputs.forEach(output -> collect(output.data(), null, ruleReferences));
         List<WarframeStateTranslationDetailsDTO> translations =
-            ruleReferences.isEmpty() ? List.of() : safeRules(worldStateRuleService
+            ruleReferences.isEmpty() ? List.of() : safeRules(warframeWorldStateRuleService
                 .findTranslations(ruleReferences.stream().map(WarframeReferenceQuery::reference).distinct().toList()));
         final List<WarframeStateTranslationDetailsDTO> calendarRules = containsCalendar ? translations : List.of();
         if (containsBounties)
-            safeOutputs = bountyProjection.enrich(safeOutputs, translations);
+            safeOutputs = warframeOpenWorldBountyProjection.enrich(safeOutputs, translations);
         Map<String, String> nightwaveDescriptions = containsNightwave ? stateDescriptions(translations) : Map.of();
         Map<String, String> researchDescriptions = containsResearch ? stateDescriptions(translations) : Map.of();
         Set<WarframeReferenceQuery> references = new LinkedHashSet<>();
@@ -212,7 +214,7 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
             return safeOutputs;
         }
         Map<WarframeReferenceQuery, WarframeReferenceResolutionDTO> resolutions =
-            referenceResolver.resolveAll(references);
+            warframeReferenceResolverService.resolveAll(references);
         return safeOutputs.stream().map(output -> {
             String code = commandCode(commandCode, output);
             Map<WarframeReferenceQuery, WarframeReferenceResolutionDTO> scoped =
@@ -276,7 +278,7 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
             return result;
         WarframeCommunityMappingScope group = research ? WarframeCommunityMappingScope.ARCHIMEDEA
             : sortie ? WarframeCommunityMappingScope.SORTIE_MODIFIER : WarframeCommunityMappingScope.BOUNTY_STAGE;
-        Map<String, List<String>> terms = group.targets(communityCatalog.mappingTargets());
+        Map<String, List<String>> terms = group.targets(warframeCommunityCatalogService.mappingTargets());
         if (CollUtil.isEmpty(terms))
             return result;
         references.forEach(query -> {

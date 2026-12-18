@@ -1,9 +1,8 @@
 package com.nnm.bot.warframe.persistent.official.service.record.impl;
 
 import cn.hutool.core.text.CharSequenceUtil;
-
-import com.nnm.bot.warframe.runtime.cache.dataset.WarframeDatasetCache;
 import com.nnm.bot.warframe.constant.WarframeDatasetCacheNames;
+import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
 import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialReferenceKeys;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameDTO;
@@ -11,10 +10,11 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficial
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
 import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialRecordReadService;
-import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
+import com.nnm.bot.warframe.runtime.cache.dataset.WarframeDatasetCache;
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -28,7 +28,7 @@ public class WarframeOfficialLookupServiceImpl implements WarframeOfficialLookup
     @Resource
     private WarframeDatasetCache warframeDatasetCache;
     @Resource
-    private WarframeOfficialRecordReadService records;
+    private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
 
     /**
      * 按数据集缓存轻量名称源；各自更新，互不连带清空。
@@ -51,7 +51,7 @@ public class WarframeOfficialLookupServiceImpl implements WarframeOfficialLookup
     private WarframeOfficialNameIndexDTO buildNameIndex(WarframeOfficialDataDomain domain) {
         Map<String, WarframeOfficialNameDTO> items = new LinkedHashMap<>();
         Map<String, List<String>> names = new LinkedHashMap<>();
-        for (WarframeOfficialNameDTO warframeOfficialName : records.names(domain)) {
+        for (WarframeOfficialNameDTO warframeOfficialName : warframeOfficialRecordReadService.names(domain)) {
             String key = WarframeOfficialNameIndexDTO.identity(domain.domainCode(), warframeOfficialName.bkey());
             items.put(key, warframeOfficialName);
             String terminal = warframeOfficialName.bkey().substring(warframeOfficialName.bkey().lastIndexOf('/') + 1);
@@ -64,7 +64,7 @@ public class WarframeOfficialLookupServiceImpl implements WarframeOfficialLookup
         }
         Map<String, List<String>> frozen = new LinkedHashMap<>();
         names.forEach((key, values) -> frozen.put(key, List.copyOf(values)));
-        return new WarframeOfficialNameIndexDTO(Map.copyOf(items), Map.copyOf(frozen));
+        return new WarframeOfficialNameIndexDTO(Collections.unmodifiableMap(items), Map.copyOf(frozen));
     }
 
     /**
@@ -81,7 +81,7 @@ public class WarframeOfficialLookupServiceImpl implements WarframeOfficialLookup
             .map(key -> CharSequenceUtil.trim(key).toLowerCase(Locale.ROOT)).distinct().toList();
         return warframeDatasetCache.records(WarframeDatasetCacheNames.official(domain), normalized, missing -> {
             Map<String, WarframeOfficialRecordReadDTO> loaded = new LinkedHashMap<>();
-            records.recordsByKeys(domain, List.copyOf(missing))
+            warframeOfficialRecordReadService.recordsByKeys(domain, List.copyOf(missing))
                 .forEach(row -> loaded.put(row.bkey().toLowerCase(Locale.ROOT), row));
             return loaded;
         });
@@ -99,7 +99,8 @@ public class WarframeOfficialLookupServiceImpl implements WarframeOfficialLookup
         Collection<Long> ids) {
         return warframeDatasetCache.records(WarframeDatasetCacheNames.official(domain), ids, missing -> {
             Map<Long, WarframeOfficialRecordReadDTO> loaded = new LinkedHashMap<>();
-            records.recordsByIds(domain, List.copyOf(missing)).forEach(row -> loaded.put(row.databaseId(), row));
+            warframeOfficialRecordReadService.recordsByIds(domain, List.copyOf(missing))
+                .forEach(row -> loaded.put(row.databaseId(), row));
             return loaded;
         });
     }

@@ -68,43 +68,43 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
 
     /** 分片以已采纳的武器族身份为依据。 */
     @Resource
-    private WarframeRivenWeaponService weaponCatalog;
+    private WarframeRivenWeaponService warframeRivenWeaponService;
     /** 本轮共用的已审核紫卡类别映射。 */
     @Resource
-    private WarframeCommunityCatalogService communityCatalog;
+    private WarframeCommunityCatalogService warframeCommunityCatalogService;
     /** 每版武器清单只需批量计算一次推荐变体。 */
     @Resource
-    private WarframeDatasetCache datasetCache;
+    private WarframeDatasetCache warframeDatasetCache;
     /** 段位窗口的上游读取。 */
     @Resource
-    private WarframeMarketService marketService;
+    private WarframeMarketService warframeMarketService;
     /** 低价窗口中位数计算。 */
     @Resource
     private WarframeRivenPriceHistoryService warframeRivenPriceHistoryService;
     /** WFSim 武器身份和跨形态第一名。 */
     @Resource
-    private WarframeRivenDpsGuidance wfsim;
+    private WarframeRivenDpsGuidance warframeRivenDpsGuidance;
     /** RivenLens 独立变体推荐。 */
     @Resource
-    private WarframeRivenLensGuidance lens;
+    private WarframeRivenLensGuidance warframeRivenLensGuidance;
     /** WM 高价窗口的合并与计算。 */
     @Resource
-    private WarframeRivenMarketGuidance guidance;
+    private WarframeRivenMarketGuidance warframeRivenMarketGuidance;
     /** 数据与补齐进度共享。 */
     @Resource
     private WarframeRivenSharedCache warframeRivenSharedCache;
     /** 管理本轮的认领与退避，已经发布的数据仍以紫卡缓存为准。 */
     @Resource
-    private ShardItemTemplate shardItems;
+    private ShardItemTemplate shardItemTemplate;
     /** 分片、价格与市场请求预算。 */
     @Resource
-    private WarframeRivenMarketProperties marketProperties;
+    private WarframeRivenMarketProperties warframeRivenMarketProperties;
     /** WFSim 启用状态及请求预算。 */
     @Resource
-    private WarframeRivenDpsProperties dpsProperties;
+    private WarframeRivenDpsProperties warframeRivenDpsProperties;
     /** RivenLens 启用状态及请求预算。 */
     @Resource
-    private WarframeRivenLensProperties lensProperties;
+    private WarframeRivenLensProperties warframeRivenLensProperties;
 
     /**
      * 随轮次边界推进采样计划，执行权限失效时停止续做。
@@ -145,17 +145,18 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
     private boolean refreshRound(TaskShard shard, TaskExecutionContext context, Scope scope, LocalDate day)
         throws InterruptedException {
         Map<String, Step> plan = new LinkedHashMap<>();
-        List<WarframeRivenFamilyDTO> families = weaponCatalog.families();
+        List<WarframeRivenFamilyDTO> families = warframeRivenWeaponService.families();
         Map<String, WarframeRivenWeaponDTO> variants =
-            datasetCache.project(WarframeDatasetCacheNames.official(WarframeOfficialDataDomain.RIVEN_WEAPON),
-                RECOMMENDATION_VARIANTS, families, () -> weaponCatalog.recommendationVariants(families));
-        String platform = marketService.platform();
+            warframeDatasetCache.project(WarframeDatasetCacheNames.official(WarframeOfficialDataDomain.RIVEN_WEAPON),
+                RECOMMENDATION_VARIANTS, families, () -> warframeRivenWeaponService.recommendationVariants(families));
+        String platform = warframeMarketService.platform();
         Map<String,
             List<WarframeRivenFamilyDTO>> byIdentity = families.stream()
                 .collect(Collectors.groupingBy(
                     family -> CharSequenceUtil.blankToDefault(family.marketSlug(), family.selected().uniqueName()),
                     TreeMap::new, Collectors.toList()));
-        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings = communityCatalog.mappingTargets();
+        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings =
+            warframeCommunityCatalogService.mappingTargets();
         for (List<WarframeRivenFamilyDTO> group : shard.partition(List.copyOf(byIdentity.values()))) {
             for (WarframeRivenFamilyDTO family : group)
                 addWeapon(plan, family, variants.get(family.selected().uniqueName()),
@@ -205,7 +206,7 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
                     .ofMillis(Math.ceilDiv(Duration.ofMinutes(1).toMillis(), requestsPerMinute(step.source())));
                 if (!spacing.isZero())
                     permits.put(step.source(), now + spacing.toNanos());
-                Status status = shardItems.execute(scope, key, context, warframeRivenSharedCache.remaining(day),
+                Status status = shardItemTemplate.execute(scope, key, context, warframeRivenSharedCache.remaining(day),
                     claim -> loadStep(day, key, step, claim, marketInputConsumers));
                 switch (status) {
                     case LOST -> {
@@ -219,7 +220,8 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
                     case COMPLETE -> pending.remove(key);
                     case RETRY_LATER -> {
                         unavailableInputs.add(key);
-                        retry.put(key, System.nanoTime() + marketProperties.getRefreshRetryDelay().toNanos());
+                        retry.put(key,
+                            System.nanoTime() + warframeRivenMarketProperties.getRefreshRetryDelay().toNanos());
                     }
                     case PENDING -> retry.put(key, now + (spacing.isZero() ? HANDOFF_CHECK : spacing).toNanos());
                 }
@@ -261,7 +263,7 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
             result = Optional.empty();
         }
         if (result.isEmpty())
-            return Outcome.retryAfter(marketProperties.getRefreshRetryDelay());
+            return Outcome.retryAfter(warframeRivenMarketProperties.getRefreshRetryDelay());
         boolean published;
         if (!step.supersededNames().isEmpty()) {
             published = warframeRivenSharedCache.publishReplacing(day, key, result.get(), claim, step.supersededNames());
@@ -299,42 +301,50 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
 
         WarframeRivenInsightsQuery query = new WarframeRivenInsightsQuery(name, statType, slug,
             variant == null ? null : variant.nameEn());
-        if (dpsProperties.isEnabled()) {
-            String identity = wfsim.identityKey(name);
-            plan.putIfAbsent(identity, new Step(Source.WFSIM, List.of(), () -> wfsim.fetchIdentity(name), ROUND));
-            plan.putIfAbsent(wfsim.recommendationKey(name), new Step(Source.WFSIM, List.of(identity),
-                () -> warframeRivenSharedCache.get(day, identity, WeaponDTO.class).map(WeaponDTO::id)
-                    .flatMap(id -> wfsim.fetchRecommendation(id, statType)), LATEST, wfsim.supersededBoards(name)));
+        if (warframeRivenDpsProperties.isEnabled()) {
+            String identity = warframeRivenDpsGuidance.identityKey(name);
+            plan.putIfAbsent(identity,
+                new Step(Source.WFSIM, List.of(), () -> warframeRivenDpsGuidance.fetchIdentity(name), ROUND));
+            plan.putIfAbsent(warframeRivenDpsGuidance.recommendationKey(name),
+                new Step(Source.WFSIM, List.of(identity),
+                    () -> warframeRivenSharedCache.get(day, identity, WeaponDTO.class).map(WeaponDTO::id)
+                        .flatMap(id -> warframeRivenDpsGuidance.fetchRecommendation(id, statType)),
+                    LATEST, warframeRivenDpsGuidance.supersededBoards(name)));
         }
         if (!hasMarket)
             return;
         List<String> inputs = new ArrayList<>();
-        if (lensProperties.isEnabled()) {
-            String lensKey = lens.snapshotKey(query);
-            plan.putIfAbsent(lensKey, new Step(Source.RIVEN_LENS, List.of(), () -> lens.fetch(query), ROUND));
+        if (warframeRivenLensProperties.isEnabled()) {
+            String lensKey = warframeRivenLensGuidance.snapshotKey(query);
+            plan.putIfAbsent(lensKey,
+                new Step(Source.RIVEN_LENS, List.of(), () -> warframeRivenLensGuidance.fetch(query), ROUND));
             inputs.add(lensKey);
         }
         String market = MARKET_WINDOW + platform + ":" + slug + ":";
         for (RivenMasteryWindow window : RivenMasteryWindow.values()) {
             String key = market + window.name();
-            plan.putIfAbsent(key, new Step(Source.MARKET, List.of(),
-                () -> marketService.rivenListingWindow(slug, window).map(WarframeRivenMarketWindowDTO::new), ROUND));
+            plan.putIfAbsent(key,
+                new Step(Source.MARKET, List.of(),
+                    () -> warframeMarketService.rivenListingWindow(slug, window).map(WarframeRivenMarketWindowDTO::new),
+                    ROUND));
         }
         String lower = market + RivenMasteryWindow.LOWER.name();
         String upper = market + RivenMasteryWindow.UPPER.name();
         // 分档优先进入计算；来源暂时失败时仍可用当天的市场样本发布。
         inputs.add(lower);
         inputs.add(upper);
-        plan.putIfAbsent(guidance.guidanceKey(query), new Step(Source.LOCAL, List.copyOf(inputs), () -> {
-            int floor = marketProperties.getPricePercentile();
-            WarframeRivenMarketSampleDTO sample = WarframeRivenMarketSampler.highPriceSample(
-                warframeRivenSharedCache.get(day, lower, WarframeRivenMarketWindowDTO.class)
-                    .map(WarframeRivenMarketWindowDTO::listings),
-                warframeRivenSharedCache.get(day, upper, WarframeRivenMarketWindowDTO.class)
-                    .map(WarframeRivenMarketWindowDTO::listings),
-                floor, marketProperties.getReorderPricePercentile());
-            return sample.complete() ? Optional.of(guidance.calculate(day, query, sample)) : Optional.empty();
-        }, LATEST));
+        plan.putIfAbsent(warframeRivenMarketGuidance.guidanceKey(query),
+            new Step(Source.LOCAL, List.copyOf(inputs), () -> {
+                int floor = warframeRivenMarketProperties.getPricePercentile();
+                WarframeRivenMarketSampleDTO sample = WarframeRivenMarketSampler.highPriceSample(
+                    warframeRivenSharedCache.get(day, lower, WarframeRivenMarketWindowDTO.class)
+                        .map(WarframeRivenMarketWindowDTO::listings),
+                    warframeRivenSharedCache.get(day, upper, WarframeRivenMarketWindowDTO.class)
+                        .map(WarframeRivenMarketWindowDTO::listings),
+                    floor, warframeRivenMarketProperties.getReorderPricePercentile());
+                return sample.complete() ? Optional.of(warframeRivenMarketGuidance.calculate(day, query, sample))
+                    : Optional.empty();
+            }, LATEST));
     }
 
     /**
@@ -345,9 +355,9 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
      */
     private int requestsPerMinute(Source source) {
         return switch (source) {
-            case MARKET -> marketProperties.getRequestsPerMinute();
-            case WFSIM -> dpsProperties.getRequestsPerMinute();
-            case RIVEN_LENS -> lensProperties.getRequestsPerMinute();
+            case MARKET -> warframeRivenMarketProperties.getRequestsPerMinute();
+            case WFSIM -> warframeRivenDpsProperties.getRequestsPerMinute();
+            case RIVEN_LENS -> warframeRivenLensProperties.getRequestsPerMinute();
             case LOCAL -> throw new IllegalStateException("Local steps do not consume request permits");
         };
     }

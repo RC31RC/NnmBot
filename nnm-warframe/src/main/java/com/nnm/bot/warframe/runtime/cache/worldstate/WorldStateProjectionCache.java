@@ -32,14 +32,14 @@ public class WorldStateProjectionCache {
 
     /** 受管静态资料版本。 */
     @Resource
-    private WarframeDatasetCache datasets;
+    private WarframeDatasetCache warframeDatasetCache;
     /** 本机解析耗时和复用次数。 */
     @Resource
-    private MeterRegistry metrics;
+    private MeterRegistry meterRegistry;
 
     /** 仅持有有限轮次的解析结果。 */
-    public WorldStateProjectionCache(WarframeCacheProperties properties) {
-        WarframeCacheProperties.CacheRegion config = properties.getProjections();
+    public WorldStateProjectionCache(WarframeCacheProperties warframeCacheProperties) {
+        WarframeCacheProperties.CacheRegion config = warframeCacheProperties.getProjections();
         projections = new Cache2kBuilder<Key, WarframeWorldStateCommandVO>() {}
             .entryCapacity(config.getCapacity()).expireAfterWrite(config.getExpireAfterWrite()).build();
     }
@@ -50,19 +50,19 @@ public class WorldStateProjectionCache {
         if (raw == null || code == null || !SUPPORTED.contains(code) || state.metadata() == null)
             return loader.get();
         Key key = new Key(code, state.metadata().fetchedAt(), state.metadata().contentDigest(),
-            datasets.projectionVersion(), stable(raw.data(), false));
+            warframeDatasetCache.projectionVersion(), stable(raw.data(), false));
         WarframeWorldStateCommandVO cached = projections.peek(key);
         if (cached != null) {
-            BotMetrics.event(metrics, "projection.hit");
+            BotMetrics.event(meterRegistry, "projection.hit");
             return cached;
         }
         return projections.computeIfAbsent(key, ignored -> {
-            BotMetrics.event(metrics, "projection.miss");
+            BotMetrics.event(meterRegistry, "projection.miss");
             long start = System.nanoTime();
             try {
                 return loader.get();
             } finally {
-                BotMetrics.duration(metrics, "projection", System.nanoTime() - start);
+                BotMetrics.duration(meterRegistry, "projection", System.nanoTime() - start);
             }
         });
     }

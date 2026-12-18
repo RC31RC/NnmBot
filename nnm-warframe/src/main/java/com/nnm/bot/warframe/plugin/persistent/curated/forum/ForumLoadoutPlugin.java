@@ -59,7 +59,7 @@ public class ForumLoadoutPlugin extends BotPlugin<ForumLoadoutCommandDTO> {
     }
 
     @Resource
-    private ForumArticleService articleService;
+    private ForumArticleService forumArticleService;
 
     @Resource
     private ForumProperties forumProperties;
@@ -75,7 +75,7 @@ public class ForumLoadoutPlugin extends BotPlugin<ForumLoadoutCommandDTO> {
         if (parsed == null || parsed.query().isBlank()) {
             return null;
         }
-        List<ForumArticleVO> articles = articleService.searchEnabled(parsed.query());
+        List<ForumArticleVO> articles = forumArticleService.searchEnabled(parsed.query());
         if (CollUtil.isEmpty(articles)) {
             return null;
         }

@@ -13,10 +13,10 @@ public interface BotTemplateManagementService {
     List<BotTemplateThemeDTO> themes();
 
     /** 创建空主题并返回其主键。 */
-    long createTheme(BotTemplateThemeSaveDTO request);
+    long createTheme(BotTemplateThemeSaveDTO botTemplateThemeSaveDTO);
 
     /** 更新指定主题的信息。 */
-    void updateTheme(long id, BotTemplateThemeSaveDTO request);
+    void updateTheme(long id, BotTemplateThemeSaveDTO botTemplateThemeSaveDTO);
 
     /** 将使用者迁到另一主题后删除指定主题及其全部模板。 */
     void deleteTheme(long id, long replacementThemeId);
@@ -25,10 +25,10 @@ public interface BotTemplateManagementService {
     List<BotTemplateThemeTemplatesDTO> list();
 
     /** 创建模板并返回其主键。 */
-    long create(BotTemplateSaveDTO request);
+    long create(BotTemplateSaveDTO botTemplateSaveDTO);
 
     /** 修改指定模板的 HTML、启用状态及命令场景。 */
-    void update(long id, BotTemplateSaveDTO request);
+    void update(long id, BotTemplateSaveDTO botTemplateSaveDTO);
 
     /** 删除指定模板；使用中的场景先切换到提供的同场景模板。 */
     void delete(long id, Long replacementTemplateId);

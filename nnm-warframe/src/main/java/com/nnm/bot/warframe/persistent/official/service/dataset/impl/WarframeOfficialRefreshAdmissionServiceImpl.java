@@ -41,23 +41,23 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.WarframeOffici
 public class WarframeOfficialRefreshAdmissionServiceImpl implements WarframeOfficialRefreshAdmissionService {
 
     @Resource
-    private WarframeOfficialRefreshCoordination coordination;
+    private WarframeOfficialRefreshCoordination warframeOfficialRefreshCoordination;
     @Resource
-    private WarframeOfficialImportBatchRepository batches;
+    private WarframeOfficialImportBatchRepository warframeOfficialImportBatchRepository;
     @Resource
     private WarframeOfficialSnapshotParser warframeOfficialSnapshotParser;
     @Resource
-    private WarframeOfficialImportService imports;
+    private WarframeOfficialImportService warframeOfficialImportService;
     @Resource
-    private WarframeOfficialApplyWorkService applyWork;
+    private WarframeOfficialApplyWorkService warframeOfficialApplyWorkService;
     @Resource
-    private WarframeOfficialRetentionService retention;
+    private WarframeOfficialRetentionService warframeOfficialRetentionService;
     @Resource
     private WarframeOfficialImportProperties warframeOfficialImportProperties;
     @Resource
-    private SharedStateStore state;
+    private SharedStateStore sharedStateStore;
     @Resource
-    private AdminTaskService tasks;
+    private AdminTaskService adminTaskService;
 
     /**
      * 查询当前路径及全量操作的有效预览和真实运行任务。
@@ -77,7 +77,7 @@ public class WarframeOfficialRefreshAdmissionServiceImpl implements WarframeOffi
             active(productPath).ifPresent(running::add);
         }
         Instant now = Instant.now();
-        List<WarframeOfficialConflictBatchDTO> all = batches
+        List<WarframeOfficialConflictBatchDTO> all = warframeOfficialImportBatchRepository
             .findAllProjectedByStatusIn(
                 List.of(ImportStatus.APPLYING.name(), ImportStatus.PENDING.name(), ImportStatus.PARTIAL_FAILED.name()))
             .stream()
@@ -87,9 +87,10 @@ public class WarframeOfficialRefreshAdmissionServiceImpl implements WarframeOffi
                     && (batch.getRetryExpiresAt() == null || batch.getRetryExpiresAt().isAfter(now)))
             .toList();
         // 即使预览已到期，正在排队／执行的采纳也必须阻止新的刷新。
-        all.forEach(batch -> tasks.findActive(APPLY_TASK_PREFIX + batch.getId()).flatMap(tasks::find)
-            .ifPresent(event -> running.add(new WarframeOfficialRefreshConflictDTO.TaskDTO(event.taskId(),
-                batch.getProductPath(), batch.getSourceRef(), "APPLY", event.status().name(), event.updatedAt()))));
+        all.forEach(
+            batch -> adminTaskService.findActive(APPLY_TASK_PREFIX + batch.getId()).flatMap(adminTaskService::find)
+                .ifPresent(event -> running.add(new WarframeOfficialRefreshConflictDTO.TaskDTO(event.taskId(),
+                    batch.getProductPath(), batch.getSourceRef(), "APPLY", event.status().name(), event.updatedAt()))));
         List<WarframeOfficialRefreshConflictDTO.PreviewDTO> previews = all.stream()
             .filter(batch -> (ImportStatus.APPLYING.name().equals(batch.getStatus())
                 || ImportStatus.PARTIAL_FAILED.name().equals(batch.getStatus())
@@ -113,7 +114,7 @@ public class WarframeOfficialRefreshAdmissionServiceImpl implements WarframeOffi
     @Override
     public AdminTaskSubmissionDTO submit(String ref, String productPath) {
         String selectedRef = selectedRef(ref);
-        return coordination.reserve(() -> create(selectedRef, productPath, false));
+        return warframeOfficialRefreshCoordination.reserve(() -> create(selectedRef, productPath, false));
     }
 
     /**
@@ -126,7 +127,7 @@ public class WarframeOfficialRefreshAdmissionServiceImpl implements WarframeOffi
     @Override
     public AdminTaskSubmissionDTO discardAndSubmit(String ref, String productPath) {
         String selectedRef = selectedRef(ref);
-        return coordination.reserve(() -> create(selectedRef, productPath, true));
+        return warframeOfficialRefreshCoordination.reserve(() -> create(selectedRef, productPath, true));
     }
 
     /**
@@ -140,20 +141,20 @@ public class WarframeOfficialRefreshAdmissionServiceImpl implements WarframeOffi
     public AdminTaskSubmissionDTO submitApply(String id, WarframeOfficialApplyDTO selection) {
         BusinessAssert.isTrue(CharSequenceUtil.isNotBlank(id) && selection != null,
             WarframeManagementErrorCode.DATASET_INVALID);
-        return coordination.reserve(() -> {
+        return warframeOfficialRefreshCoordination.reserve(() -> {
             String type = APPLY_TASK_PREFIX + id;
-            Optional<UUID> existing = tasks.findActive(type);
+            Optional<UUID> existing = adminTaskService.findActive(type);
             if (existing.isPresent())
                 return new AdminTaskSubmissionDTO(existing.get(), type);
-            WarframeOfficialImportBatch batch = batches.findById(id).orElse(null);
+            WarframeOfficialImportBatch batch = warframeOfficialImportBatchRepository.findById(id).orElse(null);
             BusinessAssert.isTrue(
                 batch != null && ImportStatus.PENDING.name().equals(batch.getStatus())
                     && batch.getExpiresAt().isAfter(Instant.now()),
                 WarframeManagementErrorCode.DATASET_PREVIEW_NOT_FOUND);
             BusinessAssert.isTrue(conflicts(null).tasks().isEmpty(), OfficialApprovalErrorCode.REFRESH_BUSY);
-            applyWork.freeze(id, selection);
-            AdminTaskSubmissionDTO submitted =
-                tasks.submit(type, REFRESH_PERMISSION, reporter -> applyWork.await(id, reporter));
+            warframeOfficialApplyWorkService.freeze(id, selection);
+            AdminTaskSubmissionDTO submitted = adminTaskService.submit(type, REFRESH_PERMISSION,
+                reporter -> warframeOfficialApplyWorkService.await(id, reporter));
             return submitted;
         });
     }
@@ -166,9 +167,10 @@ public class WarframeOfficialRefreshAdmissionServiceImpl implements WarframeOffi
      */
     @Override
     public AdminTaskSubmissionDTO retryApply(String id) {
-        return coordination.reserve(() -> {
-            applyWork.retry(id);
-            return tasks.submit(APPLY_TASK_PREFIX + id, REFRESH_PERMISSION, reporter -> applyWork.await(id, reporter));
+        return warframeOfficialRefreshCoordination.reserve(() -> {
+            warframeOfficialApplyWorkService.retry(id);
+            return adminTaskService.submit(APPLY_TASK_PREFIX + id, REFRESH_PERMISSION,
+                reporter -> warframeOfficialApplyWorkService.await(id, reporter));
         });
     }
 
@@ -181,7 +183,7 @@ public class WarframeOfficialRefreshAdmissionServiceImpl implements WarframeOffi
     private String selectedRef(String ref) {
         if (CharSequenceUtil.isNotBlank(ref))
             return ref;
-        List<WarframeOfficialVersionDTO> versions = imports.versions();
+        List<WarframeOfficialVersionDTO> versions = warframeOfficialImportService.versions();
         BusinessAssert.notEmpty(versions, WarframeManagementErrorCode.DATASET_VERSION_INVALID);
         return versions.getFirst().ref();
     }
@@ -198,19 +200,20 @@ public class WarframeOfficialRefreshAdmissionServiceImpl implements WarframeOffi
         WarframeOfficialRefreshConflictDTO conflict = conflicts(productPath);
         BusinessAssert.isTrue(conflict.tasks().isEmpty(), OfficialApprovalErrorCode.REFRESH_BUSY);
         if (discard) {
-            BusinessAssert.isTrue(!batches.existsByStatus(ImportStatus.APPLYING.name()),
+            BusinessAssert.isTrue(!warframeOfficialImportBatchRepository.existsByStatus(ImportStatus.APPLYING.name()),
                 OfficialApprovalErrorCode.DISCARD_WHILE_APPLYING);
-            retention.archiveBatches(
+            warframeOfficialRetentionService.archiveBatches(
                 conflict.previews().stream().map(WarframeOfficialRefreshConflictDTO.PreviewDTO::id).toList());
         } else {
             BusinessAssert.isTrue(conflict.previews().isEmpty(), OfficialApprovalErrorCode.PREVIEW_REQUIRES_REVIEW);
         }
         String taskType =
             productPath == null ? REFRESH_ALL_TASK_PREFIX + ref : REFRESH_TASK_PREFIX + ref + ":" + productPath;
-        AdminTaskSubmissionDTO submitted = tasks.submit(taskType, REFRESH_PERMISSION, reporter -> productPath == null
-            ? imports.refreshAll(ref, reporter) : imports.refresh(ref, productPath, reporter));
-        state.put(ACTIVE_REFRESH_PREFIX + (productPath == null ? ALL_SCOPE : productPath), submitted.taskId(),
-            warframeOfficialImportProperties.getActiveTaskRetention());
+        AdminTaskSubmissionDTO submitted = adminTaskService.submit(taskType, REFRESH_PERMISSION,
+            reporter -> productPath == null ? warframeOfficialImportService.refreshAll(ref, reporter)
+                : warframeOfficialImportService.refresh(ref, productPath, reporter));
+        sharedStateStore.put(ACTIVE_REFRESH_PREFIX + (productPath == null ? ALL_SCOPE : productPath),
+            submitted.taskId(), warframeOfficialImportProperties.getActiveTaskRetention());
         return submitted;
     }
 
@@ -221,7 +224,7 @@ public class WarframeOfficialRefreshAdmissionServiceImpl implements WarframeOffi
      * @return 匹配到的结果，找不到时为空
      */
     private Optional<WarframeOfficialRefreshConflictDTO.TaskDTO> active(String scope) {
-        return state.<UUID>get(ACTIVE_REFRESH_PREFIX + scope, UUID.class).flatMap(tasks::find)
+        return sharedStateStore.<UUID>get(ACTIVE_REFRESH_PREFIX + scope, UUID.class).flatMap(adminTaskService::find)
             .filter(event -> event.status() == AdminTaskStatus.QUEUED || event.status() == AdminTaskStatus.RUNNING)
             .map(event -> task(event, scope));
     }
@@ -250,10 +253,10 @@ public class WarframeOfficialRefreshAdmissionServiceImpl implements WarframeOffi
      */
     @Override
     public void discardPreview(String id) {
-        coordination.reserve(() -> {
-            BusinessAssert.isTrue(tasks.findActive(APPLY_TASK_PREFIX + id).isEmpty(),
+        warframeOfficialRefreshCoordination.reserve(() -> {
+            BusinessAssert.isTrue(adminTaskService.findActive(APPLY_TASK_PREFIX + id).isEmpty(),
                 OfficialApprovalErrorCode.APPLY_IN_PROGRESS);
-            imports.discard(id);
+            warframeOfficialImportService.discard(id);
             return null;
         });
     }

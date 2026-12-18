@@ -1,38 +1,35 @@
 package com.nnm.bot.warframe.persistent.official.service.crafting.impl;
 
 import cn.hutool.core.text.CharSequenceUtil;
-
+import com.nnm.bot.warframe.constant.WarframeDatasetCacheNames;
+import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
 import com.nnm.bot.warframe.persistent.official.mapper.crafting.OfficialRecipeMapper;
-import com.nnm.bot.warframe.constant.WarframeCommandCatalog.Category;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
-import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialSelectionService;
-import jakarta.annotation.Resource;
-import org.springframework.stereotype.Service;
-import java.util.List;
-import java.util.Objects;
-import java.util.Locale;
-import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
-import com.nnm.bot.warframe.persistent.official.service.crafting.WarframeRecipeService;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.crafting.WarframeRecipeVO;
-import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.service.crafting.WarframeRecipeService;
+import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialRecordReadService;
+import com.nnm.bot.warframe.runtime.cache.dataset.WarframeDatasetCache;
+import jakarta.annotation.Resource;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.stream.Stream;
+import org.springframework.stereotype.Service;
 
+/** 按配方或产物名称查询普通与道场制作材料。 */
 @Service
 public class WarframeRecipeServiceImpl implements WarframeRecipeService {
+    private static final String RECIPE_VIEW = "recipe-view";
+
     /** 固定字段到展示对象的具体映射。 */
     @Resource
     private OfficialRecipeMapper officialRecipeMapper;
+    /** 普通配方和道场配方各自按数据集版本刷新。 */
     @Resource
-    private WarframeOfficialSelectionService warframeOfficialSelectionService;
-
-    /**
-     * 读取本业务直接使用的已采纳制作配方。
-     *
-     * @return 当前独立官方记录的摘要及类型化详情组成的列表。
-     */
-    @Override
-    public List<WarframeOfficialRecordReadDTO> selectedRecords() {
-        return warframeOfficialSelectionService.records(Category.RECIPE);
-    }
+    private WarframeDatasetCache warframeDatasetCache;
+    /** 仅在生成配方快照时加载明细和材料。 */
+    @Resource
+    private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
 
     /**
      * 按给定业务条件查询制作配方。
@@ -44,11 +41,15 @@ public class WarframeRecipeServiceImpl implements WarframeRecipeService {
     @Override
     public List<WarframeRecipeVO.EntryVO> find(String keyword, String kind) {
         String query = keyword == null ? "" : keyword.toLowerCase(Locale.ROOT);
-        return warframeOfficialSelectionService.records(Category.RECIPE).stream().map(officialRecipeMapper::map)
-            .filter(Objects::nonNull)
+        // 产物名不一定出现在配方名称里，保留两类配方的展示字段供搜索。
+        return Stream.of(WarframeOfficialDataDomain.RECIPE, WarframeOfficialDataDomain.DOJO_RECIPE)
+            .flatMap(domain -> warframeDatasetCache.snapshot(WarframeDatasetCacheNames.official(domain), RECIPE_VIEW,
+                () -> warframeOfficialRecordReadService.records(domain).stream().map(officialRecipeMapper::map)
+                    .filter(Objects::nonNull).toList()).stream())
             .filter(row -> CharSequenceUtil.isBlank(query)
                 || (row.name() + " " + row.productName()).toLowerCase(Locale.ROOT).contains(query))
-            .filter(row -> CharSequenceUtil.isBlank(kind) || kind.equalsIgnoreCase(row.recipeKind())).toList();
+            .filter(row -> CharSequenceUtil.isBlank(kind) || kind.equalsIgnoreCase(row.recipeKind()))
+            .sorted(Comparator.comparing(WarframeRecipeVO.EntryVO::recordKey)).toList();
     }
 
     /**

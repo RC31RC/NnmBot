@@ -71,8 +71,8 @@ public final class RivenSplicePlugin extends BotPlugin<WarframeRivenSpliceQuery>
 
     /** {@inheritDoc} 先列出配方，再按来源展示推荐。 */
     @Override
-    public CommandResult handle(CommandInvocation invocation, WarframeRivenSpliceQuery query) {
-        WarframeRivenSpliceVO fusion = warframeRivenSpliceService.find(query);
+    public CommandResult handle(CommandInvocation invocation, WarframeRivenSpliceQuery warframeRivenSpliceQuery) {
+        WarframeRivenSpliceVO fusion = warframeRivenSpliceService.find(warframeRivenSpliceQuery);
         String directions = fusion.directions().stream().map(RivenSplicePlugin::direction)
             .collect(Collectors.joining("\n"));
         return CommandResult.htmlWithFallback(fusion, fusion.weaponName() + " · 紫卡融合 · " + fusion.layout() + " 满级正词条\n"

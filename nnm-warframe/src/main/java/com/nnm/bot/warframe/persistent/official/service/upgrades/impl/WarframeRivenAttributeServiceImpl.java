@@ -1,24 +1,24 @@
 package com.nnm.bot.warframe.persistent.official.service.upgrades.impl;
 
+import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
+
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityMappingScope;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialRivenAttributeDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialRivenDefinitionDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialRivenDefinitionDTO.UpgradeEntriesDTO;
-import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenAttributeDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialRivenDefinitionDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenAttributeDTO.ParameterDTO;
-import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialRecordReadService;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenAttributeDTO;
 import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenAttributeService;
+import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenCatalogService;
 import jakarta.annotation.Resource;
-import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
-import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
+import org.springframework.stereotype.Service;
 
 /** 以市场词条编码为入口，补充同一词条在 DE 各武器类别中的数值参数。 */
 @Service
@@ -28,10 +28,10 @@ public class WarframeRivenAttributeServiceImpl implements WarframeRivenAttribute
         Pattern.compile("^[+＋−-]?\\h*(?:\\|(?:stat\\d+|status|val)\\|\\h*[%％]?\\h*)?", Pattern.CASE_INSENSITIVE);
     /** 读取已审核的市场编码和官方分类标签关联。 */
     @Resource
-    private WarframeCommunityCatalogService communityCatalog;
+    private WarframeCommunityCatalogService warframeCommunityCatalogService;
     /** 官方属性与类别定义来自独立的已采纳快照。 */
     @Resource
-    private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
+    private WarframeRivenCatalogService warframeRivenCatalogService;
 
     /**
      * 读取已采纳的官方紫卡属性定义，供词条解析与数值分析使用。
@@ -41,12 +41,13 @@ public class WarframeRivenAttributeServiceImpl implements WarframeRivenAttribute
     @Override
     public List<WarframeRivenAttributeDTO> definitions() {
         List<OfficialRivenAttributeDTO> attributes =
-            warframeOfficialRecordReadService.records(WarframeOfficialDataDomain.RIVEN_ATTRIBUTE).stream()
+            warframeRivenCatalogService.attributes().stream()
                 .map(row -> (OfficialRivenAttributeDTO)row.data()).toList();
         List<OfficialRivenDefinitionDTO> classes =
-            warframeOfficialRecordReadService.records(WarframeOfficialDataDomain.RIVEN_DEFINITION).stream()
+            warframeRivenCatalogService.definitions().stream()
                 .map(row -> (OfficialRivenDefinitionDTO)row.data()).toList();
-        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings = communityCatalog.mappingTargets();
+        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings =
+            warframeCommunityCatalogService.mappingTargets();
         List<WarframeRivenAttributeDTO> result = new ArrayList<>();
         for (OfficialRivenAttributeDTO officialRivenAttribute : attributes) {
             Set<String> exclusive = new HashSet<>();

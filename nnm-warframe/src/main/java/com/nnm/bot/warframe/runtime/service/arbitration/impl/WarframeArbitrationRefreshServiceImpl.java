@@ -23,7 +23,7 @@ public class WarframeArbitrationRefreshServiceImpl implements WarframeArbitratio
     @Resource
     private WarframeArbitrationScheduleParser warframeArbitrationScheduleParser;
     @Resource
-    private WarframeArbitrationSnapshotStore snapshots;
+    private WarframeArbitrationSnapshotStore warframeArbitrationSnapshotStore;
     @Resource
     private WarframeArbitrationSourceProperties warframeArbitrationSourceProperties;
     @Resource
@@ -37,7 +37,7 @@ public class WarframeArbitrationRefreshServiceImpl implements WarframeArbitratio
             try {
                 List<ArbitrationScheduleEntryDTO> entries =
                     warframeArbitrationScheduleParser.parse(warframeArbitrationClient.fetch());
-                snapshots.replace(entries, warframeClock.instant());
+                warframeArbitrationSnapshotStore.replace(entries, warframeClock.instant());
             } catch (RuntimeException exception) {
                 log.warn("仲裁排期刷新失败，保留最近一次有效内存快照，等待下次检查 source={}", warframeArbitrationSourceProperties.requestUrl(),
                     exception);

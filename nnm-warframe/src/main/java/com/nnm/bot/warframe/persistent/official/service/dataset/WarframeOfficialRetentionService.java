@@ -1,8 +1,8 @@
 package com.nnm.bot.warframe.persistent.official.service.dataset;
 
 import com.nnm.bot.warframe.persistent.official.parser.input.WarframeOfficialManifest;
-import java.util.Set;
 import java.util.List;
+import java.util.Set;
 
 /** 协调批次保留和引用完整性，文件读写委托给官方对象存储。 */
 public interface WarframeOfficialRetentionService {
@@ -38,4 +38,7 @@ public interface WarframeOfficialRetentionService {
      * @param batchIds 待丢弃的审核批次标识。
      */
     void archiveBatches(List<String> batchIds);
+
+    /** 列出已超过暂存期限、需要逐个恢复的账本标识。 */
+    List<String> staleStagingIds();
 }

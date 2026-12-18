@@ -19,7 +19,7 @@ public class QqOfficialTokenClient {
     private static final long DEFAULT_EXPIRES_IN_SECONDS = 7200;
     private static final long REFRESH_AHEAD_SECONDS = 300;
 
-    private final QqOfficialTransport httpClient;
+    private final QqOfficialTransport qqOfficialTransport;
     private final QqOfficialConnection connection;
     private String accessToken;
     private Instant refreshAt = Instant.MIN;
@@ -27,11 +27,11 @@ public class QqOfficialTokenClient {
     /**
      * 初始化QQ 官方令牌客户端持有的状态与依赖。
      *
-     * @param httpClient HTTP客户端
+     * @param qqOfficialTransport HTTP客户端
      * @param connection 连接
      */
-    public QqOfficialTokenClient(QqOfficialTransport httpClient, QqOfficialConnection connection) {
-        this.httpClient = httpClient;
+    public QqOfficialTokenClient(QqOfficialTransport qqOfficialTransport, QqOfficialConnection connection) {
+        this.qqOfficialTransport = qqOfficialTransport;
         this.connection = connection;
     }
 
@@ -47,7 +47,7 @@ public class QqOfficialTokenClient {
                 return accessToken;
             }
 
-            QqOfficialTokenDTO qqOfficialToken = httpClient.request(QqOfficialHttpMethod.POST,
+            QqOfficialTokenDTO qqOfficialToken = qqOfficialTransport.request(QqOfficialHttpMethod.POST,
                 URI.create(connection.tokenUrl()), Map.of(),
                 new QqOfficialTokenRequestDTO(connection.appId(), connection.clientSecret()), QqOfficialTokenDTO.class);
             String token = qqOfficialToken == null ? null : qqOfficialToken.accessToken();

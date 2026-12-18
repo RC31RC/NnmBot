@@ -1,44 +1,50 @@
 package com.nnm.bot.warframe.runtime.service.market.impl;
 
-import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY;
 import static com.nnm.bot.warframe.constant.WarframeCommandCodes.RANKING;
 import static com.nnm.bot.warframe.persistent.official.constant.WarframeTextIconKeys.RIVEN;
+import static com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.MARKET_HISTORY_ZONE;
+import static com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.RANKING_REFRESH_HOUR;
+import static com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstants.PRICE_HISTORY_DAYS;
+import static com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstants.REFRESH_START;
+import static com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstants.priceKey;
+import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY;
 
 import cn.hutool.core.collection.CollUtil;
-import com.nnm.bot.common.error.BusinessException;
 import cn.hutool.core.text.CharSequenceUtil;
+import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.warframe.constant.WarframeCacheNames;
+import com.nnm.bot.warframe.constant.WarframeDatasetCacheNames;
 import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityMappingScope;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.market.OfficialMarketItemDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.market.WarframeMarketCatalogDTO.ProductDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.market.WarframeMarketCatalogDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenFamilyDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenWeaponDTO;
-import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialRecordReadService;
+import com.nnm.bot.warframe.persistent.official.service.market.WarframeMarketCatalogService;
 import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenWeaponService;
 import com.nnm.bot.warframe.runtime.cache.WarframeCacheReader;
 import com.nnm.bot.warframe.runtime.cache.WarframeMarketRankingCache;
 import com.nnm.bot.warframe.runtime.cache.WarframeRivenSharedCache;
+import com.nnm.bot.warframe.runtime.cache.dataset.WarframeDatasetCache;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.MarketErrorCode;
+import com.nnm.bot.warframe.runtime.constant.WarframeMarketRankingSubtype;
 import com.nnm.bot.warframe.runtime.constant.WarframeRankingCategory;
 import com.nnm.bot.warframe.runtime.constant.WarframeRankingOptions.Metric;
 import com.nnm.bot.warframe.runtime.constant.WarframeRankingOptions.Period;
 import com.nnm.bot.warframe.runtime.constant.WarframeRankingOptions.Rank;
-import com.nnm.bot.warframe.runtime.constant.WarframeMarketRankingSubtype;
 import com.nnm.bot.warframe.runtime.constant.WarframeRivenStatType;
 import com.nnm.bot.warframe.runtime.mapper.market.WarframeCurrencyIconMapper;
-import com.nnm.bot.warframe.runtime.mapper.market.WarframeMarketItemMapper;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.MarketStatisticDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketPriceSampleDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketStatisticsDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketTradeMetricsDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenPriceSummaryDTO;
 import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeRankingQuery;
-import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeRankingVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeRankingVO.EntryVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeRankingVO.GroupVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeRankingVO;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketService;
 import com.nnm.bot.warframe.runtime.service.market.WarframeRankingService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateRecordEnrichmentService;
@@ -70,12 +76,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
 import org.springframework.stereotype.Service;
 
-import static com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstants.PRICE_HISTORY_DAYS;
-import static com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstants.REFRESH_START;
-import static com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstants.priceKey;
-import static com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.MARKET_HISTORY_ZONE;
-import static com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.RANKING_REFRESH_HOUR;
-
 /** 商品榜使用市场成交统计，紫卡继续使用已经发布的低价挂牌日样本。 */
 @Service
 @Slf4j
@@ -98,68 +98,74 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
 
     /** 已采纳的 Warframe Market 商品身份、名称、标签和图片。 */
     @Resource
-    private WarframeOfficialRecordReadService officialCatalog;
+    private WarframeMarketCatalogService warframeMarketCatalogService;
+    /** 分类结果与本次读取的市场目录实例绑定。 */
+    @Resource
+    private WarframeDatasetCache warframeDatasetCache;
     /** 提供可采样的紫卡武器目录。 */
     @Resource
-    private WarframeRivenWeaponService weaponCatalog;
+    private WarframeRivenWeaponService warframeRivenWeaponService;
     /** 本轮共用的已审核紫卡类别映射。 */
     @Resource
-    private WarframeCommunityCatalogService communityCatalog;
+    private WarframeCommunityCatalogService warframeCommunityCatalogService;
     /** 读取市场指定平台的成交统计，并提供当前配置的平台。 */
     @Resource
-    private WarframeMarketService marketService;
+    private WarframeMarketService warframeMarketService;
     /** 批量读取后台已发布的每日低价中位数。 */
     @Resource
-    private WarframeRivenSharedCache sharedRivenCache;
+    private WarframeRivenSharedCache warframeRivenSharedCache;
     /** 多实例共用完整或部分已发布的成交摘要。 */
     @Resource
-    private WarframeMarketRankingCache marketRankingCache;
+    private WarframeMarketRankingCache warframeMarketRankingCache;
     /** 本地共用已采纳的商品目录和紫卡排序输入。 */
     @Resource
-    private WarframeCacheReader cacheReader;
+    private WarframeCacheReader warframeCacheReader;
     /** 为榜单中的价格列补充已采纳白金图标。 */
     @Resource
     private WarframeCurrencyIconMapper warframeCurrencyIconMapper;
     /** 复用社区维护的命令和分类图标。 */
     @Resource
-    private WarframeWorldStateRecordEnrichmentService recordEnrichmentService;
+    private WarframeWorldStateRecordEnrichmentService warframeWorldStateRecordEnrichmentService;
     /** 市场日序列使用 UTC，今天的排行榜使用北京时间。 */
     @Resource(name = "warframeClock")
     private Clock warframeClock;
 
     /** {@inheritDoc} 命令只读已发布数据，首次采样期间展示已经覆盖的商品。 */
     @Override
-    public WarframeRankingVO ranking(WarframeRankingQuery query) {
-        WarframeRankingCategory category = query.category();
-        String platform = marketService.platform();
+    public WarframeRankingVO ranking(WarframeRankingQuery warframeRankingQuery) {
+        WarframeRankingCategory category = warframeRankingQuery.category();
+        String platform = warframeMarketService.platform();
         if (category.riven())
-            return rivenRanking(query, platform);
+            return rivenRanking(warframeRankingQuery, platform);
         List<MarketItem> products = marketCatalog().stream().filter(item -> matches(category, item)).toList();
-        Map<String, WarframeMarketPriceSampleDTO> prices = marketRankingCache.prices(platform,
+        Map<String, WarframeMarketPriceSampleDTO> prices = warframeMarketRankingCache.prices(platform,
             products.stream().map(MarketItem::slug).collect(Collectors.toSet()));
         Instant now = warframeClock.instant();
         LocalDate today = LocalDate.ofInstant(now, MARKET_HISTORY_ZONE);
         LocalDate oldestWindow = LocalDate.ofInstant(now, ZoneOffset.UTC).minusDays(MARKET_STALE_LIMIT.toDays());
-        boolean currentDay = query.period() == Period.TODAY;
-        boolean grouped = category == WarframeRankingCategory.OVERVIEW && !query.all();
+        boolean currentDay = warframeRankingQuery.period() == Period.TODAY;
+        boolean grouped = category == WarframeRankingCategory.OVERVIEW && !warframeRankingQuery.all();
         List<MarketItem> rankedProducts = grouped
             ? products.stream().filter(item -> WarframeRankingCategory.OVERVIEW_GROUPS.stream()
                 .anyMatch(group -> matches(group, item))).toList()
             : products;
         List<RankedItem> sorted =
-            sorted(marketRows(rankedProducts, prices, currentDay, today, oldestWindow, query.rank()), query);
-        long sampled = prices.values().stream()
-            .filter(price -> matchesPeriod(price, currentDay, today, oldestWindow)).count();
+            sorted(marketRows(rankedProducts, prices, currentDay, today, oldestWindow, warframeRankingQuery.rank()),
+                warframeRankingQuery);
+        long sampled =
+            prices.values().stream().filter(price -> matchesPeriod(price, currentDay, today, oldestWindow)).count();
         String periodLabel = currentDay ? today.format(MARKET_SHORT_DATE) + " 今日成交（北京时间）" : "最近七个完整 UTC 成交日";
         boolean graded = products.stream().anyMatch(item -> item.maxRank() != null && item.maxRank() > 0);
-        String selectedRank = graded ? " · " + query.rank().label() : "";
+        String selectedRank = graded ? " · " + warframeRankingQuery.rank().label() : "";
         String coverage = "";
-        WarframeRankingQuery displayedQuery = query;
+        WarframeRankingQuery displayedQuery = warframeRankingQuery;
         if (currentDay && sorted.isEmpty()) {
-            WarframeRankingQuery historicalQuery = new WarframeRankingQuery(category, query.metric(), Period.WEEK,
-                query.rank(), query.page(), query.ascending(), query.all());
-            List<RankedItem> historical = sorted(marketRows(rankedProducts, prices, false, today, oldestWindow,
-                query.rank()), historicalQuery);
+            WarframeRankingQuery historicalQuery = new WarframeRankingQuery(category, warframeRankingQuery.metric(),
+                Period.WEEK, warframeRankingQuery.rank(), warframeRankingQuery.page(), warframeRankingQuery.ascending(),
+                warframeRankingQuery.all());
+            List<RankedItem> historical =
+                sorted(marketRows(rankedProducts, prices, false, today, oldestWindow, warframeRankingQuery.rank()),
+                    historicalQuery);
             if (!historical.isEmpty()) {
                 coverage = "今日暂无可排行成交（已采样 " + sampled + "/" + products.size() + " 件） · ";
                 displayedQuery = historicalQuery;
@@ -182,64 +188,68 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
     }
 
     /** 只读已发布的紫卡采样，下一个北京时间四点到来时才切换轮次。 */
-    private WarframeRankingVO rivenRanking(WarframeRankingQuery query, String platform) {
-        WarframeRankingCategory category = query.category();
-        LocalDate round = sharedRivenCache.refreshDate();
+    private WarframeRankingVO rivenRanking(WarframeRankingQuery warframeRankingQuery, String platform) {
+        WarframeRankingCategory category = warframeRankingQuery.category();
+        LocalDate round = warframeRivenSharedCache.refreshDate();
         // 当前轮次逐武器发布。短时间合并同分类读请求，同时降低首批结果屏蔽后续样本的时间。
         Instant minute = warframeClock.instant().truncatedTo(ChronoUnit.MINUTES);
-        List<RankedItem> candidates = cacheReader.get(WarframeCacheNames.MARKET_STATISTICS,
+        List<RankedItem> candidates = warframeCacheReader.get(WarframeCacheNames.MARKET_STATISTICS,
             List.of(RANKING_CACHE_KEY, category, platform, round, minute),
             () -> Optional.of(rivenRows(category, platform, round)).filter(CollUtil::isNotEmpty)).orElseGet(List::of);
         String title = category == WarframeRankingCategory.RIVEN ? "紫卡排行" : "紫卡排行 · " + category.label();
-        return page(query, title, "近七日均值", "本轮中位价", sorted(candidates, query),
+        return page(warframeRankingQuery, title, "近七日均值", "本轮中位价", sorted(candidates, warframeRankingQuery),
             platform + " · " + round.format(MARKET_SHORT_DATE) + " " + REFRESH_START + " 起（北京时间） · 低价一口价挂牌样本");
     }
 
     /** 价格和成交量按原始值排序，缺所选指标的商品不参与当页排名。 */
-    private static List<RankedItem> sorted(List<RankedItem> candidates, WarframeRankingQuery query) {
-        Comparator<RankedItem> order = Comparator.comparing(item -> item.metric(query.metric(), query.period()));
-        if (!query.ascending())
+    private static List<RankedItem> sorted(List<RankedItem> candidates, WarframeRankingQuery warframeRankingQuery) {
+        Comparator<RankedItem> order =
+            Comparator.comparing(item -> item.metric(warframeRankingQuery.metric(), warframeRankingQuery.period()));
+        if (!warframeRankingQuery.ascending())
             order = order.reversed();
-        return candidates.stream().filter(item -> item.metric(query.metric(), query.period()) != null)
+        return candidates.stream()
+            .filter(item -> item.metric(warframeRankingQuery.metric(), warframeRankingQuery.period()) != null)
             .sorted(order.thenComparing(RankedItem::name).thenComparing(RankedItem::key)).toList();
     }
 
     /** 将排序结果裁成一页，三列价格和数量使用统一的数值来源。 */
-    private WarframeRankingVO page(WarframeRankingQuery query, String title, String firstMetric, String secondMetric,
-        List<RankedItem> sorted, String notice) {
+    private WarframeRankingVO page(WarframeRankingQuery warframeRankingQuery, String title, String firstMetric,
+        String secondMetric, List<RankedItem> sorted, String notice) {
         int totalPages = Math.max(1, Math.ceilDiv(sorted.size(), PAGE_SIZE));
-        int page = Math.clamp(query.page(), 1, totalPages);
+        int page = Math.clamp(warframeRankingQuery.page(), 1, totalPages);
         int offset = (page - 1) * PAGE_SIZE;
         List<EntryVO> entries = entries(sorted.subList(offset, Math.min(offset + PAGE_SIZE, sorted.size())), offset);
-        return board(query, title, firstMetric, secondMetric, page, totalPages,
+        return board(warframeRankingQuery, title, firstMetric, secondMetric, page, totalPages,
             entries.isEmpty() ? List.of() : List.of(new GroupVO(null, entries)), notice);
     }
 
     /** 分组榜和分页榜使用相同的列标题与单位。 */
-    private WarframeRankingVO board(WarframeRankingQuery query, String title, String firstMetric, String secondMetric,
-        int page, int totalPages, List<GroupVO> groups, String notice) {
-        String metric = switch (query.metric()) {
+    private WarframeRankingVO board(WarframeRankingQuery warframeRankingQuery, String title, String firstMetric,
+        String secondMetric, int page, int totalPages, List<GroupVO> groups, String notice) {
+        String metric = switch (warframeRankingQuery.metric()) {
             case MINIMUM -> firstMetric;
             case WEIGHTED -> secondMetric;
             case VOLUME -> Metric.VOLUME.label();
-            case MEDIAN -> query.period() == Period.TODAY ? secondMetric : firstMetric;
+            case MEDIAN -> warframeRankingQuery.period() == Period.TODAY ? secondMetric : firstMetric;
         };
-        boolean riven = query.category().riven();
-        String periodLabel = riven ? "" : query.period().label();
+        boolean riven = warframeRankingQuery.category().riven();
+        String periodLabel = riven ? "" : warframeRankingQuery.period().label();
         String platinumIcon = warframeCurrencyIconMapper.resolve(PLATINUM_CURRENCY_KEY);
         return new WarframeRankingVO(title, firstMetric, secondMetric,
-            periodLabel + metric + (query.ascending() ? " · 由低到高" : " · 由高到低"), metric, query.metric() == Metric.VOLUME, riven,
-            page, totalPages, groups, groups.isEmpty() ? "当前没有可用统计 · " + notice : notice,
-            platinumIcon, headerIcon(query.category()), query.category().templateKey());
+            periodLabel + metric + (warframeRankingQuery.ascending() ? " · 由低到高" : " · 由高到低"), metric,
+            warframeRankingQuery.metric() == Metric.VOLUME, riven, page, totalPages, groups,
+            groups.isEmpty() ? "当前没有可用统计 · " + notice : notice, platinumIcon,
+            headerIcon(warframeRankingQuery.category()), warframeRankingQuery.category().templateKey());
     }
 
     /** 标题徽记使用已入库的分类图标，紫卡可以沿用游戏内裂罅图标。 */
     private String headerIcon(WarframeRankingCategory category) {
         String key = RANKING + ":" + category.templateKey();
-        String categoryIcon = recordEnrichmentService.commandImage(key);
+        String categoryIcon = warframeWorldStateRecordEnrichmentService.commandImage(key);
         if (CharSequenceUtil.isNotBlank(categoryIcon))
             return categoryIcon;
-        return category.riven() ? warframeCurrencyIconMapper.textIcon(RIVEN) : recordEnrichmentService.commandImage(RANKING);
+        return category.riven() ? warframeCurrencyIconMapper.textIcon(RIVEN)
+            : warframeWorldStateRecordEnrichmentService.commandImage(RANKING);
     }
 
     /** 保留全榜排序位置，综合榜的每个分类独立从第一名开始。 */
@@ -254,8 +264,8 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
     /** {@inheritDoc} 启动和每天五点共用一把锁，补齐本轮未成功采样的商品。 */
     @Override
     public void refreshMarketPrices() throws InterruptedException {
-        String platform = marketService.platform();
-        RLock refreshLock = marketRankingCache.refreshLock(platform);
+        String platform = warframeMarketService.platform();
+        RLock refreshLock = warframeMarketRankingCache.refreshLock(platform);
         if (!refreshLock.tryLock())
             return;
         try {
@@ -286,7 +296,7 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
         throws InterruptedException {
         long batchStarted = System.nanoTime();
         List<MarketItem> products = marketCatalog();
-        Map<String, WarframeMarketPriceSampleDTO> known = marketRankingCache.prices(platform,
+        Map<String, WarframeMarketPriceSampleDTO> known = warframeMarketRankingCache.prices(platform,
             products.stream().map(MarketItem::slug).collect(Collectors.toSet()));
         List<MarketItem> pending = products.stream()
             .filter(item -> due(known.get(item.slug()), now, roundStart))
@@ -303,7 +313,7 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
             LocalDate windowEnd = LocalDate.ofInstant(attemptedAt.minus(MARKET_STATISTICS_PUBLICATION_DELAY), ZoneOffset.UTC);
             Optional<WarframeMarketStatisticsDTO> response;
             try {
-                response = marketService.fetchRankingStatistics(item.slug());
+                response = warframeMarketService.fetchRankingStatistics(item.slug());
             } catch (BusinessException exception) {
                 if (exception.getCode() != MarketErrorCode.STATISTICS_RATE_LIMITED.getCode())
                     throw exception;
@@ -312,12 +322,12 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
             }
             checkSamplingInterrupted();
             if (response.isPresent()) {
-                marketRankingCache.publish(platform, item.slug(), sample(response.orElseThrow(),
+                warframeMarketRankingCache.publish(platform, item.slug(), sample(response.orElseThrow(),
                     item.subtype(), item.maxRank(), attemptedAt, windowEnd));
                 completed++;
                 consecutiveFailures = 0;
             } else {
-                marketRankingCache.publish(platform, item.slug(),
+                warframeMarketRankingCache.publish(platform, item.slug(),
                     new WarframeMarketPriceSampleDTO(attemptedAt, null, null, null, null, null, null, null));
                 failures++;
                 if (++consecutiveFailures >= MAX_CONSECUTIVE_FAILURES)
@@ -393,28 +403,29 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
 
     /** 目录标签用来分类，行情仍按市场 slug 逐项匹配。 */
     private List<MarketItem> marketCatalog() {
-        return cacheReader.get(WarframeCacheNames.METADATA, CATALOG_CACHE_KEY, () -> {
-            Map<String, MarketItem> bySlug = new LinkedHashMap<>();
-            for (WarframeOfficialRecordReadDTO record : officialCatalog.records(WarframeOfficialDataDomain.MARKET_ITEM)) {
-                if (!(record.data() instanceof OfficialMarketItemDTO item) || CharSequenceUtil.isBlank(item.getSlug()))
-                    continue;
-                Set<String> tags = Set.copyOf(CollUtil.emptyIfNull(item.getTags()));
-                String name = CharSequenceUtil.firstNonBlank(record.localizedName(), record.officialName(), item.getSlug());
-                WarframeRankingCategory category = WarframeRankingCategory.classify(tags);
-                if (!category.acceptsQuote(tags))
-                    continue;
-                String englishName = CharSequenceUtil.firstNonBlank(record.officialName(), item.getNameEn());
-                boolean primedMod = category == WarframeRankingCategory.MOD
-                    && (CharSequenceUtil.startWithIgnoreCase(englishName, PRIMED_MOD_PREFIX)
-                        || CharSequenceUtil.startWith(item.getSlug(), "primed_"));
-                List<String> subtypes = CollUtil.emptyIfNull(item.getSubtypes());
-                WarframeMarketRankingSubtype subtype = WarframeMarketRankingSubtype.standard(category, subtypes);
-                Integer maxRank = item.getMaxRank() == null ? null : item.getMaxRank().intValueExact();
-                bySlug.putIfAbsent(item.getSlug(), new MarketItem(item.getSlug(), name,
-                    WarframeMarketItemMapper.adoptedIcon(item), category, tags, subtype, maxRank, primedMod));
-            }
-            return Optional.of(List.copyOf(bySlug.values()));
-        }).orElseGet(List::of);
+        WarframeMarketCatalogDTO catalog = warframeMarketCatalogService.current();
+        return warframeDatasetCache.project(WarframeDatasetCacheNames.official(WarframeOfficialDataDomain.MARKET_ITEM),
+            CATALOG_CACHE_KEY, catalog, () -> {
+                Map<String, MarketItem> bySlug = new LinkedHashMap<>();
+                for (ProductDTO item : catalog.products()) {
+                    if (CharSequenceUtil.isBlank(item.slug()))
+                        continue;
+                    Set<String> tags = item.tags();
+                    WarframeRankingCategory category = WarframeRankingCategory.classify(tags);
+                    if (!category.acceptsQuote(tags))
+                        continue;
+                    String englishName = item.englishName();
+                    boolean primedMod = category == WarframeRankingCategory.MOD
+                        && (CharSequenceUtil.startWithIgnoreCase(englishName, PRIMED_MOD_PREFIX)
+                            || CharSequenceUtil.startWith(item.slug(), "primed_"));
+                    List<String> subtypes = item.subtypes();
+                    WarframeMarketRankingSubtype subtype = WarframeMarketRankingSubtype.standard(category, subtypes);
+                    Integer maxRank = item.maxRank() == null ? null : item.maxRank().intValueExact();
+                    bySlug.putIfAbsent(item.slug(), new MarketItem(item.slug(), item.name(),
+                        item.iconUrl(), category, tags, subtype, maxRank, primedMod));
+                }
+                return List.copyOf(bySlug.values());
+            });
     }
 
     /** 为可用的成交摘要补齐目录身份，失去时效的摘要不参与排序。 */
@@ -457,8 +468,10 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
     /** 同一紫卡市场族只占一行，七日窗口外的旧缓存不混入行情。 */
     private List<RankedItem> rivenRows(WarframeRankingCategory category, String platform, LocalDate round) {
         Map<String, WarframeRivenWeaponDTO> weapons = new LinkedHashMap<>();
-        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings = communityCatalog.mappingTargets();
-        weaponCatalog.families().stream().filter(family -> CharSequenceUtil.isNotBlank(family.marketSlug()))
+        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings =
+            warframeCommunityCatalogService.mappingTargets();
+        warframeRivenWeaponService.families().stream()
+            .filter(family -> CharSequenceUtil.isNotBlank(family.marketSlug()))
             .filter(family -> category.includesRiven(WarframeRivenStatType.resolve(family, mappings)))
             .filter(family -> CharSequenceUtil.isNotBlank(family.selected().nameEn()))
             .sorted(Comparator.comparing((WarframeRivenFamilyDTO family) ->
@@ -466,7 +479,7 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
                     .equals(WarframeNameNormalizer.phrase(family.marketSlug().replace('_', ' '))))
                 .thenComparing(family -> family.selected().nameEn()))
             .forEach(family -> weapons.putIfAbsent(priceKey(platform, family.marketSlug()), family.selected()));
-        Map<String, WarframeRivenPriceSummaryDTO> summaries = sharedRivenCache.priceSummaries(weapons.keySet());
+        Map<String, WarframeRivenPriceSummaryDTO> summaries = warframeRivenSharedCache.priceSummaries(weapons.keySet());
         LocalDate start = round.minusDays(PRICE_HISTORY_DAYS - 1);
         return summaries.entrySet().stream().map(entry -> {
             WarframeRivenPriceSummaryDTO summary = entry.getValue();

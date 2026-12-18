@@ -34,13 +34,13 @@ public class ArbitrationImagePrewarmer {
     @Resource
     private CommandRegistry commandRegistry;
     @Resource
-    private WorldStateCommandImageCache imageCache;
+    private WorldStateCommandImageCache worldStateCommandImageCache;
     @Resource
-    private ObjectProvider<BotImageRenderer> imageRendererProvider;
+    private ObjectProvider<BotImageRenderer> botImageRendererProvider;
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     @Resource
-    private ObjectProvider<CommandTemplateProvider> templateProvider;
+    private ObjectProvider<CommandTemplateProvider> commandTemplateProviderLookup;
 
     /**
      * 判断是否满足预热每日仲裁图片条件。
@@ -55,7 +55,7 @@ public class ArbitrationImagePrewarmer {
         }
 
         // 每日任务只预热默认主题，其他主题首次使用时按实际模板缓存。
-        CommandTemplateProvider commandTemplateProvider = templateProvider.getIfAvailable();
+        CommandTemplateProvider commandTemplateProvider = commandTemplateProviderLookup.getIfAvailable();
         CommandTemplateDTO template = commandTemplateProvider == null ? null
             : commandTemplateProvider
                 .find(CommandTemplateConstants.DEFAULT_THEME_ID, WarframeCommandCodes.ARBITRATION, Common.PRIMARY)
@@ -63,7 +63,7 @@ public class ArbitrationImagePrewarmer {
         if (template == null)
             return false;
 
-        BotImageRenderer renderer = imageRendererProvider.getIfAvailable();
+        BotImageRenderer renderer = botImageRendererProvider.getIfAvailable();
         if (renderer == null) {
             log.debug("Skip arbitration image prewarm because image renderer is unavailable");
             return false;
@@ -74,12 +74,12 @@ public class ArbitrationImagePrewarmer {
             .map(block -> (HtmlData<?>)block).findFirst().orElse(null);
         if (dataBlock == null)
             return false;
-        Map<String, Object> data = TemplateVariables.from(jsonObjectMapper, dataBlock.data());
+        Map<String, Object> data = TemplateVariables.from(objectMapper, dataBlock.data());
         if (template.html().contains(CommandTemplateConstants.COMMAND_USAGE_VARIABLE)) {
             data = new LinkedHashMap<>(data);
             String alias = command.get().descriptor().lookupTriggers().getFirst().name();
             data.put(CommandTemplateConstants.COMMAND_USAGE_VARIABLE, ArbitrationPlugin.filterUsage(alias));
         }
-        return imageCache.renderIfSupported(command.get(), template, data, renderer).isPresent();
+        return worldStateCommandImageCache.renderIfSupported(command.get(), template, data, renderer).isPresent();
     }
 }

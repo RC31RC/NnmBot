@@ -23,11 +23,11 @@ import org.springframework.stereotype.Service;
 public class MessageInputServiceImpl implements MessageInputService {
 
     @Resource
-    private ChannelProviderRegistry providers;
+    private ChannelProviderRegistry channelProviderRegistry;
     @Resource
-    private MessageReferenceCache references;
+    private MessageReferenceCache messageReferenceCache;
     @Resource
-    private ClusterBotRuntime cluster;
+    private ClusterBotRuntime clusterBotRuntime;
     /** 下载与 OCR 解码共用的图片字节上限。 */
     @Resource
     private OcrProperties ocrProperties;
@@ -36,7 +36,8 @@ public class MessageInputServiceImpl implements MessageInputService {
     @Override
     public Optional<byte[]> readFirstImage(CommandInvocation invocation) {
         BotMessageContext botMessageContext = invocation.context();
-        if (!cluster.isLocalOwner(new BotChannelKey(botMessageContext.platform(), botMessageContext.botAccountId()))) {
+        if (!clusterBotRuntime
+            .isLocalOwner(new BotChannelKey(botMessageContext.platform(), botMessageContext.botAccountId()))) {
             throw new BusinessException(BotChannelErrorCode.INSTANCE_DISABLED);
         }
         return findImage(invocation, botMessageContext)
@@ -60,7 +61,7 @@ public class MessageInputServiceImpl implements MessageInputService {
         Optional<BotIncomingAttachment> embedded = image(reference.attachments());
         if (embedded.isPresent())
             return embedded;
-        Optional<List<BotIncomingAttachment>> cached = references.find(context, reference);
+        Optional<List<BotIncomingAttachment>> cached = messageReferenceCache.find(context, reference);
         if (cached.isPresent()) {
             return Optional.of(image(cached.get()).orElseThrow(this::unavailable));
         }
@@ -77,7 +78,7 @@ public class MessageInputServiceImpl implements MessageInputService {
 
     /** 使用原接收平台的 Provider，不经回复路由选择其他账号。 */
     private BotMessageReadProvider provider(BotMessageContext context) {
-        return providers.messageRead(context.platform()).orElseThrow(this::unavailable);
+        return channelProviderRegistry.messageRead(context.platform()).orElseThrow(this::unavailable);
     }
 
     /** 原图不可用属于可由用户重新上传解决的输入失败。 */

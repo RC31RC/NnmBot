@@ -17,9 +17,9 @@ public interface WarframeSubscriptionManagementService {
      *
      * @param groupId 逻辑群组主键。
      * @param memberId 当前群成员主键。
-     * @param request 主题与筛选条件。
+     * @param warframeSubscriptionCreateDTO 主题与筛选条件。
      */
-    void create(long groupId, long memberId, WarframeSubscriptionCreateDTO request);
+    void create(long groupId, long memberId, WarframeSubscriptionCreateDTO warframeSubscriptionCreateDTO);
 
     /**
      * 查询并返回当前条件下的业务列表。
@@ -36,9 +36,9 @@ public interface WarframeSubscriptionManagementService {
      * @param groupId 订阅所属群组的本地主键。
      * @param memberId 订阅所属群成员的本地主键。
      * @param ruleId 规则标识。
-     * @param request 本次新增、修改或执行操作使用的已接收参数。
+     * @param warframeSubscriptionUpdateDTO 本次新增、修改或执行操作使用的已接收参数。
      */
-    void update(long groupId, long memberId, long ruleId, WarframeSubscriptionUpdateDTO request);
+    void update(long groupId, long memberId, long ruleId, WarframeSubscriptionUpdateDTO warframeSubscriptionUpdateDTO);
 
     /**
      * 校验权限后删除成员订阅规则，并维护关联资源。

@@ -34,11 +34,11 @@ class WarframeMarketItemMatcherImplTest {
         WarframeCommunityCatalogService communityCatalog = mock(WarframeCommunityCatalogService.class);
         WarframeItemResolverServiceImpl itemResolver = new WarframeItemResolverServiceImpl();
         WarframeMarketItemMatcherImpl itemMatcher = localMatcher();
-        ReflectionTestUtils.setField(itemResolver, "communityCatalogService", communityCatalog);
-        ReflectionTestUtils.setField(itemResolver, "officialLookup", officialLookup);
-        ReflectionTestUtils.setField(itemMatcher, "officialLookup", officialLookup);
-        ReflectionTestUtils.setField(itemMatcher, "itemResolver", itemResolver);
-        ReflectionTestUtils.setField(itemMatcher, "datasetCache", DatasetCacheTestSupport.cache());
+        ReflectionTestUtils.setField(itemResolver, "warframeCommunityCatalogService", communityCatalog);
+        ReflectionTestUtils.setField(itemResolver, "warframeOfficialLookupService", officialLookup);
+        ReflectionTestUtils.setField(itemMatcher, "warframeOfficialLookupService", officialLookup);
+        ReflectionTestUtils.setField(itemMatcher, "warframeItemResolverService", itemResolver);
+        ReflectionTestUtils.setField(itemMatcher, "warframeDatasetCache", DatasetCacheTestSupport.cache());
         WarframeOfficialNameDTO legendaryCore = item("legendary_fusion_core", "Legendary Fusion Core", null);
         WarframeOfficialNameDTO ancientCore = item("ancient_fusion_core", "Ancient Fusion Core", "远古融合核心");
         when(officialLookup.nameIndex(any())).thenReturn(new WarframeOfficialNameIndexDTO(Map.of(), Map.of()));
@@ -65,12 +65,12 @@ class WarframeMarketItemMatcherImplTest {
         WarframeOfficialLookupService lookup = mock(WarframeOfficialLookupService.class);
         WarframeCommunityCatalogService community = mock(WarframeCommunityCatalogService.class);
         WarframeItemResolverServiceImpl resolver = new WarframeItemResolverServiceImpl();
-        ReflectionTestUtils.setField(resolver, "communityCatalogService", community);
-        ReflectionTestUtils.setField(resolver, "officialLookup", lookup);
+        ReflectionTestUtils.setField(resolver, "warframeCommunityCatalogService", community);
+        ReflectionTestUtils.setField(resolver, "warframeOfficialLookupService", lookup);
         when(lookup.nameIndex(any())).thenReturn(new WarframeOfficialNameIndexDTO(Map.of(), Map.of()));
-        ReflectionTestUtils.setField(matcher, "officialLookup", lookup);
-        ReflectionTestUtils.setField(matcher, "itemResolver", resolver);
-        ReflectionTestUtils.setField(matcher, "datasetCache", DatasetCacheTestSupport.cache());
+        ReflectionTestUtils.setField(matcher, "warframeOfficialLookupService", lookup);
+        ReflectionTestUtils.setField(matcher, "warframeItemResolverService", resolver);
+        ReflectionTestUtils.setField(matcher, "warframeDatasetCache", DatasetCacheTestSupport.cache());
         when(community.aliasTargets()).thenReturn(Map.of("猫甲", List.of("Khora"), "猫甲p", List.of("Khora Prime")));
         WarframeOfficialNameDTO set = item("khora_prime_set", "Khora Prime Set", "Khora Prime");
         WarframeOfficialNameDTO part = item("khora_prime_blueprint", "Khora Prime Blueprint", "Khora Prime 蓝图");
@@ -86,11 +86,11 @@ class WarframeMarketItemMatcherImplTest {
     void shortFragmentsPreferSetsAndKeepAmbiguousSetMatches() {
         WarframeMarketItemMatcherImpl matcher = localMatcher();
         WarframeOfficialLookupService lookup = mock(WarframeOfficialLookupService.class);
-        ReflectionTestUtils.setField(matcher, "officialLookup", lookup);
+        ReflectionTestUtils.setField(matcher, "warframeOfficialLookupService", lookup);
         WarframeItemResolverService resolver = mock(WarframeItemResolverService.class);
-        ReflectionTestUtils.setField(matcher, "itemResolver", resolver);
+        ReflectionTestUtils.setField(matcher, "warframeItemResolverService", resolver);
         when(resolver.resolve(any())).thenReturn(WarframeItemResolutionDTO.notFound());
-        ReflectionTestUtils.setField(matcher, "datasetCache", DatasetCacheTestSupport.cache());
+        ReflectionTestUtils.setField(matcher, "warframeDatasetCache", DatasetCacheTestSupport.cache());
         WarframeOfficialNameDTO guandao = item("guandao_prime_set", "Guandao Prime Set", "关刀 Prime");
         WarframeOfficialNameDTO blade = item("guandao_prime_blade", "Guandao Prime Blade", "关刀 Prime 刀刃");
         WarframeOfficialNameDTO critical = item("critical_delay", "Critical Delay", "关键延迟");
@@ -114,13 +114,16 @@ class WarframeMarketItemMatcherImplTest {
         assertThat(matcher.match("Synth Chassis")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(normal);
         assertThat(matcher.match("ga")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(gara, gauss);
         assertThat(matcher.match("q")).isEmpty();
+        // 缺少对应的 Prime 商品时，不能将唯一前缀命中的普通商品当作查询目标。
+        assertThat(matcher.match("Synth Prime")).isEmpty();
+        assertThat(matcher.match("合成 Prime")).isEmpty();
     }
 
     @Test
     void rivenPrefersTheTypedExactNameAndSortsFragmentCandidatesBySlug() {
         WarframeMarketWeaponMatcherImpl matcher = new WarframeMarketWeaponMatcherImpl();
         WarframeItemResolverServiceImpl resolver = mock(WarframeItemResolverServiceImpl.class);
-        ReflectionTestUtils.setField(matcher, "itemResolver", resolver);
+        ReflectionTestUtils.setField(matcher, "warframeItemResolverService", resolver);
         WarframeMarketAuctionWeaponDTO base = weapon("latron", "Latron", "拉特昂");
         WarframeMarketAuctionWeaponDTO prime = weapon("latron_prime", "Latron Prime", "拉特昂 Prime");
         List<WarframeMarketAuctionWeaponDTO> catalog = List.of(prime, base);
@@ -137,7 +140,7 @@ class WarframeMarketItemMatcherImplTest {
     void correctsChineseTyposOnlyAfterExactAliasesAndFragments() {
         WarframeMarketWeaponMatcherImpl matcher = new WarframeMarketWeaponMatcherImpl();
         WarframeItemResolverService resolver = mock(WarframeItemResolverService.class);
-        ReflectionTestUtils.setField(matcher, "itemResolver", resolver);
+        ReflectionTestUtils.setField(matcher, "warframeItemResolverService", resolver);
         WarframeMarketAuctionWeaponDTO latron = weapon("latron", "Latron", "拉特昂");
         WarframeMarketAuctionWeaponDTO amanata = weapon("amanata", "Amanata", "天薙刀");
         WarframeMarketAuctionWeaponDTO alternate = weapon("similar", "Similar", "天魁刀");

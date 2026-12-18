@@ -17,7 +17,7 @@ import org.springframework.web.client.RestClientException;
 public class WarframeRivenLensClient {
     /** 在后台刷新时对已确认武器发起有界读取。 */
     @Resource
-    private WarframeRivenLensHttpExchange exchange;
+    private WarframeRivenLensHttpExchange warframeRivenLensHttpExchange;
 
     /**
      * @param weapon 已确认的武器英文名
@@ -26,7 +26,8 @@ public class WarframeRivenLensClient {
      */
     public Optional<WarframeRivenLensSnapshotDTO> read(String weapon, String weaponClass) {
         try {
-            ResponseEntity<RivenLensGuidanceRawData> response = exchange.guidance(weapon, weaponClass);
+            ResponseEntity<RivenLensGuidanceRawData> response =
+                warframeRivenLensHttpExchange.guidance(weapon, weaponClass);
             RivenLensGuidanceRawData rivenLensGuidanceRawData = response.getBody();
             if (!response.getStatusCode().is2xxSuccessful() || rivenLensGuidanceRawData == null
                 || !rivenLensGuidanceRawData.ok()) {

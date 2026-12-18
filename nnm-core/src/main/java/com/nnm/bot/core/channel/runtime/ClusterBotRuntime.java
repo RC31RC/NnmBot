@@ -45,9 +45,9 @@ public class ClusterBotRuntime implements NodeIdentityListener {
     private final ReentrantLock reconciliationLock = new ReentrantLock();
 
     @Resource
-    private RedisOwnerLeaseService leases;
+    private RedisOwnerLeaseService redisOwnerLeaseService;
     @Resource
-    private NodeIdentityLease identity;
+    private NodeIdentityLease nodeIdentityLease;
     @Resource
     private ClusterProperties clusterProperties;
     @Resource
@@ -55,11 +55,11 @@ public class ClusterBotRuntime implements NodeIdentityListener {
     @Resource
     private BotChannelRegistry botChannelRegistry;
     @Resource
-    private ObjectProvider<BotChannelRuntimeManager> runtime;
+    private ObjectProvider<BotChannelRuntimeManager> botChannelRuntimeManagerProvider;
     @Resource
-    private ObjectProvider<BotConnectionPlacementCoordinator> placementCoordinator;
+    private ObjectProvider<BotConnectionPlacementCoordinator> botConnectionPlacementCoordinatorProvider;
     @Resource
-    private BotRuntimeStateStore stateStore;
+    private BotRuntimeStateStore botRuntimeStateStore;
 
     @Resource
     private BotTopologyStore botTopologyStore;
@@ -83,7 +83,7 @@ public class ClusterBotRuntime implements NodeIdentityListener {
      * @param running 运行中
      */
     public void request(String instanceId, boolean running) {
-        Runnable write = () -> stateStore.request(instanceId, running);
+        Runnable write = () -> botRuntimeStateStore.request(instanceId, running);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 /** 在当前数据库事务提交成功后执行已登记的操作。 */
@@ -103,7 +103,7 @@ public class ClusterBotRuntime implements NodeIdentityListener {
      * @return 按键组织的字符串映射
      */
     public Map<String, String> desiredStates() {
-        return stateStore.desiredStates();
+        return botRuntimeStateStore.desiredStates();
     }
 
     /** 根据共享期望状态和当前租约调整本节点持有的机器人连接。 */
@@ -113,7 +113,7 @@ public class ClusterBotRuntime implements NodeIdentityListener {
             if (stopped)
                 return;
             try {
-                if (!identity.isHealthy()) {
+                if (!nodeIdentityLease.isHealthy()) {
                     identityLost();
                     ReconciliationFailure failure =
                         new ReconciliationFailure("node-identity", "节点身份租约暂不可用，正在自动恢复，请稍后重试");
@@ -125,7 +125,7 @@ public class ClusterBotRuntime implements NodeIdentityListener {
                 renewAffinities();
                 renewOwnedConnections();
 
-                Map<String, String> desired = stateStore.desiredStates();
+                Map<String, String> desired = botRuntimeStateStore.desiredStates();
                 // 本轮协调只持有一个版本，不能把旧实例配置与刷新后的连接分组混用。
                 BotTopologySnapshot topologySnapshot = botTopologyStore.snapshot();
                 List<BotChannelInstanceRecord> records = List.copyOf(topologySnapshot.instances().values());
@@ -169,9 +169,9 @@ public class ClusterBotRuntime implements NodeIdentityListener {
             return Set.of();
         if (current.size() == 1) {
             Lease lease = current.getFirst();
-            return leases.renew(lease, clusterProperties.ownerLease()) ? Set.of(lease) : Set.of();
+            return redisOwnerLeaseService.renew(lease, clusterProperties.ownerLease()) ? Set.of(lease) : Set.of();
         }
-        return leases.renewAll(current, clusterProperties.ownerLease());
+        return redisOwnerLeaseService.renewAll(current, clusterProperties.ownerLease());
     }
 
     /** 先处理亲和租约丢失，再从仍存活的连接构造账号续期批次。 */
@@ -221,10 +221,10 @@ public class ClusterBotRuntime implements NodeIdentityListener {
     private Map<String, String> placementTargets(List<BotChannelInstanceRecord> records,
         Map<String, String> placement) {
         Map<String, String> targets = new HashMap<>();
-        BotConnectionPlacementCoordinator coordinator =
-            placementCoordinator == null ? null : placementCoordinator.getIfAvailable();
+        BotConnectionPlacementCoordinator coordinator = botConnectionPlacementCoordinatorProvider == null ? null
+            : botConnectionPlacementCoordinatorProvider.getIfAvailable();
         Map<String, Lease> currentOwners =
-            leases.findAll(records.stream().map(record -> leaseName(key(record))).toList());
+            redisOwnerLeaseService.findAll(records.stream().map(record -> leaseName(key(record))).toList());
         for (String component : new HashSet<>(placement.values())) {
             List<String> members = BotConnectionPlacementCoordinator.members(component, placement);
             Optional<String> approved =
@@ -290,8 +290,8 @@ public class ClusterBotRuntime implements NodeIdentityListener {
         Lease current = affinities.get(name);
         if (current != null)
             return current;
-        Optional<Lease> acquired =
-            leases.acquire("bot-affinity:" + name, runtimeIdentity.instanceId(), clusterProperties.ownerLease());
+        Optional<Lease> acquired = redisOwnerLeaseService.acquire("bot-affinity:" + name, runtimeIdentity.instanceId(),
+            clusterProperties.ownerLease());
         acquired.ifPresent(lease -> {
             affinities.put(name, lease);
             componentStartedAt.putIfAbsent(name, monotonicNanos.getAsLong());
@@ -338,8 +338,8 @@ public class ClusterBotRuntime implements NodeIdentityListener {
                 "All connections in component {} have been unavailable for {} ms; " + "releasing the whole component",
                 component, TimeUnit.NANOSECONDS.toMillis(now - unhealthySince));
             stopComponent(component);
-            BotConnectionPlacementCoordinator coordinator =
-                placementCoordinator == null ? null : placementCoordinator.getIfAvailable();
+            BotConnectionPlacementCoordinator coordinator = botConnectionPlacementCoordinatorProvider == null ? null
+                : botConnectionPlacementCoordinatorProvider.getIfAvailable();
             if (coordinator != null)
                 coordinator.clearApproval(component);
             componentBackoffUntil.put(component, now + clusterProperties.componentFailoverBackoff().toNanos());
@@ -381,8 +381,8 @@ public class ClusterBotRuntime implements NodeIdentityListener {
             Lease affinity = affinityName == null ? null : acquireAffinity(affinityName);
             if (affinityName != null && affinity == null)
                 continue;
-            Optional<Lease> lease =
-                leases.acquire(leaseName(key(record)), runtimeIdentity.instanceId(), clusterProperties.ownerLease());
+            Optional<Lease> lease = redisOwnerLeaseService.acquire(leaseName(key(record)), runtimeIdentity.instanceId(),
+                clusterProperties.ownerLease());
             if (lease.isEmpty())
                 continue;
             OwnedConnection connection = new OwnedConnection(record, lease.get(), affinityName, affinity);
@@ -399,8 +399,8 @@ public class ClusterBotRuntime implements NodeIdentityListener {
      */
     private void retryStart(BotChannelInstanceRecord record, long now) {
         try {
-            runtime.getObject().startLocal(record.instanceId(), key(record));
-            stateStore.clearStartFailure(record.instanceId());
+            botChannelRuntimeManagerProvider.getObject().startLocal(record.instanceId(), key(record));
+            botRuntimeStateStore.clearStartFailure(record.instanceId());
             startRetryUntil.remove(record.instanceId());
             if (placementName(record) != null) {
                 componentStartedAt.putIfAbsent(placementName(record), now);
@@ -408,8 +408,8 @@ public class ClusterBotRuntime implements NodeIdentityListener {
         } catch (RuntimeException exception) {
             OwnedConnection connection = owned.get(record.instanceId());
             if (connection != null)
-                botChannelRegistry.find(key(record)).ifPresent(snapshot -> stateStore.startFailed(record.instanceId(),
-                    connection.lease(), connection.affinity(), snapshot));
+                botChannelRegistry.find(key(record)).ifPresent(snapshot -> botRuntimeStateStore
+                    .startFailed(record.instanceId(), connection.lease(), connection.affinity(), snapshot));
             startRetryUntil.put(record.instanceId(), now + clusterProperties.componentFailoverBackoff().toNanos());
             throw exception;
         }
@@ -432,7 +432,7 @@ public class ClusterBotRuntime implements NodeIdentityListener {
         owned.values()
             .forEach(connection -> botChannelRegistry.find(key(connection.record())).ifPresent(snapshot -> statuses
                 .put(key(connection.record()), new SharedStatus(connection.lease(), connection.affinity(), snapshot))));
-        stateStore.publish(statuses);
+        botRuntimeStateStore.publish(statuses);
     }
 
     /**
@@ -468,7 +468,7 @@ public class ClusterBotRuntime implements NodeIdentityListener {
         try {
             OwnedConnection connection =
                 owned.values().stream().filter(value -> key(value.record()).equals(key)).findFirst().orElse(null);
-            Predicate<List<Lease>> ownership = identity.ownershipGuard();
+            Predicate<List<Lease>> ownership = nodeIdentityLease.ownershipGuard();
             return () -> {
                 if (connection == null || !connection.active)
                     return false;
@@ -490,7 +490,7 @@ public class ClusterBotRuntime implements NodeIdentityListener {
      * @return 匹配到的结果，找不到时为空
      */
     public Optional<BotChannelSnapshot> snapshot(BotChannelKey key) {
-        return Optional.ofNullable(stateStore.snapshots(List.of(key)).get(key));
+        return Optional.ofNullable(botRuntimeStateStore.snapshots(List.of(key)).get(key));
     }
 
     /**
@@ -500,7 +500,7 @@ public class ClusterBotRuntime implements NodeIdentityListener {
      * @return 状态
      */
     public BotRuntimeStateStore.State states(List<BotChannelInstanceMetadata> instances) {
-        return stateStore.read(instances);
+        return botRuntimeStateStore.read(instances);
     }
 
     /**
@@ -510,7 +510,7 @@ public class ClusterBotRuntime implements NodeIdentityListener {
      * @return 按键组织的机器人渠道快照映射
      */
     public Map<BotChannelKey, BotChannelSnapshot> snapshots(List<BotChannelKey> keys) {
-        return stateStore.snapshots(keys);
+        return botRuntimeStateStore.snapshots(keys);
     }
 
     /**
@@ -520,7 +520,7 @@ public class ClusterBotRuntime implements NodeIdentityListener {
      * @return 当前可以查询的启动失败记录
      */
     public Map<String, BotChannelSnapshot> startFailures(List<String> ids) {
-        return stateStore.startFailures(ids);
+        return botRuntimeStateStore.startFailures(ids);
     }
 
     /**
@@ -540,7 +540,7 @@ public class ClusterBotRuntime implements NodeIdentityListener {
      * @return 匹配到的结果，找不到时为空
      */
     public Optional<BotChannelSnapshot> startFailure(String instanceId) {
-        return stateStore.startFailure(instanceId);
+        return botRuntimeStateStore.startFailure(instanceId);
     }
 
     /**
@@ -578,9 +578,9 @@ public class ClusterBotRuntime implements NodeIdentityListener {
         OwnedConnection connection = owned.get(id);
         if (connection != null)
             connection.active = false;
-        runtime.getObject().removeRuntime(id);
+        botChannelRuntimeManagerProvider.getObject().removeRuntime(id);
         if (connection != null)
-            leases.release(connection.lease());
+            redisOwnerLeaseService.release(connection.lease());
         owned.remove(id);
     }
 
@@ -611,7 +611,7 @@ public class ClusterBotRuntime implements NodeIdentityListener {
         for (Entry<String, Lease> entry : List.copyOf(affinities.entrySet())) {
             if (activeComponents.contains(entry.getKey()))
                 continue;
-            leases.release(entry.getValue());
+            redisOwnerLeaseService.release(entry.getValue());
             affinities.remove(entry.getKey());
             componentStartedAt.remove(entry.getKey());
         }

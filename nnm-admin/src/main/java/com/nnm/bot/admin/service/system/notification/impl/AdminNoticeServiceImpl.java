@@ -1,28 +1,27 @@
 package com.nnm.bot.admin.service.system.notification.impl;
 
-import cn.hutool.core.text.CharSequenceUtil;
-
-import com.nnm.bot.admin.constant.AdminNoticeErrorCode;
 import cn.dev33.satoken.stp.StpUtil;
+import cn.hutool.core.text.CharSequenceUtil;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nnm.bot.admin.config.AdminNoticeProperties;
-import com.nnm.bot.admin.pojo.dto.system.notification.AdminTaskPreviewMetadataDTO;
+import com.nnm.bot.admin.constant.AdminNoticeErrorCode;
 import com.nnm.bot.admin.pojo.dto.system.notification.AdminNoticePublishDTO;
+import com.nnm.bot.admin.pojo.dto.system.notification.AdminTaskPreviewMetadataDTO;
 import com.nnm.bot.admin.pojo.entity.system.AdminNotice;
-import com.nnm.bot.admin.pojo.entity.system.SysUser;
 import com.nnm.bot.admin.pojo.vo.system.notification.AdminNoticeVO;
 import com.nnm.bot.admin.repository.system.AdminNoticeRepository;
 import com.nnm.bot.admin.repository.system.SysUserRepository;
 import com.nnm.bot.admin.service.system.notification.AdminNoticeService;
 import com.nnm.bot.common.response.PageResult;
-import com.nnm.bot.core.task.constant.TaskConstants.AdminTaskStatus;
-import com.nnm.bot.core.task.pojo.dto.AdminTaskDTO;
-import com.nnm.bot.core.task.event.AdminTaskFinishedEvent;
 import com.nnm.bot.common.validation.BusinessAssert;
+import com.nnm.bot.core.task.constant.TaskConstants.AdminTaskStatus;
+import com.nnm.bot.core.task.event.AdminTaskFinishedEvent;
+import com.nnm.bot.core.task.pojo.dto.AdminTaskDTO;
 import jakarta.annotation.Resource;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
@@ -40,11 +39,11 @@ public class AdminNoticeServiceImpl implements AdminNoticeService {
     @Resource
     private AdminNoticeRepository adminNoticeRepository;
     @Resource
-    private SysUserRepository users;
+    private SysUserRepository sysUserRepository;
     @Resource
     private AdminNoticeProperties adminNoticeProperties;
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
 
     /**
      * list后台通知。
@@ -79,12 +78,7 @@ public class AdminNoticeServiceImpl implements AdminNoticeService {
                 .filter(notice -> notice.getRequiredPermission() == null
                     || StpUtil.hasPermission(notice.getRequiredPermission()))
                 .map(this::view).toList();
-        long start = ((long)current - 1) * size;
-        if (start >= visible.size())
-            return PageResult.of(List.of(), current, size, visible.size());
-        int from = (int)start;
-        return PageResult.of(visible.subList(from, Math.min(from + size, visible.size())), current, size,
-            visible.size());
+        return PageResult.slice(visible, current, size);
     }
 
     /**
@@ -106,12 +100,10 @@ public class AdminNoticeServiceImpl implements AdminNoticeService {
         BusinessAssert.isTrue(CharSequenceUtil.isNotEmpty(title) && CharSequenceUtil.isNotEmpty(content),
             AdminNoticeErrorCode.CONTENT_REQUIRED);
         List<AdminNotice> batch = new ArrayList<>();
-        for (SysUser user : users.findAll()) {
-            if (admin(user)) {
-                AdminNotice notice = base(user.getId(), title, content, now, adminNoticePublish.expiresAt());
-                notice.setPublisherId(publisherId);
-                batch.add(notice);
-            }
+        for (Long recipientId : sysUserRepository.findNoticeRecipientIds(null)) {
+            AdminNotice notice = base(recipientId, title, content, now, adminNoticePublish.expiresAt());
+            notice.setPublisherId(publisherId);
+            batch.add(notice);
         }
         adminNoticeRepository.saveAll(batch);
     }
@@ -141,13 +133,17 @@ public class AdminNoticeServiceImpl implements AdminNoticeService {
             return;
         List<AdminNotice> batch = new ArrayList<>();
         String permission = finished.requiredPermission();
-        for (SysUser user : users.findAll()) {
-            if (!admin(user) || !allowed(user, permission))
+        List<Long> recipients = sysUserRepository.findNoticeRecipientIds(permission);
+        if (recipients.isEmpty())
+            return;
+        String sourcePrefix = "task:" + event.taskId() + ":";
+        Set<String> delivered = adminNoticeRepository.findDeliveredSourceKeys(
+            recipients.stream().map(recipientId -> sourcePrefix + recipientId).toList());
+        for (Long recipientId : recipients) {
+            String sourceKey = sourcePrefix + recipientId;
+            if (delivered.contains(sourceKey))
                 continue;
-            String sourceKey = "task:" + event.taskId() + ":" + user.getId();
-            if (adminNoticeRepository.existsBySourceKey(sourceKey))
-                continue;
-            AdminNotice notice = base(user.getId(), taskTitle(event.taskType()), event.message(), now, expiresAt);
+            AdminNotice notice = base(recipientId, taskTitle(event.taskType()), event.message(), now, expiresAt);
             notice.setSourceKey(sourceKey);
             notice.setRequiredPermission(permission);
             notice.setTaskId(event.taskId().toString());
@@ -244,30 +240,6 @@ public class AdminNoticeServiceImpl implements AdminNoticeService {
     }
 
     /**
-     * 检查后台是否满足条件。
-     *
-     * @param user 用户
-     * @return 检查通过时返回 true
-     */
-    private static boolean admin(SysUser user) {
-        return user.isEnabled() && user.getRoles().stream().anyMatch(
-            role -> role.isEnabled() && ("R_SUPER".equals(role.getCode()) || "R_ADMIN".equals(role.getCode())));
-    }
-
-    /**
-     * 检查允许是否满足条件。
-     *
-     * @param user 用户
-     * @param permission 权限
-     * @return 检查通过时返回 true
-     */
-    private static boolean allowed(SysUser user, String permission) {
-        return permission == null || user.getRoles().stream().filter(role -> role.isEnabled())
-            .anyMatch(role -> "R_SUPER".equals(role.getCode()) || role.getPermissions().stream()
-                .anyMatch(grant -> grant.isEnabled() && permission.equals(grant.getCode())));
-    }
-
-    /**
      * 预览元数据。
      *
      * @param value 本次操作接收的值
@@ -277,7 +249,7 @@ public class AdminNoticeServiceImpl implements AdminNoticeService {
         if (value == null)
             return new AdminTaskPreviewMetadataDTO(null, null, null);
         try {
-            return jsonObjectMapper.convertValue(value, AdminTaskPreviewMetadataDTO.class);
+            return objectMapper.convertValue(value, AdminTaskPreviewMetadataDTO.class);
         } catch (IllegalArgumentException exception) {
             // 非预览类任务可能返回标量或列表，不能因此影响任务终态通知。
             log.debug("任务结果没有预览元信息", exception);

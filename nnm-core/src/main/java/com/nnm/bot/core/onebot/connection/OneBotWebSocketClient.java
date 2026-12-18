@@ -71,17 +71,17 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
     }
 
     @Resource
-    private MultiOneBotWebSocketClientHandler handler;
+    private MultiOneBotWebSocketClientHandler multiOneBotWebSocketClientHandler;
     @Resource(name = "scheduledExecutor")
     private ThreadPoolTaskScheduler threadPoolTaskScheduler;
     @Resource(name = "webSocketConnectExecutor")
     private AsyncTaskExecutor taskExecutor;
     @Resource
-    private BotChannelRegistry channelRegistry;
+    private BotChannelRegistry botChannelRegistry;
     @Resource
     private OneBotProperties oneBotProperties;
     @Resource
-    private ObjectProvider<ClusterBotRuntime> clusterProvider;
+    private ObjectProvider<ClusterBotRuntime> clusterBotRuntimeProvider;
 
     private final ConcurrentHashMap<String, ManagedConnection> connections = new ConcurrentHashMap<>();
     private volatile boolean running;
@@ -216,7 +216,7 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
         private ManagedConnection(List<BotChannelInstanceRecord> instances) {
             this.instances = List.copyOf(instances);
             this.primaryInstance = this.instances.getFirst();
-            ClusterBotRuntime cluster = clusterProvider.getObject();
+            ClusterBotRuntime cluster = clusterBotRuntimeProvider.getObject();
             BooleanSupplier lease =
                 cluster.guard(new BotChannelKey(primaryInstance.platform(), primaryInstance.botAccountId()));
             this.ownership = () -> active.get() && lease.getAsBoolean();
@@ -238,7 +238,8 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
             if (!active.compareAndSet(false, true)) {
                 return;
             }
-            configuredAccounts.forEach(account -> OneBotWebSocketClient.this.channelRegistry.connecting(key(account)));
+            configuredAccounts
+                .forEach(account -> OneBotWebSocketClient.this.botChannelRegistry.connecting(key(account)));
             connect();
             reconnectTask = OneBotWebSocketClient.this.threadPoolTaskScheduler.scheduleWithFixedDelay(this::connect,
                 primaryInstance.reconnectInterval());
@@ -345,8 +346,8 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
                 instances.stream().filter(instance -> instance.botAccountId().equals(normalizedAccountId)).findFirst()
                     .orElse(primaryInstance);
             BotChannelKey key = key(numericAccountId);
-            channelRegistry.registerIfAbsent(owner.instanceId(), key, BotPlatform.ONEBOT.capabilities(), true);
-            channelRegistry.connected(key);
+            botChannelRegistry.registerIfAbsent(owner.instanceId(), key, BotPlatform.ONEBOT.capabilities(), true);
+            botChannelRegistry.connected(key);
         }
 
         /**
@@ -368,10 +369,10 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
             for (long account : knownAccounts) {
                 BotChannelKey key = key(account);
                 switch (action) {
-                    case CONNECTING -> channelRegistry.connecting(key);
-                    case CONNECTED -> channelRegistry.connected(key);
-                    case DISCONNECTED -> channelRegistry.disconnected(key);
-                    case FAILED -> channelRegistry.failed(key, error);
+                    case CONNECTING -> botChannelRegistry.connecting(key);
+                    case CONNECTED -> botChannelRegistry.connected(key);
+                    case DISCONNECTED -> botChannelRegistry.disconnected(key);
+                    case FAILED -> botChannelRegistry.failed(key, error);
                 }
             }
         }
@@ -432,7 +433,7 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
 
             /** 初始化连接处理器持有的状态与依赖。 */
             private ConnectionHandler() {
-                super(handler);
+                super(multiOneBotWebSocketClientHandler);
             }
 
             /**
@@ -480,7 +481,8 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
                         return;
                     }
                     registerAccount(normalizedAccount);
-                    handler.trackAccount(concurrentSession, parseAccountId(normalizedAccount));
+                    multiOneBotWebSocketClientHandler.trackAccount(concurrentSession,
+                        parseAccountId(normalizedAccount));
                 }
                 super.handleMessage(concurrentSession, message);
             }

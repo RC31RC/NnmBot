@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.runtime.constant;
 
+import com.nnm.bot.warframe.persistent.official.constant.WarframeMarketItemTags;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -92,9 +93,9 @@ public enum WarframeRankingCategory {
 
     /** 依据已采纳市场目录的标签给每个普通商品确定一个主分类。 */
     public static WarframeRankingCategory classify(Set<String> tags) {
-        if (tags.contains("arcane_enhancement"))
+        if (tags.contains(WarframeMarketItemTags.ARCANE_TAG))
             return ARCANE;
-        if (tags.contains("mod"))
+        if (tags.contains(WarframeMarketItemTags.MOD_TAG))
             return MOD;
         if (tags.contains("relic"))
             return RELIC;

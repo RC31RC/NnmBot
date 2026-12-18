@@ -43,15 +43,15 @@ import java.util.stream.Collectors;
 public class RbacQueryServiceImpl implements RbacQueryService {
 
     @Resource
-    private SysUserRepository userRepository;
+    private SysUserRepository sysUserRepository;
     @Resource
-    private SysRoleRepository roleRepository;
+    private SysRoleRepository sysRoleRepository;
     @Resource
-    private SysPermissionRepository permissionRepository;
+    private SysPermissionRepository sysPermissionRepository;
     @Resource
-    private SysMenuRepository menuRepository;
+    private SysMenuRepository sysMenuRepository;
     @Resource
-    private RbacHierarchyService hierarchyService;
+    private RbacHierarchyService rbacHierarchyService;
 
     /**
      * 返回{@code users}。
@@ -64,7 +64,7 @@ public class RbacQueryServiceImpl implements RbacQueryService {
      */
     @Override
     public PageResult<UserListDTO> users(long operatorId, String username, int current, int size) {
-        SysUser operator = userRepository.findWithAuthoritiesById(operatorId).filter(SysUser::isEnabled)
+        SysUser operator = sysUserRepository.findWithAuthoritiesById(operatorId).filter(SysUser::isEnabled)
             .orElseThrow(() -> new BusinessException(AdminAuthErrorCode.ACCOUNT_UNAVAILABLE));
         boolean canViewAll = operator.getRoles().stream().filter(SysRole::isEnabled)
             .anyMatch(role -> role.getDataScope() == DataScope.ALL);
@@ -76,11 +76,11 @@ public class RbacQueryServiceImpl implements RbacQueryService {
         }
 
         PageRequest pageable = pageable(current, size, "createdAt");
-        Page<IdOnly> page = CharSequenceUtil.isBlank(username) ? userRepository.findPageBy(pageable)
-            : userRepository.findPageByUsernameContainingIgnoreCase(CharSequenceUtil.trim(username), pageable);
+        Page<IdOnly> page = CharSequenceUtil.isBlank(username) ? sysUserRepository.findPageBy(pageable)
+            : sysUserRepository.findPageByUsernameContainingIgnoreCase(CharSequenceUtil.trim(username), pageable);
 
         List<Long> userIds = page.getContent().stream().map(SysUserRepository.IdOnly::getId).toList();
-        Map<Long, SysUser> usersById = userRepository.findPageDetailsByIdIn(userIds).stream()
+        Map<Long, SysUser> usersById = sysUserRepository.findPageDetailsByIdIn(userIds).stream()
             .collect(Collectors.toMap(SysUser::getId, user -> user));
         List<UserListDTO> records = userIds.stream().map(usersById::get).filter(Objects::nonNull)
             .map(user -> toUserItem(user, operator)).toList();
@@ -98,16 +98,16 @@ public class RbacQueryServiceImpl implements RbacQueryService {
      */
     @Override
     public PageResult<RoleListDTO> roles(long operatorId, String keyword, int current, int size) {
-        SysUser operator = hierarchyService.operator(operatorId);
+        SysUser operator = rbacHierarchyService.operator(operatorId);
         PageRequest pageable = pageable(current, size, "createdAt");
-        Page<SysRole> page = CharSequenceUtil.isBlank(keyword) ? roleRepository.findAll(pageable)
-            : roleRepository.findByNameContainingIgnoreCaseOrCodeContainingIgnoreCase(CharSequenceUtil.trim(keyword),
+        Page<SysRole> page = CharSequenceUtil.isBlank(keyword) ? sysRoleRepository.findAll(pageable)
+            : sysRoleRepository.findByNameContainingIgnoreCaseOrCodeContainingIgnoreCase(CharSequenceUtil.trim(keyword),
                 CharSequenceUtil.trim(keyword), pageable);
 
         List<RoleListDTO> records = page.getContent().stream()
             .map(role -> new RoleListDTO(role.getId(), role.getName(), role.getCode(), role.getDescription(),
                 role.isEnabled(), role.getDataScope().name(), role.getAuthorityLevel(),
-                hierarchyService.canManageRole(operator, role), hierarchyService.canAssignRole(operator, role),
+                rbacHierarchyService.canManageRole(operator, role), rbacHierarchyService.canAssignRole(operator, role),
                 role.getCreatedAt()))
             .toList();
         return PageResult.of(records, page.getNumber() + 1, page.getSize(), page.getTotalElements());
@@ -120,7 +120,7 @@ public class RbacQueryServiceImpl implements RbacQueryService {
      */
     @Override
     public List<PermissionDTO> permissions() {
-        return permissionRepository
+        return sysPermissionRepository
             .findAllByOrderByCodeAsc().stream().map(permission -> new PermissionDTO(permission.getId(),
                 permission.getCode(), permission.getName(), permission.getType().name(), permission.isEnabled()))
             .toList();
@@ -134,7 +134,7 @@ public class RbacQueryServiceImpl implements RbacQueryService {
      */
     @Override
     public List<MenuDTO> menus(long userId) {
-        SysUser user = userRepository.findWithAuthoritiesById(userId).filter(SysUser::isEnabled)
+        SysUser user = sysUserRepository.findWithAuthoritiesById(userId).filter(SysUser::isEnabled)
             .orElseThrow(() -> new BusinessException(AdminAuthErrorCode.ACCOUNT_UNAVAILABLE));
 
         Set<SysMenu> menus = user.getRoles().stream().filter(SysRole::isEnabled)
@@ -145,18 +145,12 @@ public class RbacQueryServiceImpl implements RbacQueryService {
                 .filter(SysPermission::isEnabled).map(SysPermission::getCode).collect(Collectors.toSet());
 
         Map<Long,
-            List<SysPermission>> permissionsByMenu = permissionRepository.findAllByOrderByCodeAsc().stream()
+            List<SysPermission>> permissionsByMenu = sysPermissionRepository.findAllByOrderByCodeAsc().stream()
                 .filter(SysPermission::isEnabled).filter(permission -> ObjUtil.isNotNull(permission.getMenuId()))
                 .filter(permission -> grantedPermissionCodes.contains(permission.getCode()))
                 .collect(Collectors.groupingBy(SysPermission::getMenuId));
 
-        Map<Long, List<SysMenu>> childrenByParent = menus.stream().filter(menu -> ObjUtil.isNotNull(menu.getParentId()))
-            .collect(Collectors.groupingBy(SysMenu::getParentId));
-
-        return menus.stream()
-            .filter(menu -> ObjUtil.isNull(menu.getParentId())
-                || menus.stream().noneMatch(parent -> Objects.equals(parent.getId(), menu.getParentId())))
-            .sorted(menuComparator()).map(menu -> toMenuItem(menu, childrenByParent, permissionsByMenu)).toList();
+        return buildMenuTree(menus, permissionsByMenu);
     }
 
     /**
@@ -166,16 +160,20 @@ public class RbacQueryServiceImpl implements RbacQueryService {
      */
     @Override
     public List<MenuDTO> allMenus() {
-        Set<SysMenu> menus = Set.copyOf(menuRepository.findAllByOrderBySortOrderAscIdAsc());
+        Set<SysMenu> menus = Set.copyOf(sysMenuRepository.findAllByOrderBySortOrderAscIdAsc());
         Map<Long,
-            List<SysPermission>> permissionsByMenu = permissionRepository.findAllByOrderByCodeAsc().stream()
+            List<SysPermission>> permissionsByMenu = sysPermissionRepository.findAllByOrderByCodeAsc().stream()
                 .filter(permission -> ObjUtil.isNotNull(permission.getMenuId()))
                 .collect(Collectors.groupingBy(SysPermission::getMenuId));
-        Map<Long, List<SysMenu>> childrenByParent = menus.stream().filter(menu -> ObjUtil.isNotNull(menu.getParentId()))
+        return buildMenuTree(menus, permissionsByMenu);
+    }
+
+    /** 权限筛选由各入口完成，当前集合中没有父级的菜单作为根节点展示。 */
+    private List<MenuDTO> buildMenuTree(Set<SysMenu> menus, Map<Long, List<SysPermission>> permissionsByMenu) {
+        Set<Long> menuIds = menus.stream().map(SysMenu::getId).collect(Collectors.toSet());
+        Map<Long, List<SysMenu>> childrenByParent = menus.stream().filter(menu -> menu.getParentId() != null)
             .collect(Collectors.groupingBy(SysMenu::getParentId));
-        return menus.stream()
-            .filter(menu -> ObjUtil.isNull(menu.getParentId())
-                || menus.stream().noneMatch(parent -> Objects.equals(parent.getId(), menu.getParentId())))
+        return menus.stream().filter(menu -> menu.getParentId() == null || !menuIds.contains(menu.getParentId()))
             .sorted(menuComparator()).map(menu -> toMenuItem(menu, childrenByParent, permissionsByMenu)).toList();
     }
 
@@ -237,7 +235,7 @@ public class RbacQueryServiceImpl implements RbacQueryService {
         return new UserListDTO(user.getId(), user.isEnabled() ? "1" : "4", user.getUsername(), value(user.getGender()),
             value(user.getNickname()), value(user.getPhone()), value(user.getEmail()), user.getQqNumber(),
             user.getRoles().stream().map(SysRole::getCode).sorted().toList(),
-            hierarchyService.canManageUser(operator, user), "system", user.getCreatedAt(), "system",
+            rbacHierarchyService.canManageUser(operator, user), "system", user.getCreatedAt(), "system",
             user.getUpdatedAt());
     }
 

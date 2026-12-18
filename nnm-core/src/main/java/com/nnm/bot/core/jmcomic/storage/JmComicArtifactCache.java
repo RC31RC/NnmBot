@@ -52,13 +52,13 @@ public class JmComicArtifactCache {
     private static final Duration CLEANUP_GRACE = Duration.ofMinutes(5);
     /** 保存私有成品并签发下载地址。 */
     @Resource
-    private ObjectStorage storage;
+    private ObjectStorage objectStorage;
     /** 带 TTL 的成品索引。 */
     @Resource
-    private SharedStateStore states;
+    private SharedStateStore sharedStateStore;
     /** 同一目标的跨实例生成锁。 */
     @Resource
-    private DistributedLockManager locks;
+    private DistributedLockManager distributedLockManager;
     /** 缓存保留期与成品大小约束。 */
     @Resource
     private JmComicProperties jmComicProperties;
@@ -89,7 +89,7 @@ public class JmComicArtifactCache {
         Supplier<JmComicArtifactDTO> download) {
         try {
             JmComicArtifactDTO artifact =
-                resolve(jmComicDownloadTarget, traceId, cached -> storage.stat(cached.objectId())
+                resolve(jmComicDownloadTarget, traceId, cached -> objectStorage.stat(cached.objectId())
                     .filter(object -> object.size() == cached.size()).map(object -> cached), key -> {
                         JmComicArtifactDTO generated = download.get();
                         key.ifPresent(cacheKey -> index(cacheKey, generated, traceId));
@@ -98,7 +98,7 @@ public class JmComicArtifactCache {
             Duration validity = jmComicProperties.getArtifactRetention();
             String fileName = "jm-" + jmComicDownloadTarget.albumId() + '-' + artifact.pageCount() + "p.zip";
             return new JmComicDownloadLinkVO(jmComicDownloadTarget.albumId(), artifact.pageCount(),
-                storage.signDownload(artifact.objectId(), validity, fileName), validity);
+                objectStorage.signDownload(artifact.objectId(), validity, fileName), validity);
         } catch (ObjectStorageException failure) {
             throw new BusinessException(JmComicErrorCode.ALBUM_LINK_UNAVAILABLE, failure);
         }
@@ -157,8 +157,8 @@ public class JmComicArtifactCache {
         Optional<T> cached = read(key, target, traceId, reader);
         if (cached.isPresent())
             return cached.get();
-        try (LockScope scope = locks.beginScope()) {
-            LockOptions defaults = locks.defaultOptions();
+        try (LockScope scope = distributedLockManager.beginScope()) {
+            LockOptions defaults = distributedLockManager.defaultOptions();
             LockOptions lockOptions =
                 new LockOptions(defaults.type(), jmComicProperties.getDownloadWaitTimeout(), Duration.ZERO);
             try {
@@ -183,7 +183,7 @@ public class JmComicArtifactCache {
     public void cleanup(Instant now) {
         // 缓存临近到期仍可签发新链接，对象至少覆盖最长索引寿命和最长链接寿命。
         Duration retention = JmComicProperties.MAX_ARTIFACT_RETENTION.multipliedBy(2).plus(CLEANUP_GRACE);
-        storage.deleteExpired(CLEANUP_PREFIX, now.minus(retention));
+        objectStorage.deleteExpired(CLEANUP_PREFIX, now.minus(retention));
     }
 
     /**
@@ -199,7 +199,7 @@ public class JmComicArtifactCache {
         Function<JmComicArtifactDTO, Optional<T>> reader) {
         Optional<JmComicArtifactDTO> cached;
         try {
-            cached = states.get(key, JmComicArtifactDTO.class);
+            cached = sharedStateStore.get(key, JmComicArtifactDTO.class);
         } catch (RdtRedisException | RdtSerializationException failure) {
             log.warn("JM 成品缓存索引读取失败 trace={}", traceId, failure);
             return Optional.empty();
@@ -249,7 +249,7 @@ public class JmComicArtifactCache {
             if (!directory.equals(path.getParent()))
                 return Optional.empty();
             Files.createDirectories(directory);
-            try (InputStream inputStream = storage.open(artifact.objectId());
+            try (InputStream inputStream = objectStorage.open(artifact.objectId());
                 OutputStream outputStream = Files.newOutputStream(path)) {
                 copyArtifact(inputStream, outputStream, artifact.size());
             }
@@ -288,7 +288,7 @@ public class JmComicArtifactCache {
         String objectId = OBJECT_PREFIX + UUID.randomUUID() + "." + document.format().extension();
         long size = Files.size(file);
         try (InputStream input = Files.newInputStream(file)) {
-            String storedId = storage.put(objectId, input, size, document.format().contentType());
+            String storedId = objectStorage.put(objectId, input, size, document.format().contentType());
             return new JmComicArtifactDTO(storedId, document.title(), file.getFileName().toString(),
                 document.pageCount(), size);
         }
@@ -303,7 +303,7 @@ public class JmComicArtifactCache {
      */
     private void index(String key, JmComicArtifactDTO artifact, String traceId) {
         try {
-            states.put(key, artifact, jmComicProperties.getArtifactRetention());
+            sharedStateStore.put(key, artifact, jmComicProperties.getArtifactRetention());
         } catch (RdtRedisException | RdtSerializationException failure) {
             log.warn("JM 成品已上传，缓存索引写入失败 trace={}", traceId, failure);
         }

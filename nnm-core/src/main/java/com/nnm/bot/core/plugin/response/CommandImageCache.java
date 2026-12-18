@@ -23,9 +23,9 @@ public interface CommandImageCache {
      * @param command 命令
      * @param template 模板
      * @param data 数据
-     * @param renderer 渲染器
+     * @param botImageRenderer 渲染器
      * @return 匹配到的结果，找不到时为空
      */
     Optional<RenderedCommandImage> renderIfSupported(RuntimeCommand command, CommandTemplateDTO template,
-        Map<String, Object> data, BotImageRenderer renderer);
+        Map<String, Object> data, BotImageRenderer botImageRenderer);
 }

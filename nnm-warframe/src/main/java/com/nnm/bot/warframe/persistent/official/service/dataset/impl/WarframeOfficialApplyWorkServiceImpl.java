@@ -1,5 +1,7 @@
 package com.nnm.bot.warframe.persistent.official.service.dataset.impl;
 
+import static com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.APPLY_POLL_SECONDS;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.error.SystemException;
@@ -29,6 +31,7 @@ import com.nnm.bot.warframe.persistent.official.service.dataset.WarframeOfficial
 import com.nnm.bot.warframe.persistent.official.service.dataset.WarframeOfficialImportService;
 import com.nnm.bot.warframe.storage.WarframeOfficialSnapshotStore;
 import jakarta.annotation.Resource;
+import java.util.concurrent.TimeUnit;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
@@ -46,25 +49,25 @@ import java.util.Optional;
 @Service
 public class WarframeOfficialApplyWorkServiceImpl implements WarframeOfficialApplyWorkService {
     @Resource
-    private WarframeOfficialApplyStateService state;
+    private WarframeOfficialApplyStateService warframeOfficialApplyStateService;
     @Resource
-    private WarframeOfficialApplyPreparationService preparation;
+    private WarframeOfficialApplyPreparationService warframeOfficialApplyPreparationService;
     @Resource
-    private WarframeOfficialApprovalService approval;
+    private WarframeOfficialApprovalService warframeOfficialApprovalService;
     @Resource
-    private WarframeOfficialImportService imports;
+    private WarframeOfficialImportService warframeOfficialImportService;
     @Resource
-    private WarframeOfficialImportBatchRepository batches;
+    private WarframeOfficialImportBatchRepository warframeOfficialImportBatchRepository;
     @Resource
     private WarframeOfficialApplyFileRepository warframeOfficialApplyFileRepository;
     @Resource
     private WarframeOfficialSnapshotParser warframeOfficialSnapshotParser;
     @Resource
-    private WarframeOfficialSnapshotStore objects;
+    private WarframeOfficialSnapshotStore warframeOfficialSnapshotStore;
     @Resource
     private WarframeOfficialImportProperties warframeOfficialImportProperties;
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     private final AtomicBoolean running = new AtomicBoolean();
 
     /**
@@ -75,7 +78,7 @@ public class WarframeOfficialApplyWorkServiceImpl implements WarframeOfficialApp
      */
     @Override
     public void freeze(String batchId, WarframeOfficialApplyDTO selection) {
-        state.freeze(batchId, selection);
+        warframeOfficialApplyStateService.freeze(batchId, selection);
     }
 
     /** 按本实例串行耗尽当前可认领文件，其他实例仍可并行处理不同文件。 */
@@ -86,21 +89,22 @@ public class WarframeOfficialApplyWorkServiceImpl implements WarframeOfficialApp
         try {
             work:
             while (!Thread.currentThread().isInterrupted()) {
-                for (WarframeOfficialImportBatch batch : batches
+                for (WarframeOfficialImportBatch batch : warframeOfficialImportBatchRepository
                     .findAllByStatusAndApplyPlanJsonIsNullOrderByCreatedAtAsc(ImportStatus.APPLYING.name())) {
                     try {
-                        preparation.prepare(batch.getId());
+                        warframeOfficialApplyPreparationService.prepare(batch.getId());
                     } catch (RuntimeException exception) {
                         log.warn("官方批次 {} 准备失败，下一轮重试", batch.getId(), exception);
                         return;
                     }
                     continue work;
                 }
-                Optional<WarframeOfficialApplyFile> claim = state.claim();
+                Optional<WarframeOfficialApplyFile> claim = warframeOfficialApplyStateService.claim();
                 if (claim.isEmpty()) {
                     // 纯零差异审批无需文件工作项；断电后最后一个 DONE 的批次也在这里收尾。
-                    batches.findAllByStatusOrderByCreatedAtDesc(ImportStatus.APPLYING.name())
-                        .forEach(batch -> state.finish(batch.getId()));
+                    warframeOfficialImportBatchRepository
+                        .findAllByStatusOrderByCreatedAtDesc(ImportStatus.APPLYING.name())
+                        .forEach(batch -> warframeOfficialApplyStateService.finish(batch.getId()));
                     return;
                 }
                 WarframeOfficialApplyFile warframeOfficialApplyFile = claim.get();
@@ -108,9 +112,10 @@ public class WarframeOfficialApplyWorkServiceImpl implements WarframeOfficialApp
                     processFile(warframeOfficialApplyFile);
                 } catch (Exception exception) {
                     log.warn("官方文件 {} 入库未完成", warframeOfficialApplyFile.getProductPath(), exception);
-                    state.fail(warframeOfficialApplyFile.getId(), warframeOfficialApplyFile.getOwnerToken(), exception);
+                    warframeOfficialApplyStateService.fail(warframeOfficialApplyFile.getId(),
+                        warframeOfficialApplyFile.getOwnerToken(), exception);
                 } finally {
-                    state.finish(warframeOfficialApplyFile.getBatchId());
+                    warframeOfficialApplyStateService.finish(warframeOfficialApplyFile.getBatchId());
                 }
             }
         } finally {
@@ -125,13 +130,14 @@ public class WarframeOfficialApplyWorkServiceImpl implements WarframeOfficialApp
      * @throws Exception 底层操作失败且无法在本层恢复
      */
     private void processFile(WarframeOfficialApplyFile job) throws Exception {
-        WarframeOfficialImportBatch batch = batches.findById(job.getBatchId()).orElseThrow();
+        WarframeOfficialImportBatch batch =
+            warframeOfficialImportBatchRepository.findById(job.getBatchId()).orElseThrow();
         WarframeOfficialApplyDTO selection =
-            jsonObjectMapper.readValue(batch.getApplySelectionJson(), WarframeOfficialApplyDTO.class);
+            objectMapper.readValue(batch.getApplySelectionJson(), WarframeOfficialApplyDTO.class);
         OfficialFilteredChangesDTO plan =
-            jsonObjectMapper.readValue(batch.getApplyPlanJson(), OfficialFilteredChangesDTO.class);
+            objectMapper.readValue(batch.getApplyPlanJson(), OfficialFilteredChangesDTO.class);
         WarframeOfficialManifest manifest =
-            jsonObjectMapper.readValue(batch.getManifestJson(), WarframeOfficialManifest.class);
+            objectMapper.readValue(batch.getManifestJson(), WarframeOfficialManifest.class);
         OfficialFileDigestDTO file = warframeOfficialSnapshotParser.parseFileDigests(manifest).stream()
             .filter(item -> item.path().equals(job.getProductPath())).findFirst().orElseThrow();
         Files.createDirectories(warframeOfficialImportProperties.getStagingDirectory());
@@ -143,17 +149,18 @@ public class WarframeOfficialApplyWorkServiceImpl implements WarframeOfficialApp
             if (!job.isAddedDone() || !job.isChangedDone() || !job.isRemovedDone()) {
                 FileEntry fileEntry =
                     manifest.files().stream().filter(item -> item.path().equals(file.path())).findFirst().orElseThrow();
-                objects.restore(fileEntry, warframeOfficialSnapshot.directory().resolve(fileEntry.path()));
+                warframeOfficialSnapshotStore.restore(fileEntry,
+                    warframeOfficialSnapshot.directory().resolve(fileEntry.path()));
                 warframeOfficialRecordSource = warframeOfficialSnapshotParser
                     .recordSource(warframeOfficialSnapshot.directory(), Set.of(file.path()));
             }
             // 原始差异在事务外读取；恢复时重新读取同一份冻结预览。
             Map<ChangeType, Set<String>> approvedKeys =
-                objects.approvedKeys(batch.getChangeObjectKey(), file.path(), selection);
+                warframeOfficialSnapshotStore.approvedKeys(batch.getChangeObjectKey(), file.path(), selection);
             boolean done = false;
             while (!done) {
-                done = approval.applyNextCategory(job.getId(), job.getOwnerToken(), warframeOfficialRecordSource, file,
-                    plan, approvedKeys);
+                done = warframeOfficialApprovalService.applyNextCategory(job.getId(), job.getOwnerToken(),
+                    warframeOfficialRecordSource, file, plan, approvedKeys);
             }
         }
     }
@@ -168,11 +175,11 @@ public class WarframeOfficialApplyWorkServiceImpl implements WarframeOfficialApp
     @Override
     public WarframeOfficialPreviewDTO await(String batchId, TaskProgressReporter reporter) {
         while (true) {
-            WarframeOfficialImportBatch batch = batches.findById(batchId).orElseThrow();
+            WarframeOfficialImportBatch batch = warframeOfficialImportBatchRepository.findById(batchId).orElseThrow();
             if (!ImportStatus.APPLYING.name().equals(batch.getStatus())) {
                 if (ImportStatus.PARTIAL_FAILED.name().equals(batch.getStatus()))
                     throw new BusinessException(OfficialApprovalErrorCode.PARTIAL_APPLY_FAILED);
-                return imports.preview(batchId);
+                return warframeOfficialImportService.preview(batchId);
             }
             List<WarframeOfficialApplyFile> files = warframeOfficialApplyFileRepository.findAllByBatchId(batchId);
             reporter.report(ImportStage.APPLYING.name(),
@@ -181,7 +188,7 @@ public class WarframeOfficialApplyWorkServiceImpl implements WarframeOfficialApp
                 files.stream().filter(item -> ApplyFileStatus.DONE.name().equals(item.getStatus())).count(),
                 files.size());
             try {
-                Thread.sleep(warframeOfficialImportProperties.getApplyPollInterval().toMillis());
+                TimeUnit.SECONDS.sleep(APPLY_POLL_SECONDS);
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
                 throw new SystemException(OfficialApprovalErrorCode.APPLY_WAIT_INTERRUPTED, "等待审批完成时被中断；数据库工作项仍可继续处理",
@@ -198,7 +205,7 @@ public class WarframeOfficialApplyWorkServiceImpl implements WarframeOfficialApp
      */
     @Override
     public List<WarframeOfficialApplyFileDTO> files(String batchId) {
-        batches.findById(batchId).orElseThrow();
+        warframeOfficialImportBatchRepository.findById(batchId).orElseThrow();
         return warframeOfficialApplyFileRepository.findAllByBatchId(batchId).stream()
             .map(job -> new WarframeOfficialApplyFileDTO(job.getProductPath(), job.getStatus(), job.isAddedDone(),
                 job.isChangedDone(), job.isRemovedDone(), job.getAttempts(), job.getError()))
@@ -212,6 +219,6 @@ public class WarframeOfficialApplyWorkServiceImpl implements WarframeOfficialApp
      */
     @Override
     public void retry(String batchId) {
-        state.retry(batchId);
+        warframeOfficialApplyStateService.retry(batchId);
     }
 }

@@ -25,13 +25,13 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/admin/warframe/runtime")
 public class WarframeRuntimeDataController {
     @Resource
-    private WarframeArbitrationService arbitrationService;
+    private WarframeArbitrationService warframeArbitrationService;
     @Resource
-    private WarframeRivenWeeklyService weeklyService;
+    private WarframeRivenWeeklyService warframeRivenWeeklyService;
     @Resource
-    private WarframeKuvaMissionService kuvaMissionService;
+    private WarframeKuvaMissionService warframeKuvaMissionService;
     @Resource
-    private WarframeSteelIncursionService steelIncursionService;
+    private WarframeSteelIncursionService warframeSteelIncursionService;
 
     /**
      * 查询本实例已解析的仲裁排期。
@@ -42,7 +42,7 @@ public class WarframeRuntimeDataController {
     @PostMapping("/arbitration/query")
     @SaCheckPermission("warframe:world:view")
     public ApiResponse<WarframeArbitrationManagementVO> arbitration(@RequestBody WarframeArbitrationQuery query) {
-        return ApiResponse.ok(arbitrationService.page(query));
+        return ApiResponse.ok(warframeArbitrationService.page(query));
     }
 
     /**
@@ -54,7 +54,7 @@ public class WarframeRuntimeDataController {
     @PostMapping("/kuva-missions/query")
     @SaCheckPermission("warframe:world:view")
     public ApiResponse<WarframeKuvaMissionManagementVO> kuvaMissions(@RequestBody WarframeKuvaMissionQuery query) {
-        return ApiResponse.ok(kuvaMissionService.page(query));
+        return ApiResponse.ok(warframeKuvaMissionService.page(query));
     }
 
     /**
@@ -67,7 +67,7 @@ public class WarframeRuntimeDataController {
     @SaCheckPermission("warframe:world:view")
     public ApiResponse<WarframeSteelIncursionManagementVO>
         steelIncursions(@RequestBody WarframeSteelIncursionQuery query) {
-        return ApiResponse.ok(steelIncursionService.page(query));
+        return ApiResponse.ok(warframeSteelIncursionService.page(query));
     }
 
     /**
@@ -79,6 +79,6 @@ public class WarframeRuntimeDataController {
     @PostMapping("/riven-weekly/query")
     @SaCheckPermission("warframe:world:view")
     public ApiResponse<WarframeRivenWeeklyManagementVO> weekly(@RequestBody WarframeRivenWeeklyQuery query) {
-        return ApiResponse.ok(weeklyService.page(query));
+        return ApiResponse.ok(warframeRivenWeeklyService.page(query));
     }
 }

@@ -25,9 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class GroupCommandCostGuard implements CommandCostGuard {
 
     @Resource
-    private BotGroupCommandContextResolver groupContextResolver;
+    private BotGroupCommandContextResolver botGroupCommandContextResolver;
     @Resource
-    private BotGroupMemberIdentityResolver memberIdentityResolver;
+    private BotGroupMemberIdentityResolver botGroupMemberIdentityResolver;
     @Resource
     private PointAccountService pointAccountService;
     @Resource
@@ -103,7 +103,7 @@ public class GroupCommandCostGuard implements CommandCostGuard {
      * @return 机器人业务群成员
      */
     private BotGroupMember requirePointMember(long groupId, BotMessageContext botMessageContext) {
-        BotGroupMember member = memberIdentityResolver
+        BotGroupMember member = botGroupMemberIdentityResolver
             .findByPlatformIdentity(groupId, botMessageContext.platform(), botMessageContext.senderId())
             .orElseThrow(() -> new BusinessException(PointErrorCode.ACCOUNT_NOT_FOUND));
         BusinessAssert.isTrue(member.isEnabled(), PointErrorCode.ACCOUNT_UNAVAILABLE);
@@ -118,7 +118,7 @@ public class GroupCommandCostGuard implements CommandCostGuard {
      */
     private BotGroupCommandContext requireGroup(BotMessageContext context) {
         BusinessAssert.isTrue(context.isGroupMessage(), PointErrorCode.COMMAND_GROUP_REQUIRED);
-        return groupContextResolver.resolve(context)
+        return botGroupCommandContextResolver.resolve(context)
             .orElseThrow(() -> new BusinessException(PointErrorCode.COMMAND_GROUP_UNBOUND));
     }
 
@@ -132,11 +132,11 @@ public class GroupCommandCostGuard implements CommandCostGuard {
         if (ObjUtil.isNull(reservation) || !reservation.rewarding()) {
             return result;
         }
-        BotGroupCommandContext groupContext = groupContextResolver.resolve(context).orElse(null);
+        BotGroupCommandContext groupContext = botGroupCommandContextResolver.resolve(context).orElse(null);
         if (ObjUtil.isNull(groupContext)) {
             throw new BusinessException(PointErrorCode.GROUP_UNAVAILABLE_AFTER_COMMAND);
         }
-        BotGroupMember member = memberIdentityResolver
+        BotGroupMember member = botGroupMemberIdentityResolver
             .findByPlatformIdentity(groupContext.group().getId(), context.platform(), context.senderId())
             .filter(BotGroupMember::isEnabled)
             .orElseThrow(() -> new BusinessException(PointErrorCode.MEMBER_UNAVAILABLE_AFTER_COMMAND));

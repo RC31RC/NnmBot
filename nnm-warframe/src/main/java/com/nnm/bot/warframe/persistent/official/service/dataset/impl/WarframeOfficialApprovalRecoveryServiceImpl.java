@@ -29,19 +29,19 @@ import org.springframework.stereotype.Service;
 @Service
 public class WarframeOfficialApprovalRecoveryServiceImpl implements WarframeOfficialApprovalRecoveryService {
     @Resource
-    private WarframeOfficialImportBatchRepository batches;
+    private WarframeOfficialImportBatchRepository warframeOfficialImportBatchRepository;
     @Resource
     private WarframeOfficialSnapshotParser warframeOfficialSnapshotParser;
     @Resource
-    private DistributedLockManager locks;
+    private DistributedLockManager distributedLockManager;
     @Resource
-    private WarframeOfficialRefreshStagingRepository staging;
+    private WarframeOfficialRefreshStagingRepository warframeOfficialRefreshStagingRepository;
     @Resource
-    private WarframeOfficialRetentionService retention;
+    private WarframeOfficialRetentionService warframeOfficialRetentionService;
     @Resource
-    private WarframeOfficialSnapshotStore objects;
+    private WarframeOfficialSnapshotStore warframeOfficialSnapshotStore;
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     @Resource
     private WarframeOfficialImportProperties warframeOfficialImportProperties;
 
@@ -53,29 +53,30 @@ public class WarframeOfficialApprovalRecoveryServiceImpl implements WarframeOffi
     @Override
     @RdtLock
     public void recoverStaging(String stagingId) {
-        WarframeOfficialRefreshStaging work = staging.findById(stagingId).orElse(null);
+        WarframeOfficialRefreshStaging work = warframeOfficialRefreshStagingRepository.findById(stagingId).orElse(null);
         if (work == null || !work.getCreatedAt()
             .isBefore(Instant.now().minus(warframeOfficialImportProperties.getStaleStagingTtl())))
             return;
         List<String> paths = work.getProductPath() == null ? warframeOfficialSnapshotParser.supportedPaths()
             : List.of(work.getProductPath());
         lockPaths(paths);
-        locks.lock(LockKey.named(OfficialDataConstants.class, OfficialDataConstants.LockPurpose.METADATA.key()));
-        if (batches.existsById(stagingId)) {
+        distributedLockManager
+            .lock(LockKey.named(OfficialDataConstants.class, OfficialDataConstants.LockPurpose.METADATA.key()));
+        if (warframeOfficialImportBatchRepository.existsById(stagingId)) {
             // 上传成功但清除账本前进程中断，预览对象仍被批次引用。
-            staging.deleteById(stagingId);
+            warframeOfficialRefreshStagingRepository.deleteById(stagingId);
             return;
         }
         WarframeOfficialManifest manifest;
         try {
-            manifest = jsonObjectMapper.readValue(work.getManifestJson(), WarframeOfficialManifest.class);
+            manifest = objectMapper.readValue(work.getManifestJson(), WarframeOfficialManifest.class);
         } catch (JsonProcessingException exception) {
             throw new SystemException(OfficialApprovalErrorCode.SAVED_SNAPSHOT_CORRUPTED, "官方上传暂存清单无法恢复: " + stagingId,
                 exception);
         }
-        retention.discardUnreferenced(manifest, Set.copyOf(paths), stagingId);
-        objects.deleteAbandonedChanges(stagingId);
-        staging.deleteById(stagingId);
+        warframeOfficialRetentionService.discardUnreferenced(manifest, Set.copyOf(paths), stagingId);
+        warframeOfficialSnapshotStore.deleteAbandonedChanges(stagingId);
+        warframeOfficialRefreshStagingRepository.deleteById(stagingId);
     }
 
     /**
@@ -84,7 +85,7 @@ public class WarframeOfficialApprovalRecoveryServiceImpl implements WarframeOffi
      * @param paths 被采纳或上传的文件路径。
      */
     private void lockPaths(List<String> paths) {
-        locks.lockAll(paths.stream().map(path -> LockKey.forOperation(OfficialDataConstants.class,
+        distributedLockManager.lockAll(paths.stream().map(path -> LockKey.forOperation(OfficialDataConstants.class,
             OfficialDataConstants.LockPurpose.DATASET.key(), path)).toList());
     }
 }

@@ -43,34 +43,34 @@ import org.springframework.stereotype.Component;
 public class CommandReplyRouter {
     /** 核查来源群组及回送候选仍在逻辑群的授权范围内。 */
     @Resource
-    private BotGroupCommandContextResolver groups;
+    private BotGroupCommandContextResolver botGroupCommandContextResolver;
     /** 用已登记的成员标识解析跨渠道发起人。 */
     @Resource
     private BotGroupMemberIdentityResolver botGroupMemberIdentityResolver;
     /** 按群组配置、渠道能力与实例优先级枚举回复目标。 */
     @Resource
-    private BotChannelTargetSelector targetSelector;
+    private BotChannelTargetSelector botChannelTargetSelector;
     /** 为候选渠道补齐其协议要求的被动回复上下文。 */
     @Resource
-    private List<BotReplyContextProvider> contextProviders;
+    private List<BotReplyContextProvider> botReplyContextProviders;
     /** 查找同一条命令在其他渠道的入站回执。 */
     @Resource
-    private CommandReceiptRegistry receipts;
+    private CommandReceiptRegistry commandReceiptRegistry;
     /** 在被动回复上下文中解析目标渠道的成员标识。 */
     @Resource
-    private BotGroupMemberIdentityAdapters identityAdapters = BotGroupMemberIdentityAdapters.defaults();
+    private BotGroupMemberIdentityAdapters botGroupMemberIdentityAdapters = BotGroupMemberIdentityAdapters.defaults();
     /** 延迟读取当前执行命令使用的实例授权策略。 */
     @Resource
-    private ObjectProvider<CommandAccessPolicy> accessPolicyProvider;
+    private ObjectProvider<CommandAccessPolicy> commandAccessPolicyProvider;
     /** 按目标能力评估业务结果能否编译为渠道消息。 */
     @Resource
-    private ReplyPlanner planner;
+    private ReplyPlanner replyPlanner;
     /** 核对候选实例是否由当前进程持有。 */
     @Resource
-    private ObjectProvider<ClusterBotRuntime> clusterProvider;
+    private ObjectProvider<ClusterBotRuntime> clusterBotRuntimeProvider;
     /** 检查目标渠道具有可用发送器和相应的发送能力。 */
     @Resource
-    private BotMessageSenderRouter senders;
+    private BotMessageSenderRouter botMessageSenderRouter;
 
     /**
      * 校验命令回复路由器。
@@ -80,18 +80,18 @@ public class CommandReplyRouter {
      */
     public void validate(Selection selection, CommandDescriptor descriptor) {
         BotMessageContext botMessageContext = selection.context();
-        if (!groups.isSourceAllowed(selection.origin()))
+        if (!botGroupCommandContextResolver.isSourceAllowed(selection.origin()))
             throw new BusinessException(CommandErrorCode.SOURCE_GROUP_UNAVAILABLE);
         BotChannelKey key = new BotChannelKey(botMessageContext.platform(), botMessageContext.botAccountId());
-        Optional<BotGroupCommandContext> group = groups.resolve(botMessageContext);
-        boolean available = botMessageContext.isGroupMessage() ? group.filter(value -> targetSelector
+        Optional<BotGroupCommandContext> group = botGroupCommandContextResolver.resolve(botMessageContext);
+        boolean available = botMessageContext.isGroupMessage() ? group.filter(value -> botChannelTargetSelector
             .isGroupTargetAvailable(value.group().getId(), key, botMessageContext.conversationId())).isPresent()
-            : clusterProvider.getObject().isLocalOwner(key);
+            : clusterBotRuntimeProvider.getObject().isLocalOwner(key);
         if (!available) {
             throw new BusinessException(BotChannelErrorCode.REPLY_INSTANCE_UNAVAILABLE);
         }
         verifyPairedMention(selection, group);
-        CommandAccessPolicy commandAccessPolicy = accessPolicyProvider.getIfAvailable();
+        CommandAccessPolicy commandAccessPolicy = commandAccessPolicyProvider.getIfAvailable();
         if (descriptor != null && commandAccessPolicy != null && !commandAccessPolicy
             .checkInstance(botMessageContext.platform(), botMessageContext.botAccountId(), descriptor).allowed()) {
             throw new BusinessException(BotChannelErrorCode.REPLY_INSTANCE_UNAVAILABLE);
@@ -109,9 +109,9 @@ public class CommandReplyRouter {
      */
     public Selection select(BotMessageContext origin, CommandDescriptor descriptor,
         CommandExecutionConfigurationDTO configuration, CommandResult result) {
-        if (!groups.isSourceAllowed(origin))
+        if (!botGroupCommandContextResolver.isSourceAllowed(origin))
             throw new BusinessException(CommandErrorCode.SOURCE_GROUP_UNAVAILABLE);
-        Optional<BotGroupCommandContext> group = groups.resolve(origin);
+        Optional<BotGroupCommandContext> group = botGroupCommandContextResolver.resolve(origin);
         if (group.isEmpty()) {
             if (origin.isGroupMessage())
                 throw new BusinessException(CommandErrorCode.SOURCE_GROUP_UNAVAILABLE);
@@ -122,9 +122,10 @@ public class CommandReplyRouter {
         List<BotMessageContext> observed = new ArrayList<>();
         observed.add(origin);
         if (origin.dispatchId() != null)
-            observed.addAll(receipts.receipts(origin.dispatchId()));
-        List<BotChannelTarget> candidates = origin.execution() == null ? targetSelector.candidates(groupId)
-            : targetSelector.candidates(groupId, origin.execution().bindings());
+            observed.addAll(commandReceiptRegistry.receipts(origin.dispatchId()));
+        List<BotChannelTarget> candidates =
+            origin.execution() == null ? botChannelTargetSelector.availableTargetsForGroup(groupId)
+                : botChannelTargetSelector.availableTargetsForBindings(groupId, origin.execution().bindings());
         // 跨渠道提及时才读取当前配对，避免长任务沿用准备阶段已失效的 OpenID。
         BotGroupMember member = configuration.mentionInvoker()
             && candidates.stream().anyMatch(candidate -> candidate.instance().platform() != origin.platform())
@@ -138,8 +139,8 @@ public class CommandReplyRouter {
             if (pairedMention && StrUtil.isBlank(sender)) {
                 continue;
             }
-            if (descriptor != null && accessPolicyProvider != null) {
-                CommandAccessPolicy accessPolicy = accessPolicyProvider.getIfAvailable();
+            if (descriptor != null && commandAccessPolicyProvider != null) {
+                CommandAccessPolicy accessPolicy = commandAccessPolicyProvider.getIfAvailable();
                 if (accessPolicy != null
                     && !accessPolicy.checkInstance(record.platform(), record.botAccountId(), descriptor).allowed()) {
                     continue;
@@ -153,7 +154,7 @@ public class CommandReplyRouter {
                         && (!pairedMention || sender.equals(value.senderId())))
                     .findFirst();
             if (target.isEmpty()) {
-                target = contextProviders.stream().filter(provider -> provider.platform() == record.platform())
+                target = botReplyContextProviders.stream().filter(provider -> provider.platform() == record.platform())
                     .findFirst().flatMap(provider -> provider.create(record, binding, origin, sender));
             }
             if (target.isPresent()) {
@@ -179,7 +180,7 @@ public class CommandReplyRouter {
     private Optional<Selection> evaluate(BotMessageContext origin, BotMessageContext context,
         CommandExecutionConfigurationDTO configuration, CommandResult commandResult) {
         String trace = origin.traceId();
-        Optional<List<ResponsePlan>> planned = planner.plan(context, configuration, commandResult);
+        Optional<List<ResponsePlan>> planned = replyPlanner.plan(context, configuration, commandResult);
         if (planned.isEmpty()) {
             log.info("回复渠道候选不可用 trace={} 渠道={} 机器人={} 原因=无法按此渠道能力编排回复", trace, context.platform(),
                 context.botAccountId());
@@ -187,7 +188,7 @@ public class CommandReplyRouter {
         }
         List<BotMessageSendPermit> permits;
         try {
-            permits = senders.reserve(context, planned.get().size());
+            permits = botMessageSenderRouter.reserve(context, planned.get().size());
         } catch (BotMessageNotSentException unavailable) {
             log.info("回复渠道候选不可用 trace={} 渠道={} 机器人={} 原因={}", trace, context.platform(), context.botAccountId(),
                 CommandLog.reason(unavailable));
@@ -253,6 +254,6 @@ public class CommandReplyRouter {
     private String senderId(BotGroupMember member, BotPlatform platform) {
         if (member == null)
             return null;
-        return identityAdapters.identity(platform, member);
+        return botGroupMemberIdentityAdapters.identity(platform, member);
     }
 }

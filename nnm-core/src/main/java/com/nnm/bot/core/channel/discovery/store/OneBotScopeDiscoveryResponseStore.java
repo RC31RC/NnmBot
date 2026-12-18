@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class OneBotScopeDiscoveryResponseStore {
     @Resource
-    private SharedStateStore state;
+    private SharedStateStore sharedStateStore;
     @Resource
     private ClusterProperties clusterProperties;
 
@@ -33,7 +33,7 @@ public class OneBotScopeDiscoveryResponseStore {
      * @param botScopeDiscoveryResult 机器人作用域发现结果
      */
     public void save(UUID requestId, BotScopeDiscoveryResult botScopeDiscoveryResult) {
-        state.put(resultKey(requestId), botScopeDiscoveryResult, clusterProperties.discoveryTimeout());
+        sharedStateStore.put(resultKey(requestId), botScopeDiscoveryResult, clusterProperties.discoveryTimeout());
     }
 
     /**
@@ -43,6 +43,6 @@ public class OneBotScopeDiscoveryResponseStore {
      * @return 匹配到的结果，找不到时为空
      */
     public Optional<BotScopeDiscoveryResult> find(UUID requestId) {
-        return state.get(resultKey(requestId), BotScopeDiscoveryResult.class);
+        return sharedStateStore.get(resultKey(requestId), BotScopeDiscoveryResult.class);
     }
 }

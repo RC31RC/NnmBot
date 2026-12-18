@@ -10,12 +10,12 @@ import com.nnm.bot.common.validation.BusinessAssert;
 import com.nnm.bot.warframe.constant.WarframeManagementErrorCode;
 import com.nnm.bot.warframe.persistent.official.config.WarframeOfficialImportProperties;
 import com.nnm.bot.warframe.persistent.official.constant.OfficialApprovalErrorCode;
-import com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants;
 import com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.ApplyFileStatus;
 import com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.ImportStatus;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.OfficialFilteredChangesDTO;
-import com.nnm.bot.warframe.persistent.official.parser.input.WarframeOfficialManifest;
+import com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants;
 import com.nnm.bot.warframe.persistent.official.parser.input.WarframeOfficialManifest.FileEntry;
+import com.nnm.bot.warframe.persistent.official.parser.input.WarframeOfficialManifest;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.OfficialFilteredChangesDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.entity.snapshot.WarframeOfficialImportBatch;
 import com.nnm.bot.warframe.persistent.official.pojo.entity.snapshot.WarframeOfficialRefreshStaging;
 import com.nnm.bot.warframe.persistent.official.repository.snapshot.WarframeOfficialApplyFileRepository;
@@ -39,8 +39,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Stream;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -50,21 +50,21 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
     @Resource
     private WarframeOfficialImportProperties warframeOfficialImportProperties;
     @Resource
-    private WarframeOfficialImportBatchRepository batches;
+    private WarframeOfficialImportBatchRepository warframeOfficialImportBatchRepository;
     @Resource
-    private WarframeOfficialRefreshStagingRepository staging;
+    private WarframeOfficialRefreshStagingRepository warframeOfficialRefreshStagingRepository;
     @Resource
     private WarframeOfficialApplyFileRepository warframeOfficialApplyFileRepository;
     @Resource
-    private WarframeOfficialApplyStateService state;
+    private WarframeOfficialApplyStateService warframeOfficialApplyStateService;
     @Resource
-    private WarframeOfficialBatchPurgeService batchPurge;
+    private WarframeOfficialBatchPurgeService warframeOfficialBatchPurgeService;
     @Resource
-    private WarframeOfficialImportHeadRepository heads;
+    private WarframeOfficialImportHeadRepository warframeOfficialImportHeadRepository;
     @Resource
-    private WarframeOfficialSnapshotStore objects;
+    private WarframeOfficialSnapshotStore warframeOfficialSnapshotStore;
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     @Resource
     private DistributedLockManager distributedLockManager;
 
@@ -84,8 +84,10 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
      */
     public void prepareRefresh() {
         cleanupExpiredLocked();
-        long pending = batches.findAll().stream().filter(batch -> ImportStatus.PENDING.name().equals(batch.getStatus())
-            && batch.getExpiresAt().isAfter(Instant.now())).count();
+        long pending = warframeOfficialImportBatchRepository.findAll().stream()
+            .filter(batch -> ImportStatus.PENDING.name().equals(batch.getStatus())
+                && batch.getExpiresAt().isAfter(Instant.now()))
+            .count();
         BusinessAssert.isTrue(pending < warframeOfficialImportProperties.getMaxPendingPreviews(),
             WarframeManagementErrorCode.DATASET_PREVIEW_CAPACITY);
     }
@@ -94,14 +96,16 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
     private void cleanupExpiredLocked() {
         Instant now = Instant.now();
         // 先锁住失败批次完成过期状态迁移；重试会锁同一行，避免回收与重试同时发生。
-        for (WarframeOfficialImportBatch batch : batches.findAll()) {
+        for (WarframeOfficialImportBatch batch : warframeOfficialImportBatchRepository.findAll()) {
             if (ImportStatus.PARTIAL_FAILED.name().equals(batch.getStatus())
                 && (batch.getRetryExpiresAt() == null || !batch.getRetryExpiresAt().isAfter(now)))
-                state.expireFailure(batch.getId());
+                warframeOfficialApplyStateService.expireFailure(batch.getId());
         }
-        String head = heads.findById(IMPORT_HEAD_ID).map(value -> value.getBatchId()).orElse(null);
-        List<WarframeOfficialImportBatch> all = batches.findAll();
-        Set<String> referenced = referencedFiles(all, staging.findAll(), null, Instant.now());
+        String head =
+            warframeOfficialImportHeadRepository.findById(IMPORT_HEAD_ID).map(value -> value.getBatchId()).orElse(null);
+        List<WarframeOfficialImportBatch> all = warframeOfficialImportBatchRepository.findAll();
+        Set<String> referenced =
+            referencedFiles(all, warframeOfficialRefreshStagingRepository.findAll(), null, Instant.now());
         for (WarframeOfficialImportBatch batch : all) {
             String status = batch.getStatus();
             if (ImportStatus.PENDING.name().equals(status) && batch.getExpiresAt().isAfter(now))
@@ -109,8 +113,8 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
             if (ImportStatus.APPLYING.name().equals(status) || ImportStatus.PARTIAL_FAILED.name().equals(status)) {
                 if (batch.getApplyPlanJson() != null) {
                     Set<String> unfinished = unfinishedPaths(batch);
-                    objects.deleteUnusedChangeGroups(batch.getChangeObjectKey(), unfinished);
-                    objects.deleteUnusedChangeGroups(planKey(batch), unfinished);
+                    warframeOfficialSnapshotStore.deleteUnusedChangeGroups(batch.getChangeObjectKey(), unfinished);
+                    warframeOfficialSnapshotStore.deleteUnusedChangeGroups(planKey(batch), unfinished);
                 }
                 deleteUnreferencedFiles(batch, referenced);
                 continue;
@@ -120,7 +124,7 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
                     throw new SystemException(OfficialApprovalErrorCode.APPLY_STATE_INCONSISTENT,
                         "官方数据指针引用了非已采纳批次: " + batch.getId());
                 }
-                objects.deleteAbandonedChanges(batch.getId());
+                warframeOfficialSnapshotStore.deleteAbandonedChanges(batch.getId());
                 deleteUnreferencedFiles(batch, referenced);
                 continue;
             }
@@ -131,15 +135,15 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
                 batch.setStatus(ImportStatus.EXPIRED.name());
             else if (ImportStatus.APPLIED.name().equals(status))
                 batch.setStatus(ImportStatus.ARCHIVED.name());
-            batches.save(batch);
+            warframeOfficialImportBatchRepository.save(batch);
             deleteUnreferencedFiles(batch, referenced);
             // 本批次的原始和过滤后差异都使用独占前缀；异常时下一轮继续回收。
-            objects.deleteAbandonedChanges(batch.getId());
+            warframeOfficialSnapshotStore.deleteAbandonedChanges(batch.getId());
             if (failedAudit) {
                 batch.setObjectsReleasedAt(Instant.now());
-                batches.save(batch);
+                warframeOfficialImportBatchRepository.save(batch);
             } else {
-                batchPurge.delete(batch.getId());
+                warframeOfficialBatchPurgeService.delete(batch.getId());
             }
         }
         removeAbandonedStaging(now.minus(warframeOfficialImportProperties.getStaleStagingTtl()));
@@ -154,7 +158,7 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
     private void deleteUnreferencedFiles(WarframeOfficialImportBatch batch, Set<String> referenced) {
         for (FileEntry file : batchFiles(batch)) {
             if (!referenced.contains(identity(file)))
-                objects.delete(file);
+                warframeOfficialSnapshotStore.delete(file);
         }
     }
 
@@ -181,7 +185,7 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
     private String planKey(WarframeOfficialImportBatch batch) {
         try {
             return Objects.requireNonNull(
-                jsonObjectMapper.readValue(batch.getApplyPlanJson(), OfficialFilteredChangesDTO.class).objectKey());
+                objectMapper.readValue(batch.getApplyPlanJson(), OfficialFilteredChangesDTO.class).objectKey());
         } catch (JsonProcessingException | NullPointerException exception) {
             throw new SystemException(OfficialApprovalErrorCode.SAVED_SNAPSHOT_CORRUPTED,
                 "官方审批差异计划无法读取: " + batch.getId(), exception);
@@ -225,10 +229,11 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
      * @param failed 失败。
      */
     public void discardUnreferenced(WarframeOfficialManifest failed, Set<String> selectedPaths, String stagingId) {
-        Set<String> referenced = referencedFiles(batches.findAll(), staging.findAll(), stagingId, Instant.now());
+        Set<String> referenced = referencedFiles(warframeOfficialImportBatchRepository.findAll(),
+            warframeOfficialRefreshStagingRepository.findAll(), stagingId, Instant.now());
         for (FileEntry file : failed.files().stream().filter(file -> selectedPaths.contains(file.path())).toList()) {
             if (!referenced.contains(identity(file)))
-                objects.delete(file);
+                warframeOfficialSnapshotStore.delete(file);
         }
     }
 
@@ -253,16 +258,16 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
     public void archiveBatches(List<String> batchIds) {
         if (batchIds.isEmpty())
             return;
-        heads.findFirstById(IMPORT_HEAD_ID).orElseThrow(
+        warframeOfficialImportHeadRepository.findFirstById(IMPORT_HEAD_ID).orElseThrow(
             () -> new SystemException(OfficialApprovalErrorCode.APPLY_STATE_INCONSISTENT, "官方数据指针未初始化，请更新 init.sql"));
-        List<WarframeOfficialImportBatch> toArchive = batches.findAllById(batchIds);
+        List<WarframeOfficialImportBatch> toArchive = warframeOfficialImportBatchRepository.findAllById(batchIds);
         BusinessAssert.isTrue(
             toArchive.size() == batchIds.size() && toArchive.stream()
                 .allMatch(batch -> (ImportStatus.PENDING.name().equals(batch.getStatus())
                     || ImportStatus.PARTIAL_FAILED.name().equals(batch.getStatus()))),
             WarframeManagementErrorCode.DATASET_PREVIEW_NOT_FOUND);
         toArchive.forEach(batch -> batch.setStatus(ImportStatus.ARCHIVED.name()));
-        batches.saveAllAndFlush(toArchive);
+        warframeOfficialImportBatchRepository.saveAllAndFlush(toArchive);
     }
 
     /**
@@ -273,7 +278,7 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
      */
     private List<FileEntry> stagedFiles(WarframeOfficialRefreshStaging work) {
         try {
-            return jsonObjectMapper.readValue(work.getManifestJson(), WarframeOfficialManifest.class).files().stream()
+            return objectMapper.readValue(work.getManifestJson(), WarframeOfficialManifest.class).files().stream()
                 .filter(file -> work.getProductPath() == null || work.getProductPath().equals(file.path())).toList();
         } catch (JsonProcessingException exception) {
             throw new SystemException(OfficialApprovalErrorCode.SAVED_SNAPSHOT_CORRUPTED,
@@ -300,7 +305,7 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
      */
     private WarframeOfficialManifest manifest(WarframeOfficialImportBatch batch) {
         try {
-            return jsonObjectMapper.readValue(batch.getManifestJson(), WarframeOfficialManifest.class);
+            return objectMapper.readValue(batch.getManifestJson(), WarframeOfficialManifest.class);
         } catch (JsonProcessingException exception) {
             throw new SystemException(OfficialApprovalErrorCode.SAVED_SNAPSHOT_CORRUPTED,
                 "已保存的官方数据清单无法读取: " + batch.getId(), exception);
@@ -340,5 +345,13 @@ public class WarframeOfficialRetentionServiceImpl implements WarframeOfficialRet
         } catch (IOException exception) {
             throw new SystemException(CommonErrorCode.RESOURCE_CLEANUP_FAILED, "清理过期官方数据暂存失败", exception);
         }
+    }
+
+    /** 将过期上传账本限定在本次清理开始时，逐个恢复时不持有扫描事务。 */
+    @Override
+    public List<String> staleStagingIds() {
+        Instant cutoff = Instant.now().minus(warframeOfficialImportProperties.getStaleStagingTtl());
+        return warframeOfficialRefreshStagingRepository.findAllByCreatedAtBefore(cutoff).stream()
+            .map(WarframeOfficialRefreshStaging::getId).toList();
     }
 }

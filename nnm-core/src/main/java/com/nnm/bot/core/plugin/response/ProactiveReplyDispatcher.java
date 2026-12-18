@@ -31,23 +31,23 @@ import org.springframework.stereotype.Component;
 @Component
 public class ProactiveReplyDispatcher {
     @Resource
-    private ReplyPlanner planner;
+    private ReplyPlanner replyPlanner;
     @Resource
-    private BotProactiveMessageSenderRouter senders;
+    private BotProactiveMessageSenderRouter botProactiveMessageSenderRouter;
     /** 为已编排的通知准备并发送平台消息。 */
     @Resource
-    private ReplyDeliveryExecutor deliveryExecutor;
+    private ReplyDeliveryExecutor replyDeliveryExecutor;
     /** 与命令回复共用报告生成与未知回执处理。 */
     @Resource
-    private DeliveryReceiptService deliveryReceipts;
+    private DeliveryReceiptService deliveryReceiptService;
     @Resource
-    private NotificationResourceStorage resources;
+    private NotificationResourceStorage notificationResourceStorage;
     @Resource
-    private ClusterBotRuntime runtime;
+    private ClusterBotRuntime clusterBotRuntime;
     @Resource
-    private NotificationCancellationStore cancellations;
+    private NotificationCancellationStore notificationCancellationStore;
     @Resource
-    private NotificationDeliveryGuard deliveryGuard;
+    private NotificationDeliveryGuard notificationDeliveryGuard;
 
     /**
      * 为主动发送请求生成回复计划预览。
@@ -59,17 +59,17 @@ public class ProactiveReplyDispatcher {
      */
     public List<ResponsePlan> preview(BotProactiveTarget botProactiveTarget, NotificationContent content,
         NotificationResourceManifest manifest) {
-        ReplyTarget capabilities = senders.target(botProactiveTarget);
+        ReplyTarget capabilities = botProactiveMessageSenderRouter.target(botProactiveTarget);
         Map<UUID, CommandAttachment> attachments = new LinkedHashMap<>();
         RuntimeException failure = null;
         try {
             for (UUID id : content.resourceIds())
-                attachments.put(id, resources.materialize(manifest, id));
-            return planner
+                attachments.put(id, notificationResourceStorage.materialize(manifest, id));
+            return replyPlanner
                 .plan(capabilities,
                     content.presentation().resolve(botProactiveTarget.platform(), BotMessageScope.GROUP),
                     content.replies(attachments::get))
-                .map(plans -> planner.compile(capabilities, plans)).orElse(List.of());
+                .map(plans -> replyPlanner.compile(capabilities, plans)).orElse(List.of());
         } catch (RuntimeException exception) {
             failure = exception;
             throw exception;
@@ -114,21 +114,21 @@ public class ProactiveReplyDispatcher {
         int attempted = -1;
         try {
             for (UUID id : content.resourceIds())
-                attachments.put(id, resources.materialize(manifest, id));
-            ReplyTarget capabilities = senders.target(target);
-            plans = planner
+                attachments.put(id, notificationResourceStorage.materialize(manifest, id));
+            ReplyTarget capabilities = botProactiveMessageSenderRouter.target(target);
+            plans = replyPlanner
                 .plan(capabilities, content.presentation().resolve(target.platform(), BotMessageScope.GROUP),
                     content.replies(attachments::get))
-                .map(selected -> planner.compile(capabilities, selected))
+                .map(selected -> replyPlanner.compile(capabilities, selected))
                 .orElseThrow(() -> new BotMessageNotSentException("目标能力已变化，通知无法完整发送"));
             for (ResponsePlan plan : plans) {
                 validate(target, expiresAt, manifest.submissionId());
-                prepared.add(deliveryExecutor.prepare(target, plan));
+                prepared.add(replyDeliveryExecutor.prepare(target, plan));
             }
             for (int index = 0; index < prepared.size(); index++) {
                 validate(target, expiresAt, manifest.submissionId());
                 attempted = index;
-                items.add(deliveryExecutor.send(prepared.get(index), plans.get(index), target.botAccountId()));
+                items.add(replyDeliveryExecutor.send(prepared.get(index), plans.get(index), target.botAccountId()));
                 attempted = -1;
             }
         } catch (RuntimeException exception) {
@@ -140,7 +140,7 @@ public class ProactiveReplyDispatcher {
                 }
             } else {
                 for (int index = items.size(); index < plans.size(); index++) {
-                    DeliveryStatus status = deliveryReceipts.failureStatus(index == attempted, exception);
+                    DeliveryStatus status = deliveryReceiptService.failureStatus(index == attempted, exception);
                     ResponsePlan plan = plans.get(index);
                     items.add(new DeliveryReport.Item(plan.logicalMessage(), plan.part(), target.botAccountId(), null,
                         status, exception.getMessage()));
@@ -152,7 +152,7 @@ public class ProactiveReplyDispatcher {
         }
         DeliveryReceiptContextDTO receiptContext = new DeliveryReceiptContextDTO(target.platform(),
             target.conversationId(), manifest.submissionId().toString(), null);
-        DeliveryReport report = deliveryReceipts.finish(receiptContext, items, plans, cleanupFailures, failure);
+        DeliveryReport report = deliveryReceiptService.finish(receiptContext, items, plans, cleanupFailures, failure);
         if (failure != null)
             throw new ReplyDeliveryException(report, failure);
         return report;
@@ -166,11 +166,11 @@ public class ProactiveReplyDispatcher {
      * @param submissionId 提交标识
      */
     private void validate(BotProactiveTarget target, Instant expiresAt, UUID submissionId) {
-        if (cancellations.cancelled(submissionId))
+        if (notificationCancellationStore.cancelled(submissionId))
             throw new BotMessageNotSentException("通知已取消，未提交部分停止发送");
-        deliveryGuard.validate(submissionId, target);
+        notificationDeliveryGuard.validate(submissionId, target);
         if (!Instant.now().isBefore(expiresAt)
-            || !runtime.isLocalOwner(new BotChannelKey(target.platform(), target.botAccountId()))) {
+            || !clusterBotRuntime.isLocalOwner(new BotChannelKey(target.platform(), target.botAccountId()))) {
             throw new BotMessageNotSentException("通知已过期或当前节点不再持有目标连接");
         }
     }

@@ -64,4 +64,10 @@ public interface WarframeGroupWatchRuleService {
      */
     List<WarframeGroupWatchRuleDTO> findEnabledRules(long groupId, long memberId);
 
+
+    /** 群组删除前清理其全部订阅规则。 */
+    void deleteGroupRules(long groupId);
+
+    /** 成员删除前清理其全部订阅规则。 */
+    void deleteMemberRules(long groupId, long memberId);
 }

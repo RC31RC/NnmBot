@@ -64,16 +64,16 @@ public class WarframeOfficialSourceClient {
     private HttpClient httpClient;
     /** 将版本信息和发布索引绑定为具名协议对象。 */
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     /** 描述远程仓库、本地来源和下载容量。 */
     @Resource
     private WarframeOfficialImportProperties warframeOfficialImportProperties;
     /** 校验版本标识、清单与文件路径的约束。 */
     @Resource
-    private WarframeOfficialSnapshotValidator validator;
+    private WarframeOfficialSnapshotValidator warframeOfficialSnapshotValidator;
     /** 声明 GitHub 版本查询、文件内容和回退读取端点。 */
     @Resource
-    private GithubWarframeDataHttpExchange githubHttpExchange;
+    private GithubWarframeDataHttpExchange githubWarframeDataHttpExchange;
 
     /**
      * 列出可选的官方数据版本。
@@ -88,8 +88,8 @@ public class WarframeOfficialSourceClient {
         for (int page = 1; page <= warframeOfficialImportProperties.getMaxTagPages(); page++) {
             int pageNumber = page;
             GithubVersionRawData[] tags =
-                api(tagsApiUrl(page), () -> githubHttpExchange.tags(repositoryOwner(), repositoryName(), 100,
-                    pageNumber, githubHeaders("application/vnd.github+json")), GithubVersionRawData[].class);
+                api(tagsApiUrl(page), () -> githubWarframeDataHttpExchange.tags(repositoryOwner(), repositoryName(),
+                    100, pageNumber, githubHeaders("application/vnd.github+json")), GithubVersionRawData[].class);
             BusinessAssert.isTrue(tags != null, WarframeManagementErrorCode.DATASET_UNAVAILABLE);
             for (GithubVersionRawData tag : tags) {
                 String name = tag == null || tag.getName() == null ? "" : tag.getName();
@@ -123,9 +123,10 @@ public class WarframeOfficialSourceClient {
         BusinessAssert.notBlank(ref, WarframeManagementErrorCode.DATASET_VERSION_INVALID);
         BusinessAssert.equals(ref, CharSequenceUtil.trim(ref), OfficialSourceErrorCode.TAG_WHITESPACE_INVALID);
         BusinessAssert.isTrue(validTag(ref), OfficialSourceErrorCode.TAG_FORMAT_INVALID);
-        GithubVersionRawData tagRef =
-            api(githubApiUrl("git", "ref", "tags", ref), () -> githubHttpExchange.tagReference(repositoryOwner(),
-                repositoryName(), ref, githubHeaders("application/vnd.github+json")), GithubVersionRawData.class);
+        GithubVersionRawData tagRef = api(
+            githubApiUrl("git", "ref", "tags", ref), () -> githubWarframeDataHttpExchange
+                .tagReference(repositoryOwner(), repositoryName(), ref, githubHeaders("application/vnd.github+json")),
+            GithubVersionRawData.class);
         BusinessAssert.equals(tagRef.getRef(), "refs/tags/" + ref, OfficialSourceErrorCode.TAG_REFERENCE_INVALID);
         GitObjectRawData gitObjectRawData = tagRef.getObject();
         BusinessAssert.notNull(gitObjectRawData, WarframeManagementErrorCode.DATASET_VERSION_INVALID);
@@ -134,7 +135,7 @@ public class WarframeOfficialSourceClient {
             String objectSha = gitObjectRawData.getSha();
             BusinessAssert.isTrue(validCommit(objectSha), WarframeManagementErrorCode.DATASET_UNAVAILABLE);
             gitObjectRawData = api(
-                githubApiUrl("git", "tags", objectSha), () -> githubHttpExchange.tag(repositoryOwner(),
+                githubApiUrl("git", "tags", objectSha), () -> githubWarframeDataHttpExchange.tag(repositoryOwner(),
                     repositoryName(), objectSha, githubHeaders("application/vnd.github+json")),
                 GithubVersionRawData.class).getObject();
             BusinessAssert.notNull(gitObjectRawData, WarframeManagementErrorCode.DATASET_VERSION_INVALID);
@@ -155,7 +156,7 @@ public class WarframeOfficialSourceClient {
      */
     public WarframeOfficialManifest manifest(WarframeOfficialVersionDTO version, Path target, Set<URI> failedSources) {
         return fetch(version, "manifest.json.gz", target, warframeOfficialImportProperties.getMaxFileBytes(),
-            validator::manifest, failedSources);
+            warframeOfficialSnapshotValidator::manifest, failedSources);
     }
 
     /**
@@ -173,7 +174,7 @@ public class WarframeOfficialSourceClient {
                 && fileEntry.sha256() != null && fileEntry.sha256().matches("[a-f0-9]{64}"),
             OfficialDataErrorCode.INTEGRITY_FIELD_INVALID);
         fetch(version, fileEntry.path(), target, fileEntry.bytes(), file -> {
-            validator.file(fileEntry, file);
+            warframeOfficialSnapshotValidator.file(fileEntry, file);
             return null;
         }, failedSources);
     }
@@ -366,7 +367,7 @@ public class WarframeOfficialSourceClient {
             if (response == null) {
                 throw new BusinessException(OfficialSourceErrorCode.VERSION_RESPONSE_INVALID);
             }
-            return jsonObjectMapper.readValue(response, responseType);
+            return objectMapper.readValue(response, responseType);
         } catch (IOException exception) {
             throw new BusinessException(OfficialSourceErrorCode.VERSION_RESPONSE_INVALID, exception);
         }

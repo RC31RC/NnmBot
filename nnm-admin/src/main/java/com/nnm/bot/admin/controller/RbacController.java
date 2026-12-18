@@ -56,7 +56,7 @@ public class RbacController {
     @SaCheckPermission("system:user:view")
     public ApiResponse<PageResult<UserListVO>> users(@RequestBody UserQuery request) {
         return ApiResponse.ok(
-            AdminSystemViewAssembler.toUserListVO(rbacQueryService.users(StpUtil.getLoginIdAsLong(), request.userName(),
+            AdminSystemViewAssembler.toUserPage(rbacQueryService.users(StpUtil.getLoginIdAsLong(), request.userName(),
                 ObjUtil.defaultIfNull(request.current(), 1), ObjUtil.defaultIfNull(request.size(), 20))));
     }
 
@@ -70,7 +70,7 @@ public class RbacController {
     @SaCheckPermission("system:role:view")
     public ApiResponse<PageResult<RoleListVO>> roles(@RequestBody RoleQuery request) {
         String keyword = CharSequenceUtil.isBlank(request.roleName()) ? request.roleCode() : request.roleName();
-        return ApiResponse.ok(AdminSystemViewAssembler.toRoleListVO(rbacQueryService.roles(StpUtil.getLoginIdAsLong(),
+        return ApiResponse.ok(AdminSystemViewAssembler.toRolePage(rbacQueryService.roles(StpUtil.getLoginIdAsLong(),
             keyword, ObjUtil.defaultIfNull(request.current(), 1), ObjUtil.defaultIfNull(request.size(), 20))));
     }
 
@@ -83,7 +83,7 @@ public class RbacController {
     @PostMapping("/permissions/query")
     @SaCheckPermission("system:role:assign")
     public ApiResponse<List<PermissionVO>> permissions(@RequestBody(required = false) EmptyDTO ignored) {
-        return ApiResponse.ok(AdminSystemViewAssembler.toPermissionVO(rbacQueryService.permissions()));
+        return ApiResponse.ok(AdminSystemViewAssembler.toPermissions(rbacQueryService.permissions()));
     }
 
     /**
@@ -94,7 +94,7 @@ public class RbacController {
      */
     @PostMapping("/menus/query")
     public ApiResponse<List<MenuVO>> menus(@RequestBody(required = false) EmptyDTO ignored) {
-        return ApiResponse.ok(AdminSystemViewAssembler.toMenuVO(rbacQueryService.menus(StpUtil.getLoginIdAsLong())));
+        return ApiResponse.ok(AdminSystemViewAssembler.toMenuTree(rbacQueryService.menus(StpUtil.getLoginIdAsLong())));
     }
 
     /**
@@ -106,6 +106,6 @@ public class RbacController {
     @PostMapping("/menus/all/query")
     @SaCheckPermission("system:menu:view")
     public ApiResponse<List<MenuVO>> allMenus(@RequestBody(required = false) EmptyDTO ignored) {
-        return ApiResponse.ok(AdminSystemViewAssembler.toMenuVO(rbacQueryService.allMenus()));
+        return ApiResponse.ok(AdminSystemViewAssembler.toMenuTree(rbacQueryService.allMenus()));
     }
 }

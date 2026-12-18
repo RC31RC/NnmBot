@@ -55,10 +55,10 @@ public class MultiOneBotWebSocketClientHandler extends WebSocketClientHandler {
     private final ThreadPoolTaskExecutor shiroTaskExecutor;
     private final ConcurrentMap<String, Set<Long>> sessionAccounts = new ConcurrentHashMap<>();
     @Resource
-    private OneBotMessageArrivalCache messageArrivals;
+    private OneBotMessageArrivalCache oneBotMessageArrivalCache;
     /** 只统计 Shiro 执行器实际触发的调用方背压。 */
     @Resource
-    private MeterRegistry metrics;
+    private MeterRegistry meterRegistry;
 
     /** 保留 SDK 原有拒绝和关停语义，在初始化后包装默认策略。 */
     @PostConstruct
@@ -69,7 +69,7 @@ public class MultiOneBotWebSocketClientHandler extends WebSocketClientHandler {
             pool.setRejectedExecutionHandler((task, executor) -> {
                 try {
                     if (!executor.isShutdown())
-                        BotMetrics.event(metrics, "onebot.callerRuns");
+                        BotMetrics.event(meterRegistry, "onebot.callerRuns");
                 } finally {
                     previous.rejectedExecution(task, executor);
                 }
@@ -96,13 +96,14 @@ public class MultiOneBotWebSocketClientHandler extends WebSocketClientHandler {
      * @param shiroAsyncTask Shiro{@code Async}任务
      * @param botContainer 机器人{@code Container}
      * @param coreEvent {@code core}事件
-     * @param wsProperties {@code ws}配置项
+     * @param webSocketProperties {@code ws}配置项
      * @param shiroTaskExecutor Shiro任务执行器
      */
     public MultiOneBotWebSocketClientHandler(EventHandler eventHandler, BotFactory botFactory,
         ActionHandler actionHandler, ShiroAsyncTask shiroAsyncTask, BotContainer botContainer, CoreEvent coreEvent,
-        WebSocketProperties wsProperties, @Qualifier("shiroTaskExecutor") ThreadPoolTaskExecutor shiroTaskExecutor) {
-        super(eventHandler, botFactory, actionHandler, shiroAsyncTask, botContainer, coreEvent, wsProperties,
+        WebSocketProperties webSocketProperties,
+        @Qualifier("shiroTaskExecutor") ThreadPoolTaskExecutor shiroTaskExecutor) {
+        super(eventHandler, botFactory, actionHandler, shiroAsyncTask, botContainer, coreEvent, webSocketProperties,
             shiroTaskExecutor);
         this.botContainer = botContainer;
         this.coreEvent = coreEvent;
@@ -134,7 +135,7 @@ public class MultiOneBotWebSocketClientHandler extends WebSocketClientHandler {
         String accountId = selfId == null ? null : selfId.toString();
         if (jsonObjectWrapper != null && accountId != null && "message".equals(jsonObjectWrapper.get("post_type"))
             && jsonObjectWrapper.get("message_id") != null) {
-            messageArrivals.record(session.getId(), accountId, jsonObjectWrapper.get("message_id").toString(),
+            oneBotMessageArrivalCache.record(session.getId(), accountId, jsonObjectWrapper.get("message_id").toString(),
                 receivedAt);
         }
         if (ObjUtil.isNotNull(accountId)) {

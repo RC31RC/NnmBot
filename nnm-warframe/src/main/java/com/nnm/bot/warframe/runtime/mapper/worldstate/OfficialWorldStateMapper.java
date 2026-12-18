@@ -80,7 +80,7 @@ public class OfficialWorldStateMapper {
 
     /** 官方原始 JSON 的 Jackson 映射器。 */
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
 
     /**
      * 从官方 JSON 文本完成类型绑定和稳定 DTO 映射。
@@ -104,7 +104,7 @@ public class OfficialWorldStateMapper {
             throw new SystemException(WarframeManagementErrorCode.WORLD_STATE_REFRESH_FAILED, "世界状态上游响应为空");
         }
         try {
-            OfficialWorldStateRawData rawData = jsonObjectMapper.readValue(json, OfficialWorldStateRawData.class);
+            OfficialWorldStateRawData rawData = objectMapper.readValue(json, OfficialWorldStateRawData.class);
             return map(rawData, source, json);
         } catch (JsonProcessingException exception) {
             throw new SystemException(WarframeManagementErrorCode.WORLD_STATE_REFRESH_FAILED,
@@ -607,7 +607,7 @@ public class OfficialWorldStateMapper {
         if (CharSequenceUtil.isBlank(input.getTmp()))
             return null;
         try {
-            return jsonObjectMapper.readValue(input.getTmp(), TmpRawData.class);
+            return objectMapper.readValue(input.getTmp(), TmpRawData.class);
         } catch (JsonProcessingException exception) {
             log.warn("官方 Tmp 扩展无法绑定：{}", exception.getOriginalMessage());
             return null;

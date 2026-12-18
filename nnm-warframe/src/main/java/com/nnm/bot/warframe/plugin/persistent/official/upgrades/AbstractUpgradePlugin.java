@@ -65,23 +65,26 @@ abstract class AbstractUpgradePlugin extends BotPlugin<WarframeUpgradeCommandDTO
     private static final Pattern OPTION = Pattern.compile("(?:^|\\s)--(page|rank)(?:\\s+|=)([0-9]+)$");
     private static final Pattern UNKNOWN_OPTION = Pattern.compile("(?:^|\\s)--\\S*");
     @Resource
-    protected WarframeUpgradeService upgradeService;
+    protected WarframeUpgradeService warframeUpgradeService;
 
     /**
      * 解析升级或振幅晶体查询参数，调用对应服务并组装命令结果。
      *
      * @param dataset 本次操作所属的数据文件或社区资料类型。
      * @param title 标题。
-     * @param query 已解析的升级资料检索条件。
+     * @param warframeUpgradeCommandDTO 已解析的升级资料检索条件。
      * @return 命令结果对象。
      */
-    protected CommandResult upgrade(Category dataset, String title, WarframeUpgradeCommandDTO query) {
-        if (query.error() != null)
-            return CommandResult.rejected(query.error());
-        if (dataset == Category.MOD_SET && query.rank() != null && query.rank() < 1)
+    protected CommandResult upgrade(Category dataset, String title,
+        WarframeUpgradeCommandDTO warframeUpgradeCommandDTO) {
+        if (warframeUpgradeCommandDTO.error() != null)
+            return CommandResult.rejected(warframeUpgradeCommandDTO.error());
+        if (dataset == Category.MOD_SET && warframeUpgradeCommandDTO.rank() != null
+            && warframeUpgradeCommandDTO.rank() < 1)
             return CommandResult.rejected("页码必须为正整数，等级必须为非负整数；套装件数至少为 1");
-        WarframeUpgradeVO display = WarframeUpgradeVO.page(query.keyword(), title,
-            upgradeService.find(dataset, query.keyword(), query.rank()), query.page());
+        WarframeUpgradeVO display = WarframeUpgradeVO.page(warframeUpgradeCommandDTO.keyword(), title,
+            warframeUpgradeService.find(dataset, warframeUpgradeCommandDTO.keyword(), warframeUpgradeCommandDTO.rank()),
+            warframeUpgradeCommandDTO.page());
         StringBuilder text = new StringBuilder(title).append("：").append(display.pagination());
         for (EntryVO item : display.items()) {
             text.append("\n").append(item.name());

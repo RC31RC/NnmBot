@@ -31,9 +31,10 @@ final class WarframeRivenAttributeParser {
     private static final Pattern CARD_DECORATION = Pattern.compile(
         "<dt_(?:impact|puncture|slash|fire|freeze|electricity|poison|explosion|corrosive|gas|magnetic|radiation|viral)_color>"
             + "|[\\p{So}*\uFE0E\uFE0F\u200D]");
-    /** 数值后紧跟对应伤害全称时，移除冲击和磁力图标被识别成的字形。 */
+    /** 数值后紧跟对应伤害全称时，移除冲击、爆炸和磁力图标被识别成的字形。 */
     private static final Pattern OCR_DAMAGE_ICON =
-        Pattern.compile("(?<=%)\\h*(?:[入人]\\h*(?=冲击伤害)|(?:°\\h*)?c\\h*:?\\h*(?=磁力伤害))");
+        Pattern.compile("(?<=%)\\h*(?:米\\h*(?=爆炸伤害)|[入人]\\h*(?=冲击伤害)|(?:°\\h*)?c\\h*:?\\h*(?=磁力伤害))");
+    private static final Pattern HAN_CONTINUATION = Pattern.compile("[\\p{IsHan}]+");
     private static final Pattern CARD_VALUE_SIGN = Pattern.compile("([+-])\\s*(?:[0-9.,]+\\s*%)?\\s*$");
     private static final Pattern UNBOUND_ATTRIBUTE = Pattern.compile("(?i)[+-]\\s*\\d+(?:[.,]\\d+)?\\s*(?:%|秒|米)");
     /** 语义负面标签与属性数学符号分开处理。 */
@@ -80,8 +81,24 @@ final class WarframeRivenAttributeParser {
         boolean ambiguous = false;
         for (int lineIndex = 0; lineIndex < lines.size(); lineIndex++) {
             int position = lineIndex;
-            if (titles.stream().noneMatch(title -> title.covers(position)))
-                ambiguous |= parseAttributeLine(lines.get(lineIndex), index, result, evidence);
+            if (titles.stream().anyMatch(title -> title.covers(position)))
+                continue;
+            String line = lines.get(lineIndex);
+            // 仅在已知词条横跨换行且完整覆盖续行时合并。标题、独立数值和段位仍各自解析。
+            if (position + 1 < lines.size() && UNBOUND_ATTRIBUTE.matcher(normalize(line)).find()
+                && titles.stream().noneMatch(title -> title.covers(position + 1))) {
+                String continuation = lines.get(position + 1).strip();
+                if (HAN_CONTINUATION.matcher(continuation).matches()) {
+                    String joined = normalize(line) + continuation;
+                    int split = joined.length() - continuation.length();
+                    if (occurrences(joined, index).stream().anyMatch(match -> match.mapping() != null
+                        && match.start() < split && match.end() == joined.length())) {
+                        line = line.stripTrailing() + continuation;
+                        lineIndex++;
+                    }
+                }
+            }
+            ambiguous |= parseAttributeLine(line, index, result, evidence);
         }
         return new ParsedAttributes(List.copyOf(result), List.copyOf(evidence), ambiguous);
     }

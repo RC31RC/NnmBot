@@ -26,25 +26,11 @@ public class RelatedActionAppender {
 
     /** 为当前命令提供已通过权限校验的关联操作。 */
     @Resource
-    private ObjectProvider<CommandRelatedActionProvider> objectProvider;
+    private ObjectProvider<CommandRelatedActionProvider> commandRelatedActionProviderLookup;
 
     /** 限制一条命令回复的操作数量。 */
     @Resource
-    private ReplyProperties limits;
-
-    /** 初始化关联交互{@code Appender}持有的状态与依赖。 */
-    RelatedActionAppender() {}
-
-    /**
-     * 初始化关联交互{@code Appender}持有的状态与依赖。
-     *
-     * @param provider 提供器
-     * @param limits 上限
-     */
-    RelatedActionAppender(ObjectProvider<CommandRelatedActionProvider> provider, ReplyProperties limits) {
-        this.objectProvider = provider;
-        this.limits = limits;
-    }
+    private ReplyProperties replyProperties;
 
     /**
      * 将导航替换成可由回复规划器编排的操作，可选导航失败时保留业务正文。
@@ -57,11 +43,11 @@ public class RelatedActionAppender {
     CommandResult resolve(BotMessageContext origin, RuntimeCommand runtimeCommand, CommandResult commandResult) {
         if (commandResult.blocks().stream().noneMatch(ReplyBlock.Navigation.class::isInstance))
             return commandResult;
-        CommandRelatedActionProvider actionProvider = objectProvider.getIfAvailable();
+        CommandRelatedActionProvider actionProvider = commandRelatedActionProviderLookup.getIfAvailable();
         List<ReplyBlock> blocks = new ArrayList<>(commandResult.blocks().size());
         int existingButtons = commandResult.blocks().stream().filter(ReplyBlock.Markdown.class::isInstance)
             .map(ReplyBlock.Markdown.class::cast).mapToInt(block -> block.message().buttons().size()).sum();
-        int available = Math.max(0, Math.min(limits.getMaxActions(), MAX_BUTTONS) - existingButtons);
+        int available = Math.max(0, Math.min(replyProperties.getMaxActions(), MAX_BUTTONS) - existingButtons);
         Map<String, ReplyAction> resolved = new LinkedHashMap<>();
         for (ReplyBlock block : commandResult.blocks()) {
             if (!(block instanceof ReplyBlock.Navigation navigation)) {

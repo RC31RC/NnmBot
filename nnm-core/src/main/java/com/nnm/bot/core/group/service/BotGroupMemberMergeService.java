@@ -24,15 +24,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class BotGroupMemberMergeService {
 
     @Resource
-    private BotGroupMemberRepository memberRepository;
+    private BotGroupMemberRepository botGroupMemberRepository;
     @Resource
     private EntityManager entityManager;
     @Resource
-    private BotGroupMemberMergeRepository mergeRepository;
+    private BotGroupMemberMergeRepository botGroupMemberMergeRepository;
     @Resource
-    private BotGroupPointTransactionRepository pointTransactionRepository;
+    private BotGroupPointTransactionRepository botGroupPointTransactionRepository;
     @Resource
-    private List<BotGroupMemberMergeHandler> mergeHandlers = List.of();
+    private List<BotGroupMemberMergeHandler> botGroupMemberMergeHandlers = List.of();
 
     /**
      * 返回合并。
@@ -59,26 +59,26 @@ public class BotGroupMemberMergeService {
         BotGroupMember lockedSource = first.getId().equals(source.getId()) ? first : second;
         ensureCompatible(lockedTarget, lockedSource);
 
-        if (pointTransactionRepository != null) {
-            pointTransactionRepository.updateMemberId(groupId, lockedSource.getId(), lockedTarget.getId());
+        if (botGroupPointTransactionRepository != null) {
+            botGroupPointTransactionRepository.updateMemberId(groupId, lockedSource.getId(), lockedTarget.getId());
         }
-        if (mergeHandlers != null) {
-            mergeHandlers
+        if (botGroupMemberMergeHandlers != null) {
+            botGroupMemberMergeHandlers
                 .forEach(handler -> handler.mergeReferences(groupId, lockedSource.getId(), lockedTarget.getId()));
         }
 
         // 先提交到本事务的删除语句，释放来源行上的唯一身份键，再将身份转给主行。
-        memberRepository.delete(lockedSource);
-        memberRepository.flush();
+        botGroupMemberRepository.delete(lockedSource);
+        botGroupMemberRepository.flush();
         mergeFields(lockedTarget, lockedSource);
 
-        if (mergeRepository != null) {
+        if (botGroupMemberMergeRepository != null) {
             BotGroupMemberMerge alias = new BotGroupMemberMerge();
             alias.setGroupId(groupId);
             alias.setSourceMemberId(lockedSource.getId());
             alias.setTargetMemberId(lockedTarget.getId());
             alias.setMergedAt(LocalDateTime.now());
-            mergeRepository.save(alias);
+            botGroupMemberMergeRepository.save(alias);
         }
         return lockedTarget;
     }
@@ -91,9 +91,9 @@ public class BotGroupMemberMergeService {
      * @return 机器人业务群成员
      */
     private BotGroupMember load(long groupId, long memberId) {
-        long lockedId = memberRepository.lockIdByIdAndGroupId(memberId, groupId)
+        long lockedId = botGroupMemberRepository.lockIdByIdAndGroupId(memberId, groupId)
             .orElseThrow(() -> new BusinessException(BotGroupErrorCode.MEMBER_NOT_FOUND));
-        BotGroupMember member = memberRepository.findById(lockedId)
+        BotGroupMember member = botGroupMemberRepository.findById(lockedId)
             .orElseThrow(() -> new BusinessException(BotGroupErrorCode.MEMBER_NOT_FOUND));
         entityManager.refresh(member);
         return member;

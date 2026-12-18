@@ -5,28 +5,28 @@ import com.nnm.bot.admin.service.bot.group.BotGroupMemberSyncService;
 import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.channel.model.BotChannelInstanceRecord;
 import com.nnm.bot.core.channel.model.BotChannelTarget;
+import com.nnm.bot.core.channel.model.BotDiscoveredMember;
+import com.nnm.bot.core.channel.model.BotMemberQueryResult;
 import com.nnm.bot.core.channel.port.BotChannelInstanceProvider;
 import com.nnm.bot.core.channel.runtime.BotChannelTargetSelector;
 import com.nnm.bot.core.channel.runtime.BotScopeDiscoveryRouter;
 import com.nnm.bot.core.channel.topology.BotTopologyStore;
-import com.nnm.bot.core.channel.model.BotDiscoveredMember;
 import com.nnm.bot.core.group.domain.BotGroup;
 import com.nnm.bot.core.group.domain.BotGroupMember;
-import com.nnm.bot.core.group.repository.BotGroupBotRepository;
-import com.nnm.bot.core.group.repository.BotGroupMemberRepository;
+import com.nnm.bot.core.group.service.BotGroupBindingService;
 import com.nnm.bot.core.group.service.BotGroupMemberIdentityResolver;
+import com.nnm.bot.core.group.service.BotGroupMemberService;
 import jakarta.annotation.Resource;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.transaction.support.TransactionTemplate;
-import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.nnm.bot.core.channel.model.BotMemberQueryResult;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 按渠道身份同步群组成员，并在同一事务处理全量名单的离群差异。 */
 @Slf4j
@@ -35,40 +35,41 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
 
     /** 按逻辑群组维护已有成员及积分账户关联。 */
     @Resource
-    private BotGroupMemberRepository memberRepository;
+    private BotGroupMemberService botGroupMemberService;
 
     /** 在名单返回后校验该机器人仍绑定到同一个群。 */
     @Resource
-    private BotGroupBotRepository bindings;
+    private BotGroupBindingService botGroupBindingService;
 
     /** 与命令的建档和绑定共用群组行锁。 */
     @Resource
-    private BotGroupMemberIdentityResolver memberIdentities;
+    private BotGroupMemberIdentityResolver botGroupMemberIdentityResolver;
     /** 从群组拓扑中查找当前生效的 OneBot 绑定。 */
     @Resource
     private BotTopologyStore botTopologyStore;
     /** 选取可读取群成员的 OneBot 渠道。 */
     @Resource
-    private BotChannelTargetSelector targets;
+    private BotChannelTargetSelector botChannelTargetSelector;
     /** 读取绑定指向的运行时机器人实例。 */
     @Resource
-    private BotChannelInstanceProvider instances;
+    private BotChannelInstanceProvider botChannelInstanceProvider;
     /** 调用选定 OneBot 的成员列表接口获取群成员快照。 */
     @Resource
-    private BotScopeDiscoveryRouter discovery;
+    private BotScopeDiscoveryRouter botScopeDiscoveryRouter;
     /** 将成员快照的写入与外部渠道读取分开。 */
     @Resource
-    private TransactionTemplate transactions;
+    private TransactionTemplate transactionTemplate;
 
     /** 刷新{@code Connected}OneBot群组集合。 */
     @Override
     public void refreshConnectedOneBotGroups() {
-        Map<Long, List<BotChannelTarget>> connected = targets.candidates(botTopologyStore.snapshot().groups().keySet());
+        Map<Long, List<BotChannelTarget>> connected =
+            botChannelTargetSelector.availableTargetsByGroup(botTopologyStore.snapshot().groups().keySet());
         if (connected.values().stream().flatMap(List::stream)
             .noneMatch(target -> target.instance().platform() == BotPlatform.ONEBOT)) {
             return;
         }
-        Map<String, BotChannelInstanceRecord> records = instances.findAll().stream()
+        Map<String, BotChannelInstanceRecord> records = botChannelInstanceProvider.findAll().stream()
             .collect(Collectors.toMap(BotChannelInstanceRecord::instanceId, Function.identity()));
         connected.forEach((groupId, candidates) -> candidates.stream()
             .filter(target -> target.instance().platform() == BotPlatform.ONEBOT).findFirst()
@@ -88,15 +89,15 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
         }
         String scope = botChannelTarget.binding().getScopeKey();
         try {
-            BotMemberQueryResult botMemberQueryResult = discovery.queryMembers(record, scope);
+            BotMemberQueryResult botMemberQueryResult = botScopeDiscoveryRouter.queryMembers(record, scope);
             if ((botMemberQueryResult.complete() || !botMemberQueryResult.members().isEmpty())
-                && targets.isGroupTargetAvailable(groupId, botChannelTarget.key(), scope)) {
+                && botChannelTargetSelector.isGroupTargetAvailable(groupId, botChannelTarget.key(), scope)) {
                 // 外部查询在事务外，单群成员变更在同一个短事务内提交。
-                transactions.executeWithoutResult(status -> {
-                    BotGroup group = memberIdentities.lockForIdentityWrite(groupId);
+                transactionTemplate.executeWithoutResult(status -> {
+                    BotGroup group = botGroupMemberIdentityResolver.lockForIdentityWrite(groupId);
                     if (group.isEnabled() && scope.equals(group.getOneBotGroupId())
-                        && bindings
-                            .findByGroup_IdAndBotInstanceId(groupId, botChannelTarget.binding().getBotInstanceId())
+                        && botGroupBindingService
+                            .findInstanceBinding(groupId, botChannelTarget.binding().getBotInstanceId())
                             .filter(binding -> binding.isEnabled()
                                 && binding.getId().equals(botChannelTarget.binding().getId()))
                             .isPresent()) {
@@ -119,7 +120,7 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
     @Override
     @Transactional
     public void synchronize(long groupId, List<BotDiscoveredMember> discoveredMembers, boolean membersComplete) {
-        memberIdentities.lockForIdentityWrite(groupId);
+        botGroupMemberIdentityResolver.lockForIdentityWrite(groupId);
         reconcile(groupId, discoveredMembers, membersComplete);
     }
 
@@ -154,7 +155,7 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
     @Override
     @Transactional
     public void memberJoined(long groupId, String qqId) {
-        memberIdentities.lockForIdentityWrite(groupId);
+        botGroupMemberIdentityResolver.lockForIdentityWrite(groupId);
         findOrCreate(groupId, qqId).setEnabled(true);
     }
 
@@ -166,11 +167,11 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
      * @return 机器人业务群成员
      */
     private BotGroupMember findOrCreate(long groupId, String qqId) {
-        return memberRepository.findByGroupIdAndQqId(groupId, qqId).orElseGet(() -> {
+        return botGroupMemberService.findByQqId(groupId, qqId).orElseGet(() -> {
             BotGroupMember member = new BotGroupMember();
             member.setGroupId(groupId);
             member.setQqId(qqId);
-            return memberRepository.save(member);
+            return botGroupMemberService.saveMember(member);
         });
     }
 
@@ -183,8 +184,9 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
     @Override
     @Transactional
     public void remove(long groupId, String platformUserId) {
-        memberIdentities.lockForIdentityWrite(groupId);
-        memberRepository.findByGroupIdAndQqId(groupId, platformUserId).ifPresent(member -> member.setEnabled(false));
+        botGroupMemberIdentityResolver.lockForIdentityWrite(groupId);
+        botGroupMemberService.findByQqId(groupId, platformUserId)
+            .ifPresent(member -> member.setEnabled(false));
     }
 
     /**
@@ -194,7 +196,7 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
      * @param discoveredIds {@code discovered}标识集合
      */
     private void removeMissingOneBotMembers(long groupId, Set<String> discoveredIds) {
-        memberRepository.findAllByGroupIdOrderByIdAsc(groupId).stream()
+        botGroupMemberService.membersOfGroup(groupId).stream()
             .filter(member -> member.getQqId() != null && !discoveredIds.contains(member.getQqId()))
             .forEach(member -> member.setEnabled(false));
     }

@@ -12,10 +12,10 @@ public interface BotNotificationJobService {
      * 创建异步群发任务。
      *
      * @param ownerId 发起用户主键
-     * @param request 通知任务内容
+     * @param botGroupNotificationDTO 通知任务内容
      * @return 已创建任务
      */
-    BotNotificationJobDTO submit(long ownerId, BotGroupNotificationDTO request);
+    BotNotificationJobDTO submit(long ownerId, BotGroupNotificationDTO botGroupNotificationDTO);
 
     /**
      * 查询用户拥有的通知任务。

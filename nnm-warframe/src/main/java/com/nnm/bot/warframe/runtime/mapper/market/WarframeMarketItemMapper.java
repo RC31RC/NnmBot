@@ -6,29 +6,30 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nnm.bot.warframe.persistent.official.mapper.market.WarframeMarketImages;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.market.OfficialMarketItemDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialArcaneDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialUpgradeDTO;
-import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemDTO;
+import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemDTO.WarframeMarketItemI18nDTO;
-import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData.ItemRawData;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemDTO;
 import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData.I18nRawData;
+import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData.ItemRawData;
 import jakarta.annotation.Resource;
 import java.math.BigDecimal;
 import java.util.Comparator;
-import java.util.List;
-import java.util.function.Function;
-import org.springframework.stereotype.Component;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.jsoup.Jsoup;
+import org.springframework.stereotype.Component;
 
 /** 将类型化市场原始物品映射为服务间传输对象。 */
 @Component
 public class WarframeMarketItemMapper {
-    private static final String MARKET_ASSETS = "https://warframe.market/static/assets/";
     private static final Pattern LEADING_ENGLISH_NAME = Pattern.compile("^（英文[：:][^）]+）\\s*");
     @Resource
     private ObjectMapper objectMapper;
@@ -69,7 +70,7 @@ public class WarframeMarketItemMapper {
         String slug = CharSequenceUtil.blankToDefault(officialMarketItem.getSlug(), officialMarketItem.getRecordKey());
         String english = CharSequenceUtil.blankToDefault(officialMarketItem.getNameEn(), officialMarketItem.getName());
         String localized = CharSequenceUtil.blankToDefault(officialMarketItem.getZhName(), english);
-        String icon = adoptedIcon(officialMarketItem);
+        String icon = WarframeMarketImages.adoptedIcon(officialMarketItem);
         return new WarframeMarketItemDTO(officialMarketItem.getId(), slug, officialMarketItem.getGameRef(),
             officialMarketItem.getTags(), slug.endsWith(SET_SUFFIX), List.of(), null, null,
             officialMarketItem.getBulkTradable(), officialMarketItem.getSubtypes(),
@@ -96,9 +97,9 @@ public class WarframeMarketItemMapper {
     }
 
     /** 读取已采纳的商品说明，中文优先，其次使用英文。 */
-    public static String localizedDescription(WarframeMarketItemDTO item) {
-        WarframeMarketItemI18nDTO zh = item.i18n().get("zh-hans");
-        WarframeMarketItemI18nDTO en = item.i18n().get("en");
+    public static String localizedDescription(WarframeMarketItemDTO warframeMarketItemDTO) {
+        WarframeMarketItemI18nDTO zh = warframeMarketItemDTO.i18n().get("zh-hans");
+        WarframeMarketItemI18nDTO en = warframeMarketItemDTO.i18n().get("en");
         return CharSequenceUtil.firstNonBlank(zh == null ? null : cardDescription(zh.description()),
             en == null ? null : cardDescription(en.description()));
     }
@@ -143,21 +144,6 @@ public class WarframeMarketItemMapper {
             .filter(CharSequenceUtil::isNotBlank).toList());
     }
 
-    /** 优先使用已采纳的游戏物品配图，再使用同一市场商品在目录中保存的图标。 */
-    public static String adoptedIcon(OfficialMarketItemDTO item) {
-        return CharSequenceUtil.firstNonBlank(imageUrl(item.getGameItemIconUrl()), imageUrl(item.getIconUrl()),
-            imageUrl(item.getIcon()), imageUrl(item.getThumbUrl()));
-    }
-
-    /** 市场 v2 可用相对资源路径表示图标，将其补为可渲染的地址。 */
-    private static String imageUrl(String path) {
-        if (CharSequenceUtil.isBlank(path))
-            return null;
-        if (path.startsWith("https://"))
-            return path;
-        return path.startsWith("items/") ? MARKET_ASSETS + path : null;
-    }
-
     /**
      * 计算或读取整数。
      *
@@ -178,7 +164,7 @@ public class WarframeMarketItemMapper {
         return i18nRawData == null ? new WarframeMarketItemI18nDTO("", "", "", "", "", "")
             : new WarframeMarketItemI18nDTO(i18nRawData.getName(), i18nRawData.getDescription(),
                 i18nRawData.getWikiLink(),
-                CharSequenceUtil.firstNonBlank(imageUrl(i18nRawData.getIcon()), imageUrl(i18nRawData.getThumb())),
-                imageUrl(i18nRawData.getThumb()), i18nRawData.getSubIcon());
+                CharSequenceUtil.firstNonBlank(WarframeMarketImages.imageUrl(i18nRawData.getIcon()), WarframeMarketImages.imageUrl(i18nRawData.getThumb())),
+                WarframeMarketImages.imageUrl(i18nRawData.getThumb()), i18nRawData.getSubIcon());
     }
 }

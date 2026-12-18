@@ -25,17 +25,17 @@ import com.nnm.bot.warframe.persistent.official.pojo.entity.snapshot.WarframeOff
 @Service
 public class WarframeOfficialApplyPreparationServiceImpl implements WarframeOfficialApplyPreparationService {
     @Resource
-    private DistributedLockManager locks;
+    private DistributedLockManager distributedLockManager;
     @Resource
-    private WarframeOfficialImportBatchRepository batches;
+    private WarframeOfficialImportBatchRepository warframeOfficialImportBatchRepository;
     @Resource
-    private WarframeOfficialApplyStateService state;
+    private WarframeOfficialApplyStateService warframeOfficialApplyStateService;
     @Resource
-    private WarframeOfficialSnapshotStore objects;
+    private WarframeOfficialSnapshotStore warframeOfficialSnapshotStore;
     @Resource
     private WarframeOfficialImportProperties warframeOfficialImportProperties;
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
 
     /**
      * 在对象存储阶段生成冻结选择对应的差异计划。
@@ -45,9 +45,9 @@ public class WarframeOfficialApplyPreparationServiceImpl implements WarframeOffi
     @Override
     @RdtLock
     public void prepare(String batchId) {
-        locks.lock(LockKey.forOperation(OfficialDataConstants.class,
+        distributedLockManager.lock(LockKey.forOperation(OfficialDataConstants.class,
             OfficialDataConstants.LockPurpose.PREPARATION.key(), batchId));
-        WarframeOfficialImportBatch batch = batches.findById(batchId).orElse(null);
+        WarframeOfficialImportBatch batch = warframeOfficialImportBatchRepository.findById(batchId).orElse(null);
         if (batch == null || !ImportStatus.APPLYING.name().equals(batch.getStatus())
             || batch.getApplyPlanJson() != null)
             return;
@@ -55,22 +55,22 @@ public class WarframeOfficialApplyPreparationServiceImpl implements WarframeOffi
         try {
             Files.createDirectories(warframeOfficialImportProperties.getStagingDirectory());
             WarframeOfficialApplyDTO selection =
-                jsonObjectMapper.readValue(batch.getApplySelectionJson(), WarframeOfficialApplyDTO.class);
-            OfficialFilteredChangesDTO plan = objects.filterChanges(batch.getChangeObjectKey(), nextKey, selection,
-                warframeOfficialImportProperties.getStagingDirectory());
-            state.prepared(batchId, plan);
+                objectMapper.readValue(batch.getApplySelectionJson(), WarframeOfficialApplyDTO.class);
+            OfficialFilteredChangesDTO plan = warframeOfficialSnapshotStore.filterChanges(batch.getChangeObjectKey(),
+                nextKey, selection, warframeOfficialImportProperties.getStagingDirectory());
+            warframeOfficialApplyStateService.prepared(batchId, plan);
         } catch (IllegalArgumentException | BusinessException exception) {
             try {
-                objects.deleteChanges(nextKey);
+                warframeOfficialSnapshotStore.deleteChanges(nextKey);
             } catch (RuntimeException cleanup) {
                 exception.addSuppressed(cleanup);
             }
-            state.failPreparation(batchId, exception);
+            warframeOfficialApplyStateService.failPreparation(batchId, exception);
         } catch (Exception exception) {
             // 数据库提交结果未知时只在确认批次没有引用新对象后才回收。
-            WarframeOfficialImportBatch current = batches.findById(batchId).orElse(null);
+            WarframeOfficialImportBatch current = warframeOfficialImportBatchRepository.findById(batchId).orElse(null);
             if (current == null || current.getApplyPlanJson() == null)
-                objects.deleteChanges(nextKey);
+                warframeOfficialSnapshotStore.deleteChanges(nextKey);
             throw new SystemException(OfficialApprovalErrorCode.PREPARATION_RETRYABLE, "官方审批准备未完成，可重新认领", exception);
         }
     }

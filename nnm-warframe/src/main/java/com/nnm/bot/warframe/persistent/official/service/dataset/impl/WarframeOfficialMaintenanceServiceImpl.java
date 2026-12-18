@@ -2,6 +2,7 @@ package com.nnm.bot.warframe.persistent.official.service.dataset.impl;
 
 import static com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.METADATA_BKEY;
 import static com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.RECORD_GROUPS;
+
 import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.error.SystemException;
@@ -11,7 +12,6 @@ import com.nnm.bot.warframe.constant.WarframeManagementErrorCode;
 import com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.MaintenanceType;
 import com.nnm.bot.warframe.persistent.official.constant.OfficialDataErrorCode;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
-import com.nnm.bot.warframe.persistent.official.event.WarframeOfficialDataChangePublisher;
 import com.nnm.bot.warframe.persistent.official.parser.input.OfficialInputTypes;
 import com.nnm.bot.warframe.persistent.official.parser.schema.WarframeOfficialModels;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.maintenance.WarframeOfficialRecordSaveDTO;
@@ -25,35 +25,36 @@ import com.nnm.bot.warframe.persistent.official.pojo.query.OfficialRecordIdentit
 import com.nnm.bot.warframe.persistent.official.repository.maintenance.WarframeOfficialRebuildMarkerRepository;
 import com.nnm.bot.warframe.persistent.official.repository.snapshot.WarframeOfficialFileRepository;
 import com.nnm.bot.warframe.persistent.official.service.dataset.WarframeOfficialMaintenanceService;
+import com.nnm.bot.warframe.persistent.official.service.dataset.WarframeOfficialRevisionService;
 import com.nnm.bot.warframe.persistent.official.service.record.OfficialRecordPersistenceService;
 import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialDetailService;
 import jakarta.annotation.Resource;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import java.util.Optional;
 
 /** 单个 JSON 主表及必要子孙的维护状态转换，与上游版本状态分离。 */
 @Service
 public class WarframeOfficialMaintenanceServiceImpl implements WarframeOfficialMaintenanceService {
 
     @Resource
-    private WarframeOfficialFileRepository files;
+    private WarframeOfficialFileRepository warframeOfficialFileRepository;
     @Resource
-    private WarframeOfficialDataChangePublisher dataChanges;
+    private WarframeOfficialRevisionService warframeOfficialRevisionService;
     @Resource
-    private OfficialRecordPersistenceService records;
+    private OfficialRecordPersistenceService officialRecordPersistenceService;
     @Resource
-    private WarframeOfficialRebuildMarkerRepository rebuildMarkers;
+    private WarframeOfficialRebuildMarkerRepository warframeOfficialRebuildMarkerRepository;
     @Resource
-    private WarframeOfficialDetailService details;
+    private WarframeOfficialDetailService warframeOfficialDetailService;
 
     @Resource
-    private WarframeOfficialModels models;
+    private WarframeOfficialModels warframeOfficialModels;
 
     /**
      * 显式保存当前业务记录。
@@ -71,7 +72,7 @@ public class WarframeOfficialMaintenanceServiceImpl implements WarframeOfficialM
         OfficialRecord previous = id == null ? null : require(id);
         WarframeOfficialDataDomain domain =
             id == null ? WarframeOfficialDataDomain.fromCode(warframeOfficialRecordSave.domain())
-                : models.domain(previous.getClass());
+                : warframeOfficialModels.domain(previous.getClass());
         BusinessAssert.isTrue(domain != WarframeOfficialDataDomain.OTHER, WarframeManagementErrorCode.DATASET_INVALID);
         String group = CharSequenceUtil.trimToEmpty(warframeOfficialRecordSave.group());
         BusinessAssert.isTrue(
@@ -79,10 +80,10 @@ public class WarframeOfficialMaintenanceServiceImpl implements WarframeOfficialM
             OfficialDataErrorCode.GROUP_INVALID);
         lockDataset(domain);
         if (previous != null)
-            records.releaseWritten(List.of(previous));
+            officialRecordPersistenceService.releaseWritten(List.of(previous));
         OfficialRecord root;
         if (id != null) {
-            root = records.findById(domain, id).filter(OfficialRecord::isEnabled)
+            root = officialRecordPersistenceService.findById(domain, id).filter(OfficialRecord::isEnabled)
                 .orElseThrow(() -> new BusinessException(WarframeManagementErrorCode.ITEM_NOT_FOUND));
             if (root.getMaintenanceType() == MaintenanceType.OFFICIAL) {
                 root = convertRoot(id, warframeOfficialRecordSave.confirmed(),
@@ -91,14 +92,15 @@ public class WarframeOfficialMaintenanceServiceImpl implements WarframeOfficialM
         } else {
             BusinessAssert.isTrue(domain != WarframeOfficialDataDomain.OTHER,
                 WarframeManagementErrorCode.DATASET_INVALID);
-            root = records.newRecord(domain.domainCode());
+            root = officialRecordPersistenceService.newRecord(domain.domainCode());
             // 新增独立资料由后端分配身份；编辑和官方覆盖沿用已有业务键，不能随名称变化。
             root.setBkey((CharSequenceUtil.isEmpty(group) ? "" : group + "/") + "self:" + UUID.randomUUID());
             root.setMaintenanceType(MaintenanceType.SELF_MAINTAINED);
             root.setEnabled(true);
         }
         OfficialRecordDTO officialRecord = warframeOfficialRecordSave.data();
-        BusinessAssert.isTrue(OfficialInputTypes.type(models.domain(root.getClass())).isInstance(officialRecord),
+        BusinessAssert.isTrue(
+            OfficialInputTypes.type(warframeOfficialModels.domain(root.getClass())).isInstance(officialRecord),
             OfficialDataErrorCode.RECORD_MODEL_MISMATCH);
         OfficialRecordHeaderDTO header = officialRecord.header();
         root.setOfficialName(header.officialName());
@@ -106,10 +108,10 @@ public class WarframeOfficialMaintenanceServiceImpl implements WarframeOfficialM
         root.setDescription(header.description());
         root.setParentName(header.parentName());
         root.setProductCategory(header.productCategory());
-        root = records.saveAndFlush(root);
-        details.synchronize(List.of(root), Map.of(root.getId(), officialRecord), List.of());
-        dataChanges.publishAfterCommit(domain);
-        return records.findDataById(domain, root.getId()).orElseThrow();
+        root = officialRecordPersistenceService.saveAndFlush(root);
+        warframeOfficialDetailService.synchronize(List.of(root), Map.of(root.getId(), officialRecord), List.of());
+        warframeOfficialRevisionService.publishAfterCommit(domain);
+        return officialRecordPersistenceService.findDataById(domain, root.getId()).orElseThrow();
     }
 
     /**
@@ -121,16 +123,18 @@ public class WarframeOfficialMaintenanceServiceImpl implements WarframeOfficialM
     @Transactional
     public void delete(long recordId) {
         OfficialRecord previous = require(recordId);
-        lockDataset(models.domain(previous.getClass()));
-        records.releaseWritten(List.of(previous));
-        OfficialRecord record = records.findById(models.domain(previous.getClass()), recordId)
-            .orElseThrow(() -> new BusinessException(WarframeManagementErrorCode.ITEM_NOT_FOUND));
-        records.deleteRecords(models.domain(record.getClass()), List.of(recordId));
-        records.flush();
+        lockDataset(warframeOfficialModels.domain(previous.getClass()));
+        officialRecordPersistenceService.releaseWritten(List.of(previous));
+        OfficialRecord record =
+            officialRecordPersistenceService.findById(warframeOfficialModels.domain(previous.getClass()), recordId)
+                .orElseThrow(() -> new BusinessException(WarframeManagementErrorCode.ITEM_NOT_FOUND));
+        officialRecordPersistenceService.deleteRecords(warframeOfficialModels.domain(record.getClass()),
+            List.of(recordId));
+        officialRecordPersistenceService.flush();
         if (record.getMaintenanceType() == MaintenanceType.OFFICIAL) {
             markForRebuild(record);
         }
-        dataChanges.publishAfterCommit(models.domain(record.getClass()));
+        warframeOfficialRevisionService.publishAfterCommit(warframeOfficialModels.domain(record.getClass()));
     }
 
     /**
@@ -146,7 +150,8 @@ public class WarframeOfficialMaintenanceServiceImpl implements WarframeOfficialM
     public WarframeOfficialRecordDTO convertToSelfMaintained(long recordId, boolean confirmed,
         boolean replaceExisting) {
         OfficialRecord saved = convertRoot(recordId, confirmed, replaceExisting);
-        return records.findDataById(models.domain(saved.getClass()), saved.getId()).orElseThrow();
+        return officialRecordPersistenceService
+            .findDataById(warframeOfficialModels.domain(saved.getClass()), saved.getId()).orElseThrow();
     }
 
     /**
@@ -160,30 +165,32 @@ public class WarframeOfficialMaintenanceServiceImpl implements WarframeOfficialM
     private OfficialRecord convertRoot(long recordId, boolean confirmed, boolean replaceExisting) {
         BusinessAssert.isTrue(confirmed, WarframeManagementErrorCode.OFFICIAL_CONVERSION_CONFIRM_REQUIRED);
         OfficialRecord previous = require(recordId);
-        lockDataset(models.domain(previous.getClass()));
-        records.releaseWritten(List.of(previous));
-        OfficialRecord source = records.findById(models.domain(previous.getClass()), recordId)
-            .orElseThrow(() -> new BusinessException(WarframeManagementErrorCode.ITEM_NOT_FOUND));
+        lockDataset(warframeOfficialModels.domain(previous.getClass()));
+        officialRecordPersistenceService.releaseWritten(List.of(previous));
+        OfficialRecord source =
+            officialRecordPersistenceService.findById(warframeOfficialModels.domain(previous.getClass()), recordId)
+                .orElseThrow(() -> new BusinessException(WarframeManagementErrorCode.ITEM_NOT_FOUND));
         BusinessAssert.isTrue(source.getMaintenanceType() == MaintenanceType.OFFICIAL,
             WarframeManagementErrorCode.OFFICIAL_CONVERSION_CONFIRM_REQUIRED);
-        Optional<OfficialRecord> existing =
-            records.findForMaintenance(new OfficialRecordIdentityQuery(MaintenanceType.SELF_MAINTAINED,
-                models.domain(source.getClass()).domainCode(), source.getBkey()));
+        Optional<OfficialRecord> existing = officialRecordPersistenceService
+            .findForMaintenance(new OfficialRecordIdentityQuery(MaintenanceType.SELF_MAINTAINED,
+                warframeOfficialModels.domain(source.getClass()).domainCode(), source.getBkey()));
         BusinessAssert.isTrue(existing.isEmpty() || replaceExisting,
             WarframeManagementErrorCode.SELF_MAINTAINED_OVERWRITE_CONFIRM_REQUIRED);
-        OfficialRecord self =
-            existing.orElseGet(() -> records.newRecord(models.domain(source.getClass()).domainCode()));
+        OfficialRecord self = existing.orElseGet(() -> officialRecordPersistenceService
+            .newRecord(warframeOfficialModels.domain(source.getClass()).domainCode()));
         copy(source, self);
         self.setMaintenanceType(MaintenanceType.SELF_MAINTAINED);
         self.setEnabled(true);
-        OfficialRecordDTO data = records
-            .loadDetails(models.domain(source.getClass()).domainCode(), List.of(source.getId())).get(source.getId());
+        OfficialRecordDTO data = officialRecordPersistenceService
+            .loadDetails(warframeOfficialModels.domain(source.getClass()).domainCode(), List.of(source.getId()))
+            .get(source.getId());
         BusinessAssert.notNull(data, WarframeManagementErrorCode.DATASET_INVALID);
-        OfficialRecord saved = records.saveAndFlush(self);
-        details.synchronize(List.of(saved), Map.of(saved.getId(), data), List.of());
+        OfficialRecord saved = officialRecordPersistenceService.saveAndFlush(self);
+        warframeOfficialDetailService.synchronize(List.of(saved), Map.of(saved.getId(), data), List.of());
         // 自维护是并存的整树覆盖；保留官方版本，删除覆盖后可立即恢复官方查询结果。
-        records.flush();
-        dataChanges.publishAfterCommit(models.domain(saved.getClass()));
+        officialRecordPersistenceService.flush();
+        warframeOfficialRevisionService.publishAfterCommit(warframeOfficialModels.domain(saved.getClass()));
         return saved;
     }
 
@@ -191,7 +198,7 @@ public class WarframeOfficialMaintenanceServiceImpl implements WarframeOfficialM
     private void lockDataset(WarframeOfficialDataDomain domain) {
         BusinessAssert.notNull(domain, WarframeManagementErrorCode.DATASET_INVALID);
         // 初始化 SQL 预建全部文件行；自维护覆盖也必须在同一文件版本下提交。
-        files.findFirstByProductPath(domain.productPath()).orElseThrow(
+        warframeOfficialFileRepository.findFirstByProductPath(domain.productPath()).orElseThrow(
             () -> new SystemException(WarframeCacheErrorCode.DATASET_VERSION_MISSING, "数据集版本锁行未初始化，请执行本轮 SQL"));
     }
 
@@ -202,7 +209,7 @@ public class WarframeOfficialMaintenanceServiceImpl implements WarframeOfficialM
      * @return 官方记录实体对象。
      */
     private OfficialRecord require(long recordId) {
-        OfficialRecord record = records.findById(recordId).filter(OfficialRecord::isEnabled)
+        OfficialRecord record = officialRecordPersistenceService.findById(recordId).filter(OfficialRecord::isEnabled)
             .orElseThrow(() -> new BusinessException(WarframeManagementErrorCode.ITEM_NOT_FOUND));
         BusinessAssert.isTrue(!METADATA_BKEY.equals(record.getBkey()), OfficialDataErrorCode.METADATA_READ_ONLY);
         return record;
@@ -214,15 +221,15 @@ public class WarframeOfficialMaintenanceServiceImpl implements WarframeOfficialM
      * @param record 当前业务记录。
      */
     private void markForRebuild(OfficialRecord record) {
-        WarframeOfficialDataDomain domain = models.domain(record.getClass());
-        WarframeOfficialRebuildMarker marker = rebuildMarkers
+        WarframeOfficialDataDomain domain = warframeOfficialModels.domain(record.getClass());
+        WarframeOfficialRebuildMarker marker = warframeOfficialRebuildMarkerRepository
             .findByProductPathAndDomainCodeAndBkey(domain.productPath(), domain.domainCode(), record.getBkey())
             .orElseGet(WarframeOfficialRebuildMarker::new);
         marker.setProductPath(domain.productPath());
         marker.setDomainCode(domain.domainCode());
         marker.setBkey(record.getBkey());
         marker.setRequestedAt(Instant.now());
-        rebuildMarkers.save(marker);
+        warframeOfficialRebuildMarkerRepository.save(marker);
     }
 
     /**

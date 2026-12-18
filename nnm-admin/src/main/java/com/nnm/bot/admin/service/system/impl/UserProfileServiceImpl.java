@@ -23,7 +23,7 @@ public class UserProfileServiceImpl implements UserProfileService {
     private static final int PASSWORD_MAX_BYTES = 72;
 
     @Resource
-    private SysUserRepository userRepository;
+    private SysUserRepository sysUserRepository;
     @Resource
     private PasswordEncoder passwordEncoder;
 
@@ -35,7 +35,7 @@ public class UserProfileServiceImpl implements UserProfileService {
      */
     @Override
     public UserProfileSnapshotDTO profile(long userId) {
-        return snapshot(userRepository.findById(userId).filter(SysUser::isEnabled)
+        return snapshot(sysUserRepository.findById(userId).filter(SysUser::isEnabled)
             .orElseThrow(() -> new BusinessException(AdminAuthErrorCode.ACCOUNT_UNAVAILABLE)));
     }
 
@@ -85,7 +85,7 @@ public class UserProfileServiceImpl implements UserProfileService {
      * @return 后台用户
      */
     private SysUser lockedUser(long userId) {
-        return userRepository.lockById(userId).filter(SysUser::isEnabled)
+        return sysUserRepository.lockById(userId).filter(SysUser::isEnabled)
             .orElseThrow(() -> new BusinessException(AdminAuthErrorCode.ACCOUNT_UNAVAILABLE));
     }
 

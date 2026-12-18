@@ -37,7 +37,7 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
     private final ReentrantLock connectionLock = new ReentrantLock();
     private final ReentrantLock incomingLock = new ReentrantLock();
 
-    private final QqOfficialTokenClient tokenClient;
+    private final QqOfficialTokenClient qqOfficialTokenClient;
     private final HttpClient webSocketClient;
     private final BooleanSupplier ownership;
     private final AtomicBoolean connecting = new AtomicBoolean();
@@ -63,12 +63,12 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
     private final Executor connectionExecutor;
     private final Executor dispatchExecutor;
     private final QqOfficialGatewayOptions options;
-    private final QqOfficialGatewayListener listener;
+    private final QqOfficialGatewayListener qqOfficialGatewayListener;
 
     /**
      * 创建一个可启停的 QQ Gateway 会话。调用方管理注入的调度器与建连执行器。
      *
-     * @param tokenClient 当前机器人令牌客户端
+     * @param qqOfficialTokenClient 当前机器人令牌客户端
      * @param gatewayUrl 发现或读取 Gateway 地址的函数
      * @param objectMapper Gateway JSON 编解码器
      * @param scheduler 定时器，承担心跳、超时和重连触发
@@ -76,13 +76,13 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
      * @param dispatchExecutor 有界入站事件执行器
      * @param options 订阅、分片、超时和载荷上限
      * @param ownership 外部连接租约检查，单机可传始终为真的函数
-     * @param listener 事件和状态监听器
+     * @param qqOfficialGatewayListener 事件和状态监听器
      */
-    public QqOfficialGatewaySession(QqOfficialTokenClient tokenClient, Supplier<String> gatewayUrl,
+    public QqOfficialGatewaySession(QqOfficialTokenClient qqOfficialTokenClient, Supplier<String> gatewayUrl,
         ObjectMapper objectMapper, QqOfficialGatewayTimers scheduler, Executor connectionExecutor,
         Executor dispatchExecutor, QqOfficialGatewayOptions options, BooleanSupplier ownership,
-        QqOfficialGatewayListener listener) {
-        this.tokenClient = Objects.requireNonNull(tokenClient);
+        QqOfficialGatewayListener qqOfficialGatewayListener) {
+        this.qqOfficialTokenClient = Objects.requireNonNull(qqOfficialTokenClient);
         this.gatewayUrl = Objects.requireNonNull(gatewayUrl);
         this.objectMapper = Objects.requireNonNull(objectMapper);
         this.scheduler = Objects.requireNonNull(scheduler);
@@ -90,7 +90,7 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
         this.dispatchExecutor = Objects.requireNonNull(dispatchExecutor);
         this.options = Objects.requireNonNull(options);
         this.ownership = Objects.requireNonNull(ownership);
-        this.listener = Objects.requireNonNull(listener);
+        this.qqOfficialGatewayListener = Objects.requireNonNull(qqOfficialGatewayListener);
         this.webSocketClient = HttpClient.newBuilder().connectTimeout(options.connectTimeout()).build();
     }
 
@@ -142,7 +142,7 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
             } finally {
                 incomingLock.unlock();
             }
-            listener.onDisconnected();
+            qqOfficialGatewayListener.onDisconnected();
         } finally {
             connectionLock.unlock();
         }
@@ -303,7 +303,7 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
                 webSocket = null;
             }
             if (active.get()) {
-                listener.onDisconnected();
+                qqOfficialGatewayListener.onDisconnected();
             }
             if (active.get()) {
                 scheduleReconnect();
@@ -328,11 +328,11 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
             if (!active.get() || socket != webSocket) {
                 return;
             }
-            listener.onFailure(error);
+            qqOfficialGatewayListener.onFailure(error);
             log.warn("QQ Gateway 连接失败", error);
             if (active.get()) {
                 socket.abort();
-                scheduleReconnect(socket);
+                scheduleReconnectIfCurrent(socket);
             }
         } finally {
             connectionLock.unlock();
@@ -362,12 +362,12 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
         try {
             if (!current(expected) || webSocket != null || !connecting.compareAndSet(false, true))
                 return;
-            listener.onConnecting();
+            qqOfficialGatewayListener.onConnecting();
         } finally {
             connectionLock.unlock();
         }
         try {
-            String token = tokenClient.getAccessToken();
+            String token = qqOfficialTokenClient.getAccessToken();
             URI uri = URI.create(gatewayUrl.get());
             connectionLock.lock();
             try {
@@ -410,7 +410,7 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
             if (!current(expected))
                 return;
             connecting.set(false);
-            listener.onFailure(failure);
+            qqOfficialGatewayListener.onFailure(failure);
             log.warn("QQ Gateway 握手失败", failure);
             scheduleReconnect();
         } finally {
@@ -517,7 +517,7 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
                         if ("READY".equals(eventType) || "RESUMED".equals(eventType)) {
                             ready = true;
                             cancel(readyTimeout);
-                            listener.onReady();
+                            qqOfficialGatewayListener.onReady();
                         }
                     }
                     case HEARTBEAT_ACK -> awaitingHeartbeatAck.set(false);
@@ -526,7 +526,7 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
                         if (!Boolean.TRUE.equals(data)) {
                             sessionId = null;
                             sequence = null;
-                            tokenClient.clear();
+                            qqOfficialTokenClient.clear();
                         }
                         scheduleReconnect();
                     }
@@ -547,7 +547,7 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
                     return;
                 // 业务/辅助事件拒绝不代表连接协议失败，不能污染心跳与在线状态。
                 if (!protocolHandled)
-                    listener.onFailure(exception);
+                    qqOfficialGatewayListener.onFailure(exception);
             } finally {
                 connectionLock.unlock();
             }
@@ -569,14 +569,14 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
                     return;
                 }
                 try {
-                    listener.onDispatch(frame, receivedAt,
+                    qqOfficialGatewayListener.onDispatch(frame, receivedAt,
                         () -> socket == webSocket && active.get() && ownership.getAsBoolean());
                 } catch (Exception failure) {
                     log.warn("QQ Gateway 入站事件处理失败，事件={}", frame.t(), failure);
                 }
             });
         } catch (RejectedExecutionException failure) {
-            listener.onDispatchRejected(frame.t(), failure);
+            qqOfficialGatewayListener.onDispatchRejected(frame.t(), failure);
         }
     }
 
@@ -629,7 +629,8 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
                 return;
             if (!awaitingHeartbeatAck.compareAndSet(false, true)) {
                 log.warn("QQ Gateway 心跳应答超时，正在重连");
-                listener.onFailure(new QqOfficialException(QqOfficialErrorCode.GATEWAY_HEARTBEAT_TIMEOUT));
+                qqOfficialGatewayListener
+                    .onFailure(new QqOfficialException(QqOfficialErrorCode.GATEWAY_HEARTBEAT_TIMEOUT));
                 scheduleReconnect();
                 return;
             }
@@ -656,8 +657,8 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
         try {
             if (!accepts(socket))
                 return;
-            listener.onFailure(failure);
-            scheduleReconnect(socket);
+            qqOfficialGatewayListener.onFailure(failure);
+            scheduleReconnectIfCurrent(socket);
         } finally {
             connectionLock.unlock();
         }
@@ -668,7 +669,7 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
      *
      * @param expected 预期
      */
-    private void scheduleReconnect(WebSocket expected) {
+    private void scheduleReconnectIfCurrent(WebSocket expected) {
         connectionLock.lock();
         try {
             if (expected == webSocket) {
@@ -693,7 +694,7 @@ public final class QqOfficialGatewaySession implements WebSocket.Listener, AutoC
             cancel(readyTimeout);
             if (socket != null)
                 socket.abort();
-            listener.onDisconnected();
+            qqOfficialGatewayListener.onDisconnected();
             incomingLock.lock();
             try {
                 incoming.setLength(0);

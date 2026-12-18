@@ -2,17 +2,8 @@ package com.nnm.bot.warframe.persistent.official.service.items;
 
 import com.nnm.bot.warframe.persistent.official.pojo.vo.items.WarframeEmailVO;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.items.WarframeKeyVO;
-import java.util.List;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 
 public interface WarframeKeyService {
-    /**
-     * 读取本业务直接使用的已采纳钥匙及邮件定义。
-     *
-     * @return 当前独立官方记录的摘要及类型化详情组成的列表。
-     */
-    List<WarframeOfficialRecordReadDTO> selectedRecords();
-
     /**
      * 按关键词分页查询钥匙及任务入口定义。
      *

@@ -8,50 +8,51 @@ import com.nnm.bot.common.http.ExternalHttpException;
 import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityMappingScope;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
-import com.nnm.bot.warframe.persistent.official.cache.worldstate.WarframeOfficialWorldStateIndex;
-import com.nnm.bot.warframe.persistent.official.cache.worldstate.WarframeOfficialWorldStateIndex.Reference;
-import com.nnm.bot.warframe.persistent.official.cache.worldstate.WarframeOfficialWorldStateIndex.RewardPool;
-import com.nnm.bot.warframe.persistent.official.cache.worldstate.WarframeOfficialWorldStateIndex.Snapshot;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.WarframeBountyDefinitionDetailsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.WarframeBountySnapshotDTO.BountyPoolDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.WarframeBountySnapshotDTO.ReferenceDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.WarframeBountySnapshotDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.query.worldstate.WarframeBountyReferenceQuery;
-import com.nnm.bot.warframe.runtime.config.jackson.WarframeInputBinding;
-import com.nnm.bot.warframe.runtime.config.worldstate.WarframeBountyCycleProperties;
+import com.nnm.bot.warframe.persistent.official.service.rewards.WarframeBountyDefinitionService;
+import com.nnm.bot.warframe.persistent.official.service.worldstate.WarframeBountyReferenceService;
 import com.nnm.bot.warframe.runtime.client.worldstate.WarframeBountyCycleClient;
 import com.nnm.bot.warframe.runtime.client.worldstate.WarframeFornaxWikiSource;
+import com.nnm.bot.warframe.runtime.config.jackson.WarframeInputBinding;
+import com.nnm.bot.warframe.runtime.config.worldstate.WarframeBountyCycleProperties;
 import com.nnm.bot.warframe.runtime.constant.WarframeBountyCycleConstants.Syndicate;
 import com.nnm.bot.warframe.runtime.constant.WarframeBountySupplementStatus;
+import com.nnm.bot.warframe.runtime.constant.WarframeOpenWorldSyndicate;
 import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateResolutionStatus;
-import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.BountyCampDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.BountyCycleJobDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.BountyDifficultyDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.BountySiteDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.BountySiteJobDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.BountyStaticPoolDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.SyndicateMissionDTO;
-import com.nnm.bot.warframe.runtime.rawdata.bounty.BountyCycleRawData;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
+import com.nnm.bot.warframe.runtime.pojo.query.worldstate.WarframeFornaxRoundQuery;
 import com.nnm.bot.warframe.runtime.rawdata.bounty.BountyCycleRawData.JobRawData;
-import com.nnm.bot.warframe.runtime.service.worldstate.WarframeBountyCycleService;
-import jakarta.annotation.PostConstruct;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.WarframeBountyDefinitionDetailsDTO;
-import com.nnm.bot.warframe.persistent.official.service.rewards.WarframeBountyDefinitionService;
-import com.nnm.bot.warframe.runtime.constant.WarframeOpenWorldSyndicate;
-import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.BountyCampDTO;
+import com.nnm.bot.warframe.runtime.rawdata.bounty.BountyCycleRawData;
 import com.nnm.bot.warframe.runtime.rawdata.bounty.CetusCampBountiesRawData;
 import com.nnm.bot.warframe.runtime.rawdata.bounty.FornaxWorldStatePageRawData.Group;
 import com.nnm.bot.warframe.runtime.rawdata.bounty.FornaxWorldStatePageRawData.Job;
+import com.nnm.bot.warframe.runtime.service.worldstate.WarframeBountyCycleService;
+import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
-import java.time.Instant;
-import java.util.Locale;
-import java.util.Objects;
-import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import java.io.IOException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -59,7 +60,7 @@ import org.springframework.stereotype.Service;
 @Slf4j
 @Service
 public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleService {
-    private static final Snapshot EMPTY_REFERENCES = new Snapshot(Map.of(), Map.of(), Map.of());
+    private static final WarframeBountySnapshotDTO EMPTY_REFERENCES = new WarframeBountySnapshotDTO(Map.of(), Map.of(), Map.of());
     private static final String ALLY_PLACEHOLDER = "|ALLY|";
     private static final String HEX_BOUNTY_DESCRIPTION_PREFIX = "的赏金任务";
     private static final String BOUNTY_POOL_KEY_PREFIX = "rewardPools/";
@@ -76,16 +77,16 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
     private WarframeFornaxWikiSource warframeFornaxWikiSource;
     /** 派生专用严格绑定器，防止上游轮次字段被隐式转换。 */
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     /** 决定是否启用补充数据源。 */
     @Resource
     private WarframeBountyCycleProperties warframeBountyCycleProperties;
     /** 批量匹配结构化任务引用所需的静态节点、挑战和奖池。 */
     @Resource
-    private WarframeOfficialWorldStateIndex staticLookup;
+    private WarframeBountyReferenceService warframeBountyReferenceService;
     /** 按外部友军完整路径读取人工核验的限定词条。 */
     @Resource
-    private WarframeCommunityCatalogService communityCatalog;
+    private WarframeCommunityCatalogService warframeCommunityCatalogService;
 
     /** 仅影响补充赏金协议；禁止字符串、浮点数被静默转换成时间戳。 */
     private ObjectReader inputReader;
@@ -93,7 +94,7 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
 
     /** 已采纳的赏金定义，提供上游任务路径对应的语言键。 */
     @Resource
-    private WarframeBountyDefinitionService bountyDefinitionService;
+    private WarframeBountyDefinitionService warframeBountyDefinitionService;
 
     private static final List<String> CETUS_CAMPS = List.of("TentA", "TentB", "TentC");
     private static final Pattern CETUS_JOB_PATH =
@@ -102,7 +103,7 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
     /** 启动时创建严格绑定器，避免每次刷新复制 Jackson 配置。 */
     @PostConstruct
     void initialize() {
-        ObjectMapper strictMapper = WarframeInputBinding.strictMapper(jsonObjectMapper);
+        ObjectMapper strictMapper = WarframeInputBinding.strictMapper(objectMapper);
         inputReader = strictMapper.readerFor(BountyCycleRawData.class);
         campReader = strictMapper.readerFor(CetusCampBountiesRawData.class);
     }
@@ -145,7 +146,7 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
         }
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings = readBountyMappings();
         WarframeBountyReferenceQuery query = referencesFor(state.syndicateMissions(), cycle, mappings);
-        Snapshot index = lookupStatic(query);
+        WarframeBountySnapshotDTO index = lookupStatic(query);
         Map<String, List<String>> allyNames =
             CollUtil.isEmpty(query.nodes()) ? Map.of() : WarframeCommunityMappingScope.BOUNTY_ALLY.targets(mappings);
         Map<String, String> fornaxSites = fornaxSiteNames(index, mappings);
@@ -165,7 +166,7 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
      * @param mappings 据点原值到官方语言键的受管映射
      * @return 据点代码和可展示的名称
      */
-    private Map<String, String> fornaxSiteNames(Snapshot index,
+    private Map<String, String> fornaxSiteNames(WarframeBountySnapshotDTO index,
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
         Map<String, String> languageKeys = new LinkedHashMap<>();
         index.pools().getOrDefault(Syndicate.FORNAX.code(), List.of()).stream()
@@ -176,7 +177,8 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
         if (languageKeys.isEmpty())
             return Map.of();
         try {
-            Map<String, String> labels = staticLookup.language(new LinkedHashSet<>(languageKeys.values()));
+            Map<String, String> labels =
+                warframeBountyReferenceService.language(new LinkedHashSet<>(languageKeys.values()));
             languageKeys.replaceAll((site, key) -> labels.getOrDefault(key.toLowerCase(Locale.ROOT), site));
             return languageKeys;
         } catch (RuntimeException failure) {
@@ -202,7 +204,7 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
      * @param mappings 受管赏金资料映射
      * @return 对应的快照条目
      */
-    private static BountyStaticPoolDTO pool(RewardPool pool, Map<String, String> sites, String syndicate,
+    private static BountyStaticPoolDTO pool(BountyPoolDTO pool, Map<String, String> sites, String syndicate,
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
         String site = fornaxSite(pool.sourceName());
         BountyDifficultyDTO steelPath = pool.minLevel() != null && pool.maxLevel() != null
@@ -240,8 +242,8 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
             List<String> keys = CETUS_CAMPS.stream().flatMap(camp -> campJobs(source, camp)).distinct().toList();
             if (keys.isEmpty())
                 return state;
-            Map<String, WarframeBountyDefinitionDetailsDTO> definitions = bountyDefinitionService.findAll(keys);
-            Map<String, String> translations = staticLookup.language(definitions.values().stream()
+            Map<String, WarframeBountyDefinitionDetailsDTO> definitions = warframeBountyDefinitionService.findAll(keys);
+            Map<String, String> translations = warframeBountyReferenceService.language(definitions.values().stream()
                 .map(WarframeBountyDefinitionDetailsDTO::nameKey).filter(StrUtil::isNotBlank).distinct().toList());
             List<BountyCampDTO> camps = CETUS_CAMPS.stream()
                 .map(camp -> new BountyCampDTO("小帐篷 " + camp.charAt(camp.length() - 1),
@@ -284,7 +286,7 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
      */
     private Map<WarframeCommunityMappingScope, Map<String, List<String>>> readBountyMappings() {
         try {
-            return communityCatalog.mappingTargets();
+            return warframeCommunityCatalogService.mappingTargets();
         } catch (RuntimeException exception) {
             log.warn("Bounty mappings unavailable; retaining official missions and original ally references",
                 exception);
@@ -295,12 +297,12 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
     /**
      * 查找{@code Static}。
      *
-     * @param query 查询
+     * @param warframeBountyReferenceQuery 查询
      * @return 快照
      */
-    private Snapshot lookupStatic(WarframeBountyReferenceQuery query) {
+    private WarframeBountySnapshotDTO lookupStatic(WarframeBountyReferenceQuery warframeBountyReferenceQuery) {
         try {
-            return staticLookup.current(query);
+            return warframeBountyReferenceService.current(warframeBountyReferenceQuery);
         } catch (RuntimeException exception) {
             log.warn("Bounty static references unavailable; retaining raw bounty-cycle jobs", exception);
             return EMPTY_REFERENCES;
@@ -361,7 +363,7 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
     }
 
     /** 独立轮次字段提供发布人，补齐 1999 语言条目中缺失的主语。 */
-    private static String bountyDescription(String syndicate, Reference challenge, String allyName) {
+    private static String bountyDescription(String syndicate, ReferenceDTO challenge, String allyName) {
         String description = challenge == null ? null : challenge.descriptionZh();
         if (Syndicate.fromCode(syndicate) != Syndicate.HEX || StrUtil.isBlank(allyName) || description == null) {
             return description;
@@ -406,7 +408,7 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
      * @return 保留官方任务并携带本轮补充任务、静态奖池和状态的非受管 DTO。
      */
     private WorldStateDTO.SyndicateMissionDTO merge(SyndicateMissionDTO official, BountyCycleRawData cycle,
-        WarframeBountySupplementStatus fallbackStatus, Snapshot index, Map<String, List<String>> allyNames,
+        WarframeBountySupplementStatus fallbackStatus, WarframeBountySnapshotDTO index, Map<String, List<String>> allyNames,
         Map<String, String> fornaxSites, Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
         List<BountyStaticPoolDTO> pools = index.pools().getOrDefault(official.syndicate(), List.of()).stream()
             .map(pool -> pool(pool, fornaxSites, official.syndicate(), mappings)).toList();
@@ -416,7 +418,15 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
         if (CollUtil.isNotEmpty(official.jobs())) {
             status = WarframeBountySupplementStatus.OFFICIAL_JOBS_PROVIDED;
         } else if (!Syndicate.supportsOracleJobs(official.syndicate())) {
-            siteBounties = warframeFornaxWikiSource.find(official.activation(), official.expiry(), Instant.now()).stream()
+            // 同一据点有多个等级的奖池。只用已确认的身份校验本轮任务，翻译缺失不影响匹配。
+            Set<String> siteTags = new LinkedHashSet<>();
+            for (BountyStaticPoolDTO pool : pools) {
+                if (pool.siteKey() != null)
+                    siteTags.add(pool.siteKey());
+            }
+            WarframeFornaxRoundQuery warframeFornaxRoundQuery =
+                new WarframeFornaxRoundQuery(official.activation(), official.expiry(), siteTags);
+            siteBounties = warframeFornaxWikiSource.find(warframeFornaxRoundQuery, Instant.now()).stream()
                 .map(group -> fornaxSite(group, fornaxSites, mappings)).toList();
             status = siteBounties.isEmpty() ? WarframeBountySupplementStatus.OFFICIAL_ROTATION_ONLY
                 : WarframeBountySupplementStatus.EXPIRY_MATCHES_OFFICIAL_PHP;
@@ -442,8 +452,8 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
                         String ally = row.getAlly();
                         List<String> names = allyNames.getOrDefault(WarframeNameNormalizer.phrase(ally), List.of());
                         String allyName = names.size() == 1 ? names.getFirst() : null;
-                        Reference node = index.nodes().get(nodeKey);
-                        Reference challenge = index.challenges().get(challengeKey);
+                        ReferenceDTO node = index.nodes().get(nodeKey);
+                        ReferenceDTO challenge = index.challenges().get(challengeKey);
                         String description = bountyDescription(official.syndicate(), challenge, allyName);
                         jobs.add(new WorldStateDTO.BountyCycleJobDTO(nodeKey, node == null ? null : node.displayName(),
                             node == null ? null : node.systemName(), node == null ? null : node.missionType(),

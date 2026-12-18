@@ -10,7 +10,7 @@ import com.nnm.bot.core.messaging.render.BotImageRenderer;
 import com.nnm.bot.core.messaging.render.RenderInput;
 import com.nnm.bot.core.messaging.render.RenderedCommandImage;
 import com.nnm.bot.core.metrics.BotMetrics;
-import com.nnm.bot.core.plugin.constant.CommandTemplateConstants;
+import com.nnm.bot.core.resource.constant.TemplateAssetConstants;
 import com.nnm.bot.core.render.ImageService;
 import com.nnm.bot.core.render.RenderEngine;
 import com.nnm.bot.core.render.RenderOptions;
@@ -44,7 +44,7 @@ import org.springframework.stereotype.Service;
 public class DefaultImageService implements ImageService, BotImageRenderer {
     /** 可选的本机运行指标。 */
     @Autowired(required = false)
-    private MeterRegistry metrics;
+    private MeterRegistry meterRegistry;
 
     private static final String MATERIAL_CARD = "<meta name=\"nnm-card-layout\" content=\"material-3\">";
     private static final String APPLE_CARD = "<meta name=\"nnm-card-layout\" content=\"apple\">";
@@ -53,7 +53,7 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
     private static final int MATERIAL_VIEWPORT_WIDTH = 960;
     private static final Pattern TEMPLATE_ASSET_REFERENCE = Pattern.compile(
         "((?:\\b(?:src|href|poster)\\s*=|\\burl\\()\\s*(?:[\"']|&quot;|&apos;|&#(?:34|39);)?)"
-            + "(" + CommandTemplateConstants.PUBLIC_ASSET_URI_PATTERN + ")(?=[\"'&\\s)>]|$)",
+            + "(" + TemplateAssetConstants.PUBLIC_ASSET_URI_PATTERN + ")(?=[\"'&\\s)>]|$)",
         Pattern.CASE_INSENSITIVE);
     /** 内置命令卡片共用 Chromium 的字库、素材缓存和长图重排。 */
     private final List<PlaywrightEngine> workers = new ArrayList<>();
@@ -76,7 +76,7 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
     private ExecutorProperties executorProperties;
     /** 在异步任务边界序列化并恢复模板变量。 */
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
 
     /** 使用已有后台执行器预热，不占用命令、截图或连接续租线程。 */
     @Resource(name = "adminTaskExecutor")
@@ -111,16 +111,16 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
         PlaywrightEngine materialRenderer = renderEngine instanceof PlaywrightEngine playwright ? playwright
             : new PlaywrightEngine(renderProperties.getPlaywright().getChromiumArgs());
         materialRenderer.configureMaterial(renderProperties.getPlaywright());
-        materialRenderer.observe(metrics);
+        materialRenderer.observe(meterRegistry);
         int capacity = executorProperties.getPlatform().getTask().renderWorkers(renderProperties);
         idle = new LinkedBlockingDeque<>(capacity);
         workers.add(materialRenderer);
         for (int index = 1; index < capacity; index++)
             workers.add(materialRenderer.newWorker());
         idle.addAll(workers);
-        if (metrics != null) {
-            metrics.gauge("nnm.render.workers", workers, List::size);
-            metrics.gauge("nnm.render.active", idle, queue -> capacity - queue.size());
+        if (meterRegistry != null) {
+            meterRegistry.gauge("nnm.render.workers", workers, List::size);
+            meterRegistry.gauge("nnm.render.active", idle, queue -> capacity - queue.size());
         }
     }
 
@@ -143,7 +143,7 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
             throw new BotImageRenderException("等待渲染器时被中断", interrupted);
         }
         try {
-            BotMetrics.duration(metrics, "workerWait", System.nanoTime() - start);
+            BotMetrics.duration(meterRegistry, "workerWait", System.nanoTime() - start);
             return worker.renderMaterialCard(html, options);
         } finally {
             idle.addFirst(worker);
@@ -199,7 +199,7 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
             .build();
         long submitted = System.nanoTime();
         return taskExecutor.execute(() -> {
-            BotMetrics.duration(metrics, "renderWait", System.nanoTime() - submitted);
+            BotMetrics.duration(meterRegistry, "renderWait", System.nanoTime() - submitted);
             return renderSnapshot(html, data, bounded);
         });
     }
@@ -214,7 +214,7 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
      */
     private RenderedCommandImage renderSnapshot(String html, RenderInput variables, RenderOptions options) {
         try {
-            Map<String, Object> data = variables.read(jsonObjectMapper);
+            Map<String, Object> data = variables.read(objectMapper);
             String rendered = resolveTemplateAssetUris(this.templateRenderer.renderHtml(html, data));
             if (rendered.length() > renderProperties.getLimits().getMaxInputBytes()
                 || rendered.getBytes(StandardCharsets.UTF_8).length > renderProperties.getLimits().getMaxInputBytes()) {
@@ -242,7 +242,7 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
 
     /** 展开图片属性和 CSS url 中的已发布素材 URI，其他模板路径使用原格式。 */
     private String resolveTemplateAssetUris(String html) {
-        if (!html.contains(CommandTemplateConstants.PUBLIC_ASSET_PATH))
+        if (!html.contains(TemplateAssetConstants.PUBLIC_ASSET_PATH))
             return html;
         return TEMPLATE_ASSET_REFERENCE.matcher(html).replaceAll(match -> Matcher.quoteReplacement(
             match.group(1) + renderProperties.getTemplateAssetOrigin().resolve(match.group(2)).toASCIIString()));
@@ -251,7 +251,7 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
     /** 入队前一次性冻结参数，缓存命中和渲染路径执行相同的限额校验。 */
     @Override
     public RenderInput snapshot(Map<String, Object> data) {
-        return RenderInput.capture(jsonObjectMapper, data, renderProperties.getLimits().getMaxInputBytes());
+        return RenderInput.capture(objectMapper, data, renderProperties.getLimits().getMaxInputBytes());
     }
 
     /**

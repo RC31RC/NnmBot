@@ -18,7 +18,7 @@ import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.validation.BusinessAssert;
 import com.nnm.bot.core.channel.topology.BotTopologyInvalidator;
 import com.nnm.bot.core.group.domain.BotGroup;
-import com.nnm.bot.core.group.repository.BotGroupRepository;
+import com.nnm.bot.core.group.service.BotGroupService;
 import com.nnm.bot.core.plugin.constant.CommandTemplateConstants;
 import com.nnm.bot.core.plugin.registry.CommandRegistry;
 import jakarta.annotation.Resource;
@@ -35,19 +35,19 @@ import org.springframework.transaction.annotation.Transactional;
 public class BotTemplateManagementServiceImpl implements BotTemplateManagementService {
 
     @Resource
-    private BotCommandTemplateRepository templateRepository;
+    private BotCommandTemplateRepository botCommandTemplateRepository;
     @Resource
-    private BotTemplateThemeRepository themeRepository;
+    private BotTemplateThemeRepository botTemplateThemeRepository;
     @Resource
-    private BotCommandRepository commandRepository;
+    private BotCommandRepository botCommandRepository;
     @Resource
     private CommandRegistry commandRegistry;
     /** 迁移主题绑定并与群组拓扑写入保持串行。 */
     @Resource
-    private BotGroupRepository groupRepository;
+    private BotGroupService botGroupService;
     /** 群组主题发生变更后通知各实例重新读取路由。 */
     @Resource
-    private BotTopologyInvalidator topologyInvalidator;
+    private BotTopologyInvalidator botTopologyInvalidator;
 
     /**
      * 返回符合当前条件的{@code themes}集合。
@@ -56,7 +56,7 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
      */
     @Override
     public List<BotTemplateThemeDTO> themes() {
-        return themeRepository.findThemeSummaries(CommandTemplateConstants.DEFAULT_THEME_ID);
+        return botTemplateThemeRepository.findThemeSummaries(CommandTemplateConstants.DEFAULT_THEME_ID);
     }
 
     /**
@@ -70,20 +70,20 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
     public long createTheme(BotTemplateThemeSaveDTO botTemplateThemeSave) {
         BotTemplateTheme theme = new BotTemplateTheme();
         applyTheme(theme, botTemplateThemeSave);
-        return themeRepository.save(theme).getId();
+        return botTemplateThemeRepository.save(theme).getId();
     }
 
     /**
      * 更新主题。
      *
      * @param id 目标机器人模板管理的标识
-     * @param request 业务输入中的机器人模板主题保存
+     * @param botTemplateThemeSaveDTO 业务输入中的机器人模板主题保存
      */
     @Override
     @Transactional
-    public void updateTheme(long id, BotTemplateThemeSaveDTO request) {
+    public void updateTheme(long id, BotTemplateThemeSaveDTO botTemplateThemeSaveDTO) {
         BotTemplateTheme theme = requireTheme(id);
-        applyTheme(theme, request);
+        applyTheme(theme, botTemplateThemeSaveDTO);
     }
 
     /** {@inheritDoc} 先锁主题后锁群组，覆盖并发分配和跨主题删除。 */
@@ -96,19 +96,18 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
         BotTemplateTheme firstTheme = requireTheme(Math.min(id, replacementThemeId));
         BotTemplateTheme secondTheme = requireTheme(Math.max(id, replacementThemeId));
         BotTemplateTheme sourceTheme = id < replacementThemeId ? firstTheme : secondTheme;
-        List<BotGroup> affectedGroups = groupRepository.lockTopology().stream()
+        List<BotGroup> affectedGroups = botGroupService.lockTopology().stream()
             .filter(group -> group.getTemplateThemeId() == id).toList();
         if (!affectedGroups.isEmpty()) {
-            BusinessAssert.isFalse(templateRepository.hasUncoveredActiveScenes(id, replacementThemeId),
+            BusinessAssert.isFalse(botCommandTemplateRepository.hasUncoveredActiveScenes(id, replacementThemeId),
                 BotManagementErrorCode.TEMPLATE_THEME_REPLACEMENT_INCOMPLETE);
             affectedGroups.forEach(group -> group.setTemplateThemeId(replacementThemeId));
-            groupRepository.flush();
-            topologyInvalidator.invalidateAfterCommit();
-        } else {
-            topologyInvalidator.invalidateTemplatesAfterCommit();
+            botGroupService.flushThemeChanges();
+            botTopologyInvalidator.invalidateAfterCommit();
         }
-        templateRepository.deleteForTheme(id);
-        themeRepository.delete(sourceTheme);
+        botTopologyInvalidator.invalidateTemplatesAfterCommit();
+        botCommandTemplateRepository.deleteForTheme(id);
+        botTemplateThemeRepository.delete(sourceTheme);
     }
 
     /**
@@ -120,7 +119,8 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
     public List<BotTemplateThemeTemplatesDTO> list() {
         List<BotTemplateThemeDTO> themes = themes();
         Map<Long,
-            List<BotTemplateDTO>> templates = templateRepository.findAllByOrderByThemeIdAscTemplateCodeAsc().stream()
+            List<BotTemplateDTO>> templates = botCommandTemplateRepository.findAllByOrderByThemeIdAscTemplateCodeAsc()
+                .stream()
                 .map(template -> new BotTemplateDTO(template.getId(), template.getThemeId(), template.getTemplateCode(),
                     template.getName(), template.getCommandId(), template.getScene(), template.getHtmlContent(),
                     template.isEnabled(), template.getCreatedAt(), template.getUpdatedAt()))
@@ -143,8 +143,8 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
         BotCommandTemplate template = new BotCommandTemplate();
         template.setThemeId(botTemplateSave.themeId());
         applyTemplate(template, botTemplateSave);
-        long id = templateRepository.save(template).getId();
-        topologyInvalidator.invalidateTemplatesAfterCommit();
+        long id = botCommandTemplateRepository.save(template).getId();
+        botTopologyInvalidator.invalidateTemplatesAfterCommit();
         return id;
     }
 
@@ -152,17 +152,17 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
      * 更新机器人模板管理。
      *
      * @param id 目标机器人模板管理的标识
-     * @param request 业务输入中的机器人模板保存
+     * @param botTemplateSaveDTO 业务输入中的机器人模板保存
      */
     @Override
     @Transactional
-    public void update(long id, BotTemplateSaveDTO request) {
-        requireTheme(request.themeId());
+    public void update(long id, BotTemplateSaveDTO botTemplateSaveDTO) {
+        requireTheme(botTemplateSaveDTO.themeId());
         BotCommandTemplate template = template(id);
-        BusinessAssert.isTrue(template.getThemeId() == request.themeId(),
+        BusinessAssert.isTrue(template.getThemeId() == botTemplateSaveDTO.themeId(),
             BotManagementErrorCode.TEMPLATE_THEME_MISMATCH);
-        applyTemplate(template, request);
-        topologyInvalidator.invalidateTemplatesAfterCommit();
+        applyTemplate(template, botTemplateSaveDTO);
+        botTopologyInvalidator.invalidateTemplatesAfterCommit();
     }
 
     /**
@@ -174,32 +174,36 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
     @Override
     @Transactional
     public void delete(long id, Long replacementTemplateId) {
-        long themeId = templateRepository.findThemeIdById(id)
+        long themeId = botCommandTemplateRepository.findThemeIdById(id)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.TEMPLATE_NOT_FOUND));
         requireTheme(themeId);
         BotCommandTemplate template = template(id);
         if (replacementTemplateId == null) {
-            BusinessAssert.isFalse(template.isEnabled() && (themeId == CommandTemplateConstants.DEFAULT_THEME_ID
-                || groupRepository.existsByTemplateThemeId(themeId)), BotManagementErrorCode.TEMPLATE_REPLACEMENT_REQUIRED);
+            BusinessAssert.isFalse(
+                template.isEnabled() && (themeId == CommandTemplateConstants.DEFAULT_THEME_ID
+                    || botGroupService.usesTheme(themeId)),
+                BotManagementErrorCode.TEMPLATE_REPLACEMENT_REQUIRED);
         } else {
             replaceScene(template, replacementTemplateId);
         }
-        templateRepository.delete(template);
-        topologyInvalidator.invalidateTemplatesAfterCommit();
+        botCommandTemplateRepository.delete(template);
+        botTopologyInvalidator.invalidateTemplatesAfterCommit();
     }
 
     /** 在同一事务内让替换模板接管唯一启用场景。 */
-    private void replaceScene(BotCommandTemplate template, long replacementTemplateId) {
+    private void replaceScene(BotCommandTemplate botCommandTemplate, long replacementTemplateId) {
         BotCommandTemplate replacement = template(replacementTemplateId);
-        BusinessAssert.isTrue(template.isEnabled() && !replacement.isEnabled()
-            && replacement.getThemeId() == template.getThemeId()
-            && Objects.equals(replacement.getCommandId(), template.getCommandId())
-            && Objects.equals(replacement.getScene(), template.getScene()), BotManagementErrorCode.TEMPLATE_REPLACEMENT_INVALID);
+        BusinessAssert.isTrue(
+            botCommandTemplate.isEnabled() && !replacement.isEnabled()
+                && replacement.getThemeId() == botCommandTemplate.getThemeId()
+                && Objects.equals(replacement.getCommandId(), botCommandTemplate.getCommandId())
+                && Objects.equals(replacement.getScene(), botCommandTemplate.getScene()),
+            BotManagementErrorCode.TEMPLATE_REPLACEMENT_INVALID);
         // 同一场景只允许一个启用模板，先释放唯一约束，再切换，最后清理原记录。
-        template.setEnabled(false);
-        templateRepository.flush();
+        botCommandTemplate.setEnabled(false);
+        botCommandTemplateRepository.flush();
         replacement.setEnabled(true);
-        templateRepository.flush();
+        botCommandTemplateRepository.flush();
     }
 
     /**
@@ -209,7 +213,7 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
      * @return 机器人命令模板
      */
     private BotCommandTemplate template(long id) {
-        return templateRepository.findById(id)
+        return botCommandTemplateRepository.findById(id)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.TEMPLATE_NOT_FOUND));
     }
 
@@ -220,7 +224,7 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
      * @return 机器人模板主题
      */
     private BotTemplateTheme requireTheme(long id) {
-        return themeRepository.lockById(id)
+        return botTemplateThemeRepository.lockById(id)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.TEMPLATE_THEME_NOT_FOUND));
     }
 
@@ -228,40 +232,44 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
      * 应用主题。
      *
      * @param theme 主题
-     * @param request 业务输入中的机器人模板主题保存
+     * @param botTemplateThemeSaveDTO 业务输入中的机器人模板主题保存
      */
-    private void applyTheme(BotTemplateTheme theme, BotTemplateThemeSaveDTO request) {
-        theme.setName(request.name().trim());
-        theme.setDescription(request.description() == null ? "" : request.description().trim());
+    private void applyTheme(BotTemplateTheme theme, BotTemplateThemeSaveDTO botTemplateThemeSaveDTO) {
+        theme.setName(botTemplateThemeSaveDTO.name().trim());
+        theme.setDescription(
+            botTemplateThemeSaveDTO.description() == null ? "" : botTemplateThemeSaveDTO.description().trim());
     }
 
     /**
      * 应用模板。
      *
-     * @param template 模板
-     * @param request 业务输入中的机器人模板保存
+     * @param botCommandTemplate 模板
+     * @param botTemplateSaveDTO 业务输入中的机器人模板保存
      */
-    private void applyTemplate(BotCommandTemplate template, BotTemplateSaveDTO request) {
-        String scene = CharSequenceUtil.isBlank(request.scene()) ? null : request.scene().trim();
-        validateScene(request.commandId(), scene);
-        BusinessAssert.isTrue(!CharSequenceUtil.isBlank(request.htmlContent()),
+    private void applyTemplate(BotCommandTemplate botCommandTemplate, BotTemplateSaveDTO botTemplateSaveDTO) {
+        String scene = CharSequenceUtil.isBlank(botTemplateSaveDTO.scene()) ? null : botTemplateSaveDTO.scene().trim();
+        validateScene(botTemplateSaveDTO.commandId(), scene);
+        BusinessAssert.isTrue(!CharSequenceUtil.isBlank(botTemplateSaveDTO.htmlContent()),
             BotManagementErrorCode.HTML_TEMPLATE_REQUIRED);
-        String code = request.templateCode().trim().toLowerCase(Locale.ROOT);
-        long exceptId = Objects.requireNonNullElse(template.getId(), 0L);
-        BusinessAssert.isTrue(!templateRepository.existsWithCode(template.getThemeId(), code, exceptId),
+        String code = botTemplateSaveDTO.templateCode().trim().toLowerCase(Locale.ROOT);
+        long exceptId = Objects.requireNonNullElse(botCommandTemplate.getId(), 0L);
+        BusinessAssert.isTrue(
+            !botCommandTemplateRepository.existsWithCode(botCommandTemplate.getThemeId(), code, exceptId),
             BotManagementErrorCode.TEMPLATE_CODE_CONFLICT);
-        boolean enabled = request.enabled() && scene != null;
+        boolean enabled = botTemplateSaveDTO.enabled() && scene != null;
         if (enabled) {
-            BusinessAssert.isTrue(
-                !templateRepository.existsWithActiveScene(template.getThemeId(), request.commandId(), scene, exceptId),
-                BotManagementErrorCode.TEMPLATE_SCENE_CONFLICT);
+            BusinessAssert
+                .isTrue(
+                    !botCommandTemplateRepository.existsWithActiveScene(botCommandTemplate.getThemeId(),
+                        botTemplateSaveDTO.commandId(), scene, exceptId),
+                    BotManagementErrorCode.TEMPLATE_SCENE_CONFLICT);
         }
-        template.setTemplateCode(code);
-        template.setName(request.name().trim());
-        template.setCommandId(request.commandId());
-        template.setScene(scene);
-        template.setHtmlContent(request.htmlContent());
-        template.setEnabled(enabled);
+        botCommandTemplate.setTemplateCode(code);
+        botCommandTemplate.setName(botTemplateSaveDTO.name().trim());
+        botCommandTemplate.setCommandId(botTemplateSaveDTO.commandId());
+        botCommandTemplate.setScene(scene);
+        botCommandTemplate.setHtmlContent(botTemplateSaveDTO.htmlContent());
+        botCommandTemplate.setEnabled(enabled);
     }
 
     /**
@@ -274,7 +282,7 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
         if (commandId == null && scene == null)
             return;
         BusinessAssert.notNull(commandId, BotManagementErrorCode.TEMPLATE_SCENE_INVALID);
-        BotCommand botCommand = commandRepository.findById(commandId)
+        BotCommand botCommand = botCommandRepository.findById(commandId)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.TEMPLATE_COMMAND_NOT_FOUND));
         boolean declared = scene != null && commandRegistry.templateScenes(botCommand.getCode()).stream()
             .anyMatch(candidate -> candidate.code().equals(scene));

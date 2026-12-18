@@ -265,13 +265,13 @@ public final class WarframeOfficialValues {
     /**
      * 读取各文件明确声明的icon字段。
      *
-     * @param value 待处理的字段值。
+     * @param officialObjectDTO 待处理的字段值。
      * @return 图标对应的文本。
      */
-    public static String icon(OfficialObjectDTO value) {
-        if (value == null)
+    public static String icon(OfficialObjectDTO officialObjectDTO) {
+        if (officialObjectDTO == null)
             return "";
-        return switch (value) {
+        return switch (officialObjectDTO) {
             case OfficialSyndicateDTO data -> first(data.getIcon());
             case OfficialBountyDTO data -> first(data.getIcon());
             case OfficialKeysDTO data -> first(data.getIcon());
@@ -326,13 +326,13 @@ public final class WarframeOfficialValues {
     /**
      * 读取各文件明确声明的iconUrl字段。
      *
-     * @param value 待处理的字段值。
+     * @param officialObjectDTO 待处理的字段值。
      * @return 图标地址对应的文本。
      */
-    public static String iconUrl(OfficialObjectDTO value) {
-        if (value == null)
+    public static String iconUrl(OfficialObjectDTO officialObjectDTO) {
+        if (officialObjectDTO == null)
             return "";
-        return switch (value) {
+        return switch (officialObjectDTO) {
             case OfficialSyndicateDTO data -> first(data.getIconUrl());
             case OfficialRelicDTO data -> first(data.getIconUrl());
             case OfficialKeysDTO data -> first(data.getIconUrl());

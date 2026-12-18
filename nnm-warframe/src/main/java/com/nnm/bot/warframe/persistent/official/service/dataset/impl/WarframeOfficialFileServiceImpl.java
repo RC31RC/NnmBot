@@ -12,7 +12,7 @@ import java.util.Optional;
 @Service
 public class WarframeOfficialFileServiceImpl implements WarframeOfficialFileService {
     @Resource
-    private WarframeOfficialFileRepository files;
+    private WarframeOfficialFileRepository warframeOfficialFileRepository;
 
     /**
      * 按给定条件查询业务数据。
@@ -23,6 +23,6 @@ public class WarframeOfficialFileServiceImpl implements WarframeOfficialFileServ
     public Optional<WarframeOfficialFile> find(String path) {
         if (WarframeOfficialDataDomain.fromPath(path) == null)
             return Optional.empty();
-        return files.findById(path).filter(file -> file.getAdoptedSha256() != null);
+        return warframeOfficialFileRepository.findById(path).filter(file -> file.getAdoptedSha256() != null);
     }
 }

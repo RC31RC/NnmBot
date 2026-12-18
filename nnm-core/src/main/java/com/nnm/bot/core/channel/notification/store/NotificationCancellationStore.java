@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class NotificationCancellationStore {
     @Resource
-    private SharedStateStore states;
+    private SharedStateStore sharedStateStore;
 
     /**
      * 处理取消相关状态。
@@ -21,7 +21,7 @@ public class NotificationCancellationStore {
      */
     public void cancel(UUID submissionId, Instant expiresAt) {
         Duration ttl = Duration.between(Instant.now(), expiresAt).plusMinutes(1);
-        states.put("notification-cancel:" + submissionId, true,
+        sharedStateStore.put("notification-cancel:" + submissionId, true,
             ttl.isNegative() || ttl.isZero() ? Duration.ofMinutes(1) : ttl);
     }
 
@@ -32,6 +32,6 @@ public class NotificationCancellationStore {
      * @return 检查通过时返回 true
      */
     public boolean cancelled(UUID submissionId) {
-        return states.<Boolean>get("notification-cancel:" + submissionId, Boolean.class).orElse(false);
+        return sharedStateStore.<Boolean>get("notification-cancel:" + submissionId, Boolean.class).orElse(false);
     }
 }

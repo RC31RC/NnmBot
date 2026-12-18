@@ -35,7 +35,7 @@ public class WarframeDatasetCache {
     @Resource
     private CacheManager cacheManager;
     @Resource
-    private WarframeCacheProperties cacheProperties;
+    private WarframeCacheProperties warframeCacheProperties;
     @Resource(name = "snapshotRebuildExecutor")
     private AsyncTaskExecutor asyncTaskExecutor;
 
@@ -159,7 +159,7 @@ public class WarframeDatasetCache {
                     Map<K, T> loaded = Objects.requireNonNull(loader.apply(missing), "batch loader result");
                     if (revision != state.revision.get())
                         continue;
-                    Instant negativeUntil = Instant.now().plus(cacheProperties.getNegativeTtl());
+                    Instant negativeUntil = Instant.now().plus(warframeCacheProperties.getNegativeTtl());
                     for (K key : missing) {
                         T value = loaded.get(key);
                         cache.put(new RecordKey(revision, key), new CachedRecord(value, negativeUntil));

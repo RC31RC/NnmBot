@@ -14,9 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class WarframeOfficialPreviewPublicationServiceImpl implements WarframeOfficialPreviewPublicationService {
     @Resource
-    private WarframeOfficialApprovalService approval;
+    private WarframeOfficialApprovalService warframeOfficialApprovalService;
     @Resource
-    private WarframeOfficialImportBatchRepository batches;
+    private WarframeOfficialImportBatchRepository warframeOfficialImportBatchRepository;
 
     /**
      * 在短数据库事务内登记候选文件并发布预览批次。
@@ -27,7 +27,8 @@ public class WarframeOfficialPreviewPublicationServiceImpl implements WarframeOf
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void publish(WarframeOfficialImportBatch batch, List<OfficialFileDigestDTO> files) {
-        approval.stageCandidates(batch.getSourceRef(), batch.getCommitSha(), batch.getBuildId(), files);
-        batches.saveAndFlush(batch);
+        warframeOfficialApprovalService.stageCandidates(batch.getSourceRef(), batch.getCommitSha(), batch.getBuildId(),
+            files);
+        warframeOfficialImportBatchRepository.saveAndFlush(batch);
     }
 }

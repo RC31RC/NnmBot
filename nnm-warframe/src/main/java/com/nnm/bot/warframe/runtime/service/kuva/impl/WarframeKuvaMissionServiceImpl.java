@@ -33,7 +33,7 @@ public class WarframeKuvaMissionServiceImpl implements WarframeKuvaMissionServic
     @Resource
     private WarframeKuvaMissionParser warframeKuvaMissionParser;
     @Resource
-    private WarframeKuvaMissionSnapshotStore snapshots;
+    private WarframeKuvaMissionSnapshotStore warframeKuvaMissionSnapshotStore;
     @Resource
     private WarframeKuvaMissionProperties warframeKuvaMissionProperties;
     @Resource
@@ -44,22 +44,22 @@ public class WarframeKuvaMissionServiceImpl implements WarframeKuvaMissionServic
     public void refresh() {
         try {
             List<KuvaMissionDTO> missions = warframeKuvaMissionParser.parse(warframeKuvaMissionClient.fetch());
-            snapshots.replace(missions, warframeClock.instant());
+            warframeKuvaMissionSnapshotStore.replace(missions, warframeClock.instant());
         } catch (IOException | RuntimeException exception) {
             log.warn("赤毒任务流刷新失败，保留最近一次有效快照 source={}", warframeKuvaMissionProperties.requestUrl(), exception);
         }
     }
 
-    /** @param query 关键词和分页条件。 @return 过滤后的当前赤毒任务及采集元数据。 */
+    /** @param warframeKuvaMissionQuery 关键词和分页条件。 @return 过滤后的当前赤毒任务及采集元数据。 */
     @Override
-    public WarframeKuvaMissionManagementVO page(WarframeKuvaMissionQuery query) {
-        int current = ObjUtil.defaultIfNull(query.current(), 1);
-        int size = ObjUtil.defaultIfNull(query.size(), DEFAULT_PAGE_SIZE);
+    public WarframeKuvaMissionManagementVO page(WarframeKuvaMissionQuery warframeKuvaMissionQuery) {
+        int current = ObjUtil.defaultIfNull(warframeKuvaMissionQuery.current(), 1);
+        int size = ObjUtil.defaultIfNull(warframeKuvaMissionQuery.size(), DEFAULT_PAGE_SIZE);
         BusinessAssert.isTrue(current > 0 && size > 0 && size <= MAX_PAGE_SIZE,
             WarframeRuntimeDataErrorCode.QUERY_INVALID);
-        String keyword = CharSequenceUtil.trimToEmpty(query.keyword());
+        String keyword = CharSequenceUtil.trimToEmpty(warframeKuvaMissionQuery.keyword());
         Instant now = warframeClock.instant();
-        Snapshot snapshot = snapshots.current();
+        Snapshot snapshot = warframeKuvaMissionSnapshotStore.current();
         List<KuvaMissionDTO> matches = snapshot.missions().stream().filter(mission -> mission.expiry().isAfter(now))
             .filter(mission -> CharSequenceUtil.isEmpty(keyword)
                 || CharSequenceUtil.containsIgnoreCase(mission.node(), keyword)

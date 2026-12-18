@@ -23,6 +23,9 @@ final class WarframeMarketScreenshotNames {
     private static final Pattern LETTER = Pattern.compile("\\p{L}");
     private static final Pattern REPEATED_PRIME = Pattern.compile("(?i)prime.*prime");
 
+    /** 数量前缀、勾选图标和省略号不参与物品格排版。 */
+    private static final Pattern REWARD_STATUS = Pattern.compile("已\\s*拥\\s*有|(?:载\\s*入|加\\s*载)\\s*中");
+
     /** 仅提供图片名称组装。 */
     private WarframeMarketScreenshotNames() {}
 
@@ -159,10 +162,16 @@ final class WarframeMarketScreenshotNames {
         return text.replace("\r", "").strip();
     }
 
-    /** 排除纯数量标签和截图里的触发命令。 */
+    /** 先读取奖励选择标记，再从排版输入中剔除它，避免丢失禁止汇总的依据。 */
+    static boolean rewardSelection(OcrTextResult recognition) {
+        return recognition.lines().stream().anyMatch(line -> REWARD_STATUS.matcher(line).find())
+            || recognition.regions().stream().anyMatch(region -> REWARD_STATUS.matcher(region.text()).find());
+    }
+
+    /** 排除纯数量标签、奖励状态和截图里的触发命令。 */
     private static boolean nameText(String text) {
         return !text.equals("查价") && !text.equals("批量查价") && !text.equals("批量查询价格")
-            && LETTER.matcher(text).find();
+            && !REWARD_STATUS.matcher(text).find() && LETTER.matcher(text).find();
     }
 
     /** @return 是否有物品名称的证据，可以进入目录匹配 */

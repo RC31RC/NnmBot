@@ -15,7 +15,7 @@ import jakarta.annotation.Resource;
 public class BotTopologyRefreshConsumer implements RdtMessageConsumer<BotTopologyRefreshMessage> {
     /** 配置提交或收到跨节点广播后切换模板缓存版本。 */
     @Resource
-    private CommandTemplateCache templateCache;
+    private CommandTemplateCache commandTemplateCache;
     @Resource
     private BotTopologyStore botTopologyStore;
 
@@ -26,8 +26,9 @@ public class BotTopologyRefreshConsumer implements RdtMessageConsumer<BotTopolog
      */
     @Override
     public void consume(BotTopologyRefreshMessage message) {
-        templateCache.invalidate();
-        String version = message.payload();
-        botTopologyStore.refreshIfChanged(version);
+        if (BotTopologyRefreshMessage.TEMPLATES.equals(message.payload()))
+            commandTemplateCache.refresh();
+        else
+            botTopologyStore.refreshIfChanged(message.payload());
     }
 }

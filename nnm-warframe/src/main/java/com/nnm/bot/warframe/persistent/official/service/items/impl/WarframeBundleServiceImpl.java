@@ -26,7 +26,7 @@ public class WarframeBundleServiceImpl implements WarframeBundleService {
     @Resource
     private WarframeOfficialSelectionService warframeOfficialSelectionService;
     @Resource
-    private WarframeMaterialService materials;
+    private WarframeMaterialService warframeMaterialService;
 
     /**
      * 按给定筛选条件分页读取组合包定义。
@@ -38,7 +38,7 @@ public class WarframeBundleServiceImpl implements WarframeBundleService {
      */
     @Override
     public WarframeBundleVO page(Category dataset, String keyword, int page) {
-        Map<String, WarframeMaterialVO.EntryVO> definitions = materials.find(dataset, keyword).stream()
+        Map<String, WarframeMaterialVO.EntryVO> definitions = warframeMaterialService.find(dataset, keyword).stream()
             .collect(Collectors.toMap(WarframeMaterialVO.EntryVO::uniqueName, Function.identity()));
         List<WarframeBundleVO.EntryVO> entries = warframeOfficialSelectionService.find(dataset, keyword).stream()
             .map(row -> officialBundleMapper.map(row, dataset, definitions.get(row.bkey()))).filter(Objects::nonNull)

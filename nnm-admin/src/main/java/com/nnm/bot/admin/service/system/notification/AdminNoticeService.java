@@ -30,9 +30,9 @@ public interface AdminNoticeService {
      * 发布管理端通知。
      *
      * @param publisherId 发布人主键
-     * @param request 通知内容和目标范围
+     * @param adminNoticePublishDTO 通知内容和目标范围
      */
-    void publish(long publisherId, AdminNoticePublishDTO request);
+    void publish(long publisherId, AdminNoticePublishDTO adminNoticePublishDTO);
 
     /**
      * 关闭用户的一条通知。

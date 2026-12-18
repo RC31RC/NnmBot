@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.plugin.runtime.market;
 
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketScreenshotDTO;
 import com.nnm.bot.core.messaging.service.MessageInputService;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.BotPlugin;
@@ -28,17 +29,17 @@ public final class MarketBatchPricePlugin extends BotPlugin<WarframeMarketBatchP
 
     /** 共用平台图片和引用读取入口。 */
     @Resource
-    private MessageInputService messageInputs;
+    private MessageInputService messageInputService;
     /** 恢复截图物品名并查询市场成交行情。 */
     @Resource
-    private WarframeMarketBatchPriceService batchPriceService;
+    private WarframeMarketBatchPriceService warframeMarketBatchPriceService;
 
     /** {@inheritDoc} */
     @Override
     public ReplyBlock.HtmlData<?> usage(CommandInvocation invocation) {
         String alias = invocation.matchedAlias();
         return ReplyBlock.HtmlData.usage("发送「%s 传说核心，Saryn Prime 蓝图」，物品用逗号或换行分隔。"
-            .formatted(alias) + "也可发送「" + alias + "」并附上或引用物品截图，超过 4 格自动合计。");
+            .formatted(alias) + "也可发送「" + alias + "」并附上或引用物品截图，库存超过 4 格自动合计，奖励选择界面只列单价。");
     }
 
     /** {@inheritDoc} 结果模板展示当前触发词的简短示例。 */
@@ -57,21 +58,23 @@ public final class MarketBatchPricePlugin extends BotPlugin<WarframeMarketBatchP
     @Override
     public WarframeMarketBatchPriceQuery parse(CommandInvocation invocation) {
         Set<String> names = new LinkedHashSet<>();
-        Arrays.stream(ITEM_SEPARATOR.split(invocation.arguments())).map(String::strip)
-            .filter(name -> !name.isEmpty()).forEach(names::add);
-        List<String> screenshotNames = messageInputs.readFirstImage(invocation)
-            .map(batchPriceService::screenshotNames).orElseGet(List::of);
-        long distinctNames = Stream.concat(names.stream(), screenshotNames.stream()).distinct().count();
+        Arrays.stream(ITEM_SEPARATOR.split(invocation.arguments())).map(String::strip).filter(name -> !name.isEmpty())
+            .forEach(names::add);
+        WarframeMarketScreenshotDTO screenshot =
+            messageInputService.readFirstImage(invocation).map(warframeMarketBatchPriceService::readScreenshot)
+                .orElseGet(() -> new WarframeMarketScreenshotDTO(List.of(), false));
+        long distinctNames = Stream.concat(names.stream(), screenshot.names().stream()).distinct().count();
         return distinctNames == 0 || distinctNames > BATCH_PRICE_LIMIT ? null
-            : new WarframeMarketBatchPriceQuery(List.copyOf(names), screenshotNames);
+            : new WarframeMarketBatchPriceQuery(List.copyOf(names), screenshot);
     }
 
     /** {@inheritDoc} */
     @Override
-    public CommandResult handle(CommandInvocation invocation, WarframeMarketBatchPriceQuery query) {
-        if (query == null)
+    public CommandResult handle(CommandInvocation invocation,
+        WarframeMarketBatchPriceQuery warframeMarketBatchPriceQuery) {
+        if (warframeMarketBatchPriceQuery == null)
             return null;
-        WarframeMarketBatchPriceVO prices = batchPriceService.quote(query);
+        WarframeMarketBatchPriceVO prices = warframeMarketBatchPriceService.quote(warframeMarketBatchPriceQuery);
         return prices.matched() ? CommandResult.htmlWithFallback(prices, prices.summary()) : null;
     }
 }

@@ -22,11 +22,11 @@ import java.util.List;
 public final class WatchListPlugin extends BotPlugin<Void> {
 
     @Resource
-    private BotGroupCommandContextResolver groupResolver;
+    private BotGroupCommandContextResolver botGroupCommandContextResolver;
     @Resource
-    private BotGroupMemberIdentityResolver memberResolver;
+    private BotGroupMemberIdentityResolver botGroupMemberIdentityResolver;
     @Resource
-    private WarframeGroupWatchRuleService ruleService;
+    private WarframeGroupWatchRuleService warframeGroupWatchRuleService;
 
     /**
      * 根据命令参数调用业务服务并组装命令结果。
@@ -36,13 +36,14 @@ public final class WatchListPlugin extends BotPlugin<Void> {
      */
     @Override
     public CommandResult handle(CommandInvocation invocation, Void parsed) {
-        Optional<BotGroupCommandContext> group = groupResolver.resolve(invocation.context());
+        Optional<BotGroupCommandContext> group = botGroupCommandContextResolver.resolve(invocation.context());
         if (group.isEmpty()) {
             return CommandResult.rejected("蹲任务只能在已绑定逻辑群组的群聊中使用");
         }
-        BotGroupMember member = memberResolver.requireMember(group.get().group().getId(), invocation.context());
+        BotGroupMember member =
+            botGroupMemberIdentityResolver.requireMember(group.get().group().getId(), invocation.context());
         List<WarframeGroupWatchRuleDTO> rules =
-            ruleService.findEnabledRules(group.get().group().getId(), member.getId());
+            warframeGroupWatchRuleService.findEnabledRules(group.get().group().getId(), member.getId());
         List<RuleVO> entries = rules.stream()
             .map(rule -> new RuleVO(rule.getWatchType(), rule.getWatchKey(), rule.getWatchValue())).toList();
         StringBuilder text = new StringBuilder(entries.isEmpty() ? "当前没有启用的蹲任务" : "当前蹲任务");

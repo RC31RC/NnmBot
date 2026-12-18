@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 public class BotScopeDiscoveryRouter {
 
     @Resource
-    private ChannelProviderRegistry providers;
+    private ChannelProviderRegistry channelProviderRegistry;
 
     /**
      * 返回发现。
@@ -26,7 +26,7 @@ public class BotScopeDiscoveryRouter {
         if (!instance.platform().capabilities().contains(BotChannelCapability.GROUP_DISCOVERY)) {
             return BotScopeDiscoveryResult.unsupported("渠道未提供群组发现能力");
         }
-        return providers.scopeDiscovery(instance.platform()).map(provider -> provider.discover(instance))
+        return channelProviderRegistry.scopeDiscovery(instance.platform()).map(provider -> provider.discover(instance))
             .orElseGet(() -> BotScopeDiscoveryResult.unsupported("渠道未注册群组发现服务"));
     }
 
@@ -38,7 +38,8 @@ public class BotScopeDiscoveryRouter {
      * @return 机器人成员查询结果
      */
     public BotMemberQueryResult queryMembers(BotChannelInstanceRecord instance, String scopeKey) {
-        return providers.groupMemberQuery(instance.platform()).map(provider -> provider.query(instance, scopeKey))
+        return channelProviderRegistry.groupMemberQuery(instance.platform())
+            .map(provider -> provider.query(instance, scopeKey))
             .orElseGet(() -> new BotMemberQueryResult(List.of(), false));
     }
 }

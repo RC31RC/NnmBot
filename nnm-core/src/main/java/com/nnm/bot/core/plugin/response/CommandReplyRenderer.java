@@ -40,25 +40,25 @@ import org.springframework.stereotype.Component;
 class CommandReplyRenderer {
     /** 记录模板查询和图片就绪耗时。 */
     @Autowired(required = false)
-    private MeterRegistry metrics;
+    private MeterRegistry meterRegistry;
     /** 延迟获取可选图片渲染器，避免渲染实现成为核心启动硬依赖。 */
     @Resource
-    private ObjectProvider<BotImageRenderer> imageRendererProvider;
+    private ObjectProvider<BotImageRenderer> botImageRendererProvider;
     /** 允许平台适配器提供可复用的图片缓存。 */
     @Resource
-    private List<CommandImageCache> imageCaches = List.of();
+    private List<CommandImageCache> commandImageCaches = List.of();
     /** 解码结构化命令结果中的 JSON 数据。 */
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     /** 查询触发命令的逻辑群组及其主题中启用的场景模板。 */
     @Resource
-    private BotGroupCommandContextResolver groupResolver;
+    private BotGroupCommandContextResolver botGroupCommandContextResolver;
     /** 按逻辑群主题延迟查找启用的命令场景模板。 */
     @Resource
-    private ObjectProvider<CommandTemplateProvider> templateProvider;
+    private ObjectProvider<CommandTemplateProvider> commandTemplateProviderLookup;
     /** 将结构化结果投影为文本回复。 */
     @Resource
-    private CommandDataTextFormatter dataTextFormatter;
+    private CommandDataTextFormatter commandDataTextFormatter;
 
     /**
      * 将逻辑模板数据渲染成可投递的内容块。
@@ -67,33 +67,33 @@ class CommandReplyRenderer {
      * @param command 命令
      * @param result 当前操作使用的命令结果
      * @param resources 本次发送作用域负责清理的资源
-     * @param validator 当前投递独享的资源校验器
+     * @param replyResourceValidator 当前投递独享的资源校验器
      * @return 包含业务状态和待回复内容的命令结果
      */
     CommandResult renderHtmlData(CommandInvocation invocation, RuntimeCommand command, CommandResult result,
-        Set<CommandAttachment> resources, ReplyResourceValidator validator) {
+        Set<CommandAttachment> resources, ReplyResourceValidator replyResourceValidator) {
         ReplyBlock.HtmlData<?> dataBlock = htmlData(result);
         if (dataBlock == null)
             return result;
         BotMessageContext origin = invocation.context();
         String trace = origin.traceId();
         String code = command.descriptor().code();
-        CommandTemplateProvider commandTemplateProvider = templateProvider.getIfAvailable();
+        CommandTemplateProvider commandTemplateProvider = commandTemplateProviderLookup.getIfAvailable();
         if (commandTemplateProvider == null)
             return textFallback(result, dataBlock);
-        Optional<BotGroupCommandContext> group = groupResolver.resolve(origin);
+        Optional<BotGroupCommandContext> group = botGroupCommandContextResolver.resolve(origin);
         long lookupStarted = System.nanoTime();
         Optional<CommandTemplateDTO> commandTemplate = group.isPresent()
             ? commandTemplateProvider.findForGroup(group.get().group().getId(), code, dataBlock.scene())
             : commandTemplateProvider.find(CommandTemplateConstants.DEFAULT_THEME_ID, code, dataBlock.scene());
-        BotMetrics.duration(metrics, "template", System.nanoTime() - lookupStarted);
+        BotMetrics.duration(meterRegistry, "template", System.nanoTime() - lookupStarted);
         CommandTemplateDTO template = commandTemplate.orElse(null);
         if (template == null) {
             log.info("回复场景缺少模板，使用文字 trace={} 命令={} 场景={}", trace, code, dataBlock.scene().code());
             return textFallback(result, dataBlock);
         }
 
-        BotImageRenderer renderer = imageRendererProvider.getIfAvailable();
+        BotImageRenderer renderer = botImageRendererProvider.getIfAvailable();
         if (renderer == null)
             return textFallback(result, dataBlock);
         log.info("开始渲染回复图片 trace={} 命令={} 场景={} 模板={}", trace, code, dataBlock.scene().code(), template.code());
@@ -101,7 +101,7 @@ class CommandReplyRenderer {
         try {
             Map<String, Object> data = renderData(invocation, command, template, dataBlock);
             RenderedCommandImage rendered = null;
-            for (CommandImageCache commandImageCache : imageCaches) {
+            for (CommandImageCache commandImageCache : commandImageCaches) {
                 Optional<RenderedCommandImage> cached =
                     commandImageCache.renderIfSupported(command, template, data, renderer);
                 if (cached.isPresent()) {
@@ -113,14 +113,14 @@ class CommandReplyRenderer {
                 rendered = renderer.renderHtml(template.html(), renderer.snapshot(data));
             ReplyBlock.Image image = image(rendered.content());
             resources.add(image.resource());
-            validator.validate(image.resource(), true);
-            BotMetrics.duration(metrics, "image", System.nanoTime() - started);
+            replyResourceValidator.validate(image.resource(), true);
+            BotMetrics.duration(meterRegistry, "image", System.nanoTime() - started);
             log.info("回复图片就绪 trace={} 命令={} 模板={} 字节数={} 素材齐全={} 耗时ms={}", trace, code, template.code(),
                 rendered.content().length, rendered.assetsComplete(),
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
             return replaceHtmlData(result, List.of(image));
         } catch (RuntimeException failure) {
-            BotMetrics.event(metrics, "image.fallback");
+            BotMetrics.event(meterRegistry, "image.fallback");
             log.warn("回复图片渲染失败，使用文字 trace={} 命令={} 模板={}", trace, code, template.code(), failure);
             return textFallback(result, dataBlock);
         }
@@ -147,7 +147,7 @@ class CommandReplyRenderer {
     CommandResult textFallback(CommandResult result, ReplyBlock.HtmlData<?> block) {
         String formatted = block.plainText();
         if (CharSequenceUtil.isBlank(formatted))
-            formatted = dataTextFormatter.format(block.data(), null);
+            formatted = commandDataTextFormatter.format(block.data(), null);
         ReplyBlock.Text text = new ReplyBlock.Text(CharSequenceUtil.isBlank(formatted) ? "没有可展示的数据" : formatted);
         return replaceHtmlData(result, List.of(text));
     }
@@ -178,7 +178,7 @@ class CommandReplyRenderer {
     /** 将插件已有的用法说明加入支持该变量的结果模板。 */
     private Map<String, Object> renderData(CommandInvocation invocation, RuntimeCommand command, CommandTemplateDTO template,
         ReplyBlock.HtmlData<?> block) {
-        Map<String, Object> data = TemplateVariables.from(jsonObjectMapper, block.data());
+        Map<String, Object> data = TemplateVariables.from(objectMapper, block.data());
         if (command.descriptor().matchType() != MatchType.PREFIX || Common.USAGE.code().equals(block.scene().code())
             || !template.html().contains(CommandTemplateConstants.COMMAND_USAGE_VARIABLE))
             return data;

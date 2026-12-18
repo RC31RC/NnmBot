@@ -1,43 +1,45 @@
 package com.nnm.bot.warframe.persistent.official.service.upgrades.impl;
 
-import cn.hutool.core.text.CharSequenceUtil;
-import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenWeaponService;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenWeaponDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenFamilyDTO;
-import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
-import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialRecordReadService;
-import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameIndexDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialRivenWeaponDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.equipment.OfficialWeaponDTO;
-import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.values;
-import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.first;
 import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.decimal;
-import jakarta.annotation.Resource;
-import java.math.BigDecimal;
-import org.springframework.stereotype.Service;
+import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.first;
+import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.values;
+
+import cn.hutool.core.text.CharSequenceUtil;
+import com.nnm.bot.warframe.constant.WarframeDatasetCacheNames;
 import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
 import com.nnm.bot.warframe.normalization.WarframeNameSimilarity;
-import com.nnm.bot.warframe.constant.WarframeDatasetCacheNames;
+import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.equipment.OfficialWeaponDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameIndexDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialRivenWeaponDTO.MarketListingsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialRivenWeaponDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenFamilyDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenWeaponDTO;
+import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
+import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialRecordReadService;
+import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenCatalogService;
+import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenWeaponService;
 import com.nnm.bot.warframe.runtime.cache.dataset.WarframeDatasetCache;
+import jakarta.annotation.Resource;
+import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Objects;
-import java.util.Comparator;
+import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
-import java.util.Set;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialRivenWeaponDTO.MarketListingsDTO;
+import org.springframework.stereotype.Service;
 
 /** 仅在规范化名称唯一对应一个稳定武器身份时解析周紫卡兼容武器。 */
 @Service
@@ -60,14 +62,17 @@ public class WarframeRivenWeaponServiceImpl implements WarframeRivenWeaponServic
     /** 已采纳武器与市场挂接明细。 */
     @Resource
     private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
+    /** 与词条兼容性查询共享已采纳的紫卡武器目录。 */
+    @Resource
+    private WarframeRivenCatalogService warframeRivenCatalogService;
 
     /** 官方装备索引用于沿真实父路径查找同族武器。 */
     @Resource
-    private WarframeOfficialLookupService officialLookup;
+    private WarframeOfficialLookupService warframeOfficialLookupService;
 
     /** 全量武器族由已采纳的紫卡数据版本管理。 */
     @Resource
-    private WarframeDatasetCache datasetCache;
+    private WarframeDatasetCache warframeDatasetCache;
 
     /**
      * 返回符合当前条件的精确名称集合。
@@ -78,7 +83,7 @@ public class WarframeRivenWeaponServiceImpl implements WarframeRivenWeaponServic
     @Override
     public List<WarframeRivenWeaponDTO> exactNames(String header) {
         WarframeOfficialDataDomain domain = WarframeOfficialDataDomain.RIVEN_WEAPON;
-        WarframeOfficialNameIndexDTO index = officialLookup.nameIndex(domain);
+        WarframeOfficialNameIndexDTO index = warframeOfficialLookupService.nameIndex(domain);
         String name = WarframeNameNormalizer.weeklyWeapon(header);
         return index.matches(domain, header).stream().map(index.items()::get).filter(Objects::nonNull)
             .filter(row -> isPlayableWeapon(row.bkey()))
@@ -101,8 +106,8 @@ public class WarframeRivenWeaponServiceImpl implements WarframeRivenWeaponServic
             .filter(name -> name.length() >= 4 && name.length() <= 32).distinct().toList();
         if (queries.isEmpty())
             return List.of();
-        return officialLookup.nameIndex(WarframeOfficialDataDomain.RIVEN_WEAPON).items().values().stream()
-            .filter(row -> isPlayableWeapon(row.bkey()))
+        return warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.RIVEN_WEAPON).items().values()
+            .stream().filter(row -> isPlayableWeapon(row.bkey()))
             .filter(row -> closeToAny(row.localizedName(), queries) || closeToAny(row.officialName(), queries))
             .map(row -> first(row.localizedName(), row.officialName())).filter(Objects::nonNull).distinct().sorted()
             .limit(5).toList();
@@ -114,8 +119,8 @@ public class WarframeRivenWeaponServiceImpl implements WarframeRivenWeaponServic
         String observed = WarframeNameNormalizer.weeklyWeapon(header);
         if (!HAN_NAME.matcher(observed).matches())
             return List.of();
-        return officialLookup.nameIndex(WarframeOfficialDataDomain.RIVEN_WEAPON).items().values().stream()
-            .filter(row -> isPlayableWeapon(row.bkey()))
+        return warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.RIVEN_WEAPON).items().values()
+            .stream().filter(row -> isPlayableWeapon(row.bkey()))
             .filter(row -> correctedTitle(observed, WarframeNameNormalizer.weeklyWeapon(row.localizedName())))
             .map(row -> new WarframeRivenWeaponDTO(row.bkey(), row.localizedName(), row.officialName(), null))
             .distinct().sorted(Comparator.comparing(WarframeRivenWeaponDTO::uniqueName)).toList();
@@ -196,12 +201,13 @@ public class WarframeRivenWeaponServiceImpl implements WarframeRivenWeaponServic
      * @return 武器族索引
      */
     private FamilyIndex familyIndex() {
-        return datasetCache.snapshot(FAMILY_DATASET, FAMILIES, () -> {
+        List<WarframeOfficialRecordReadDTO> weapons = warframeRivenCatalogService.weapons();
+        return warframeDatasetCache.project(FAMILY_DATASET, FAMILIES, weapons, () -> {
             Map<String, WarframeOfficialRecordReadDTO> records =
-                warframeOfficialRecordReadService.records(WarframeOfficialDataDomain.RIVEN_WEAPON).stream()
+                weapons.stream()
                     .collect(Collectors.toMap(record -> record.bkey().toLowerCase(Locale.ROOT), Function.identity()));
             Map<String, WarframeOfficialNameDTO> names =
-                officialLookup.nameIndex(WarframeOfficialDataDomain.WEAPON).items();
+                warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.WEAPON).items();
             List<WarframeRivenFamilyDTO> families = records.values().stream()
                 .collect(Collectors.groupingBy(record -> familyRoot(record.bkey(), records, names))).values().stream()
                 .flatMap(group -> projectFamilies(group).stream())
@@ -252,16 +258,18 @@ public class WarframeRivenWeaponServiceImpl implements WarframeRivenWeaponServic
      */
     @Override
     public Optional<WarframeRivenWeaponDTO> recommendationVariant(WarframeRivenFamilyDTO family) {
-        Map<String, WarframeOfficialRecordReadDTO> equipment = officialLookup.records(WarframeOfficialDataDomain.WEAPON,
-            family.compatible().stream().map(WarframeRivenWeaponDTO::uniqueName).toList());
+        Map<String, WarframeOfficialRecordReadDTO> equipment =
+            warframeOfficialLookupService.records(WarframeOfficialDataDomain.WEAPON,
+                family.compatible().stream().map(WarframeRivenWeaponDTO::uniqueName).toList());
         return recommendationVariant(family, equipment, true);
     }
 
     /** {@inheritDoc} 无进阶版时同族按名称确定唯一普通武器。 */
     @Override
     public String dpsRepresentativeName(WarframeRivenFamilyDTO family) {
-        Map<String, WarframeOfficialRecordReadDTO> equipment = officialLookup.records(WarframeOfficialDataDomain.WEAPON,
-            family.compatible().stream().map(WarframeRivenWeaponDTO::uniqueName).toList());
+        Map<String, WarframeOfficialRecordReadDTO> equipment =
+            warframeOfficialLookupService.records(WarframeOfficialDataDomain.WEAPON,
+                family.compatible().stream().map(WarframeRivenWeaponDTO::uniqueName).toList());
         return recommendationVariant(family, equipment, false).map(WarframeRivenWeaponDTO::nameEn)
             .orElseGet(() -> family.compatible().stream().map(WarframeRivenWeaponDTO::nameEn)
                 .filter(CharSequenceUtil::isNotBlank).min(String::compareTo).orElse(family.selected().nameEn()));
@@ -276,8 +284,8 @@ public class WarframeRivenWeaponServiceImpl implements WarframeRivenWeaponServic
     @Override
     public Map<String, WarframeRivenWeaponDTO> recommendationVariants(List<WarframeRivenFamilyDTO> families) {
         Map<String,
-            WarframeOfficialRecordReadDTO> equipment = officialLookup.records(WarframeOfficialDataDomain.WEAPON,
-                families.stream().flatMap(family -> family.compatible().stream())
+            WarframeOfficialRecordReadDTO> equipment = warframeOfficialLookupService.records(
+                WarframeOfficialDataDomain.WEAPON, families.stream().flatMap(family -> family.compatible().stream())
                     .map(WarframeRivenWeaponDTO::uniqueName).distinct().toList());
         Map<String, WarframeRivenWeaponDTO> variants = new HashMap<>();
         families.forEach(family -> recommendationVariant(family, equipment, true)
@@ -389,7 +397,7 @@ public class WarframeRivenWeaponServiceImpl implements WarframeRivenWeaponServic
         }
         // 根目录已按维护类别择优；子表只加载这些根，避免官方别名泄漏到自维护树。
         List<WarframeOfficialRecordReadDTO> rivenRecords =
-            warframeOfficialRecordReadService.records(WarframeOfficialDataDomain.RIVEN_WEAPON);
+            warframeRivenCatalogService.weapons();
         for (WarframeOfficialRecordReadDTO record : rivenRecords) {
             OfficialRivenWeaponDTO value = (OfficialRivenWeaponDTO)record.data();
             WarframeRivenWeaponDTO weapon = new WarframeRivenWeaponDTO(record.bkey(), record.localizedName(),

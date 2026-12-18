@@ -32,7 +32,7 @@ public class NnmRestClientFactory {
 
     /** 为声明式接口沿用应用级 TLS、代理与连接策略。 */
     @Resource
-    private ClientHttpRequestFactory requestFactory;
+    private ClientHttpRequestFactory clientHttpRequestFactory;
     /** 复用连接池，为需要更短读取预算的可选来源配置请求工厂。 */
     @Resource(name = "nnmRawHttpClient")
     private java.net.http.HttpClient rawClient;
@@ -48,12 +48,13 @@ public class NnmRestClientFactory {
      * 创建一个使用指定根地址的 {@code @HttpExchange} 代理。 错误响应被保留为 {@code ResponseEntity}，由上层统一转换为 {@link HttpClient.HttpResult}。
      */
     public <T> T createClient(URI baseUrl, Class<T> serviceType) {
-        return createClient(baseUrl, serviceType, httpClientProperties.getMaxResponseBodyBytes());
+        return createClientWithResponseLimit(baseUrl, serviceType, httpClientProperties.getMaxResponseBodyBytes());
     }
 
     /** 为特定来源设置读取时限，沿用全局响应大小上限。 */
-    public <T> T createClient(URI baseUrl, Class<T> serviceType, Duration readTimeout) {
-        return createClient(baseUrl, serviceType, httpClientProperties.getMaxResponseBodyBytes(), readTimeout);
+    public <T> T createClientWithReadTimeout(URI baseUrl, Class<T> serviceType, Duration readTimeout) {
+        return createClientWithResponseLimitAndTimeout(baseUrl, serviceType,
+            httpClientProperties.getMaxResponseBodyBytes(), readTimeout);
     }
 
     /**
@@ -64,8 +65,8 @@ public class NnmRestClientFactory {
      * @param maxResponseBodyBytes 本来源允许读取的最大响应字节数。
      * @return 可调用的声明式接口代理。
      */
-    public <T> T createClient(URI baseUrl, Class<T> serviceType, long maxResponseBodyBytes) {
-        return createClient(baseUrl, serviceType, maxResponseBodyBytes, requestFactory);
+    public <T> T createClientWithResponseLimit(URI baseUrl, Class<T> serviceType, long maxResponseBodyBytes) {
+        return buildExchangeProxy(baseUrl, serviceType, maxResponseBodyBytes, clientHttpRequestFactory);
     }
 
     /**
@@ -77,10 +78,11 @@ public class NnmRestClientFactory {
      * @param readTimeout 单次响应读取预算
      * @return 共享底层 HTTP 连接的代理
      */
-    public <T> T createClient(URI baseUrl, Class<T> serviceType, long maxResponseBodyBytes, Duration readTimeout) {
+    public <T> T createClientWithResponseLimitAndTimeout(URI baseUrl, Class<T> serviceType, long maxResponseBodyBytes,
+        Duration readTimeout) {
         JdkClientHttpRequestFactory jdkClientHttpRequestFactory = new JdkClientHttpRequestFactory(rawClient);
         jdkClientHttpRequestFactory.setReadTimeout(readTimeout);
-        return createClient(baseUrl, serviceType, maxResponseBodyBytes, jdkClientHttpRequestFactory);
+        return buildExchangeProxy(baseUrl, serviceType, maxResponseBodyBytes, jdkClientHttpRequestFactory);
     }
 
     /**
@@ -92,7 +94,7 @@ public class NnmRestClientFactory {
      * @param clientHttpRequestFactory 客户端HTTP请求工厂
      * @return T
      */
-    private <T> T createClient(URI baseUrl, Class<T> serviceType, long maxResponseBodyBytes,
+    private <T> T buildExchangeProxy(URI baseUrl, Class<T> serviceType, long maxResponseBodyBytes,
         ClientHttpRequestFactory clientHttpRequestFactory) {
         Objects.requireNonNull(baseUrl, "baseUrl must not be null");
         Objects.requireNonNull(serviceType, "serviceType must not be null");

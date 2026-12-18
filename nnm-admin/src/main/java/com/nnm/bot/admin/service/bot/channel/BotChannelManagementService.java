@@ -21,34 +21,34 @@ public interface BotChannelManagementService {
     /**
      * 创建 OneBot 渠道实例。
      *
-     * @param request 实例配置
+     * @param oneBotInstanceSaveDTO 实例配置
      * @return 新实例主键
      */
-    long createOneBot(OneBotInstanceSaveDTO request);
+    long createOneBot(OneBotInstanceSaveDTO oneBotInstanceSaveDTO);
 
     /**
      * 更新 OneBot 渠道实例。
      *
      * @param id 实例主键
-     * @param request 更新后的实例配置
+     * @param oneBotInstanceSaveDTO 更新后的实例配置
      */
-    void updateOneBot(long id, OneBotInstanceSaveDTO request);
+    void updateOneBot(long id, OneBotInstanceSaveDTO oneBotInstanceSaveDTO);
 
     /**
      * 创建 QQ 官方机器人渠道实例。
      *
-     * @param request 实例配置
+     * @param qqOfficialInstanceSaveDTO 实例配置
      * @return 新实例主键
      */
-    long createQqOfficial(QqOfficialInstanceSaveDTO request);
+    long createQqOfficial(QqOfficialInstanceSaveDTO qqOfficialInstanceSaveDTO);
 
     /**
      * 更新 QQ 官方机器人渠道实例。
      *
      * @param id 实例主键
-     * @param request 更新后的实例配置
+     * @param qqOfficialInstanceSaveDTO 更新后的实例配置
      */
-    void updateQqOfficial(long id, QqOfficialInstanceSaveDTO request);
+    void updateQqOfficial(long id, QqOfficialInstanceSaveDTO qqOfficialInstanceSaveDTO);
 
     /**
      * 删除渠道实例。
@@ -74,8 +74,8 @@ public interface BotChannelManagementService {
     /**
      * 探测 OneBot 连接并读取账号信息。
      *
-     * @param request 探测目标和连接参数
+     * @param oneBotAccountProbeQuery 探测目标和连接参数
      * @return 探测到的账号信息
      */
-    OneBotAccountProbeDTO probeOneBot(OneBotAccountProbeQuery request);
+    OneBotAccountProbeDTO probeOneBot(OneBotAccountProbeQuery oneBotAccountProbeQuery);
 }

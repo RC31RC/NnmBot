@@ -52,7 +52,7 @@ public class ArbitrationPlugin extends AbstractArbitrationCommandPlugin {
         List<String> keywords = filterTerms(arguments).stream()
             .filter(term -> !"今天".equals(term) && !"明天".equals(term) && !GRADE.matcher(term).matches())
             .toList();
-        return keywords.isEmpty() || arbitrationService.recognizesFilterKeywords(keywords);
+        return keywords.isEmpty() || warframeArbitrationService.recognizesFilterKeywords(keywords);
     }
 
     /** {@inheritDoc} 无参时直接处理概览，有参时在同一份快照中筛选。 */
@@ -67,7 +67,7 @@ public class ArbitrationPlugin extends AbstractArbitrationCommandPlugin {
         if (today && tomorrow)
             return null;
         QueryType query = today ? QueryType.TODAY : tomorrow ? QueryType.TOMORROW : QueryType.COMMAND_TIMELINE;
-        ArbitrationScheduleDTO schedule = arbitrationService.query(query);
+        ArbitrationScheduleDTO schedule = warframeArbitrationService.query(query);
         List<Map<String, Object>> rows = schedule.entries().stream()
             .filter(entry -> terms.stream().allMatch(term -> matches(entry, term)))
             .limit(today || tomorrow ? Long.MAX_VALUE : MAX_UNDATED_MATCHES)
@@ -80,7 +80,7 @@ public class ArbitrationPlugin extends AbstractArbitrationCommandPlugin {
      * @return 同一快照的当前、下一场、下一场高效任务，也供图片预热调用
      */
     public CommandResult view() {
-        ArbitrationScheduleDTO schedule = arbitrationService.query(QueryType.COMMAND_TIMELINE);
+        ArbitrationScheduleDTO schedule = warframeArbitrationService.query(QueryType.COMMAND_TIMELINE);
         Instant now = schedule.evaluatedAt();
         List<ArbitrationScheduleEntryDTO> upcoming = schedule.entries().stream()
             .filter(entry -> entry.activation().isAfter(now)).toList();

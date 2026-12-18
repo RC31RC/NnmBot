@@ -22,13 +22,13 @@ import java.util.Optional;
 @Component
 public class PluginCommandRelatedActionProvider implements CommandRelatedActionProvider {
     @Resource
-    private CommandRegistry commands;
+    private CommandRegistry commandRegistry;
     @Resource
-    private CommandAccessPolicy accessPolicy;
+    private CommandAccessPolicy commandAccessPolicy;
     @Resource
-    private BotGroupCommandContextResolver groupContexts;
+    private BotGroupCommandContextResolver botGroupCommandContextResolver;
     @Resource
-    private BotGroupMemberIdentityResolver groupMembers;
+    private BotGroupMemberIdentityResolver botGroupMemberIdentityResolver;
 
     /**
      * 提供当前场景可用的交互操作。
@@ -44,9 +44,9 @@ public class PluginCommandRelatedActionProvider implements CommandRelatedActionP
             return List.of();
         List<ReplyAction> actions = new ArrayList<>();
         for (RelatedCommand link : related) {
-            RuntimeCommand runtimeCommand = commands.command(link.targetCode()).orElse(null);
+            RuntimeCommand runtimeCommand = commandRegistry.command(link.targetCode()).orElse(null);
             if (runtimeCommand == null || !runtimeCommand.configuration().enabled()
-                || !accessPolicy.allowed(context, runtimeCommand.descriptor(), runtimeCommand.configuration()))
+                || !commandAccessPolicy.allowed(context, runtimeCommand.descriptor(), runtimeCommand.configuration()))
                 continue;
             String trigger = runtimeCommand.descriptor().code().equals(current.descriptor().code())
                 ? runtimeCommand.descriptor().name() : runtimeCommand.descriptor().lookupTriggers().getFirst().name();
@@ -70,8 +70,9 @@ public class PluginCommandRelatedActionProvider implements CommandRelatedActionP
     private boolean groupAvailable(BotMessageContext botMessageContext) {
         if (!botMessageContext.isGroupMessage())
             return true;
-        Optional<BotGroupCommandContext> scope = groupContexts.resolve(botMessageContext);
-        return scope.isPresent() && groupMembers.findByContext(scope.get().group().getId(), botMessageContext)
-            .filter(member -> !member.isEnabled()).isEmpty();
+        Optional<BotGroupCommandContext> scope = botGroupCommandContextResolver.resolve(botMessageContext);
+        return scope.isPresent()
+            && botGroupMemberIdentityResolver.findByContext(scope.get().group().getId(), botMessageContext)
+                .filter(member -> !member.isEnabled()).isEmpty();
     }
 }

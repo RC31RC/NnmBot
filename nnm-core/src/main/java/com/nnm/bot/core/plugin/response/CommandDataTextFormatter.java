@@ -29,7 +29,7 @@ import java.util.Map;
 public class CommandDataTextFormatter {
 
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
 
     /**
      * 将数据按稳定的缩进结构转换成可直接发送的文字。
@@ -42,7 +42,7 @@ public class CommandDataTextFormatter {
         if (data == null) {
             return "";
         }
-        Object serialized = jsonObjectMapper.convertValue(data, Object.class);
+        Object serialized = objectMapper.convertValue(data, Object.class);
         if (serialized == null) {
             return "";
         }
@@ -208,7 +208,7 @@ public class CommandDataTextFormatter {
             return Map.of();
         }
         Map<String, BeanPropertyDefinition> result = new LinkedHashMap<>();
-        jsonObjectMapper.getSerializationConfig().introspect(jsonObjectMapper.constructType(value.getClass()))
+        objectMapper.getSerializationConfig().introspect(objectMapper.constructType(value.getClass()))
             .findProperties().forEach(property -> result.put(property.getName(), property));
         return result;
     }

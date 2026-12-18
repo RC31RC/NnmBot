@@ -17,11 +17,11 @@ public interface ForumArticleService {
     /**
      * 按查询条件筛选论坛文章并返回分页结果。
      *
-     * @param request 本次查询的筛选与分页参数。
+     * @param forumArticleQuery 本次查询的筛选与分页参数。
      * @param operator 操作者。
      * @return 包含当前页记录及总数的分页结果。
      */
-    PageResult<ForumArticleVO> query(ForumArticleQuery request, ForumOperatorDTO operator);
+    PageResult<ForumArticleVO> query(ForumArticleQuery forumArticleQuery, ForumOperatorDTO operator);
 
     /**
      * 查询管理端使用的分类和标签选项。
@@ -37,19 +37,19 @@ public interface ForumArticleService {
      * 服务层负责综合字段匹配和排序，最多返回五条候选，避免把整篇文章内容 或大量候选发送到聊天渠道。
      * </p>
      *
-     * @param query 当前业务的查询条件。
+     * @param forumArticleSearchQuery 当前业务的查询条件。
      * @return 文章详情及当前用户可用的操作组成的列表。
      */
-    List<ForumArticleVO> searchEnabled(ForumArticleSearchQuery query);
+    List<ForumArticleVO> searchEnabled(ForumArticleSearchQuery forumArticleSearchQuery);
 
     /**
      * 读取指定论坛文章的完整详情。
      *
-     * @param request 本次查询的筛选与分页参数。
+     * @param forumArticleIdQuery 本次查询的筛选与分页参数。
      * @param operator 操作者。
      * @return 文章详情及当前用户可用的操作。
      */
-    ForumArticleVO detail(ForumArticleIdQuery request, ForumOperatorDTO operator);
+    ForumArticleVO detail(ForumArticleIdQuery forumArticleIdQuery, ForumOperatorDTO operator);
 
     /**
      * 读取已发布文章的公开详情。
@@ -62,25 +62,25 @@ public interface ForumArticleService {
     /**
      * 校验输入并创建论坛文章。
      *
-     * @param request 本次新增、修改或执行操作使用的已接收参数。
+     * @param forumArticleSaveDTO 本次新增、修改或执行操作使用的已接收参数。
      * @param operator 操作者。
      * @return 当前操作计算或读取的数值。
      */
-    long create(ForumArticleSaveDTO request, ForumOperatorDTO operator);
+    long create(ForumArticleSaveDTO forumArticleSaveDTO, ForumOperatorDTO operator);
 
     /**
      * 校验权限与输入后更新论坛文章。
      *
-     * @param request 本次新增、修改或执行操作使用的已接收参数。
+     * @param forumArticleSaveDTO 本次新增、修改或执行操作使用的已接收参数。
      * @param operator 操作者。
      */
-    void update(ForumArticleSaveDTO request, ForumOperatorDTO operator);
+    void update(ForumArticleSaveDTO forumArticleSaveDTO, ForumOperatorDTO operator);
 
     /**
      * 校验权限后删除论坛文章，并维护关联资源。
      *
-     * @param request 本次新增、修改或执行操作使用的已接收参数。
+     * @param forumArticleDeleteDTO 本次新增、修改或执行操作使用的已接收参数。
      * @param operator 操作者。
      */
-    void delete(ForumArticleDeleteDTO request, ForumOperatorDTO operator);
+    void delete(ForumArticleDeleteDTO forumArticleDeleteDTO, ForumOperatorDTO operator);
 }

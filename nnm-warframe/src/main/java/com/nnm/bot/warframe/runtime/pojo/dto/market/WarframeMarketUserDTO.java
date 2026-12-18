@@ -35,14 +35,14 @@ public record WarframeMarketUserDTO(String id, String ingameName, String slug, I
      * @param rawFields 原始字段。
      */
     public WarframeMarketUserDTO {
-        id = trim(id);
-        ingameName = trim(ingameName);
-        slug = trim(slug);
-        platform = trim(platform);
-        locale = trim(locale);
-        status = trim(status);
-        avatar = trim(avatar);
-        lastSeen = trim(lastSeen);
+        id = CharSequenceUtil.trimToEmpty(id);
+        ingameName = CharSequenceUtil.trimToEmpty(ingameName);
+        slug = CharSequenceUtil.trimToEmpty(slug);
+        platform = CharSequenceUtil.trimToEmpty(platform);
+        locale = CharSequenceUtil.trimToEmpty(locale);
+        status = CharSequenceUtil.trimToEmpty(status);
+        avatar = CharSequenceUtil.trimToEmpty(avatar);
+        lastSeen = CharSequenceUtil.trimToEmpty(lastSeen);
         activity = immutable(activity);
         rawFields = immutable(rawFields);
     }
@@ -65,15 +65,6 @@ public record WarframeMarketUserDTO(String id, String ingameName, String slug, I
         return CharSequenceUtil.isNotBlank(id) || CharSequenceUtil.isNotBlank(ingameName);
     }
 
-    /**
-     * 裁剪首尾空白并统一缺省文本。
-     *
-     * @param value 待校验或规范化的文本。
-     * @return 去除首尾空白的文本；输入缺省时返回空文本。
-     */
-    private static String trim(String value) {
-        return CharSequenceUtil.trim(CharSequenceUtil.emptyIfNull(value));
-    }
 
     /**
      * 复制当前集合，防止调用方修改共享数据。

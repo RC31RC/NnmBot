@@ -17,13 +17,6 @@ import java.util.List;
 public record BotDiscoveredScope(String scopeType, String scopeKey, String displayName, Integer memberCount,
     List<BotDiscoveredMember> members, boolean membersComplete) {
 
-    /**
-     * 保留原有构造方式。历史调用方传入成员列表时，默认视为完整列表。
-     */
-    public BotDiscoveredScope(String scopeType, String scopeKey, String displayName, Integer memberCount,
-        List<BotDiscoveredMember> members) {
-        this(scopeType, scopeKey, displayName, memberCount, members, true);
-    }
 
     /**
      * 初始化机器人{@code Discovered}作用域持有的状态与依赖。

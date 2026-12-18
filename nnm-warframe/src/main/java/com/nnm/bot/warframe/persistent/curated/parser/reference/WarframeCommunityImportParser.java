@@ -46,7 +46,7 @@ public class WarframeCommunityImportParser {
     private static final Pattern RIVEN_ATTRIBUTE_PATTERN = Pattern.compile("[a-z0-9_/]+(?:\\+[a-z0-9_/]+){0,2}");
     /** 具体 DTO 的字段绑定器。 */
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     /** 导入容量与记录上限。 */
     @Resource
     private WarframeCommunityProperties warframeCommunityProperties;
@@ -57,7 +57,7 @@ public class WarframeCommunityImportParser {
     /** 初始化一次字段类型规则，避免每条记录复制绑定器。 */
     @PostConstruct
     void initialize() {
-        inputMapper = jsonObjectMapper.copy().disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
+        inputMapper = objectMapper.copy().disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
             .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
         for (CoercionInputShape shape : new CoercionInputShape[] {CoercionInputShape.Integer, CoercionInputShape.Float,
             CoercionInputShape.Boolean}) {
@@ -73,7 +73,7 @@ public class WarframeCommunityImportParser {
      * @return 有效记录、有界错误明细及完整的输入和无效记录数量。
      */
     public WarframeCommunityImportDTO parse(WarframeCommunityDataset dataset, String json) {
-        try (JsonParser jsonParser = jsonObjectMapper.getFactory().createParser(json)) {
+        try (JsonParser jsonParser = objectMapper.getFactory().createParser(json)) {
             jsonParser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
             jsonParser.nextToken();
             ImportState rows = new ImportState();
@@ -90,20 +90,20 @@ public class WarframeCommunityImportParser {
      * 流式区分包裹对象、数组、单条记录和稳定键字典。
      *
      * @param dataset 本次操作所属的数据文件或社区资料类型。
-     * @param parser 已定位到当前输入值的流式解析器。
+     * @param jsonParser 已定位到当前输入值的流式解析器。
      * @param rows 当前待处理的数据行。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
-    private void readContainer(WarframeCommunityDataset dataset, JsonParser parser, ImportState rows)
+    private void readContainer(WarframeCommunityDataset dataset, JsonParser jsonParser, ImportState rows)
         throws IOException {
-        if (parser.currentToken() == JsonToken.START_ARRAY) {
-            while (parser.nextToken() != JsonToken.END_ARRAY)
-                readRow(dataset, parser, null, rows);
+        if (jsonParser.currentToken() == JsonToken.START_ARRAY) {
+            while (jsonParser.nextToken() != JsonToken.END_ARRAY)
+                readRow(dataset, jsonParser, null, rows);
             return;
         }
-        check(parser.currentToken() == JsonToken.START_OBJECT, CommunityInputErrorCode.INPUT_CONTAINER_INVALID);
-        try (TokenBuffer document = new TokenBuffer(parser)) {
-            document.copyCurrentStructure(parser);
+        check(jsonParser.currentToken() == JsonToken.START_OBJECT, CommunityInputErrorCode.INPUT_CONTAINER_INVALID);
+        try (TokenBuffer document = new TokenBuffer(jsonParser)) {
+            document.copyCurrentStructure(jsonParser);
             try (JsonParser input = document.asParserOnFirstToken()) {
                 JsonToken next = input.nextToken();
                 if (next == JsonToken.END_OBJECT)
@@ -134,24 +134,24 @@ public class WarframeCommunityImportParser {
      * 除可选记录键外，所有业务字段由明确 DTO 绑定并通过具体访问器校验。
      *
      * @param dataset 本次操作所属的数据文件或社区资料类型。
-     * @param parser 已定位到当前输入值的流式解析器。
+     * @param jsonParser 已定位到当前输入值的流式解析器。
      * @param dictionaryKey 字典键。
      * @param rows 当前待处理的数据行。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
-    private void readRow(WarframeCommunityDataset dataset, JsonParser parser, String dictionaryKey, ImportState rows)
-        throws IOException {
+    private void readRow(WarframeCommunityDataset dataset, JsonParser jsonParser, String dictionaryKey,
+        ImportState rows) throws IOException {
         rows.inputCount++;
         BusinessAssert.isTrue(rows.inputCount <= warframeCommunityProperties.getMaxRecords(),
             WarframeManagementErrorCode.IMPORT_FILE_TOO_LARGE);
-        if (parser.currentToken() != JsonToken.START_OBJECT) {
-            parser.skipChildren();
+        if (jsonParser.currentToken() != JsonToken.START_OBJECT) {
+            jsonParser.skipChildren();
             addIssue(rows, dictionaryKey, null, CommunityInputErrorCode.RECORD_OBJECT_REQUIRED.getMessage());
             return;
         }
-        try (TokenBuffer buffer = new TokenBuffer(parser)) {
+        try (TokenBuffer buffer = new TokenBuffer(jsonParser)) {
             // 先完整消费一条记录；语法损坏在此直接失败，字段错误才允许继续读取下一条。
-            buffer.copyCurrentStructure(parser);
+            buffer.copyCurrentStructure(jsonParser);
             try {
                 bindRow(dataset, buffer, dictionaryKey, rows);
             } catch (JsonMappingException exception) {

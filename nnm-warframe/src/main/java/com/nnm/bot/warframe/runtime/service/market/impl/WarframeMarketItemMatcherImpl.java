@@ -48,13 +48,13 @@ public class WarframeMarketItemMatcherImpl implements WarframeMarketItemMatcher 
         .reversed().thenComparing(match -> match.entry().kind()).thenComparing(match -> slug(match.entry().item()));
     /** 已审核市场商品的轻量名称索引。 */
     @Resource
-    private WarframeOfficialLookupService officialLookup;
+    private WarframeOfficialLookupService warframeOfficialLookupService;
     /** 展开受管别名、版本后缀与复合名称。 */
     @Resource
-    private WarframeItemResolverService itemResolver;
+    private WarframeItemResolverService warframeItemResolverService;
     /** 与当前官方名称快照一同失效的本地搜索投影。 */
     @Resource
-    private WarframeDatasetCache datasetCache;
+    private WarframeDatasetCache warframeDatasetCache;
 
     /**
      * 解析当前市场目录中的可交易商品，保留同等可信的候选供命令展示。
@@ -69,8 +69,8 @@ public class WarframeMarketItemMatcherImpl implements WarframeMarketItemMatcher 
         if (normalized.isEmpty())
             return List.of();
         WarframeOfficialNameIndexDTO warframeOfficialNameIndex =
-            officialLookup.nameIndex(WarframeOfficialDataDomain.MARKET_ITEM);
-        TradeIndex index = datasetCache.project(
+            warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.MARKET_ITEM);
+        TradeIndex index = warframeDatasetCache.project(
             WarframeDatasetCacheNames.official(WarframeOfficialDataDomain.MARKET_ITEM), TRADE_SEARCH_VIEW,
             warframeOfficialNameIndex, () -> TradeIndex.from(warframeOfficialNameIndex.items().values()));
         if (raw.indexOf('_') >= 0) {
@@ -88,9 +88,9 @@ public class WarframeMarketItemMatcherImpl implements WarframeMarketItemMatcher 
             return List.of();
         Set<WarframeMarketSearchTermDTO> terms = new LinkedHashSet<>();
         terms.add(new WarframeMarketSearchTermDTO(baseName, WarframeItemMatchSource.INPUT));
-        for (WarframeMarketSearchTermDTO searchTerm : itemResolver.marketSearchTerms(name))
+        for (WarframeMarketSearchTermDTO searchTerm : warframeItemResolverService.marketSearchTerms(name))
             addNormalizedTerm(terms, searchTerm.text(), searchTerm.source());
-        WarframeItemResolutionDTO resolution = itemResolver.resolve(raw);
+        WarframeItemResolutionDTO resolution = warframeItemResolverService.resolve(raw);
         if (resolution.found()) {
             WarframeItemDTO item = resolution.item();
             addNormalizedTerm(terms, item.getOfficialName(), resolution.source());
@@ -99,26 +99,33 @@ public class WarframeMarketItemMatcherImpl implements WarframeMarketItemMatcher 
         }
 
         List<SearchEntry> catalog = wantsSet ? index.sets() : index.entries();
-        // 只扩展唯一的目录前缀，并沿用该前缀的来源。
-        List<WarframeMarketSearchTermDTO> prefixes = terms.stream()
-            .map(term -> new WarframeMarketSearchTermDTO(term.text().replace("prime", ""), term.source()))
-            .filter(term -> term.text().length() >= 2).distinct().toList();
-        List<SearchEntry> expanded = catalog.stream().filter(entry -> entry.withoutPrime().stream()
-            .anyMatch(candidate -> prefixes.stream().anyMatch(prefix -> candidate.startsWith(prefix.text()))))
-            .limit(2).toList();
-        if (expanded.size() == 1) {
-            SearchEntry entry = expanded.getFirst();
-            WarframeItemMatchSource source = prefixes.stream().filter(prefix ->
-                entry.withoutPrime().stream().anyMatch(candidate -> candidate.startsWith(prefix.text())))
-                .map(WarframeMarketSearchTermDTO::source).min(Comparator.naturalOrder()).orElseThrow();
-            entry.names().forEach(candidate -> terms.add(new WarframeMarketSearchTermDTO(candidate, source)));
+        // 目录同时索引全名和省略 Prime 的名称。只允许省略版本，显式版本不能被删掉后命中同名前缀。
+        List<WarframeMarketSearchTermDTO> prefixes = terms.stream().filter(term -> term.text().length() >= 2).toList();
+        SearchEntry uniqueEntry = null;
+        WarframeItemMatchSource prefixSource = null;
+        for (SearchEntry entry : catalog) {
+            WarframeItemMatchSource source = prefixes.stream()
+                .filter(prefix -> entry.prefixNames().stream().anyMatch(candidate -> candidate.startsWith(prefix.text())))
+                .map(WarframeMarketSearchTermDTO::source).min(Comparator.naturalOrder()).orElse(null);
+            if (source == null)
+                continue;
+            if (uniqueEntry != null) {
+                uniqueEntry = null;
+                break;
+            }
+            uniqueEntry = entry;
+            prefixSource = source;
+        }
+        if (uniqueEntry != null) {
+            for (String candidate : uniqueEntry.names())
+                terms.add(new WarframeMarketSearchTermDTO(candidate, prefixSource));
         }
 
         // 只有原输入和精确别名可以直接触发 Prime 家族优先。纠错保留独立的评分和消歧规则。
         Set<WarframeMarketSearchTermDTO> exactTerms = new LinkedHashSet<>();
         WarframeMarketSearchTermDTO originalTerm = new WarframeMarketSearchTermDTO(normalized, WarframeItemMatchSource.INPUT);
         exactTerms.add(originalTerm);
-        for (WarframeMarketSearchTermDTO exactTerm : itemResolver.exactMarketSearchTerms(raw))
+        for (WarframeMarketSearchTermDTO exactTerm : warframeItemResolverService.exactMarketSearchTerms(raw))
             addNormalizedTerm(exactTerms, exactTerm.text(), exactTerm.source());
         List<Match> ranked = catalog.stream().map(entry -> {
             TermMatch bestTerm = bestEvidence(entry.names(), terms);
@@ -291,8 +298,6 @@ public class WarframeMarketItemMatcherImpl implements WarframeMarketItemMatcher 
                     .map(WarframeNameNormalizer::item).filter(CharSequenceUtil::isNotBlank).distinct().toList();
                 List<String> names = Stream.concat(displayNames.stream(), Stream.of(WarframeNameNormalizer.item(slug)))
                     .distinct().toList();
-                List<String> withoutPrime =
-                    displayNames.stream().map(name -> name.replace("prime", "")).distinct().toList();
                 String base = PRIME_PRODUCT_ENDING.matcher(key).replaceFirst("");
                 String primeFamily = key.equals(base) ? null : WarframeNameNormalizer.item(base);
                 MarketProductKind kind = MarketProductKind.OTHER;
@@ -300,12 +305,12 @@ public class WarframeMarketItemMatcherImpl implements WarframeMarketItemMatcher 
                     kind = MarketProductKind.SET;
                 else if (key.contains("_prime"))
                     kind = MarketProductKind.PRIME;
-                Stream<String> spellingNames = displayNames.stream();
-                if (primeFamily != null || kind == MarketProductKind.PRIME)
-                    spellingNames = Stream.concat(spellingNames, withoutPrime.stream());
-                List<String> spellings = spellingNames.filter(WarframeNameNormalizer::hasChinese).distinct().toList();
+                List<String> prefixNames = key.contains("_prime")
+                    ? displayNames.stream().flatMap(name -> Stream.of(name, name.replace("prime", ""))).distinct().toList()
+                    : displayNames;
+                List<String> spellings = prefixNames.stream().filter(WarframeNameNormalizer::hasChinese).toList();
                 bySlug.computeIfAbsent(key, ignored -> new ArrayList<>()).add(row);
-                entries.add(new SearchEntry(row, names, withoutPrime, spellings, primeFamily, kind));
+                entries.add(new SearchEntry(row, names, prefixNames, spellings, primeFamily, kind));
             }
             bySlug.replaceAll((slug, items) -> List.copyOf(items));
             return new TradeIndex(Map.copyOf(bySlug), List.copyOf(entries),
@@ -314,7 +319,7 @@ public class WarframeMarketItemMatcherImpl implements WarframeMarketItemMatcher 
     }
 
     /** 单个市场商品及用于排名的目录字段。 */
-    private record SearchEntry(WarframeOfficialNameDTO item, List<String> names, List<String> withoutPrime,
+    private record SearchEntry(WarframeOfficialNameDTO item, List<String> names, List<String> prefixNames,
         List<String> spellings, String primeFamily, MarketProductKind kind) {
     }
 

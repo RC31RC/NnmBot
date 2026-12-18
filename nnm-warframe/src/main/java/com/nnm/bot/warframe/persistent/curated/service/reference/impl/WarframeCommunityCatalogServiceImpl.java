@@ -1,7 +1,7 @@
 package com.nnm.bot.warframe.persistent.curated.service.reference.impl;
 
 import cn.hutool.core.text.CharSequenceUtil;
-import com.nnm.bot.core.plugin.constant.CommandTemplateConstants;
+import com.nnm.bot.core.resource.constant.TemplateAssetConstants;
 import com.nnm.bot.core.render.config.RenderProperties;
 import com.nnm.bot.warframe.persistent.official.service.image.WarframeImageResolver;
 
@@ -39,23 +39,23 @@ public class WarframeCommunityCatalogServiceImpl implements WarframeCommunityCat
     private RenderProperties renderProperties;
     /** 游戏资源继续由官方索引解析。 */
     @Resource
-    private WarframeImageResolver imageResolver;
+    private WarframeImageResolver warframeImageResolver;
 
     @Resource
     private WarframeDatasetCache warframeDatasetCache;
     @Resource
-    private WarframeCommunityAliasRepository aliases;
+    private WarframeCommunityAliasRepository warframeCommunityAliasRepository;
     @Resource
-    private WarframeCommunityTermRepository terms;
+    private WarframeCommunityTermRepository warframeCommunityTermRepository;
     @Resource
-    private WarframeCommunityReferenceMappingRepository mappings;
+    private WarframeCommunityReferenceMappingRepository warframeCommunityReferenceMappingRepository;
     /** 读取独立融合配方，不经过世界状态解析映射。 */
     @Resource
-    private WarframeCommunityRivenSpliceRepository splices;
+    private WarframeCommunityRivenSpliceRepository warframeCommunityRivenSpliceRepository;
     @Resource
-    private WarframeCommunityArbitrationEssenceRepository essence;
+    private WarframeCommunityArbitrationEssenceRepository warframeCommunityArbitrationEssenceRepository;
     @Resource
-    private WarframeCommunityRivenAliasRepository rivenAliases;
+    private WarframeCommunityRivenAliasRepository warframeCommunityRivenAliasRepository;
 
     /**
      * 读取社区人工维护的物品别名。
@@ -76,7 +76,7 @@ public class WarframeCommunityCatalogServiceImpl implements WarframeCommunityCat
     public List<RivenSpliceDTO> rivenSplices() {
         return warframeDatasetCache.snapshot(WarframeDatasetCacheNames.community(WarframeCommunityDataset.RIVEN_SPLICE),
             WarframeDatasetCacheNames.CATALOG,
-            () -> splices.findAllProjectedByOrderByRecordKeyAsc().stream()
+            () -> warframeCommunityRivenSpliceRepository.findAllProjectedByOrderByRecordKeyAsc().stream()
                 .map(row -> new RivenSpliceDTO(row.getWeaponFamily(), row.getFirstAttribute(), row.getSecondAttribute(),
                     row.getResultAttribute()))
                 .toList());
@@ -87,7 +87,7 @@ public class WarframeCommunityCatalogServiceImpl implements WarframeCommunityCat
         return warframeDatasetCache.snapshot(WarframeDatasetCacheNames.community(WarframeCommunityDataset.ALIAS),
             WarframeDatasetCacheNames.CATALOG,
             () -> index(
-                aliases.findAllProjectedByOrderByRecordKeyAsc().stream()
+                warframeCommunityAliasRepository.findAllProjectedByOrderByRecordKeyAsc().stream()
                     .map(row -> new WarframeCommunityRecordDTO<>(row.getId(), row.getRecordKey(),
                         new AliasDTO(row.getAliasName(), row.getTargetName())))
                     .toList(),
@@ -109,7 +109,7 @@ public class WarframeCommunityCatalogServiceImpl implements WarframeCommunityCat
         return warframeDatasetCache.snapshot(WarframeDatasetCacheNames.community(WarframeCommunityDataset.TERM),
             WarframeDatasetCacheNames.CATALOG,
             () -> index(
-                terms.findAllProjectedByOrderByRecordKeyAsc().stream()
+                warframeCommunityTermRepository.findAllProjectedByOrderByRecordKeyAsc().stream()
                     .filter(row -> WarframeCommunityDataset.WIKI_TERM_GROUP.equalsIgnoreCase(row.getTermGroup()))
                     .map(row -> new WarframeCommunityRecordDTO<>(row.getId(), row.getRecordKey(),
                         new TermDTO(row.getTermGroup(), row.getEnglishText(), row.getChineseText())))
@@ -124,9 +124,9 @@ public class WarframeCommunityCatalogServiceImpl implements WarframeCommunityCat
         String reference = scope.target(mappings, role).filter(scope::acceptsTarget).orElse(null);
         if (reference == null)
             return null;
-        if (reference.startsWith(CommandTemplateConstants.PUBLIC_ASSET_PATH + "/"))
+        if (reference.startsWith(TemplateAssetConstants.PUBLIC_ASSET_PATH + "/"))
             return renderProperties.getTemplateAssetOrigin().resolve(reference).toASCIIString();
-        return imageResolver.resolve(reference, null);
+        return warframeImageResolver.resolve(reference, null);
     }
 
     /**
@@ -141,7 +141,7 @@ public class WarframeCommunityCatalogServiceImpl implements WarframeCommunityCat
             WarframeDatasetCacheNames.CATALOG, () -> {
                 Map<WarframeCommunityMappingScope, Map<String, List<String>>> index =
                     new EnumMap<>(WarframeCommunityMappingScope.class);
-                for (WarframeCommunityReferenceMappingDTO warframeCommunityReferenceMapping : mappings
+                for (WarframeCommunityReferenceMappingDTO warframeCommunityReferenceMapping : warframeCommunityReferenceMappingRepository
                     .findAllProjectedByOrderByRecordKeyAsc())
                     WarframeCommunityMappingScope.fromCode(warframeCommunityReferenceMapping.getMappingScope())
                         .ifPresent(
@@ -164,7 +164,7 @@ public class WarframeCommunityCatalogServiceImpl implements WarframeCommunityCat
         return warframeDatasetCache
             .snapshot(WarframeDatasetCacheNames.community(WarframeCommunityDataset.ARBITRATION_ESSENCE),
                 WarframeDatasetCacheNames.CATALOG,
-                () -> essence.findAllProjectedByOrderByRecordKeyAsc().stream()
+                () -> warframeCommunityArbitrationEssenceRepository.findAllProjectedByOrderByRecordKeyAsc().stream()
                     .map(row -> new WarframeCommunityRecordDTO<>(row.getId(), row.getRecordKey(),
                         new EssenceDTO(row.getNodeKey() == null ? row.getRecordKey() : row.getNodeKey(),
                             row.getNodeName(), row.getSystemName(), row.getEssenceAmount(), row.getEfficiencyGrade())))
@@ -180,7 +180,7 @@ public class WarframeCommunityCatalogServiceImpl implements WarframeCommunityCat
     public List<WarframeCommunityRecordDTO<RivenAliasDTO>> rivenAliases() {
         return warframeDatasetCache.snapshot(WarframeDatasetCacheNames.community(WarframeCommunityDataset.RIVEN_ALIAS),
             WarframeDatasetCacheNames.CATALOG,
-            () -> rivenAliases.findAllProjectedByOrderByRecordKeyAsc().stream()
+            () -> warframeCommunityRivenAliasRepository.findAllProjectedByOrderByRecordKeyAsc().stream()
                 .map(row -> new WarframeCommunityRecordDTO<>(row.getId(), row.getRecordKey(),
                     new RivenAliasDTO(row.getAttributeCode(), row.getAliasName())))
                 .toList());

@@ -8,7 +8,10 @@ import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.rewards.WarframeRelicVO;
 import com.nnm.bot.warframe.persistent.official.service.rewards.WarframeRelicService;
-import com.nnm.bot.warframe.persistent.official.service.image.WarframeImageResolver;
+import com.nnm.bot.warframe.runtime.service.market.WarframeMarketDucatsService;
+import com.nnm.bot.warframe.runtime.mapper.market.WarframeCurrencyIconMapper;
+import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.DUCATS_CURRENCY_KEY;
+import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
 import com.nnm.bot.warframe.constant.WarframeCommandInputConstants.BareNumber;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments.PagedInput;
@@ -36,31 +39,38 @@ abstract class AbstractRelicPlugin extends BotPlugin<WarframeRelicCommandDTO> {
     }
 
     @Resource
-    protected WarframeRelicService relicService;
+    protected WarframeRelicService warframeRelicService;
 
+    /** 批量读取可见部件的成交快照。 */
     @Resource
-    private WarframeImageResolver imageResolver;
+    private WarframeMarketDucatsService warframeMarketDucatsService;
+    /** 交易单位使用社区维护的货币图标。 */
+    @Resource
+    private WarframeCurrencyIconMapper warframeCurrencyIconMapper;
 
     /** {@inheritDoc} */
     @Override
     public String resultUsage(CommandInvocation invocation) {
-        return "「%1$s 古纪 A1」「%1$s 福马 2」".formatted(invocation.matchedAlias());
+        return "「%1$s 古纪 M9」「%1$s Gauss」".formatted(invocation.matchedAlias());
     }
 
     /**
      * 查询遗物与奖励的对应资料。
      *
-     * @param query 遗物名称及页码。
+     * @param warframeRelicCommandDTO 遗物名称及页码。
      * @return 当前页的展示结果，空结果返回 null。
      */
-    protected CommandResult relics(WarframeRelicCommandDTO query) {
-        if (query == null || query.keyword().length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH)
+    protected CommandResult relics(WarframeRelicCommandDTO warframeRelicCommandDTO) {
+        if (warframeRelicCommandDTO == null
+            || warframeRelicCommandDTO.keyword().length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH)
             return null;
-        List<WarframeRelicDetailsDTO> details = relicService.findDetails(query.keyword());
+        List<WarframeRelicDetailsDTO> details = warframeRelicService.findDetails(warframeRelicCommandDTO.keyword());
         if (details.isEmpty())
             return null;
-        WarframeRelicVO display = WarframeRelicVO.relics(query.keyword(), details, query.page(),
-            relic -> imageResolver.resolve(relic.icon(), relic.sourceCode()));
+        WarframeRelicVO display =
+            WarframeRelicVO.relics(warframeRelicCommandDTO.keyword(), details, warframeRelicCommandDTO.page(),
+                warframeMarketDucatsService::relicQuotes, warframeCurrencyIconMapper.resolve(DUCATS_CURRENCY_KEY),
+                warframeCurrencyIconMapper.resolve(PLATINUM_CURRENCY_KEY));
         return display.items().isEmpty() ? null : CommandResult.html(display);
     }
 

@@ -1,12 +1,13 @@
 package com.nnm.bot.admin.repository.system;
 
 import com.nnm.bot.admin.pojo.entity.system.SysRole;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
-
-import java.util.Optional;
 
 /** 查询后台角色及其菜单、权限关联。 */
 public interface SysRoleRepository extends JpaRepository<SysRole, Long> {
@@ -45,4 +46,15 @@ public interface SysRoleRepository extends JpaRepository<SysRole, Long> {
      * @return 带总条目数的当前页结果
      */
     Page<SysRole> findByNameContainingIgnoreCaseOrCodeContainingIgnoreCase(String name, String code, Pageable pageable);
+
+    /** 仅加载待分配的角色，未知编码由业务层统一校验。 */
+    List<SysRole> findAllByCodeIn(Collection<String> codes);
+
+    /** 删除菜单前一次加载实际关联的角色与授权集合。 */
+    @EntityGraph(attributePaths = "menus")
+    List<SysRole> findAllByMenus_Id(Long menuId);
+
+    /** 删除权限前一次加载实际关联的角色与授权集合。 */
+    @EntityGraph(attributePaths = "permissions")
+    List<SysRole> findAllByPermissions_Id(Long permissionId);
 }

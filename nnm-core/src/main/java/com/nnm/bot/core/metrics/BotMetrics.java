@@ -14,16 +14,16 @@ public final class BotMetrics {
     private BotMetrics() {}
 
     /** 耗时使用单调时钟。分位数按五分钟滚动窗口近似统计。 */
-    public static void duration(MeterRegistry registry, String stage, long nanos) {
-        if (registry != null)
+    public static void duration(MeterRegistry meterRegistry, String stage, long nanos) {
+        if (meterRegistry != null)
             Timer.builder(STAGE).tag("stage", stage).publishPercentiles(0.5, 0.95, 0.99)
                 .distributionStatisticExpiry(Duration.ofMinutes(1)).distributionStatisticBufferLength(5)
-                .register(registry).record(nanos, TimeUnit.NANOSECONDS);
+                .register(meterRegistry).record(nanos, TimeUnit.NANOSECONDS);
     }
 
     /** 统计缓存命中、回源、并发合并以及降级事件。 */
-    public static void event(MeterRegistry registry, String event) {
-        if (registry != null)
-            registry.counter(EVENT, "event", event).increment();
+    public static void event(MeterRegistry meterRegistry, String event) {
+        if (meterRegistry != null)
+            meterRegistry.counter(EVENT, "event", event).increment();
     }
 }

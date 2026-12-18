@@ -6526,4 +6526,27 @@ VALUES ('worldstate-image:market-reputation', 'worldstate-image', 'market-reputa
     '/api/bot-template-assets/built-in/market-reputation.png?v=8a5af3a7bab0', CURRENT_TIMESTAMP, 0)
 ON CONFLICT (record_key) DO NOTHING;
 
+-- 赋能底座及 MOD 边框，按官方稀有度和卡面系列复用，紫卡保留原图。
+-- 素材 WFCD/genesis-assets (Apache-2.0)，原图未改动。
+-- https://github.com/WFCD/genesis-assets/tree/b1a88bfc13ede3779ce6d7a44ed8e85105009cc9/img
+INSERT INTO nnmbot.wf_community_reference_mapping
+    (record_key, mapping_scope, source_key, target_key, updated_at, version)
+VALUES
+    ('worldstate-image:frame-arcane-base', 'worldstate-image', 'frame-arcane-base', '/api/bot-template-assets/built-in/frame-arcane-base.png?v=5b2e777bc0fc', CURRENT_TIMESTAMP, 0),
+    ('worldstate-image:frame-mod-bronze-top', 'worldstate-image', 'frame-mod-bronze-top', '/api/bot-template-assets/built-in/frame-mod-bronze-top.png?v=97a14ea8f5fc', CURRENT_TIMESTAMP, 0),
+    ('worldstate-image:frame-mod-bronze-bottom', 'worldstate-image', 'frame-mod-bronze-bottom', '/api/bot-template-assets/built-in/frame-mod-bronze-bottom.png?v=583975b295a6', CURRENT_TIMESTAMP, 0),
+    ('worldstate-image:frame-mod-silver-top', 'worldstate-image', 'frame-mod-silver-top', '/api/bot-template-assets/built-in/frame-mod-silver-top.png?v=48a6bc0ebeb2', CURRENT_TIMESTAMP, 0),
+    ('worldstate-image:frame-mod-silver-bottom', 'worldstate-image', 'frame-mod-silver-bottom', '/api/bot-template-assets/built-in/frame-mod-silver-bottom.png?v=2f715f3f067d', CURRENT_TIMESTAMP, 0),
+    ('worldstate-image:frame-mod-gold-top', 'worldstate-image', 'frame-mod-gold-top', '/api/bot-template-assets/built-in/frame-mod-gold-top.png?v=5bc4ecb68a8f', CURRENT_TIMESTAMP, 0),
+    ('worldstate-image:frame-mod-gold-bottom', 'worldstate-image', 'frame-mod-gold-bottom', '/api/bot-template-assets/built-in/frame-mod-gold-bottom.png?v=a9a132fbbd55', CURRENT_TIMESTAMP, 0),
+    ('worldstate-image:frame-mod-legendary-top', 'worldstate-image', 'frame-mod-legendary-top', '/api/bot-template-assets/built-in/frame-mod-legendary-top.png?v=ab2c5d991ad6', CURRENT_TIMESTAMP, 0),
+    ('worldstate-image:frame-mod-legendary-bottom', 'worldstate-image', 'frame-mod-legendary-bottom', '/api/bot-template-assets/built-in/frame-mod-legendary-bottom.png?v=8ee9c9a78167', CURRENT_TIMESTAMP, 0),
+    ('worldstate-image:frame-mod-amalgam-top', 'worldstate-image', 'frame-mod-amalgam-top', '/api/bot-template-assets/built-in/frame-mod-amalgam-top.png?v=b1d17a35ccc1', CURRENT_TIMESTAMP, 0),
+    ('worldstate-image:frame-mod-amalgam-bottom', 'worldstate-image', 'frame-mod-amalgam-bottom', '/api/bot-template-assets/built-in/frame-mod-amalgam-bottom.png?v=d1a85406cb92', CURRENT_TIMESTAMP, 0),
+    ('worldstate-image:frame-mod-galvanized-top', 'worldstate-image', 'frame-mod-galvanized-top', '/api/bot-template-assets/built-in/frame-mod-galvanized-top.png?v=af53a9b4924a', CURRENT_TIMESTAMP, 0),
+    ('worldstate-image:frame-mod-galvanized-bottom', 'worldstate-image', 'frame-mod-galvanized-bottom', '/api/bot-template-assets/built-in/frame-mod-galvanized-bottom.png?v=7e32d96be614', CURRENT_TIMESTAMP, 0),
+    ('worldstate-image:frame-mod-peculiar-top', 'worldstate-image', 'frame-mod-peculiar-top', '/api/bot-template-assets/built-in/frame-mod-peculiar-top.png?v=dc65bb0e9de3', CURRENT_TIMESTAMP, 0),
+    ('worldstate-image:frame-mod-peculiar-bottom', 'worldstate-image', 'frame-mod-peculiar-bottom', '/api/bot-template-assets/built-in/frame-mod-peculiar-bottom.png?v=7bb188413fbf', CURRENT_TIMESTAMP, 0)
+ON CONFLICT (record_key) DO NOTHING;
+
 COMMIT;

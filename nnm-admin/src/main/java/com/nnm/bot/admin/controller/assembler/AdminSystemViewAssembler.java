@@ -29,27 +29,27 @@ public final class AdminSystemViewAssembler {
     /**
      * 将当前数据转换为认证VO。
      *
-     * @param value 待转换的认证数据
+     * @param authDTO 待转换的认证数据
      * @return 匹配或构造出的结果，无法取得时返回 null
      */
-    public static AuthVO toAuthVO(AuthDTO value) {
-        if (value == null)
+    public static AuthVO toAuthVO(AuthDTO authDTO) {
+        if (authDTO == null)
             return null;
-        return new AuthVO(value.id(), value.title(), value.authMark(), value.enabled());
+        return new AuthVO(authDTO.id(), authDTO.title(), authDTO.authMark(), authDTO.enabled());
     }
 
     /**
      * 将当前数据转换为菜单VO。
      *
-     * @param value 待转换的菜单数据
+     * @param menuDTO 待转换的菜单数据
      * @return 匹配或构造出的结果，无法取得时返回 null
      */
-    public static MenuVO toMenuVO(MenuDTO value) {
-        if (value == null)
+    public static MenuVO toMenuVO(MenuDTO menuDTO) {
+        if (menuDTO == null)
             return null;
-        return new MenuVO(value.id(), value.parentId(), value.path(), value.name(), value.component(),
-            AdminSystemViewAssembler.toMenuMetaVO(value.meta()), value.children() == null ? null
-                : value.children().stream().map(AdminSystemViewAssembler::toMenuVO).toList());
+        return new MenuVO(menuDTO.id(), menuDTO.parentId(), menuDTO.path(), menuDTO.name(), menuDTO.component(),
+            AdminSystemViewAssembler.toMenuMetaVO(menuDTO.meta()), menuDTO.children() == null ? null
+                : toMenuTree(menuDTO.children()));
     }
 
     /**
@@ -58,7 +58,7 @@ public final class AdminSystemViewAssembler {
      * @param values 值集合
      * @return 匹配到的菜单VO列表
      */
-    public static List<MenuVO> toMenuVO(List<MenuDTO> values) {
+    public static List<MenuVO> toMenuTree(List<MenuDTO> values) {
         return values.stream().map(AdminSystemViewAssembler::toMenuVO).toList();
     }
 
@@ -95,21 +95,11 @@ public final class AdminSystemViewAssembler {
     /**
      * 将当前数据转换为操作日志VO。
      *
-     * @param values 值集合
-     * @return 匹配到的操作日志VO列表
-     */
-    public static List<OperationLogVO> toOperationLogVO(List<OperationLogDTO> values) {
-        return values.stream().map(AdminSystemViewAssembler::toOperationLogVO).toList();
-    }
-
-    /**
-     * 将当前数据转换为操作日志VO。
-     *
      * @param page 页面
      * @return 带总条目数的当前页结果
      */
-    public static PageResult<OperationLogVO> toOperationLogVO(PageResult<OperationLogDTO> page) {
-        return PageResult.of(toOperationLogVO(page.records()), page.current(), page.size(), page.total());
+    public static PageResult<OperationLogVO> toOperationLogPage(PageResult<OperationLogDTO> page) {
+        return page.mapRecords(AdminSystemViewAssembler::toOperationLogVO);
     }
 
     /**
@@ -131,7 +121,7 @@ public final class AdminSystemViewAssembler {
      * @param values 值集合
      * @return 匹配到的权限VO列表
      */
-    public static List<PermissionVO> toPermissionVO(List<PermissionDTO> values) {
+    public static List<PermissionVO> toPermissions(List<PermissionDTO> values) {
         return values.stream().map(AdminSystemViewAssembler::toPermissionVO).toList();
     }
 
@@ -146,7 +136,7 @@ public final class AdminSystemViewAssembler {
             return null;
         return new RoleGrantVO(
             roleGrant.menuTree() == null ? null
-                : roleGrant.menuTree().stream().map(AdminSystemViewAssembler::toMenuVO).toList(),
+                : toMenuTree(roleGrant.menuTree()),
             roleGrant.menuIds(), roleGrant.permissionIds());
     }
 
@@ -167,34 +157,24 @@ public final class AdminSystemViewAssembler {
     /**
      * 将当前数据转换为角色列表VO。
      *
-     * @param values 值集合
-     * @return 匹配到的角色列表VO列表
-     */
-    public static List<RoleListVO> toRoleListVO(List<RoleListDTO> values) {
-        return values.stream().map(AdminSystemViewAssembler::toRoleListVO).toList();
-    }
-
-    /**
-     * 将当前数据转换为角色列表VO。
-     *
      * @param page 页面
      * @return 带总条目数的当前页结果
      */
-    public static PageResult<RoleListVO> toRoleListVO(PageResult<RoleListDTO> page) {
-        return PageResult.of(toRoleListVO(page.records()), page.current(), page.size(), page.total());
+    public static PageResult<RoleListVO> toRolePage(PageResult<RoleListDTO> page) {
+        return page.mapRecords(AdminSystemViewAssembler::toRoleListVO);
     }
 
     /**
      * 将当前数据转换为会话VO。
      *
-     * @param value 待转换的会话数据
+     * @param sessionDTO 待转换的会话数据
      * @return 匹配或构造出的结果，无法取得时返回 null
      */
-    public static SessionVO toSessionVO(SessionDTO value) {
-        if (value == null)
+    public static SessionVO toSessionVO(SessionDTO sessionDTO) {
+        if (sessionDTO == null)
             return null;
-        return new SessionVO(value.token(), value.userId(), value.userName(), value.deviceType(), value.loginTime(),
-            value.timeout());
+        return new SessionVO(sessionDTO.token(), sessionDTO.userId(), sessionDTO.userName(), sessionDTO.deviceType(),
+            sessionDTO.loginTime(), sessionDTO.timeout());
     }
 
     /**
@@ -203,7 +183,7 @@ public final class AdminSystemViewAssembler {
      * @param values 值集合
      * @return 匹配到的会话VO列表
      */
-    public static List<SessionVO> toSessionVO(List<SessionDTO> values) {
+    public static List<SessionVO> toSessions(List<SessionDTO> values) {
         return values.stream().map(AdminSystemViewAssembler::toSessionVO).toList();
     }
 
@@ -225,20 +205,10 @@ public final class AdminSystemViewAssembler {
     /**
      * 将当前数据转换为用户列表VO。
      *
-     * @param values 值集合
-     * @return 匹配到的用户列表VO列表
-     */
-    public static List<UserListVO> toUserListVO(List<UserListDTO> values) {
-        return values.stream().map(AdminSystemViewAssembler::toUserListVO).toList();
-    }
-
-    /**
-     * 将当前数据转换为用户列表VO。
-     *
      * @param page 页面
      * @return 带总条目数的当前页结果
      */
-    public static PageResult<UserListVO> toUserListVO(PageResult<UserListDTO> page) {
-        return PageResult.of(toUserListVO(page.records()), page.current(), page.size(), page.total());
+    public static PageResult<UserListVO> toUserPage(PageResult<UserListDTO> page) {
+        return page.mapRecords(AdminSystemViewAssembler::toUserListVO);
     }
 }

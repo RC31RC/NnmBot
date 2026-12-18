@@ -23,9 +23,9 @@ import java.util.stream.Collectors;
 @Service
 public class WarframeOfficialDetailServiceImpl implements WarframeOfficialDetailService {
     @Resource
-    private OfficialRecordPersistenceService rootRepository;
+    private OfficialRecordPersistenceService officialRecordPersistenceService;
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
 
     /**
      * 同步当前记录及其所属详情数据。
@@ -38,7 +38,7 @@ public class WarframeOfficialDetailServiceImpl implements WarframeOfficialDetail
     @Transactional(propagation = Propagation.MANDATORY)
     public void synchronize(List<OfficialRecord> records, Map<Long, OfficialRecordDTO> inputs,
         Collection<Long> disabledRecordIds) {
-        rootRepository.synchronizeTables(records, inputs, disabledRecordIds);
+        officialRecordPersistenceService.synchronizeTables(records, inputs, disabledRecordIds);
     }
 
     /**
@@ -55,12 +55,12 @@ public class WarframeOfficialDetailServiceImpl implements WarframeOfficialDetail
             return Map.of();
         Map<String,
             List<Long>> groups = domain == null
-                ? rootRepository.findDataByIds(recordIds).stream()
+                ? officialRecordPersistenceService.findDataByIds(recordIds).stream()
                     .collect(Collectors.groupingBy(WarframeOfficialRecordDTO::getDomainCode,
                         Collectors.mapping(WarframeOfficialRecordDTO::getId, Collectors.toList())))
                 : Map.of(domain.domainCode(), List.copyOf(recordIds));
         Map<Long, Map<String, Object>> result = new LinkedHashMap<>();
-        groups.forEach((code, ids) -> rootRepository.loadDetails(code, ids)
+        groups.forEach((code, ids) -> officialRecordPersistenceService.loadDetails(code, ids)
             .forEach((id, value) -> result.put(id, attributes(value))));
         return result;
     }
@@ -72,6 +72,6 @@ public class WarframeOfficialDetailServiceImpl implements WarframeOfficialDetail
      * @return 以本方法约定的业务键组织的数据映射。
      */
     private Map<String, Object> attributes(OfficialRecordDTO officialRecord) {
-        return jsonObjectMapper.convertValue(officialRecord, new TypeReference<LinkedHashMap<String, Object>>() {});
+        return objectMapper.convertValue(officialRecord, new TypeReference<LinkedHashMap<String, Object>>() {});
     }
 }

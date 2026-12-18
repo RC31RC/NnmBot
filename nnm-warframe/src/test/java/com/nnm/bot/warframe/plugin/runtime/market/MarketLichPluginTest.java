@@ -36,9 +36,9 @@ class MarketLichPluginTest {
     void setUp() {
         ReflectionTestUtils.setField(plugin, "warframeCurrencyIconMapper", mock(WarframeCurrencyIconMapper.class));
         WarframeMarketWeaponMatcherImpl matcher = new WarframeMarketWeaponMatcherImpl();
-        ReflectionTestUtils.setField(matcher, "itemResolver", resolver);
-        ReflectionTestUtils.setField(plugin, "weaponMatcher", matcher);
-        ReflectionTestUtils.setField(plugin, "marketService", market);
+        ReflectionTestUtils.setField(matcher, "warframeItemResolverService", resolver);
+        ReflectionTestUtils.setField(plugin, "warframeMarketWeaponMatcher", matcher);
+        ReflectionTestUtils.setField(plugin, "warframeMarketService", market);
         when(market.fetchAuctionWeapons("lich"))
             .thenReturn(List.of(new WarframeMarketAuctionWeaponDTO("kuva_zarr", "", "Kuva Zarr", "赤毒沙皇"),
                 new WarframeMarketAuctionWeaponDTO("kuva_bramma", "", "Kuva Bramma", "赤毒布拉玛")));

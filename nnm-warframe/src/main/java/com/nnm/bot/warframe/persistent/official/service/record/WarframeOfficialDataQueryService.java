@@ -28,10 +28,10 @@ public interface WarframeOfficialDataQueryService {
     /**
      * 按查询条件筛选官方数据记录并返回分页结果。
      *
-     * @param request 本次查询的筛选与分页参数。
+     * @param warframeOfficialRecordQuery 本次查询的筛选与分页参数。
      * @return 包含当前页记录及总数的分页结果。
      */
-    PageResult<WarframeOfficialRecordVO> query(WarframeOfficialRecordQuery request);
+    PageResult<WarframeOfficialRecordVO> query(WarframeOfficialRecordQuery warframeOfficialRecordQuery);
 
     /**
      * 读取官方数据领域对应的类型化表单结构。

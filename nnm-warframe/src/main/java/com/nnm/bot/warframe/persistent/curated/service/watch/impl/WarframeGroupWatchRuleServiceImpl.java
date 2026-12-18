@@ -1,22 +1,21 @@
 package com.nnm.bot.warframe.persistent.curated.service.watch.impl;
 
-import cn.hutool.core.text.CharSequenceUtil;
-
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.common.error.BusinessException;
-import com.nnm.bot.core.group.repository.BotGroupMemberRepository;
+import com.nnm.bot.core.group.service.BotGroupMemberService;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeWatchErrorCode;
-
-import com.nnm.bot.warframe.persistent.curated.pojo.entity.watch.WarframeGroupWatchRule;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.entity.watch.WarframeGroupWatchRule;
 import com.nnm.bot.warframe.persistent.curated.repository.watch.WarframeGroupWatchRuleRepository;
 import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeGroupWatchRuleService;
 import jakarta.annotation.Resource;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /** 管理群成员订阅规则的持久化及查询。 */
 @Service
@@ -27,7 +26,7 @@ public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRule
 
     /** 与删群、删成员及成员合并共用成员行锁，保持规则归属有效。 */
     @Resource
-    private BotGroupMemberRepository botGroupMemberRepository;
+    private BotGroupMemberService botGroupMemberService;
 
     /**
      * 创建新的业务记录。
@@ -113,7 +112,7 @@ public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRule
      * @param memberId 群成员标识
      */
     private void lockMember(long groupId, long memberId) {
-        botGroupMemberRepository.lockIdByIdAndGroupId(memberId, groupId)
+        botGroupMemberService.lockMemberId(memberId, groupId)
             .orElseThrow(() -> new BusinessException(WarframeWatchErrorCode.MEMBER_NOT_FOUND));
     }
 
@@ -164,5 +163,21 @@ public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRule
     @Transactional(readOnly = true)
     public List<WarframeGroupWatchRuleDTO> findEnabledRules(long groupId, long memberId) {
         return warframeGroupWatchRuleRepository.findAllProjectedByGroupIdAndMemberIdAndEnabledTrue(groupId, memberId);
+    }
+
+    /** 在群或成员删除事务中同步完成清理，失败时整体回滚。 */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void deleteGroupRules(long groupId) {
+        warframeGroupWatchRuleRepository.deleteAllByGroupId(groupId);
+        warframeGroupWatchRuleRepository.flush();
+    }
+
+    /** 在群或成员删除事务中同步完成清理，失败时整体回滚。 */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void deleteMemberRules(long groupId, long memberId) {
+        warframeGroupWatchRuleRepository.deleteAllByGroupIdAndMemberId(groupId, memberId);
+        warframeGroupWatchRuleRepository.flush();
     }
 }

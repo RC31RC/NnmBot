@@ -36,11 +36,11 @@ public class NotificationResourceStorage {
     private static final String DRAFTS = "bot/notifications/drafts/";
     private static final String JOBS = "bot/notifications/jobs/";
     @Resource
-    private ObjectStorage storage;
+    private ObjectStorage objectStorage;
     @Resource
-    private SharedStateStore states;
+    private SharedStateStore sharedStateStore;
     @Resource
-    private ReplyProperties limits;
+    private ReplyProperties replyProperties;
     @Resource
     private BotNotificationProperties botNotificationProperties;
 
@@ -54,7 +54,8 @@ public class NotificationResourceStorage {
      * @throws IOException 发生读取、写入或传输错误
      */
     public NotificationResource upload(long owner, InputStream inputStream, long size) throws IOException {
-        BusinessAssert.isTrue(size > 0 && size <= limits.getMaxImageBytes(), ResourceErrorCode.IMAGE_SIZE_INVALID);
+        BusinessAssert.isTrue(size > 0 && size <= replyProperties.getMaxImageBytes(),
+            ResourceErrorCode.IMAGE_SIZE_INVALID);
         UUID id = UUID.randomUUID();
         Path root = Files.createTempDirectory("nnm-notification-upload-");
         Path path = root.resolve("image");
@@ -76,7 +77,8 @@ public class NotificationResourceStorage {
                     BusinessAssert.isTrue(format != null, ResourceErrorCode.IMAGE_FORMAT_UNSUPPORTED);
                     width = imageReader.getWidth(0);
                     height = imageReader.getHeight(0);
-                    BusinessAssert.isTrue(width > 0 && height > 0 && (long)width * height <= limits.getMaxImagePixels(),
+                    BusinessAssert.isTrue(
+                        width > 0 && height > 0 && (long)width * height <= replyProperties.getMaxImagePixels(),
                         ResourceErrorCode.IMAGE_PIXELS_INVALID);
                     contentType = format.getContentType();
                 } finally {
@@ -85,17 +87,17 @@ public class NotificationResourceStorage {
             }
             try (InputStream file = Files.newInputStream(path)) {
                 objectMayExist = true;
-                storage.put(objectId, file, size, contentType);
+                objectStorage.put(objectId, file, size, contentType);
                 NotificationResource notificationResource = new NotificationResource(id, owner, objectId, contentType,
                     size, width, height, Instant.now().plus(botNotificationProperties.resourceRetention()));
-                states.put(key(id), notificationResource, botNotificationProperties.resourceRetention());
+                sharedStateStore.put(key(id), notificationResource, botNotificationProperties.resourceRetention());
                 return notificationResource;
             }
         } catch (RuntimeException | IOException failure) {
             primary = failure;
             if (objectMayExist) {
                 try {
-                    storage.delete(objectId);
+                    objectStorage.delete(objectId);
                 } catch (RuntimeException cleanup) {
                     failure.addSuppressed(cleanup);
                 }
@@ -123,7 +125,7 @@ public class NotificationResourceStorage {
      */
     public NotificationResource owned(long owner, UUID id) {
         NotificationResource resource =
-            states.<NotificationResource>get(key(id), NotificationResource.class).orElse(null);
+            sharedStateStore.<NotificationResource>get(key(id), NotificationResource.class).orElse(null);
         BusinessAssert.isTrue(
             resource != null && resource.ownerId() == owner && Instant.now().isBefore(resource.expiresAt()),
             ResourceErrorCode.IMAGE_RESOURCE_UNAVAILABLE);
@@ -139,7 +141,7 @@ public class NotificationResourceStorage {
      * @throws IOException 发生读取、写入或传输错误
      */
     public InputStream openOwned(long owner, UUID id) throws IOException {
-        return storage.open(owned(owner, id).objectId());
+        return objectStorage.open(owned(owner, id).objectId());
     }
 
     /**
@@ -150,8 +152,8 @@ public class NotificationResourceStorage {
      */
     public void deleteOwned(long owner, UUID id) {
         NotificationResource resource = owned(owner, id);
-        storage.delete(resource.objectId());
-        states.evict(key(id));
+        objectStorage.delete(resource.objectId());
+        sharedStateStore.evict(key(id));
     }
 
     /**
@@ -175,14 +177,14 @@ public class NotificationResourceStorage {
         try {
             resources.forEach((id, resource) -> {
                 String objectId = JOBS + submission + "/" + id;
-                storage.copy(resource.objectId(), objectId);
+                objectStorage.copy(resource.objectId(), objectId);
                 retained.put(id, new NotificationResource(id, owner, objectId, resource.contentType(), resource.size(),
                     resource.width(), resource.height(), expiry));
             });
         } catch (RuntimeException failure) {
             retained.values().forEach(resource -> {
                 try {
-                    storage.delete(resource.objectId());
+                    objectStorage.delete(resource.objectId());
                 } catch (RuntimeException cleanup) {
                     failure.addSuppressed(cleanup);
                 }
@@ -221,7 +223,7 @@ public class NotificationResourceStorage {
         try {
             Path root = Files.createTempDirectory("nnm-notification-delivery-");
             Path file = root.resolve("image");
-            try (InputStream input = storage.open(resource.objectId())) {
+            try (InputStream input = objectStorage.open(resource.objectId())) {
                 copyBounded(input, file, resource.size());
                 return CommandAttachment.temporaryFile("notification-" + id, resource.contentType(), file, root);
             } catch (IOException | RuntimeException exception) {
@@ -243,12 +245,12 @@ public class NotificationResourceStorage {
         Instant cutoff = Instant.now().minus(botNotificationProperties.resourceRetention());
         RuntimeException draftCleanupFailure = null;
         try {
-            storage.deleteExpired(DRAFTS, cutoff);
+            objectStorage.deleteExpired(DRAFTS, cutoff);
         } catch (RuntimeException failure) {
             draftCleanupFailure = failure;
         }
         try {
-            storage.deleteExpired(JOBS, cutoff.minus(botNotificationProperties.maxScheduleDelay()));
+            objectStorage.deleteExpired(JOBS, cutoff.minus(botNotificationProperties.maxScheduleDelay()));
         } catch (RuntimeException failure) {
             if (draftCleanupFailure == null)
                 throw failure;
@@ -268,7 +270,7 @@ public class NotificationResourceStorage {
      * @throws IOException 发生读取、写入或传输错误
      */
     private void copyBounded(InputStream input, Path target, long expected) throws IOException {
-        if (expected < 1 || expected > limits.getMaxImageBytes())
+        if (expected < 1 || expected > replyProperties.getMaxImageBytes())
             throw new IOException("Invalid notification image size");
         try (OutputStream outputStream = Files.newOutputStream(target)) {
             byte[] buffer = new byte[8192];

@@ -1,30 +1,29 @@
 package com.nnm.bot.warframe.persistent.official.service.upgrades.impl;
 
-import cn.hutool.core.text.CharSequenceUtil;
-
 import static com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.OFFICIAL_SOURCE_CODE;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialRivenDefinitionDTO;
-import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
-import com.nnm.bot.warframe.persistent.official.pojo.vo.upgrades.WarframeRivenDefinitionVO.*;
-import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenDefinitionService;
-import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialRecordReadService;
-import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialSelectionService;
-import jakarta.annotation.Resource;
-import org.springframework.stereotype.Service;
-import java.util.ArrayList;
-import java.util.List;
 import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
+
+import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialRivenDefinitionDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.vo.upgrades.WarframeRivenDefinitionVO.*;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.upgrades.WarframeRivenDefinitionVO;
+import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialSelectionService;
+import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenCatalogService;
+import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenDefinitionService;
+import jakarta.annotation.Resource;
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.stereotype.Service;
 
 @Service
 public class WarframeRivenDefinitionServiceImpl implements WarframeRivenDefinitionService {
     @Resource
-    private WarframeOfficialSelectionService selection;
+    private WarframeOfficialSelectionService warframeOfficialSelectionService;
 
     @Resource
-    private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
+    private WarframeRivenCatalogService warframeRivenCatalogService;
 
     /**
      * 按给定业务条件查询紫卡静态定义。
@@ -37,13 +36,12 @@ public class WarframeRivenDefinitionServiceImpl implements WarframeRivenDefiniti
     public List<EntryVO> find(String keyword, String requestedMode) {
         String mode = CharSequenceUtil.equalsIgnoreCase("challenges", requestedMode) ? "challenges" : "attributes";
         List<EntryVO> result = new ArrayList<>();
-        for (WarframeOfficialRecordReadDTO root : warframeOfficialRecordReadService
-            .records(WarframeOfficialDataDomain.RIVEN_DEFINITION)) {
+        for (WarframeOfficialRecordReadDTO root : warframeRivenCatalogService.definitions()) {
             OfficialRivenDefinitionDTO officialRivenDefinition = (OfficialRivenDefinitionDTO)root.data();
             if (mode.equals("attributes")) {
                 for (OfficialRivenDefinitionDTO.UpgradeEntriesDTO upgradeEntries : values(
                     officialRivenDefinition.getUpgradeEntries())) {
-                    if (!selection.matches(root, keyword)
+                    if (!warframeOfficialSelectionService.matches(root, keyword)
                         && !first(upgradeEntries.getTag(), upgradeEntries.getPrefixTag(), upgradeEntries.getSuffixTag())
                             .toLowerCase().contains(keyword.toLowerCase()))
                         continue;
@@ -63,7 +61,7 @@ public class WarframeRivenDefinitionServiceImpl implements WarframeRivenDefiniti
             } else {
                 for (OfficialRivenDefinitionDTO.AvailableChallengesDTO challenge : values(
                     officialRivenDefinition.getAvailableChallenges())) {
-                    if (!selection.matches(root, keyword)
+                    if (!warframeOfficialSelectionService.matches(root, keyword)
                         && !first(challenge.getFullName(), challenge.getDescriptionZh(), challenge.getDescription())
                             .toLowerCase().contains(keyword.toLowerCase()))
                         continue;

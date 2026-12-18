@@ -109,22 +109,6 @@ public record WarframeRivenAnalysisVO(String rawText, List<String> rawLines, Str
             valueStatus = valueStatus == null ? "UNKNOWN" : valueStatus;
             observedUnit = observedUnit == null ? "unknown" : observedUnit;
         }
-
-        /**
-         * 旧调用没有单位证据，不据此计算参考范围。
-         *
-         * @param code 当前数据集或业务对象的稳定代码。
-         * @param displayName 展示名称。
-         * @param value 待处理的字段值。
-         * @param negative 负面。
-         * @param compound 组合。
-         * @param sourceLine 来源行。
-         * @param valueStatus 值状态。
-         */
-        public AttributeVO(String code, String displayName, Double value, boolean negative, boolean compound,
-            String sourceLine, String valueStatus) {
-            this(code, displayName, value, negative, compound, sourceLine, valueStatus, "unknown");
-        }
     }
 
     /**

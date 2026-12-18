@@ -3,6 +3,9 @@ package com.nnm.bot.warframe.constant;
 public final class WarframeCacheNames {
 
     public static final String METADATA = "warframeMetadata";
+    /** 分页前的普通挂单与拍卖结果，分别控制时效。 */
+    public static final String MARKET_ORDERS = "warframeMarketOrders";
+    public static final String MARKET_AUCTIONS = "warframeMarketAuctions";
     public static final String MARKET_STATISTICS = "warframeMarketStatistics";
     public static final String RIVEN_WEEKLY = "warframeRivenWeekly";
     public static final String WORLD_STATE_IMAGES = "warframeWorldStateImages";

@@ -38,7 +38,7 @@ public class OneBotScopeDiscoveryProvider implements BotLocalScopeDiscoveryProvi
     @Resource
     private BotContainer botContainer;
     @Resource
-    private ObjectProvider<ClusterScopeDiscovery> clusterProvider;
+    private ObjectProvider<ClusterScopeDiscovery> clusterScopeDiscoveryProvider;
 
     /**
      * 提供该实现适用的机器人渠道平台。
@@ -58,7 +58,7 @@ public class OneBotScopeDiscoveryProvider implements BotLocalScopeDiscoveryProvi
      */
     @Override
     public BotScopeDiscoveryResult discover(BotChannelInstanceRecord instance) {
-        ClusterScopeDiscovery cluster = clusterProvider.getObject();
+        ClusterScopeDiscovery cluster = clusterScopeDiscoveryProvider.getObject();
         return cluster.discover(instance);
     }
 
@@ -92,7 +92,7 @@ public class OneBotScopeDiscoveryProvider implements BotLocalScopeDiscoveryProvi
             .filter(group -> group.getGroupId() != null).map(group -> {
                 BotMemberQueryResult botMemberQueryResult = loadMembers(bot, group.getGroupId(), false);
                 return new BotDiscoveredScope("GROUP", String.valueOf(group.getGroupId()),
-                    firstText(group.getGroupName(), group.getGroupMemo()), group.getMemberCount(),
+                    StrUtil.firstNonBlank(group.getGroupName(), group.getGroupMemo()), group.getMemberCount(),
                     botMemberQueryResult.members(), botMemberQueryResult.complete());
             }).toList();
         return new BotScopeDiscoveryResult(true, null, scopes);
@@ -147,7 +147,7 @@ public class OneBotScopeDiscoveryProvider implements BotLocalScopeDiscoveryProvi
             .filter(member -> member.getUserId() != null && member.getUserId() > 0)
             .filter(member -> member.getGroupId() == null || member.getGroupId() == groupId)
             .map(member -> new BotDiscoveredMember(String.valueOf(member.getUserId()),
-                firstText(member.getCard(), member.getNickname()), normalizeRole(member.getRole())))
+                StrUtil.firstNonBlank(member.getCard(), member.getNickname()), normalizeRole(member.getRole())))
             .toList();
         // 空名单或缺失成功回执时无法确认整个群已离开，保留已有成员。
         boolean complete = Integer.valueOf(0).equals(response.getRetCode())
@@ -169,16 +169,5 @@ public class OneBotScopeDiscoveryProvider implements BotLocalScopeDiscoveryProvi
             case "admin" -> "ADMIN";
             default -> "MEMBER";
         };
-    }
-
-    /**
-     * 返回第一项文本。
-     *
-     * @param first 第一项
-     * @param second {@code second}
-     * @return 第一项文本文本
-     */
-    private String firstText(String first, String second) {
-        return StrUtil.blankToDefault(first, StrUtil.blankToDefault(second, null));
     }
 }

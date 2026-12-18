@@ -29,7 +29,7 @@ public class AuthServiceImpl implements AuthService {
 
     /** 读取后台账号状态、登录凭据与有效权限。 */
     @Resource
-    private SysUserRepository userRepository;
+    private SysUserRepository sysUserRepository;
     /** 校验登录输入与数据库里的 BCrypt 密码摘要。 */
     @Resource
     private PasswordEncoder passwordEncoder;
@@ -37,14 +37,14 @@ public class AuthServiceImpl implements AuthService {
     /**
      * 返回登录。
      *
-     * @param request 业务输入中的登录
+     * @param loginDTO 业务输入中的登录
      * @return 登录令牌
      */
     @Override
-    public LoginTokenDTO login(LoginDTO request) {
-        SysUser user = userRepository.findByUsernameIgnoreCase(CharSequenceUtil.trim(request.userName()))
+    public LoginTokenDTO login(LoginDTO loginDTO) {
+        SysUser user = sysUserRepository.findByUsernameIgnoreCase(CharSequenceUtil.trim(loginDTO.userName()))
             .orElseThrow(() -> new BusinessException(AdminAuthErrorCode.INVALID_CREDENTIALS));
-        if (!passwordEncoder.matches(request.password(), user.getPassword())) {
+        if (!passwordEncoder.matches(loginDTO.password(), user.getPassword())) {
             throw new BusinessException(AdminAuthErrorCode.INVALID_CREDENTIALS);
         }
         if (!user.isEnabled()) {
@@ -68,7 +68,7 @@ public class AuthServiceImpl implements AuthService {
             throw new BusinessException(AdminAuthErrorCode.TOKEN_INVALID);
         }
         long userId = parseLoginId(loginId);
-        userRepository.findById(userId).filter(SysUser::isEnabled)
+        sysUserRepository.findById(userId).filter(SysUser::isEnabled)
             .orElseThrow(() -> new BusinessException(AdminAuthErrorCode.ACCOUNT_UNAVAILABLE));
 
         StpUtil.renewTimeout(token, SaManager.getConfig().getTimeout());
@@ -89,7 +89,7 @@ public class AuthServiceImpl implements AuthService {
      */
     @Override
     public UserInfoDTO currentUser(long userId) {
-        SysUser user = userRepository.findWithAuthoritiesById(userId).filter(SysUser::isEnabled)
+        SysUser user = sysUserRepository.findWithAuthoritiesById(userId).filter(SysUser::isEnabled)
             .orElseThrow(() -> new BusinessException(AdminAuthErrorCode.ACCOUNT_UNAVAILABLE));
 
         List<String> roles =

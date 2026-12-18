@@ -34,19 +34,19 @@ public class CommandExecutionPipeline {
 
     /** 权限实现由 admin 提供；core 独立运行时仅放行系统命令。 */
     @Resource
-    private ObjectProvider<CommandAccessPolicy> accessPolicyProvider;
+    private ObjectProvider<CommandAccessPolicy> commandAccessPolicyProvider;
     /** 准备完成后按稳定命令码复核最新配置，禁用或移除立即生效。 */
     @Resource
     private CommandRegistry commandRegistry;
     /** 冷却只在准入时消耗一次，事务内复核不再次申请。 */
     @Resource
-    private CommandCooldownGuard cooldownGuard;
+    private CommandCooldownGuard commandCooldownGuard;
     /** 积分预扣与业务结果结算。 */
     @Resource
-    private CommandCostGuard costGuard;
+    private CommandCostGuard commandCostGuard;
     /** 同群同机的文字轮次关联与原子认领。 */
     @Resource
-    private GroupCommandCoordinator coordinator;
+    private GroupCommandCoordinator groupCommandCoordinator;
 
     /**
      * 在准备前检查权限并认领，防止同轮回执重复下载、查询引用或 OCR。
@@ -58,7 +58,7 @@ public class CommandExecutionPipeline {
         if (!claimAllowed(match))
             return false;
         BotMessageContext botMessageContext = match.invocation().context();
-        if (!cooldownGuard.tryAcquire(botMessageContext, match.command().descriptor(),
+        if (!commandCooldownGuard.tryAcquire(botMessageContext, match.command().descriptor(),
             match.command().configuration().cooldownSeconds())) {
             skipped(match, "命令仍在冷却时间内");
             return false;
@@ -86,7 +86,7 @@ public class CommandExecutionPipeline {
         if (!allowed(match, false))
             return false;
         BotMessageContext context = match.invocation().context();
-        if (coordinator != null && !coordinator.claim(context)) {
+        if (groupCommandCoordinator != null && !groupCommandCoordinator.claim(context)) {
             skipped(match, "同一消息已经被认领");
             return false;
         }
@@ -100,7 +100,7 @@ public class CommandExecutionPipeline {
      */
     public void checkCostAvailability(CommandMatch match) {
         RuntimeCommand runtimeCommand = match.command();
-        costGuard.checkCostAvailability(match.invocation().context(), runtimeCommand.descriptor(),
+        commandCostGuard.checkCostAvailability(match.invocation().context(), runtimeCommand.descriptor(),
             runtimeCommand.configuration().policy().cost());
     }
 
@@ -181,8 +181,8 @@ public class CommandExecutionPipeline {
      */
     private CommandCostReservationDTO reserve(CommandMatch match) {
         RuntimeCommand command = match.command();
-        CommandCostReservationDTO reservation = costGuard.reserve(match.invocation().context(), command.descriptor(),
-            command.configuration().policy().cost());
+        CommandCostReservationDTO reservation = commandCostGuard.reserve(match.invocation().context(),
+            command.descriptor(), command.configuration().policy().cost());
         if (reservation == null || !reservation.allowed()) {
             String message = reservation == null ? null : reservation.message();
             skipped(match, CharSequenceUtil.blankToDefault(message, "积分预扣未通过"));
@@ -214,7 +214,7 @@ public class CommandExecutionPipeline {
     private CommandExecutionOutcome settle(CommandMatch match, CommandCostReservationDTO reservation,
         CommandResult result, ResourceScope resources) {
         CommandResult settled =
-            costGuard.commit(match.invocation().context(), match.command().descriptor(), reservation, result);
+            commandCostGuard.commit(match.invocation().context(), match.command().descriptor(), reservation, result);
         if (settled != null)
             resources.addAll(settled.resources());
         if (settled == null || !settled.successful())
@@ -230,15 +230,16 @@ public class CommandExecutionPipeline {
             skipped(match, "命令未启用");
             return false;
         }
-        if (coordinator != null && !coordinator.isSourceAllowed(match.invocation().context())) {
+        if (groupCommandCoordinator != null && !groupCommandCoordinator.isSourceAllowed(match.invocation().context())) {
             skipped(match, "来源群组绑定已变更或停用");
             return false;
         }
-        if (coordinator != null && afterPreparation && coordinator.shouldIgnoreAfterPreparation(match)) {
+        if (groupCommandCoordinator != null && afterPreparation
+            && groupCommandCoordinator.shouldIgnoreAfterPreparation(match)) {
             skipped(match, "群组绑定或跨平台身份校验未通过");
             return false;
         }
-        CommandAccessPolicy commandAccessPolicy = accessPolicyProvider.getIfAvailable();
+        CommandAccessPolicy commandAccessPolicy = commandAccessPolicyProvider.getIfAvailable();
         if (commandAccessPolicy == null) {
             boolean allowed = SystemCommandCodes.CAPABILITY_EXEMPT
                 .contains(command.descriptor().code().strip().toLowerCase(Locale.ROOT));

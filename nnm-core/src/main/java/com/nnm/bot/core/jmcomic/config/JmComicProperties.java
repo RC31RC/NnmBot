@@ -12,6 +12,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * JMComic 下载和 PDF 压缩限制。
@@ -20,6 +21,8 @@ import java.util.List;
 @Setter
 @ConfigurationProperties(prefix = "nnm.jmcomic")
 public class JmComicProperties {
+    private static final Pattern APP_VERSION = Pattern.compile("[0-9]{1,5}(?:[.][0-9]{1,5}){2}");
+
     /** 集群清理使用统一上限，允许节点滚动切换较短的索引保留期。 */
     public static final Duration MAX_ARTIFACT_RETENTION = Duration.ofHours(1);
 
@@ -35,11 +38,15 @@ public class JmComicProperties {
     private Duration chapterMetadataRetention = Duration.ofMinutes(15);
     /** 整本文件下载超时。 */
     private Duration wholeFileTimeout = Duration.ofMinutes(10);
+    /** 单张阅读图片的请求时限，默认 45 秒。 */
+    private Duration pageTimeout = Duration.ofSeconds(45);
+    /** 单页网络中断或服务器暂时故障时的总尝试次数，默认 2，最多 3。 */
+    private int pageAttempts = 2;
     /** JM 移动端账号，用于访问需要登录的整包下载接口。 */
     private String username;
     /** 可选 JM 密码，只允许通过外部配置注入。 */
     private String password;
-    /** 整本文件章节下载线程总数，默认 4，最多 8。 */
+    /** 整包与单章逐页下载共享线程总数，默认 4，最多 8。 */
     private int downloadThreads = 4;
     /** 同一 JVM 允许同时处理的漫画任务数。 */
     private int maxConcurrentTasks = 2;
@@ -51,7 +58,7 @@ public class JmComicProperties {
     private Duration artifactRetention = Duration.ofMinutes(15);
     /** 单个章节可处理的最大页数，整部 ZIP 的累计页数不受此值限制。 */
     private int maxChapterPages = 300;
-    /** 单次任务允许下载的上游整包合计字节数。 */
+    /** 单次任务包含整包、逐页和重试在内的累计字节数上限。 */
     private long maxDownloadBytes = 300L * 1024 * 1024;
     /** 最终 PDF 最大字节数。 */
     private long maxPdfBytes = 100L * 1024 * 1024;
@@ -71,8 +78,8 @@ public class JmComicProperties {
     private List<String> webDomains = List.of("18comic.vip", "18comic.org");
     /** 镜像发布源读取及单个匿名探活的超时。 */
     private Duration mirrorProbeTimeout = Duration.ofSeconds(3);
-    /** 登录请求使用的客户端协议版本。 */
-    private String appVersion = "2.1.14";
+    /** 启动及探活失败时的最低移动端登录版本，运行期间仅允许升级。 */
+    private String appVersion = "2.1.15";
     /** 可选 HTTP 代理主机。 */
     private String proxyHost;
     /** 可选 HTTP 代理端口。 */
@@ -115,6 +122,11 @@ public class JmComicProperties {
         this.proxyHost = StrUtil.trimToNull(proxyHost);
     }
 
+    /** 只接受有界的三段数字版本，避免把上游任意文本写入请求头。 */
+    public static boolean isValidAppVersion(String version) {
+        return version != null && APP_VERSION.matcher(version).matches();
+    }
+
     /** 校验JM的约束，并拒绝不合法的输入或配置。 */
     @PostConstruct
     void validate() {
@@ -127,6 +139,9 @@ public class JmComicProperties {
         if (ObjUtil.isNull(this.wholeFileTimeout) || this.wholeFileTimeout.isNegative()
             || this.wholeFileTimeout.isZero()) {
             throw new IllegalStateException("nnm.jmcomic.whole-file-timeout must be positive");
+        }
+        if (pageTimeout == null || pageTimeout.toMillis() < 1 || pageAttempts < 1 || pageAttempts > 3) {
+            throw new IllegalStateException("nnm.jmcomic 单页超时必须为正数，尝试次数须在 1 到 3 之间");
         }
         if (downloadThreads < 1 || downloadThreads > 8 || maxConcurrentTasks < 1 || maxConcurrentTasks > 8) {
             throw new IllegalStateException("nnm.jmcomic concurrency settings are invalid");
@@ -155,7 +170,7 @@ public class JmComicProperties {
         if (mirrorProbeTimeout == null || mirrorProbeTimeout.toMillis() < 1) {
             throw new IllegalStateException("nnm.jmcomic mirror probe timeout must be positive");
         }
-        if (enabled && (CollUtil.isEmpty(apiDomains) || StrUtil.isBlank(appVersion))) {
+        if (enabled && (CollUtil.isEmpty(apiDomains) || !isValidAppVersion(appVersion))) {
             throw new IllegalStateException("nnm.jmcomic requires API domains and an app version");
         }
         if (StrUtil.isBlank(this.username) != StrUtil.isBlank(this.password)) {

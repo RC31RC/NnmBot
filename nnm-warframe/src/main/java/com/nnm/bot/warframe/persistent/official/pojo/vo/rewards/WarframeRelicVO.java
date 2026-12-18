@@ -11,6 +11,9 @@ import com.nnm.bot.core.plugin.annotation.CommandTextInline;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.WarframeRelicDetailsDTO.RewardDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeRelicQuoteDTO;
 import java.util.Locale;
 import java.util.function.Function;
 
@@ -18,7 +21,8 @@ import java.util.function.Function;
 @JsonInclude(JsonInclude.Include.NON_EMPTY)
 public record WarframeRelicVO(@JsonPropertyDescription("查询") String query,
     @JsonPropertyDescription("遗物") List<RelicVO> items, @JsonPropertyDescription("奖励") List<RewardVO> rewards,
-    @JsonPropertyDescription("分页") String pagination, @JsonPropertyDescription("提示") String notice) {
+    @JsonPropertyDescription("分页") String pagination, @JsonPropertyDescription("提示") String notice,
+    String ducatsIcon, String platinumIcon) {
 
     private static final int DETAIL_PAGE_SIZE = 10;
     private static final int REWARD_PAGE_SIZE = 8;
@@ -33,7 +37,7 @@ public record WarframeRelicVO(@JsonPropertyDescription("查询") String query,
      * @return 遗物精炼等级及奖励的展示结果。
      */
     public static WarframeRelicVO relics(String query, List<WarframeRelicDetailsDTO> details, int page) {
-        return relics(query, details, page, relic -> null);
+        return relics(query, details, page, rows -> Map.of(), null, null);
     }
 
     /**
@@ -42,11 +46,11 @@ public record WarframeRelicVO(@JsonPropertyDescription("查询") String query,
      * @param query 当前业务的查询条件。
      * @param details 详情集合。
      * @param page 从一开始的页码。
-     * @param iconResolver 图标解析器。
+     * @param quotes 当前页奖励行情查询。
      * @return 遗物精炼等级及奖励的展示结果。
      */
     public static WarframeRelicVO relics(String query, List<WarframeRelicDetailsDTO> details, int page,
-        Function<WarframeRelicDetailsDTO.RelicDTO, String> iconResolver) {
+        Function<List<RewardDTO>, Map<RewardDTO, WarframeRelicQuoteDTO>> quotes, String ducatsIcon, String platinumIcon) {
         long totalPages = 0;
         List<RelicVO> selected = new ArrayList<>();
         for (WarframeRelicDetailsDTO detail : details) {
@@ -60,14 +64,14 @@ public record WarframeRelicVO(@JsonPropertyDescription("查询") String query,
                 int start = ranges.get(localPage - 1).start();
                 int end = ranges.get(localPage - 1).end();
                 int rewardCount = detail.rewards().size();
-                List<RewardVO> rewards =
-                    detail.rewards().subList(Math.min(start, rewardCount), Math.min(end, rewardCount)).stream()
-                        .map(RewardVO::from).toList();
+                List<RewardDTO> visible = detail.rewards().subList(Math.min(start, rewardCount), Math.min(end, rewardCount));
+                Map<RewardDTO, WarframeRelicQuoteDTO> prices = visible.isEmpty() ? Map.of() : quotes.apply(visible);
+                List<RewardVO> rewards = visible.stream().map(row -> RewardVO.from(row, null, prices.get(row))).toList();
                 List<DropVO> drops =
                     detail.drops().subList(Math.max(0, start - rewardCount), Math.max(0, end - rewardCount)).stream()
                         .map(DropVO::from).toList();
                 selected.add(new RelicVO(name(detail.relic().relicName()), detail.relic().vaulted(), rewards, drops,
-                    detail.relic().quality(),
+                    refinement(detail.relic().quality()),
                     localPage + "/" + pages + " 页，" + rewardCount + " 奖励"
                         + (detail.drops().isEmpty() ? "" : " / " + detail.drops().size() + " 地点"),
                     detail.relic().icon(), detail.relic().iconUrl(), detail.relic().sourceCode(), "SOURCE_SELECTED"));
@@ -76,7 +80,7 @@ public record WarframeRelicVO(@JsonPropertyDescription("查询") String query,
         }
         return new WarframeRelicVO(query, List.copyOf(selected), List.of(),
             page + "/" + Math.max(1, totalPages) + " 页，共 " + details.size() + " 个遗物",
-            CollUtil.isEmpty(selected) ? (CollUtil.isEmpty(details) ? "没有找到匹配的遗物" : "此页没有记录，请查询前面的页码") : null);
+            CollUtil.isEmpty(selected) ? (CollUtil.isEmpty(details) ? "没有找到匹配的遗物" : "此页没有记录，请查询前面的页码") : null, ducatsIcon, platinumIcon);
     }
 
     /**
@@ -96,7 +100,7 @@ public record WarframeRelicVO(@JsonPropertyDescription("查询") String query,
                     || CharSequenceUtil.containsIgnoreCase(detail.relic().relicName(), query)
                     || CharSequenceUtil.containsIgnoreCase(detail.relic().recordKey(), query)
                     || CharSequenceUtil.containsIgnoreCase(reward.rewardName(), query))
-                .map(reward -> RewardVO.from(reward, name(detail.relic().relicName()))))
+                .map(reward -> RewardVO.from(reward, name(detail.relic().relicName()), null)))
             .toList();
         List<RangeVO> ranges = ranges(
             all.stream().map(reward -> Math.max(60, length(reward.rewardName()) + length(reward.relicName()))).toList(),
@@ -105,7 +109,7 @@ public record WarframeRelicVO(@JsonPropertyDescription("查询") String query,
             page <= ranges.size() ? all.subList(ranges.get(page - 1).start(), ranges.get(page - 1).end()) : List.of();
         return new WarframeRelicVO(query, List.of(), List.copyOf(selected),
             page + "/" + ranges.size() + " 页，共 " + all.size() + " 条奖励",
-            CollUtil.isEmpty(selected) ? (CollUtil.isEmpty(all) ? "没有找到匹配的遗物奖励" : "此页没有记录，请查询前面的页码") : null);
+            CollUtil.isEmpty(selected) ? (CollUtil.isEmpty(all) ? "没有找到匹配的遗物奖励" : "此页没有记录，请查询前面的页码") : null, null, null);
     }
 
     /**
@@ -130,6 +134,18 @@ public record WarframeRelicVO(@JsonPropertyDescription("查询") String query,
         }
         ranges.add(new RangeVO(start, weights.size()));
         return ranges;
+    }
+
+    /** 保留尚未识别的精炼状态。 */
+    private static String refinement(String quality) {
+        return switch (quality) {
+            case null -> null;
+            case "Intact" -> "完整";
+            case "Exceptional" -> "优良";
+            case "Flawless" -> "无暇";
+            case "Radiant" -> "光辉";
+            default -> quality;
+        };
     }
 
     private record RangeVO(int start, int end) {
@@ -160,27 +176,15 @@ public record WarframeRelicVO(@JsonPropertyDescription("查询") String query,
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     public record RewardVO(@JsonPropertyDescription("物品") String rewardName,
         @JsonPropertyDescription("稀有度") String rarity, @JsonPropertyDescription("概率（%）") BigDecimal chance,
-        @JsonPropertyDescription("所属遗物") String relicName) {
+        @JsonPropertyDescription("所属遗物") String relicName, @JsonPropertyDescription("数量") BigDecimal quantity,
+        @JsonPropertyDescription("图标") String iconUrl, @JsonPropertyDescription("杜卡德") Integer ducats,
+        @JsonPropertyDescription("昨日加权均价") BigDecimal price, @JsonPropertyDescription("杜卡德/白金") BigDecimal ratio) {
 
-        /**
-         * 将输入对象转换为当前业务数据对象。
-         *
-         * @param reward 奖励。
-         * @return 单条奖励及其数量、概率的展示内容。
-         */
-        public static RewardVO from(WarframeRelicDetailsDTO.RewardDTO reward) {
-            return from(reward, null);
-        }
-
-        /**
-         * 将输入对象转换为当前业务数据对象。
-         *
-         * @param reward 奖励。
-         * @param relicName 遗物名称。
-         * @return 单条奖励及其数量、概率的展示内容。
-         */
-        private static RewardVO from(WarframeRelicDetailsDTO.RewardDTO reward, String relicName) {
-            return new RewardVO(name(reward.rewardName()), rarityName(reward.rarity()), reward.chance(), relicName);
+        /** 部件报价按单件展示，奖励数量单列，不把不可交易物品标成零价。 */
+        private static RewardVO from(RewardDTO reward, String relicName, WarframeRelicQuoteDTO quote) {
+            return new RewardVO(name(reward.rewardName()), rarityName(reward.rarity()), reward.chance(), relicName,
+                reward.quantity(), quote == null ? reward.iconUrl() : quote.iconUrl(), quote == null ? null : quote.ducats(),
+                quote == null ? null : quote.price(), quote == null ? null : quote.ratio());
         }
     }
 

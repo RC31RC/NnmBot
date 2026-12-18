@@ -27,7 +27,7 @@ public class BotChannelStatusServiceImpl implements BotChannelStatusService {
     @Resource
     private BotChannelRegistry botChannelRegistry;
     @Resource
-    private ObjectProvider<ClusterBotRuntime> clusterProvider;
+    private ObjectProvider<ClusterBotRuntime> clusterBotRuntimeProvider;
     @Resource
     private BotTopologyStore botTopologyStore;
     private final Map<String, FallbackStatus> fallbackStatuses = new ConcurrentHashMap<>();
@@ -39,7 +39,7 @@ public class BotChannelStatusServiceImpl implements BotChannelStatusService {
      */
     @Override
     public boolean isDistributed() {
-        return clusterProvider.getIfAvailable() != null;
+        return clusterBotRuntimeProvider.getIfAvailable() != null;
     }
 
     /**
@@ -55,7 +55,7 @@ public class BotChannelStatusServiceImpl implements BotChannelStatusService {
             instances.stream().map(BotChannelInstanceMetadata::instanceId).collect(Collectors.toSet());
         fallbackStatuses.keySet().removeIf(instanceId -> !instanceIds.contains(instanceId));
 
-        ClusterBotRuntime cluster = clusterProvider.getIfAvailable();
+        ClusterBotRuntime cluster = clusterBotRuntimeProvider.getIfAvailable();
         State state = cluster == null ? null : cluster.states(instances);
         Map<String, String> desiredStates = state == null ? Map.of() : state.desiredStates();
         Map<BotChannelKey, BotChannelSnapshot> shared = state == null ? Map.of() : state.snapshots();

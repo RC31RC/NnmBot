@@ -9,6 +9,7 @@ import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.net.URI;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -99,6 +100,8 @@ public class RenderProperties {
             || playwright.assetTimeout == null || playwright.assetTimeout.toMillis() < 1
             || playwright.templateArtTimeout == null || playwright.templateArtTimeout.toMillis() < 1
             || playwright.assetCacheTtl == null || playwright.assetCacheTtl.toMillis() < 1
+            || playwright.assetCacheDirectory == null || playwright.assetCacheDirectory.toString().isBlank()
+            || playwright.maxDiskAssetCacheBytes < 0
             || playwright.workers < 1 || playwright.workers > 2 || playwright.maxAssetCacheBytes < 0) {
             throw new IllegalArgumentException("Invalid render resource limits");
         }
@@ -146,8 +149,12 @@ public class RenderProperties {
         private Duration assetTimeout = Duration.ofSeconds(12);
         /** 标题徽记和水印单独等待的上限，默认 1 秒，可在正文图片加载期间继续解码。 */
         private Duration templateArtTimeout = Duration.ofSeconds(1);
-        /** 进程内成功图标的有效期，默认 30 分钟。 */
-        private Duration assetCacheTtl = Duration.ofMinutes(30);
+        /** 公共图标缓存上限，默认 7 天，仍受响应剩余有效期和字节预算限制。 */
+        private Duration assetCacheTtl = Duration.ofDays(7);
+        /** 每个实例使用独立的本地公共图片目录。 */
+        private Path assetCacheDirectory = Path.of("data", "render-assets");
+        /** 磁盘预算默认 128 MiB，0 仅关闭持久化。 */
+        private long maxDiskAssetCacheBytes = 128L * 1024 * 1024;
         /** 公共素材缓存的最大总字节数，0 表示禁用，默认 16 MiB。 */
         private int maxAssetCacheBytes = 16 * 1024 * 1024;
     }

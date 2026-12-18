@@ -30,15 +30,15 @@ import com.nnm.bot.core.channel.port.BotLocalScopeDiscoveryProvider;
 @Service
 public class ClusterScopeDiscovery {
     @Resource
-    private ClusterBotRuntime runtime;
+    private ClusterBotRuntime clusterBotRuntime;
     @Resource
-    private RdtMessageSendManager messages;
+    private RdtMessageSendManager rdtMessageSendManager;
     @Resource
-    private OneBotScopeDiscoveryResponseStore responses;
+    private OneBotScopeDiscoveryResponseStore oneBotScopeDiscoveryResponseStore;
     @Resource
     private ClusterProperties clusterProperties;
     @Resource
-    private ChannelProviderRegistry providers;
+    private ChannelProviderRegistry channelProviderRegistry;
 
     /**
      * 返回发现。
@@ -49,17 +49,17 @@ public class ClusterScopeDiscovery {
     public BotScopeDiscoveryResult discover(BotChannelInstanceRecord instance) {
         BotChannelKey key = new BotChannelKey(instance.platform(), instance.botAccountId());
         BotLocalScopeDiscoveryProvider botLocalScopeDiscoveryProvider =
-            providers.localScopeDiscovery(instance.platform()).orElse(null);
+            channelProviderRegistry.localScopeDiscovery(instance.platform()).orElse(null);
         if (botLocalScopeDiscoveryProvider == null)
             return BotScopeDiscoveryResult.unsupported("渠道未注册本地发现服务");
-        if (runtime.isLocalOwner(key))
+        if (clusterBotRuntime.isLocalOwner(key))
             return botLocalScopeDiscoveryProvider.discoverLocal(instance.botAccountId());
-        if (runtime.snapshot(key).isEmpty())
+        if (clusterBotRuntime.snapshot(key).isEmpty())
             return BotScopeDiscoveryResult.unsupported("机器人当前未连接");
         OneBotScopeDiscoveryDTO oneBotScopeDiscovery = new OneBotScopeDiscoveryDTO(UUID.randomUUID(),
             instance.platform(), instance.botAccountId(), Instant.now().plus(clusterProperties.discoveryTimeout()));
         try {
-            messages.send(new OneBotScopeDiscoveryMessage(oneBotScopeDiscovery));
+            rdtMessageSendManager.send(new OneBotScopeDiscoveryMessage(oneBotScopeDiscovery));
         } catch (RdtQueueException rejected) {
             // 准入拒绝表示没有请求被接受，不能继续等待不存在的响应。
             if (rejected.code() == RdtErrorCode.QUEUE_CAPACITY)
@@ -70,7 +70,8 @@ public class ClusterScopeDiscovery {
         }
         long deadline = System.nanoTime() + clusterProperties.discoveryTimeout().toNanos();
         while (System.nanoTime() < deadline) {
-            Optional<BotScopeDiscoveryResult> result = responses.find(oneBotScopeDiscovery.requestId());
+            Optional<BotScopeDiscoveryResult> result =
+                oneBotScopeDiscoveryResponseStore.find(oneBotScopeDiscovery.requestId());
             if (result.isPresent())
                 return result.get();
             try {

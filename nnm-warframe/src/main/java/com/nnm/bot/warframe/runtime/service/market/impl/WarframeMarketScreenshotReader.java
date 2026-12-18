@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.runtime.service.market.impl;
 
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketScreenshotDTO;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.common.ocr.OcrProfile;
@@ -42,8 +43,9 @@ class WarframeMarketScreenshotReader {
     private OcrService ocrService;
 
     /** @return 按截图位置恢复的物品名称，同名的多个格子各占一项 */
-    List<String> read(byte[] screenshot, Predicate<String> knownName) {
+    WarframeMarketScreenshotDTO read(byte[] screenshot, Predicate<String> knownName) {
         OcrTextResult recognition = ocrService.recognize(screenshot, FIRST_PASS);
+        boolean rewardSelection = WarframeMarketScreenshotNames.rewardSelection(recognition);
         List<Cell> cells = WarframeMarketScreenshotNames.layout(recognition, knownName);
         List<String> labels = new ArrayList<>(cells.stream().map(Cell::label).toList());
         List<Integer> unsure = new ArrayList<>();
@@ -54,7 +56,10 @@ class WarframeMarketScreenshotReader {
         }
         if (!unsure.isEmpty())
             refine(screenshot, knownName, cells, labels, unsure);
-        return labels.stream().filter(label -> !label.isEmpty()).toList();
+        // 奖励下方还有玩家名，不能将其当作商品别名模糊查询或计入物品数量。
+        List<String> names = labels.stream().filter(label -> !label.isEmpty())
+            .filter(label -> !rewardSelection || knownName.test(label)).toList();
+        return new WarframeMarketScreenshotDTO(names, rewardSelection);
     }
 
     /** 在 OCR 已校验输入像素预算后解码原图。补读失败时保留已读结果。 */

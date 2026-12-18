@@ -19,6 +19,10 @@ import okhttp3.Request;
 /** 移动端请求签名与响应封包，查询、下载地址和匿名探活共用。 */
 final class JmComicMobileProtocol {
     static final int MAX_METADATA_BYTES = 2 * 1024 * 1024;
+    // JM 阅读器按章节编号分代，整包内图片不适用这组规则。
+    private static final long FIRST_STRIP_CHAPTER = 220980;
+    private static final long VARIABLE_STRIP_CHAPTER = 268850;
+    private static final long SHORT_STRIP_CHAPTER = 421926;
     private static final String TOKEN_SALT = "18comicAPP";
     private static final String DATA_SALT = "185Hcomic3PAPP7R";
     private static final String USER_AGENT =
@@ -66,13 +70,13 @@ final class JmComicMobileProtocol {
     /**
      * 返回解码。
      *
-     * @param json JSON
+     * @param objectMapper JSON
      * @param value 本次操作接收的值
      * @param seed {@code seed}
      * @return JSON节点
      * @throws IOException 发生读取、写入或传输错误
      */
-    static JsonNode decode(ObjectMapper json, String value, String seed) throws IOException {
+    static JsonNode decode(ObjectMapper objectMapper, String value, String seed) throws IOException {
         if (StrUtil.isBlank(value)) {
             throw new IOException("JM response payload missing");
         }
@@ -80,7 +84,7 @@ final class JmComicMobileProtocol {
             byte[] key = md5Hex(seed).getBytes(StandardCharsets.US_ASCII);
             Cipher cipher = Cipher.getInstance("AES/ECB/PKCS5Padding");
             cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"));
-            JsonNode jsonNode = json.readTree(cipher.doFinal(Base64.getDecoder().decode(value.strip())));
+            JsonNode jsonNode = objectMapper.readTree(cipher.doFinal(Base64.getDecoder().decode(value.strip())));
             if (jsonNode == null || (!jsonNode.isObject() && !jsonNode.isArray())) {
                 throw new IOException("JM response payload has an unexpected shape");
             }
@@ -88,6 +92,20 @@ final class JmComicMobileProtocol {
         } catch (GeneralSecurityException | IllegalArgumentException failure) {
             throw new IOException("JM response payload could not be decoded", failure);
         }
+    }
+
+    /** 按 jmcomic-core 的阅读器规则计算分片数。散列末位取字符编码，不能转成十六进制数值。 */
+    static int pageSegments(long chapterId, String filename) {
+        int extension = filename.lastIndexOf('.');
+        if (chapterId < FIRST_STRIP_CHAPTER || filename.substring(extension).equalsIgnoreCase(".gif")) {
+            return 0;
+        }
+        if (chapterId < VARIABLE_STRIP_CHAPTER) {
+            return 10;
+        }
+        String hash = md5Hex(chapterId + filename.substring(0, extension));
+        int modulus = chapterId < SHORT_STRIP_CHAPTER ? 10 : 8;
+        return 2 * (1 + hash.charAt(hash.length() - 1) % modulus);
     }
 
     /**

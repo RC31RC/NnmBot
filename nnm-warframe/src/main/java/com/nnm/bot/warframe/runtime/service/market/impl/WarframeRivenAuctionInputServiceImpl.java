@@ -41,13 +41,13 @@ public class WarframeRivenAuctionInputServiceImpl implements WarframeRivenAuctio
 
     /** 匹配传入拍卖目录中的武器。 */
     @Resource
-    private WarframeMarketWeaponMatcher weaponMatcher;
+    private WarframeMarketWeaponMatcher warframeMarketWeaponMatcher;
     /** 提供已审核的单词条和组合别名。 */
     @Resource
     private WarframeCommunityCatalogService warframeCommunityCatalogService;
     /** 提供可校验的词条编码和官方名称。 */
     @Resource
-    private WarframeRivenAttributeService officialAttributes;
+    private WarframeRivenAttributeService warframeRivenAttributeService;
 
     /**
      * 先尝试武器精确和片段匹配，再纠错并保留词条边界。确认唯一武器后才校验词条。
@@ -63,7 +63,7 @@ public class WarframeRivenAuctionInputServiceImpl implements WarframeRivenAuctio
         if (initial != null && initial.candidates().size() > 1)
             return new AmbiguousWeaponDTO(initial.candidates());
 
-        List<WarframeRivenAttributeDTO> definitions = officialAttributes.definitions();
+        List<WarframeRivenAttributeDTO> definitions = warframeRivenAttributeService.definitions();
         Map<String, Set<List<String>>> attributes = tokens.size() > 1 || initial == null
             ? attributeIndex(definitions) : Map.of();
         List<String> keywords = attributes.keySet().stream()
@@ -113,8 +113,8 @@ public class WarframeRivenAuctionInputServiceImpl implements WarframeRivenAuctio
             AttributeFilters parsed = parseAttributes(filters, attributes, keywords);
             if (parsed.error() != null)
                 continue;
-            List<WarframeMarketAuctionWeaponDTO> candidates = weaponMatcher.match(first.substring(0, boundary), weapons,
-                WeaponNameMatch.EXACT);
+            List<WarframeMarketAuctionWeaponDTO> candidates =
+                warframeMarketWeaponMatcher.match(first.substring(0, boundary), weapons, WeaponNameMatch.EXACT);
             if (candidates.size() == 1) {
                 return new ResolvedDTO(candidates.getFirst(), parsed.positive(), parsed.negative(), parsed.requireNegative(),
                     definitions);
@@ -134,7 +134,7 @@ public class WarframeRivenAuctionInputServiceImpl implements WarframeRivenAuctio
                 int boundary = mode == WeaponNameMatch.TYPO && remaining.length > 1
                     ? fuzzyNameEnd(remaining, remaining.length, attributes) : remaining.length;
                 for (; boundary > 0; boundary--) {
-                    List<WarframeMarketAuctionWeaponDTO> candidates = weaponMatcher.match(
+                    List<WarframeMarketAuctionWeaponDTO> candidates = warframeMarketWeaponMatcher.match(
                         String.join(" ", Arrays.copyOf(remaining, boundary)), weapons, mode);
                     if (!candidates.isEmpty())
                         return new NameMatch(start, start + boundary, candidates);

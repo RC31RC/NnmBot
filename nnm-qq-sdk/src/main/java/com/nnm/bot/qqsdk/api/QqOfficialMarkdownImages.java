@@ -16,21 +16,21 @@ import java.util.function.Supplier;
 /** 申请、上传并确认供 Markdown 使用的 QQ 平台图片素材。 */
 public final class QqOfficialMarkdownImages {
     public static final int MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-    private final QqOfficialTransport transport;
-    private final QqOfficialEndpointClient api;
+    private final QqOfficialTransport qqOfficialTransport;
+    private final QqOfficialEndpointClient qqOfficialEndpointClient;
     private final BooleanSupplier ownership;
 
     /**
      * 初始化QQ 官方Markdown图片集合持有的状态与依赖。
      *
-     * @param transport 传输
-     * @param api API
+     * @param qqOfficialTransport 传输
+     * @param qqOfficialEndpointClient API
      * @param ownership 所有权
      */
-    public QqOfficialMarkdownImages(QqOfficialTransport transport, QqOfficialEndpointClient api,
-        BooleanSupplier ownership) {
-        this.transport = transport;
-        this.api = api;
+    public QqOfficialMarkdownImages(QqOfficialTransport qqOfficialTransport,
+        QqOfficialEndpointClient qqOfficialEndpointClient, BooleanSupplier ownership) {
+        this.qqOfficialTransport = qqOfficialTransport;
+        this.qqOfficialEndpointClient = qqOfficialEndpointClient;
         this.ownership = ownership;
     }
 
@@ -61,7 +61,7 @@ public final class QqOfficialMarkdownImages {
         requireOwnership();
         String etag;
         try {
-            etag = transport.uploadBytes(URI.create(prepared.presignedUrl()), contentType, bytes);
+            etag = qqOfficialTransport.uploadBytes(URI.create(prepared.presignedUrl()), contentType, bytes);
         } catch (QqOfficialHttpException | QqOfficialException | IllegalArgumentException failure) {
             throw new QqOfficialException(QqOfficialErrorCode.MARKDOWN_UPLOAD_FAILED, failure);
         }
@@ -96,7 +96,7 @@ public final class QqOfficialMarkdownImages {
      */
     private <T> T call(QqOfficialApiEndpoint endpoint, Map<String, ?> target, Object body, Class<T> type) {
         requireOwnership();
-        Supplier<T> request = api.prepare(endpoint, target, Map.of(), body, type);
+        Supplier<T> request = qqOfficialEndpointClient.prepare(endpoint, target, Map.of(), body, type);
         requireOwnership();
         return request.get();
     }

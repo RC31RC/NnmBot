@@ -16,6 +16,7 @@ import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO.Splice
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -46,6 +47,15 @@ final class WarframeRivenCardRules {
 
     /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeRivenCardRules() {}
+
+    /** 分析和融合使用相同的武器类别和官方名称回退顺序。 */
+    static Map<String, String> attributeDisplayNames(Map<String, WarframeRivenAttributeDTO> definitions,
+        WarframeRivenStatType weaponType) {
+        Map<String, String> names = new LinkedHashMap<>();
+        definitions.forEach((code, definition) -> names.put(code, displayName(code, weaponType,
+            CharSequenceUtil.firstNonBlank(definition.effect(), definition.effectEn(), code), definition)));
+        return names;
+    }
 
     /** Market 共用编码按已确认的近战类别显示该类武器的卡面名称。 */
     static String displayName(String code, WarframeRivenStatType type, String fallback, WarframeRivenAttributeDTO definition) {
@@ -336,7 +346,7 @@ final class WarframeRivenCardRules {
     private static double factor(LayoutDTO card, boolean negative) {
         if (negative)
             return card.positive().size() == 2 ? 0.495 : 0.75;
-        return positiveFactor(card.positive().size(), !card.negative().isEmpty());
+        return positiveFactor(card.positive().size(), card.negativeCount() > 0);
     }
 
     /** 紫卡分析和按武器查询的融合参考共用同一卡型系数。 */

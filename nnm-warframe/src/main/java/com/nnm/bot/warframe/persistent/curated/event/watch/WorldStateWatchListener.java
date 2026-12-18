@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 public class WorldStateWatchListener {
 
     @Resource
-    private WarframeWorldStateWatchService watchService;
+    private WarframeWorldStateWatchService warframeWorldStateWatchService;
 
     /**
      * 处理当前实例发布的成功快照，不重新拉取上游数据。
@@ -24,7 +24,7 @@ public class WorldStateWatchListener {
     public void onWorldStateUpdated(WorldStateUpdatedEvent event) {
         if (event != null && event.current() != null) {
             try {
-                watchService.notifyMatches(event.current());
+                warframeWorldStateWatchService.notifyMatches(event.current());
             } catch (RuntimeException failure) {
                 // 快照此时已经生效，通知依赖的故障不影响本次世界数据刷新。
                 log.warn("世界状态已更新，本轮订阅检查失败 observedAt={}", event.observedAt(), failure);

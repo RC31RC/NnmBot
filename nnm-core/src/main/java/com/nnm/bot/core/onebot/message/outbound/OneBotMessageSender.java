@@ -41,7 +41,7 @@ import com.nnm.bot.core.config.ReplyProperties;
 public class OneBotMessageSender implements BotMessageSender {
 
     @Resource
-    private OneBotFileStager fileTransferService;
+    private OneBotFileStager oneBotFileStager;
     @Resource
     private ReplyProperties replyProperties;
 
@@ -173,7 +173,7 @@ public class OneBotMessageSender implements BotMessageSender {
         long targetId = Long.parseLong(context.conversationId());
         StagedFile staged;
         try {
-            staged = fileTransferService.stage(source.bot(), file);
+            staged = oneBotFileStager.stage(source.bot(), file);
         } catch (IOException exception) {
             throw new SystemException(BotChannelErrorCode.FILE_STAGING_FAILED, "暂存 OneBot 文件失败: " + file.fileName(),
                 exception);

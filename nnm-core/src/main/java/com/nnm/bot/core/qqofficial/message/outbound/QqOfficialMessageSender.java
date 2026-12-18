@@ -19,9 +19,9 @@ import java.util.List;
 public class QqOfficialMessageSender implements BotMessageSender {
 
     @Resource
-    private QqOfficialGatewayClient gatewayClient;
+    private QqOfficialGatewayClient qqOfficialGatewayClient;
     @Resource
-    private QqOfficialPassiveReplyBudget replyBudget;
+    private QqOfficialPassiveReplyBudget qqOfficialPassiveReplyBudget;
 
     /**
      * 提供该实现适用的机器人渠道平台。
@@ -42,7 +42,7 @@ public class QqOfficialMessageSender implements BotMessageSender {
      */
     @Override
     public boolean canReserve(BotMessageContext botMessageContext, int count) {
-        return replyBudget.canReserve(botMessageContext, count);
+        return qqOfficialPassiveReplyBudget.canReserve(botMessageContext, count);
     }
 
     /**
@@ -54,7 +54,7 @@ public class QqOfficialMessageSender implements BotMessageSender {
      */
     @Override
     public List<BotMessageSendPermit> reserve(BotMessageContext context, int count) {
-        return replyBudget.reserve(context, count);
+        return qqOfficialPassiveReplyBudget.reserve(context, count);
     }
 
     /**
@@ -131,7 +131,7 @@ public class QqOfficialMessageSender implements BotMessageSender {
     @Override
     public PreparedBotMessage prepare(BotMessageContext context, List<BotMessagePart> blocks, String mentionUserId,
         BotMessageSendPermit permit) {
-        return this.gatewayClient.apiClient(context.botAccountId())
+        return this.qqOfficialGatewayClient.apiClient(context.botAccountId())
             .prepare(context.nativeSource(QqOfficialMessageSource.class), blocks, permit);
     }
 }

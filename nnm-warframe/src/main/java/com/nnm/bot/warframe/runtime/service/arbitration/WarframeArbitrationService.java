@@ -27,8 +27,8 @@ public interface WarframeArbitrationService {
     /**
      * 分页查询已解析排期，供管理端检索完整快照。
      *
-     * @param query 时间范围、关键词和分页条件。
+     * @param warframeArbitrationQuery 时间范围、关键词和分页条件。
      * @return 快照状态和当前页排期。
      */
-    WarframeArbitrationManagementVO page(WarframeArbitrationQuery query);
+    WarframeArbitrationManagementVO page(WarframeArbitrationQuery warframeArbitrationQuery);
 }

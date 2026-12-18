@@ -43,17 +43,17 @@ public class WarframeDataManagementController {
 
     /** 官方静态资料下载、预览与应用服务。 */
     @Resource
-    private WarframeOfficialImportService datasetService;
+    private WarframeOfficialImportService warframeOfficialImportService;
     /** 官方独立数据表的管理查询服务。 */
     @Resource
-    private WarframeOfficialDataQueryService officialDataQueryService;
+    private WarframeOfficialDataQueryService warframeOfficialDataQueryService;
     /** 官方模型自维护记录的整树写入服务。 */
     @Resource
-    private WarframeOfficialMaintenanceService officialMaintenanceService;
+    private WarframeOfficialMaintenanceService warframeOfficialMaintenanceService;
     @Resource
-    private WarframeOfficialRefreshAdmissionService admission;
+    private WarframeOfficialRefreshAdmissionService warframeOfficialRefreshAdmissionService;
     @Resource
-    private WarframeOfficialApplyWorkService applyWork;
+    private WarframeOfficialApplyWorkService warframeOfficialApplyWorkService;
 
     /**
      * 查询可选择的官方静态数据版本。
@@ -63,8 +63,8 @@ public class WarframeDataManagementController {
     @PostMapping("/versions")
     @SaCheckPermission("warframe:game:refresh")
     public ApiResponse<List<WarframeOfficialVersionVO>> officialVersions() {
-        return ApiResponse
-            .ok(datasetService.versions().stream().map(WarframeOfficialImportViewMapper::version).toList());
+        return ApiResponse.ok(
+            warframeOfficialImportService.versions().stream().map(WarframeOfficialImportViewMapper::version).toList());
     }
 
     /**
@@ -77,7 +77,8 @@ public class WarframeDataManagementController {
     @SaCheckPermission("warframe:game:refresh")
     public ApiResponse<WarframeOfficialTaskSubmissionVO>
         refreshOfficial(@Valid @RequestBody WarframeOfficialRefreshDTO request) {
-        return ApiResponse.ok(taskVO(admission.submit(request.ref(), request.productPath())));
+        return ApiResponse
+            .ok(taskVO(warframeOfficialRefreshAdmissionService.submit(request.ref(), request.productPath())));
     }
 
     /**
@@ -90,7 +91,7 @@ public class WarframeDataManagementController {
     @SaCheckPermission("warframe:game:refresh")
     public ApiResponse<WarframeOfficialTaskSubmissionVO>
         refreshAllOfficial(@RequestBody WarframeOfficialRefreshAllDTO request) {
-        return ApiResponse.ok(taskVO(admission.submit(request.ref(), null)));
+        return ApiResponse.ok(taskVO(warframeOfficialRefreshAdmissionService.submit(request.ref(), null)));
     }
 
     /** 查询官方全量或单文件刷新的正在执行任务与有效预览。 */
@@ -98,7 +99,7 @@ public class WarframeDataManagementController {
     @SaCheckPermission("warframe:game:refresh")
     public ApiResponse<WarframeOfficialRefreshConflictVO>
         refreshConflicts(@RequestBody WarframeOfficialRefreshDTO request) {
-        return ApiResponse.ok(conflictVO(admission.conflicts(request.productPath())));
+        return ApiResponse.ok(conflictVO(warframeOfficialRefreshAdmissionService.conflicts(request.productPath())));
     }
 
     /** 管理员确认后丢弃覆盖范围内的预览并重新提交；写时仍原子复核任务。 */
@@ -106,7 +107,8 @@ public class WarframeDataManagementController {
     @SaCheckPermission("warframe:game:refresh")
     public ApiResponse<WarframeOfficialTaskSubmissionVO>
         discardAndRestart(@RequestBody WarframeOfficialRefreshDTO request) {
-        return ApiResponse.ok(taskVO(admission.discardAndSubmit(request.ref(), request.productPath())));
+        return ApiResponse
+            .ok(taskVO(warframeOfficialRefreshAdmissionService.discardAndSubmit(request.ref(), request.productPath())));
     }
 
     /**
@@ -137,7 +139,7 @@ public class WarframeDataManagementController {
     @PostMapping("/preview/{id}")
     @SaCheckPermission("warframe:game:view")
     public ApiResponse<WarframeOfficialPreviewVO> officialPreview(@PathVariable String id) {
-        return ApiResponse.ok(WarframeOfficialImportViewMapper.preview(datasetService.preview(id)));
+        return ApiResponse.ok(WarframeOfficialImportViewMapper.preview(warframeOfficialImportService.preview(id)));
     }
 
     /**
@@ -148,8 +150,8 @@ public class WarframeDataManagementController {
     @PostMapping("/previews/pending")
     @SaCheckPermission("warframe:game:view")
     public ApiResponse<List<WarframeOfficialPreviewVO>> pendingOfficialPreviews() {
-        return ApiResponse
-            .ok(datasetService.pendingPreviews().stream().map(WarframeOfficialImportViewMapper::preview).toList());
+        return ApiResponse.ok(warframeOfficialImportService.pendingPreviews().stream()
+            .map(WarframeOfficialImportViewMapper::preview).toList());
     }
 
     /**
@@ -161,7 +163,7 @@ public class WarframeDataManagementController {
     @PostMapping("/preview/{id}/discard")
     @SaCheckPermission("warframe:game:refresh")
     public ApiResponse<Void> discardOfficialPreview(@PathVariable String id) {
-        admission.discardPreview(id);
+        warframeOfficialRefreshAdmissionService.discardPreview(id);
         return ApiResponse.ok();
     }
 
@@ -169,16 +171,17 @@ public class WarframeDataManagementController {
     @PostMapping("/preview/{id}/apply-files")
     @SaCheckPermission("warframe:game:view")
     public ApiResponse<List<WarframeOfficialApplyFileVO>> applyFiles(@PathVariable String id) {
-        return ApiResponse
-            .ok(applyWork.files(id).stream().map(file -> new WarframeOfficialApplyFileVO(file.path(), file.status(),
-                file.addedDone(), file.changedDone(), file.removedDone(), file.attempts(), file.error())).toList());
+        return ApiResponse.ok(warframeOfficialApplyWorkService.files(id).stream()
+            .map(file -> new WarframeOfficialApplyFileVO(file.path(), file.status(), file.addedDone(),
+                file.changedDone(), file.removedDone(), file.attempts(), file.error()))
+            .toList());
     }
 
     /** 仅恢复同一次审批中失败的文件和未提交分类，不接受第二次选择。 */
     @PostMapping("/preview/{id}/apply-retry")
     @SaCheckPermission("warframe:game:refresh")
     public ApiResponse<WarframeOfficialTaskSubmissionVO> retryApply(@PathVariable String id) {
-        return ApiResponse.ok(taskVO(admission.retryApply(id)));
+        return ApiResponse.ok(taskVO(warframeOfficialRefreshAdmissionService.retryApply(id)));
     }
 
     /**
@@ -194,8 +197,8 @@ public class WarframeDataManagementController {
     public ApiResponse<PageResult<WarframeOfficialRecordChangeVO>> officialChanges(@PathVariable String id,
         @RequestParam String path, @RequestParam(defaultValue = "1") int current,
         @RequestParam(defaultValue = "20") int size, @RequestParam String changeType) {
-        return ApiResponse
-            .ok(WarframeOfficialImportViewMapper.changes(datasetService.changes(id, path, current, size, changeType)));
+        return ApiResponse.ok(WarframeOfficialImportViewMapper
+            .changes(warframeOfficialImportService.changes(id, path, current, size, changeType)));
     }
 
     /**
@@ -210,7 +213,8 @@ public class WarframeDataManagementController {
     @SaCheckPermission("warframe:game:view")
     public ApiResponse<WarframeOfficialRawRecordVO> officialRecord(@PathVariable String id, @RequestParam String path,
         @RequestParam String recordKey) {
-        return ApiResponse.ok(WarframeOfficialImportViewMapper.record(datasetService.record(id, path, recordKey)));
+        return ApiResponse
+            .ok(WarframeOfficialImportViewMapper.record(warframeOfficialImportService.record(id, path, recordKey)));
     }
 
     /**
@@ -224,7 +228,7 @@ public class WarframeDataManagementController {
     @SaCheckPermission("warframe:game:refresh")
     public ApiResponse<WarframeOfficialTaskSubmissionVO> applyOfficial(@PathVariable String id,
         @RequestBody WarframeOfficialApplyDTO request) {
-        return ApiResponse.ok(taskVO(admission.submitApply(id, request)));
+        return ApiResponse.ok(taskVO(warframeOfficialRefreshAdmissionService.submitApply(id, request)));
     }
 
     /**
@@ -237,7 +241,7 @@ public class WarframeDataManagementController {
     @SaCheckPermission("warframe:game:view")
     public ApiResponse<PageResult<WarframeOfficialRecordVO>>
         officialRecords(@RequestBody WarframeOfficialRecordQuery request) {
-        return ApiResponse.ok(officialDataQueryService.query(request));
+        return ApiResponse.ok(warframeOfficialDataQueryService.query(request));
     }
 
     /**
@@ -249,7 +253,7 @@ public class WarframeDataManagementController {
     @PostMapping("/records/overview/{domain}")
     @SaCheckPermission("warframe:game:view")
     public ApiResponse<WarframeOfficialDatasetOverviewVO> officialOverview(@PathVariable String domain) {
-        return ApiResponse.ok(officialDataQueryService.overview(domain));
+        return ApiResponse.ok(warframeOfficialDataQueryService.overview(domain));
     }
 
     /**
@@ -261,7 +265,7 @@ public class WarframeDataManagementController {
     @PostMapping("/records/{id}/detail")
     @SaCheckPermission("warframe:game:view")
     public ApiResponse<WarframeOfficialRecordVO> officialDetail(@PathVariable long id) {
-        return ApiResponse.ok(officialDataQueryService.detail(id));
+        return ApiResponse.ok(warframeOfficialDataQueryService.detail(id));
     }
 
     /**
@@ -273,7 +277,7 @@ public class WarframeDataManagementController {
     @PostMapping("/records/form-schema/{domain}")
     @SaCheckPermission("warframe:game:view")
     public ApiResponse<List<WarframeOfficialFormFieldVO>> officialRecordFormSchema(@PathVariable String domain) {
-        return ApiResponse.ok(officialDataQueryService.formSchema(domain));
+        return ApiResponse.ok(warframeOfficialDataQueryService.formSchema(domain));
     }
 
     /**
@@ -285,7 +289,7 @@ public class WarframeDataManagementController {
     @PostMapping("/records")
     @SaCheckPermission("warframe:game:update")
     public ApiResponse<Long> createSelfMaintained(@RequestBody WarframeOfficialRecordSaveDTO request) {
-        return ApiResponse.ok(officialMaintenanceService.save(null, request).getId());
+        return ApiResponse.ok(warframeOfficialMaintenanceService.save(null, request).getId());
     }
 
     /**
@@ -299,7 +303,7 @@ public class WarframeDataManagementController {
     @SaCheckPermission("warframe:game:update")
     public ApiResponse<Long> saveOfficialTree(@PathVariable long id,
         @RequestBody WarframeOfficialRecordSaveDTO request) {
-        return ApiResponse.ok(officialMaintenanceService.save(id, request).getId());
+        return ApiResponse.ok(warframeOfficialMaintenanceService.save(id, request).getId());
     }
 
     /**
@@ -311,7 +315,7 @@ public class WarframeDataManagementController {
     @PostMapping("/records/{id}/delete")
     @SaCheckPermission("warframe:game:update")
     public ApiResponse<Void> deleteOfficialRecord(@PathVariable long id) {
-        officialMaintenanceService.delete(id);
+        warframeOfficialMaintenanceService.delete(id);
         return ApiResponse.ok();
     }
 
@@ -329,7 +333,7 @@ public class WarframeDataManagementController {
         @RequestParam(defaultValue = "false") boolean confirmed,
         @RequestParam(defaultValue = "false") boolean replaceExisting) {
         return ApiResponse
-            .ok(officialMaintenanceService.convertToSelfMaintained(id, confirmed, replaceExisting).getId());
+            .ok(warframeOfficialMaintenanceService.convertToSelfMaintained(id, confirmed, replaceExisting).getId());
     }
 
     /**

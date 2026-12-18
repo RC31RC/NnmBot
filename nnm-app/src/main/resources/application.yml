@@ -164,7 +164,7 @@ rdt:
     # 紫卡任务的围栏、认领和业务结果必须在同一个缓存库内原子提交。
     shard-state-on-cache: true
     # 当前 JVM 调度模板的执行预算；不同于命令并发及数据库连接池大小。
-    max-concurrent-tasks: 4
+    max-concurrent-tasks: ${NNM_RDT_MAX_CONCURRENT_TASKS:8}
     # 到期索引每 2 秒检查一次，避免节点数乘任务数形成高频轮询。
     poll-interval: 2s
     # 每个任务执行历史条数

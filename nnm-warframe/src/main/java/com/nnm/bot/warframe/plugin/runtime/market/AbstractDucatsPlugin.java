@@ -27,7 +27,7 @@ abstract class AbstractDucatsPlugin extends BotPlugin<String> {
     }
 
     @Resource
-    private WarframeMarketDucatsService ducatsService;
+    private WarframeMarketDucatsService warframeMarketDucatsService;
 
     /** {@inheritDoc} */
     @Override
@@ -47,7 +47,7 @@ abstract class AbstractDucatsPlugin extends BotPlugin<String> {
         String keyword = parsed.keyword();
         if (parsed.page() < 1 || keyword.length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH)
             return null;
-        Optional<WarframeDucatRankingVO> statistics = ducatsService.ranking(gold, keyword, parsed.page());
+        Optional<WarframeDucatRankingVO> statistics = warframeMarketDucatsService.ranking(gold, keyword, parsed.page());
         if (statistics.isEmpty())
             return CommandResult.text("市场成交统计暂时不可用，请稍后重试");
         WarframeDucatRankingVO ranking = statistics.get();

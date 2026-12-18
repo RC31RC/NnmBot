@@ -21,19 +21,19 @@ public interface UserProfileService {
      * 保存本人资料。
      *
      * @param userId 当前登录用户主键
-     * @param request 可自助编辑的资料
+     * @param userProfileDTO 可自助编辑的资料
      * @return 保存后的资料
      * @throws BusinessException 账号不可用时
      */
-    UserProfileSnapshotDTO updateProfile(long userId, UserProfileDTO request);
+    UserProfileSnapshotDTO updateProfile(long userId, UserProfileDTO userProfileDTO);
 
     /**
      * 在当前密码通过后变更密码并使待验证请求失效。
      *
      * @param userId 当前登录用户主键
-     * @param request 当前密码及新密码
+     * @param userPasswordDTO 当前密码及新密码
      * @throws BusinessException 账号不可用、密码错误或新密码过长时
      */
-    void updatePassword(long userId, UserPasswordDTO request);
+    void updatePassword(long userId, UserPasswordDTO userPasswordDTO);
 
 }

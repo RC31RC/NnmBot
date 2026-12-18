@@ -41,7 +41,7 @@ public class JmPlugin extends BotPlugin<String> {
 
     /** 执行查询和章节下载，不占用命令扣费事务。 */
     @Resource
-    private JmComicDownloadService downloadService;
+    private JmComicDownloadService jmComicDownloadService;
 
     /**
      * 提供命令的使用说明回复块。
@@ -110,10 +110,10 @@ public class JmPlugin extends BotPlugin<String> {
         if (catalogPage.matches())
             return catalog(id, Integer.parseInt(catalogPage.group(1)));
         if ("zip".equalsIgnoreCase(mode))
-            return albumLink(downloadService.downloadAlbum(id, traceId));
+            return albumLink(jmComicDownloadService.downloadAlbum(id, traceId));
         if (!CHAPTER_NUMBER.matcher(mode).matches())
             return null;
-        return attachment(downloadService.downloadChapter(id, Integer.parseInt(mode), traceId));
+        return attachment(jmComicDownloadService.downloadChapter(id, Integer.parseInt(mode), traceId));
     }
 
     /**
@@ -124,7 +124,7 @@ public class JmPlugin extends BotPlugin<String> {
      * @return 含当页目录及可用导航的命令结果
      */
     private CommandResult catalog(String albumId, int page) {
-        JmComicCatalogVO catalog = JmComicCatalogVO.from(downloadService.findAlbum(albumId), page);
+        JmComicCatalogVO catalog = JmComicCatalogVO.from(jmComicDownloadService.findAlbum(albumId), page);
         List<ReplyBlock> blocks = new ArrayList<>();
         blocks.add(new ReplyBlock.HtmlData<>(JmComicTemplateScene.CATALOG, catalog));
         List<RelatedCommand> pages = new ArrayList<>();

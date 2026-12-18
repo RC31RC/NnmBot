@@ -9,8 +9,8 @@ public interface WarframeMarketProductTrendService {
     /**
      * 查询同一商品等级的成交摘要及曲线。
      *
-     * @param query 已解析的市场商品、时间窗及等级
+     * @param warframeMarketProductTrendQuery 已解析的市场商品、时间窗及等级
      * @return 可用的统计，市场缺失时为空
      */
-    Optional<WarframeMarketProductTrendVO> find(WarframeMarketProductTrendQuery query);
+    Optional<WarframeMarketProductTrendVO> find(WarframeMarketProductTrendQuery warframeMarketProductTrendQuery);
 }

@@ -11,9 +11,9 @@ public class SteelPathPlugin extends AbstractWorldStateCommandPlugin {
     /**
      * 接入与世界状态页面共用的钢铁商人投影。
      *
-     * @param vendors 读取官方状态和已采纳清单的商人轮换服务
+     * @param warframeVendorRotationService 读取官方状态和已采纳清单的商人轮换服务
      */
-    public SteelPathPlugin(WarframeVendorRotationService vendors) {
-        super(vendors::steelPath);
+    public SteelPathPlugin(WarframeVendorRotationService warframeVendorRotationService) {
+        super(warframeVendorRotationService::steelPath);
     }
 }

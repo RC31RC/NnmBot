@@ -34,9 +34,9 @@ import com.nnm.bot.core.messaging.model.BotMarkdownMessage;
 @Component
 public class ReplyPlanner {
     @Resource
-    private BotMessageSenderRouter senders;
+    private BotMessageSenderRouter botMessageSenderRouter;
     @Resource
-    private ReplyProperties limits;
+    private ReplyProperties replyProperties;
 
     /**
      * 将命令内容编排为平台消息。发送额度由路由实际认领。
@@ -57,14 +57,15 @@ public class ReplyPlanner {
         // 在渠道降级前校验正文按钮和关联操作的总量。
         int buttonCount = blocks.stream().filter(Markdown.class::isInstance).map(Markdown.class::cast)
             .mapToInt(block -> block.message().buttons().size()).sum();
-        if (buttonCount + actions.size() > limits.getMaxActions())
+        if (buttonCount + actions.size() > replyProperties.getMaxActions())
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Reply action limit exceeded");
         if (blocks.stream().anyMatch(ReplyBlock.HtmlData.class::isInstance))
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID,
                 "HTML data must be rendered before reply planning");
-        if (limits.getMaxLogicalMessages() < 1 || commandResult.blocks().size() > limits.getMaxBlocks())
+        if (replyProperties.getMaxLogicalMessages() < 1
+            || commandResult.blocks().size() > replyProperties.getMaxBlocks())
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Reply message/block limit exceeded");
-        if (limits.getMaxPlatformMessages() < 1)
+        if (replyProperties.getMaxPlatformMessages() < 1)
             return Optional.empty();
         boolean literalContent = botMessageContext.platform() == BotPlatform.QQ_OFFICIAL
             && blocks.stream().anyMatch(block -> block instanceof Text text && text.copyable());
@@ -93,11 +94,11 @@ public class ReplyPlanner {
      */
     public Optional<List<ResponsePlan>> plan(ReplyTarget target, PresentationPolicy presentation,
         List<ReplyMessage> replies) {
-        if (replies.size() > limits.getMaxLogicalMessages()
-            || replies.stream().mapToInt(reply -> reply.blocks().size()).sum() > limits.getMaxBlocks()) {
+        if (replies.size() > replyProperties.getMaxLogicalMessages()
+            || replies.stream().mapToInt(reply -> reply.blocks().size()).sum() > replyProperties.getMaxBlocks()) {
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Reply message/block limit exceeded");
         }
-        if (replies.stream().mapToInt(reply -> reply.actions().size()).sum() > limits.getMaxActions()) {
+        if (replies.stream().mapToInt(reply -> reply.actions().size()).sum() > replyProperties.getMaxActions()) {
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Reply action limit exceeded");
         }
         List<List<Candidate>> choices = new ArrayList<>();
@@ -119,7 +120,7 @@ public class ReplyPlanner {
             Candidate chosen = null;
             for (Candidate candidate : choices.get(index)) {
                 int required = used + candidate.messages() + minimumRemaining[index + 1];
-                if (required <= limits.getMaxPlatformMessages() && target.canReserve(required)) {
+                if (required <= replyProperties.getMaxPlatformMessages() && target.canReserve(required)) {
                     chosen = candidate;
                     break;
                 }
@@ -144,11 +145,11 @@ public class ReplyPlanner {
      */
     private List<Candidate> candidates(ReplyTarget target, PresentationPolicy presentation, ReplyMessage reply,
         int index) {
-        if (reply.actions().size() > limits.getMaxActions())
+        if (reply.actions().size() > replyProperties.getMaxActions())
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Reply action limit exceeded");
         int markdownButtons = reply.blocks().stream().filter(Markdown.class::isInstance).map(Markdown.class::cast)
             .mapToInt(block -> block.message().buttons().size()).sum();
-        if (markdownButtons > limits.getMaxActions())
+        if (markdownButtons > replyProperties.getMaxActions())
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Markdown action limit exceeded");
         InteractionPolicy interaction = presentation.interaction();
         if (interaction == InteractionPolicy.DISABLED && reply.actions().stream().anyMatch(ReplyAction::required))
@@ -238,7 +239,7 @@ public class ReplyPlanner {
             }
         }
         validateText(compiled);
-        if (compiled.size() > limits.getMaxPlatformMessages())
+        if (compiled.size() > replyProperties.getMaxPlatformMessages())
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Platform message limit exceeded");
         return List.copyOf(compiled);
     }
@@ -410,10 +411,10 @@ public class ReplyPlanner {
         Presentation preferred = switch (interaction) {
             case DISABLED -> Presentation.OMITTED_DISABLED;
             case COMMAND_TEXT -> Presentation.COMMAND_TEXT;
-            case PREFER_NATIVE ->
-                target.supports(BotChannelCapability.NATIVE_KEYBOARD) && actions.size() <= limits.getMaxActions()
-                    && target.supportsComposition(withKeyboard(kinds(target, blocks, List.of(), plainMarkdown)))
-                        ? Presentation.NATIVE : Presentation.TEXT_FALLBACK;
+            case PREFER_NATIVE -> target.supports(BotChannelCapability.NATIVE_KEYBOARD)
+                && actions.size() <= replyProperties.getMaxActions()
+                && target.supportsComposition(withKeyboard(kinds(target, blocks, List.of(), plainMarkdown)))
+                    ? Presentation.NATIVE : Presentation.TEXT_FALLBACK;
         };
         List<PlannedReplyAction> complete =
             actions.stream().map(action -> new PlannedReplyAction(action, preferred)).toList();
@@ -546,7 +547,7 @@ public class ReplyPlanner {
              */
             @Override
             public boolean supports(BotChannelCapability capability) {
-                return senders.supports(context, capability);
+                return botMessageSenderRouter.supports(context, capability);
             }
 
             /**
@@ -557,7 +558,7 @@ public class ReplyPlanner {
              */
             @Override
             public boolean supportsComposition(List<PartKind> kinds) {
-                return senders.supportsComposition(context, kinds);
+                return botMessageSenderRouter.supportsComposition(context, kinds);
             }
 
             /**
@@ -568,7 +569,7 @@ public class ReplyPlanner {
              */
             @Override
             public boolean canReserve(int messages) {
-                return senders.canReserve(context, messages);
+                return botMessageSenderRouter.canReserve(context, messages);
             }
 
             /**
@@ -603,7 +604,7 @@ public class ReplyPlanner {
                 };
             }
         }
-        if (chars > limits.getMaxTextCharacters())
+        if (chars > replyProperties.getMaxTextCharacters())
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Reply text limit exceeded");
     }
 }

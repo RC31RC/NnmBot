@@ -27,13 +27,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class PointAccountServiceImpl implements PointAccountService {
 
     @Resource
-    private BotGroupMemberRepository memberRepository;
+    private BotGroupMemberRepository botGroupMemberRepository;
     @Resource
     private EntityManager entityManager;
     @Resource
-    private BotGroupPointTransactionRepository transactionRepository;
+    private BotGroupPointTransactionRepository botGroupPointTransactionRepository;
     @Resource
-    private CanonicalMemberResolver canonicalMembers;
+    private CanonicalMemberResolver canonicalMemberResolver;
 
     /**
      * 返回{@code earn}。
@@ -54,7 +54,7 @@ public class PointAccountServiceImpl implements PointAccountService {
         long points = Math.addExact(member.getPoints(), operation.amount());
         member.setPoints(points);
         member.setTotalEarned(Math.addExact(member.getTotalEarned(), operation.amount()));
-        memberRepository.save(member);
+        botGroupMemberRepository.save(member);
         BotGroupPointTransaction transaction = saveTransaction(operation, member, operation.amount());
         return PointChangeResultDTO.applied(snapshot(member), transaction.getId());
     }
@@ -81,7 +81,7 @@ public class PointAccountServiceImpl implements PointAccountService {
         }
         member.setPoints(member.getPoints() - operation.amount());
         member.setTotalSpent(Math.addExact(member.getTotalSpent(), operation.amount()));
-        memberRepository.save(member);
+        botGroupMemberRepository.save(member);
         BotGroupPointTransaction transaction = saveTransaction(operation, member, -operation.amount());
         return PointChangeResultDTO.applied(snapshot(member), transaction.getId());
     }
@@ -118,7 +118,7 @@ public class PointAccountServiceImpl implements PointAccountService {
             member.setTotalSpent(Math.addExact(member.getTotalSpent(), Math.abs(amount)));
         }
         member.setPoints(targetPoints);
-        memberRepository.save(member);
+        botGroupMemberRepository.save(member);
 
         PointOperationDTO operation = new PointOperationDTO(groupId, member.getId(), null, TransactionType.ADMIN_ADJUST,
             Math.abs(amount), normalizedIdempotencyKey, description);
@@ -136,7 +136,7 @@ public class PointAccountServiceImpl implements PointAccountService {
     @Override
     public Optional<PointBalanceDTO> balance(long groupId, long memberId) {
         memberId = canonicalMemberId(groupId, memberId);
-        return memberRepository.findById(memberId).filter(member -> member.getGroupId().equals(groupId))
+        return botGroupMemberRepository.findById(memberId).filter(member -> member.getGroupId().equals(groupId))
             .map(this::snapshot);
     }
 
@@ -149,7 +149,7 @@ public class PointAccountServiceImpl implements PointAccountService {
     @Override
     public boolean existsByIdempotencyKey(String idempotencyKey) {
         return CharSequenceUtil.isNotBlank(idempotencyKey)
-            && transactionRepository.existsByIdempotencyKey(idempotencyKey);
+            && botGroupPointTransactionRepository.existsByIdempotencyKey(idempotencyKey);
     }
 
     /**
@@ -162,10 +162,10 @@ public class PointAccountServiceImpl implements PointAccountService {
     private BotGroupMember lockedMember(long groupId, long memberId) {
         long canonical = canonicalMemberId(groupId, memberId);
         for (int attempt = 0; attempt < CanonicalMemberResolver.MAX_RESOLUTION_DEPTH; attempt++) {
-            Optional<Long> lockedId = memberRepository.lockIdByIdAndGroupId(canonical, groupId);
+            Optional<Long> lockedId = botGroupMemberRepository.lockIdByIdAndGroupId(canonical, groupId);
             if (lockedId.isPresent()) {
                 // 先以标量查询取锁，再刷新旧实体，避免锁查询自身触发一级缓存版本冲突。
-                BotGroupMember member = memberRepository.findById(lockedId.get())
+                BotGroupMember member = botGroupMemberRepository.findById(lockedId.get())
                     .orElseThrow(() -> new SystemException(PointErrorCode.LEDGER_INCONSISTENT, "已锁定的积分账户不存在"));
                 entityManager.refresh(member);
                 return member;
@@ -187,7 +187,7 @@ public class PointAccountServiceImpl implements PointAccountService {
      * @return 规范群成员标识
      */
     private long canonicalMemberId(long groupId, long memberId) {
-        return canonicalMembers.resolve(groupId, memberId);
+        return canonicalMemberResolver.resolve(groupId, memberId);
     }
 
     /**
@@ -209,7 +209,7 @@ public class PointAccountServiceImpl implements PointAccountService {
         transaction.setIdempotencyKey(operation.idempotencyKey());
         transaction.setDescription(operation.description());
         transaction.setCreatedAt(LocalDateTime.now());
-        return transactionRepository.save(transaction);
+        return botGroupPointTransactionRepository.save(transaction);
     }
 
     /**
@@ -243,7 +243,7 @@ public class PointAccountServiceImpl implements PointAccountService {
      * @return 积分变化结果
      */
     private PointChangeResultDTO repeated(String idempotencyKey, BotGroupMember member) {
-        BotGroupPointTransaction transaction = transactionRepository.findByIdempotencyKey(idempotencyKey)
+        BotGroupPointTransaction transaction = botGroupPointTransactionRepository.findByIdempotencyKey(idempotencyKey)
             .orElseThrow(() -> new SystemException(PointErrorCode.LEDGER_INCONSISTENT, "幂等流水不存在"));
         if (!member.getGroupId().equals(transaction.getGroupId()) || !member.getId().equals(transaction.getMemberId()))
             throw new SystemException(PointErrorCode.LEDGER_INCONSISTENT, "幂等键属于其他积分账户");

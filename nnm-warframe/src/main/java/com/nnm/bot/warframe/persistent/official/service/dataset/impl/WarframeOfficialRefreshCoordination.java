@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class WarframeOfficialRefreshCoordination {
     @Resource
-    private DistributedLockManager locks;
+    private DistributedLockManager distributedLockManager;
 
     /**
      * 对所有官方刷新入口使用同一个登记锁，业务执行仍可按文件并行。
@@ -22,7 +22,7 @@ public class WarframeOfficialRefreshCoordination {
      */
     @RdtLock
     public <T> T reserve(Supplier<T> work) {
-        locks.lock(LockKey.named(WarframeOfficialRefreshCoordination.class,
+        distributedLockManager.lock(LockKey.named(WarframeOfficialRefreshCoordination.class,
             OfficialDataConstants.LockPurpose.ADMISSION.key()));
         return work.get();
     }

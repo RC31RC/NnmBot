@@ -6,27 +6,22 @@ import com.nnm.bot.core.messaging.model.BotMarkdownMessage;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.api.RelatedCommand;
+import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
-import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
-import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
-import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
-import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.WeaponNameMatch;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.AuctionType;
-import com.nnm.bot.warframe.runtime.mapper.market.WarframeMarketItemMapper;
+import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.WeaponNameMatch;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeAuctionWeaponDetailsDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionInputDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionPageDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
-import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketAuctionVO;
 import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketAuctionQuery;
+import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketAuctionVO;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketService;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketWeaponMatcher;
 import jakarta.annotation.Resource;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -55,13 +50,10 @@ public final class MarketLichPlugin extends AbstractMarketPlugin<WarframeMarketA
 
     /** 市场目录和拍卖请求由统一市场服务负责。 */
     @Resource
-    private WarframeMarketService marketService;
+    private WarframeMarketService warframeMarketService;
     /** 将简称或错字限定到当前玄骸拍卖目录。 */
     @Resource
-    private WarframeMarketWeaponMatcher weaponMatcher;
-    /** 按市场条目已确认的武器路径读取游戏物品图与说明。 */
-    @Resource
-    private WarframeOfficialLookupService officialLookup;
+    private WarframeMarketWeaponMatcher warframeMarketWeaponMatcher;
 
     /**
      * 解析武器名称和尾部页码。
@@ -86,27 +78,27 @@ public final class MarketLichPlugin extends AbstractMarketPlugin<WarframeMarketA
         if (parsed == null)
             return null;
         String input = String.join(" ", parsed.tokens());
-        List<WarframeMarketAuctionWeaponDTO> weapons = marketService.fetchAuctionWeapons(AUCTION_TYPE);
+        List<WarframeMarketAuctionWeaponDTO> weapons = warframeMarketService.fetchAuctionWeapons(AUCTION_TYPE);
         if (CollUtil.isEmpty(weapons))
             return CommandResult.rejected("暂时无法获取玄骸拍卖武器目录，请稍后再试");
-        List<WarframeMarketAuctionWeaponDTO> candidates = weaponMatcher.match(input, weapons, WeaponNameMatch.TYPO);
+        List<WarframeMarketAuctionWeaponDTO> candidates =
+            warframeMarketWeaponMatcher.match(input, weapons, WeaponNameMatch.TYPO);
         if (candidates.size() != 1)
             return null;
         WarframeMarketAuctionWeaponDTO weapon = candidates.getFirst();
         Optional<WarframeMarketAuctionPageDTO> auctions =
-            marketService.queryAuctions(new WarframeMarketAuctionQuery(AUCTION_TYPE, weapon.displayName(),
+            warframeMarketService.queryAuctions(new WarframeMarketAuctionQuery(AUCTION_TYPE, weapon.displayName(),
                 weapon.slug(), List.of(), List.of(), parsed.page()));
         if (auctions.isEmpty())
             return CommandResult.rejected("暂时无法获取玄骸拍卖数据，请稍后再试");
         WarframeMarketAuctionPageDTO warframeMarketAuctionPage = auctions.get();
         if (warframeMarketAuctionPage.auctions().records().isEmpty())
             return null;
-        String weaponKey = CharSequenceUtil.trimToEmpty(weapon.gameRef()).toLowerCase(Locale.ROOT);
-        WarframeOfficialRecordReadDTO equipment = weaponKey.isEmpty() ? null
-            : officialLookup.records(WarframeOfficialDataDomain.WEAPON, List.of(weaponKey)).get(weaponKey);
-        String icon = equipment == null ? null : WarframeOfficialValues.iconUrl(equipment.data());
-        String description = CharSequenceUtil.blankToDefault(WarframeMarketItemMapper.gameDescription(equipment),
-            "玄骸武器 · 挂牌的元素和加成以对应订单为准。");
+        Optional<WarframeAuctionWeaponDetailsDTO> details =
+            warframeMarketService.auctionWeaponDetails(weapon.gameRef(), AuctionType.LICH);
+        String icon = details.map(WarframeAuctionWeaponDetailsDTO::iconUrl).orElse(null);
+        String description = details.map(WarframeAuctionWeaponDetailsDTO::description)
+            .filter(CharSequenceUtil::isNotBlank).orElse("玄骸武器 · 挂牌的元素和加成以对应订单为准。");
         WarframeMarketAuctionVO display = WarframeMarketAuctionVO.from(warframeMarketAuctionPage, icon, platinumIcon(),
             null, null, description,
             value -> value, Map.of());

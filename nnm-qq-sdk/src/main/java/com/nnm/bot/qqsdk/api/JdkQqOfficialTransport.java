@@ -34,22 +34,22 @@ import java.util.concurrent.CompletableFuture;
 
 /** 使用 JDK 客户端访问 QQ。只对幂等 GET 的网络故障、429 及 5xx 执行有限重试。 */
 public final class JdkQqOfficialTransport implements QqOfficialTransport {
-    private final HttpClient client;
-    private final ObjectMapper mapper;
+    private final HttpClient httpClient;
+    private final ObjectMapper objectMapper;
     private final QqOfficialRequestPolicy policy;
 
     /**
      * 创建传输客户端，JDK HttpClient 由调用方关闭。
      *
-     * @param client 禁止跟随重定向的 HTTP 客户端
-     * @param mapper JSON 编解码器
+     * @param httpClient 禁止跟随重定向的 HTTP 客户端
+     * @param objectMapper JSON 编解码器
      * @param policy 超时、响应体和重试预算
      */
-    public JdkQqOfficialTransport(HttpClient client, ObjectMapper mapper, QqOfficialRequestPolicy policy) {
-        this.client = Objects.requireNonNull(client);
-        this.mapper = Objects.requireNonNull(mapper);
+    public JdkQqOfficialTransport(HttpClient httpClient, ObjectMapper objectMapper, QqOfficialRequestPolicy policy) {
+        this.httpClient = Objects.requireNonNull(httpClient);
+        this.objectMapper = Objects.requireNonNull(objectMapper);
         this.policy = Objects.requireNonNull(policy);
-        if (client.followRedirects() != HttpClient.Redirect.NEVER) {
+        if (httpClient.followRedirects() != HttpClient.Redirect.NEVER) {
             throw new IllegalArgumentException("QQ HTTP 客户端须关闭重定向");
         }
     }
@@ -73,7 +73,7 @@ public final class JdkQqOfficialTransport implements QqOfficialTransport {
         HttpRequest.BodyPublisher publisher = BodyPublishers.noBody();
         if (body != null) {
             try {
-                publisher = BodyPublishers.ofByteArray(mapper.writeValueAsBytes(body));
+                publisher = BodyPublishers.ofByteArray(objectMapper.writeValueAsBytes(body));
             } catch (IOException failure) {
                 throw new QqOfficialException(QqOfficialErrorCode.RESPONSE_INVALID, failure);
             }
@@ -84,12 +84,12 @@ public final class JdkQqOfficialTransport implements QqOfficialTransport {
         if (response.body().length == 0)
             return null;
         try {
-            JsonNode jsonNode = mapper.readTree(response.body());
+            JsonNode jsonNode = objectMapper.readTree(response.body());
             JsonNode errCode = jsonNode.path("err_code");
             if (!errCode.isMissingNode() && errCode.asInt() != 0) {
                 throw apiError(response);
             }
-            return responseType == Void.class ? null : mapper.readerFor(responseType)
+            return responseType == Void.class ? null : objectMapper.readerFor(responseType)
                 .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).readValue(jsonNode);
         } catch (IOException failure) {
             throw new QqOfficialException(QqOfficialErrorCode.RESPONSE_INVALID, failure);
@@ -125,15 +125,15 @@ public final class JdkQqOfficialTransport implements QqOfficialTransport {
     /**
      * 在 QQ 接口的重试及速率策略下发送 HTTP 请求。
      *
-     * @param request 业务输入中的HTTP请求
+     * @param httpRequest 业务输入中的HTTP请求
      * @param attempts 尝试次数
      * @return HTTP响应
      */
-    private HttpResponse<byte[]> send(HttpRequest request, int attempts) {
+    private HttpResponse<byte[]> send(HttpRequest httpRequest, int attempts) {
         for (int attempt = 1;; attempt++) {
             HttpResponse<byte[]> response;
             try {
-                response = sendOnce(request);
+                response = sendOnce(httpRequest);
             } catch (QqOfficialException failure) {
                 if (attempt == attempts || failure.error() != QqOfficialErrorCode.TRANSPORT_FAILED
                     || Thread.currentThread().isInterrupted()) {
@@ -173,12 +173,12 @@ public final class JdkQqOfficialTransport implements QqOfficialTransport {
     /**
      * 执行单次 HTTP 请求，并限制允许收集的响应体长度。
      *
-     * @param request 业务输入中的HTTP请求
+     * @param httpRequest 业务输入中的HTTP请求
      * @return HTTP响应
      */
-    private HttpResponse<byte[]> sendOnce(HttpRequest request) {
+    private HttpResponse<byte[]> sendOnce(HttpRequest httpRequest) {
         CompletableFuture<HttpResponse<byte[]>> pending =
-            client.sendAsync(request, ignored -> new LimitedBody(policy.maxResponseBytes()));
+            httpClient.sendAsync(httpRequest, ignored -> new LimitedBody(policy.maxResponseBytes()));
         try {
             // 等待完整响应体而非只等待响应头，超时取消 HTTP 传输。
             return pending.get(policy.timeout().toNanos(), TimeUnit.NANOSECONDS);

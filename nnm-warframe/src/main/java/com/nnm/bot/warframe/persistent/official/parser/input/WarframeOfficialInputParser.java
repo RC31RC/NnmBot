@@ -45,18 +45,18 @@ public final class WarframeOfficialInputParser {
     /**
      * 仅绑定流式解析器当前值，保留同一数组或对象内的后续记录供调用方继续读取。
      *
-     * @param mapper 组件已经配置的 Jackson 映射器。
+     * @param objectMapper 组件已经配置的 Jackson 映射器。
      * @param domain 官方数据文件所属的业务领域。
      * @param jsonParser 已定位到当前输入值的流式解析器。
      * @return 官方记录对象。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
-    public static OfficialRecordDTO parseCurrentValue(ObjectMapper mapper, WarframeOfficialDataDomain domain,
+    public static OfficialRecordDTO parseCurrentValue(ObjectMapper objectMapper, WarframeOfficialDataDomain domain,
         JsonParser jsonParser) throws IOException {
         BusinessAssert.isTrue(domain != null && domain != WarframeOfficialDataDomain.OTHER,
             OfficialDataErrorCode.INPUT_TYPE_UNREGISTERED);
         try {
-            OfficialRecordDTO result = mapper.readerFor(OfficialInputTypes.type(domain))
+            OfficialRecordDTO result = objectMapper.readerFor(OfficialInputTypes.type(domain))
                 .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                 .without(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(jsonParser);
             BusinessAssert.isTrue(result != null, OfficialDataErrorCode.RECORD_EMPTY);

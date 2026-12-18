@@ -27,13 +27,14 @@ public class BotExceptionResolver {
     /**
      * 初始化机器人异常解析器持有的状态与依赖。
      *
-     * @param beans {@code beans}
+     * @param listableBeanFactory {@code listableBeanFactory}
      */
-    public BotExceptionResolver(ListableBeanFactory beans) {
+    public BotExceptionResolver(ListableBeanFactory listableBeanFactory) {
         Map<Class<? extends Exception>, Handler> registered = new HashMap<>();
-        Map<String, Object> adviceBeans = new HashMap<>(beans.getBeansWithAnnotation(BotExceptionAdvice.class));
+        Map<String, Object> adviceBeans =
+            new HashMap<>(listableBeanFactory.getBeansWithAnnotation(BotExceptionAdvice.class));
         // JDK 代理的 bean 类型是接口，按 bean 注解查找时可能看不到目标类上的 Advice 注解。
-        beans.getBeansOfType(Advised.class, false, false).forEach((name, proxy) -> {
+        listableBeanFactory.getBeansOfType(Advised.class, false, false).forEach((name, proxy) -> {
             if (AnnotatedElementUtils.findMergedAnnotation(AopUtils.getTargetClass(proxy),
                 BotExceptionAdvice.class) != null)
                 adviceBeans.putIfAbsent(name, proxy);
@@ -72,12 +73,12 @@ public class BotExceptionResolver {
      * @param registered {@code registered}
      * @param advice 异常处理
      * @param method 方法
-     * @param annotation {@code annotation}
+     * @param botExceptionHandler {@code botExceptionHandler}
      * @param order 订单
      */
     private static void register(Map<Class<? extends Exception>, Handler> registered, Object advice, Method method,
-        BotExceptionHandler annotation, int order) {
-        if (annotation.value().length == 0 || Modifier.isStatic(method.getModifiers())
+        BotExceptionHandler botExceptionHandler, int order) {
+        if (botExceptionHandler.value().length == 0 || Modifier.isStatic(method.getModifiers())
             || method.getParameterCount() != 1 || !Exception.class.isAssignableFrom(method.getParameterTypes()[0])
             || !BotFailureDecision.class.isAssignableFrom(method.getReturnType())) {
             throw invalid("Invalid BotExceptionHandler signature: " + method);
@@ -85,7 +86,7 @@ public class BotExceptionResolver {
         // 从目标类读取注解，但实际调用代理上的可访问方法，不绕过 Advice 的 AOP 拦截。
         Method invocable = invocableMethod(method, advice.getClass());
         ReflectionUtils.makeAccessible(invocable);
-        for (Class<? extends Exception> type : annotation.value()) {
+        for (Class<? extends Exception> type : botExceptionHandler.value()) {
             if (!method.getParameterTypes()[0].isAssignableFrom(type))
                 throw invalid("BotExceptionHandler parameter cannot accept " + type.getName());
             Handler existing = registered.get(type);

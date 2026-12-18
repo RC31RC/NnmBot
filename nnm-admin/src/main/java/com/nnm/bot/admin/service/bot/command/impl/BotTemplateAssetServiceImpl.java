@@ -11,7 +11,7 @@ import com.nnm.bot.common.storage.ObjectStorage.ObjectEntry;
 import com.nnm.bot.common.storage.ObjectStorage.StoredObject;
 import com.nnm.bot.common.storage.ObjectStorageException;
 import com.nnm.bot.common.validation.BusinessAssert;
-import com.nnm.bot.core.plugin.constant.CommandTemplateConstants;
+import com.nnm.bot.core.resource.constant.TemplateAssetConstants;
 import jakarta.annotation.Resource;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -50,10 +50,10 @@ public class BotTemplateAssetServiceImpl implements BotTemplateAssetService {
 
     /** 管理操作校验主题存在，公开图片直接通过稳定对象键读取。 */
     @Resource
-    private BotTemplateThemeRepository themeRepository;
+    private BotTemplateThemeRepository botTemplateThemeRepository;
     /** 现有私有对象存储，仅通过专用前缀承载模板素材。 */
     @Resource
-    private ObjectStorage storage;
+    private ObjectStorage objectStorage;
     /** {@inheritDoc} 检查并重新编码位图后，才写入可被读取的对象键。 */
     @Override
     public BotTemplateAssetDTO publish(long themeId, InputStream source, long size) throws IOException {
@@ -64,7 +64,7 @@ public class BotTemplateAssetServiceImpl implements BotTemplateAssetService {
         EncodedImage image = encode(upload);
         UUID assetId = UUID.randomUUID();
         try (InputStream bytes = new ByteArrayInputStream(image.bytes())) {
-            storage.put(objectId(themeId, assetId), bytes, image.bytes().length, image.contentType());
+            objectStorage.put(objectId(themeId, assetId), bytes, image.bytes().length, image.contentType());
         }
         return asset(themeId, assetId, image.bytes().length);
     }
@@ -74,9 +74,9 @@ public class BotTemplateAssetServiceImpl implements BotTemplateAssetService {
     public List<BotTemplateAssetDTO> list(long themeId) {
         requireTheme(themeId);
         String prefix = themePrefix(themeId);
-        return storage.listDirectory(prefix).stream()
+        return objectStorage.listDirectory(prefix).stream()
             .filter(object -> object.id().startsWith(prefix) && object.size() > 0 && object.size() <= MAX_IMAGE_BYTES)
-            .filter(object -> CommandTemplateConstants.PUBLIC_ASSET_ID.matcher(assetId(object, prefix)).matches())
+            .filter(object -> TemplateAssetConstants.PUBLIC_ASSET_ID.matcher(assetId(object, prefix)).matches())
             .sorted(Comparator.comparing(ObjectEntry::modifiedAt).reversed().thenComparing(ObjectEntry::id))
             .map(object -> asset(themeId, UUID.fromString(assetId(object, prefix)), object.size()))
             .toList();
@@ -86,7 +86,7 @@ public class BotTemplateAssetServiceImpl implements BotTemplateAssetService {
     @Override
     public void delete(long themeId, UUID assetId) {
         requireTheme(themeId);
-        storage.delete(objectId(themeId, assetId));
+        objectStorage.delete(objectId(themeId, assetId));
     }
 
     /** {@inheritDoc} 只读取本命名空间内符合上传约束的对象，并在返回前释放存储连接。 */
@@ -101,8 +101,8 @@ public class BotTemplateAssetServiceImpl implements BotTemplateAssetService {
     /** {@inheritDoc} 版本参与对象键，模板修改或回滚都不会串用另一个版本的像素。 */
     @Override
     public Optional<BotTemplateAssetImageDTO> builtIn(String fileName, String version) throws IOException {
-        if (!CommandTemplateConstants.BUILT_IN_ASSET_FILE.matcher(fileName).matches()
-            || version == null || !version.matches(CommandTemplateConstants.ASSET_VERSION))
+        if (!TemplateAssetConstants.BUILT_IN_ASSET_FILE.matcher(fileName).matches()
+            || version == null || !version.matches(TemplateAssetConstants.ASSET_VERSION))
             return Optional.empty();
         String objectId = OBJECT_PREFIX + "built-in/" + version + "/" + fileName;
         String contentType = fileName.endsWith(".png") ? MediaType.IMAGE_PNG_VALUE : WEBP;
@@ -121,14 +121,14 @@ public class BotTemplateAssetServiceImpl implements BotTemplateAssetService {
 
     /** 只读取大小和类型都满足对应发布方式的位图，不开放任意对象下载。 */
     private Optional<BotTemplateAssetImageDTO> readImage(String objectId, Set<String> allowedTypes) throws IOException {
-        Optional<StoredObject> stored = storage.stat(objectId)
+        Optional<StoredObject> stored = objectStorage.stat(objectId)
             .filter(object -> object.size() > 0 && object.size() <= MAX_IMAGE_BYTES
                 && object.contentType() != null && allowedTypes.contains(object.contentType()));
         if (stored.isEmpty()) {
             return Optional.empty();
         }
         StoredObject image = stored.get();
-        try (InputStream input = storage.open(objectId)) {
+        try (InputStream input = objectStorage.open(objectId)) {
             byte[] bytes = input.readNBytes(MAX_IMAGE_BYTES + 1);
             if (bytes.length != image.size()) {
                 return Optional.empty();
@@ -136,7 +136,7 @@ public class BotTemplateAssetServiceImpl implements BotTemplateAssetService {
             return Optional.of(new BotTemplateAssetImageDTO(image.contentType(), bytes));
         } catch (ObjectStorageException failure) {
             // 删除可能发生在读取元数据与打开对象之间。
-            if (storage.stat(objectId).isEmpty())
+            if (objectStorage.stat(objectId).isEmpty())
                 return Optional.empty();
             throw failure;
         }
@@ -191,12 +191,12 @@ public class BotTemplateAssetServiceImpl implements BotTemplateAssetService {
 
     /** 上传和列表遵循同一套素材引用格式。 */
     private static BotTemplateAssetDTO asset(long themeId, UUID assetId, long size) {
-        return new BotTemplateAssetDTO(assetId, CommandTemplateConstants.assetUri(themeId, assetId), size);
+        return new BotTemplateAssetDTO(assetId, TemplateAssetConstants.assetUri(themeId, assetId), size);
     }
 
     /** 限定上传、枚举和删除只能操作存在的主题。 */
     private void requireTheme(long themeId) {
-        BusinessAssert.isTrue(themeId > 0 && themeRepository.existsById(themeId),
+        BusinessAssert.isTrue(themeId > 0 && botTemplateThemeRepository.existsById(themeId),
             BotManagementErrorCode.TEMPLATE_THEME_NOT_FOUND);
     }
 

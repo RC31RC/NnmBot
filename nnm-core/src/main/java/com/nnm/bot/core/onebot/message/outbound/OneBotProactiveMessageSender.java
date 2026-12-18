@@ -28,7 +28,7 @@ public class OneBotProactiveMessageSender implements BotProactiveMessageSender {
     @Resource
     private BotContainer botContainer;
     @Resource
-    private ReplyProperties limits;
+    private ReplyProperties replyProperties;
 
     /**
      * 提供该实现适用的机器人渠道平台。
@@ -88,7 +88,7 @@ public class OneBotProactiveMessageSender implements BotProactiveMessageSender {
                 case Text text -> builder.text(OneBotMessageSender.escapeText(text.content()));
                 case Image image -> {
                     try {
-                        builder.img(image.resource().readAllBytes(limits.getMaxImageBytes()));
+                        builder.img(image.resource().readAllBytes(replyProperties.getMaxImageBytes()));
                     } catch (IOException exception) {
                         throw new BusinessException(OneBotErrorCode.PROACTIVE_IMAGE_READ_FAILED, exception);
                     }

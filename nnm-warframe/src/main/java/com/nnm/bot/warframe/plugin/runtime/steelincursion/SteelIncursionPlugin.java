@@ -16,7 +16,7 @@ import jakarta.annotation.Resource;
 public final class SteelIncursionPlugin extends BotPlugin<Void> {
     /** 管理端和命令共用的运行时排期查询。 */
     @Resource
-    private WarframeSteelIncursionService missions;
+    private WarframeSteelIncursionService warframeSteelIncursionService;
 
     /** {@inheritDoc} */
     @Override
@@ -33,8 +33,8 @@ public final class SteelIncursionPlugin extends BotPlugin<Void> {
      */
     @Override
     public CommandResult handle(CommandInvocation invocation, Void parsed) {
-        WarframeSteelIncursionManagementVO schedule =
-            missions.page(new WarframeSteelIncursionQuery(null, null, invocation.arguments(), null, null));
+        WarframeSteelIncursionManagementVO schedule = warframeSteelIncursionService
+            .page(new WarframeSteelIncursionQuery(null, null, invocation.arguments(), null, null));
         return !invocation.arguments().isBlank() && schedule.available() && schedule.entries().records().isEmpty()
             ? null : CommandResult.html(schedule);
     }

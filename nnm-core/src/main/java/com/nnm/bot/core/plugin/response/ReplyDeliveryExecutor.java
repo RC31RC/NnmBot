@@ -16,10 +16,10 @@ import org.springframework.stereotype.Component;
 public class ReplyDeliveryExecutor {
     /** 按命令选定的会话准备被动回复或跨渠道回复。 */
     @Resource
-    private BotMessageSenderRouter senders;
+    private BotMessageSenderRouter botMessageSenderRouter;
     /** 为独立主动通知准备渠道协议请求。 */
     @Resource
-    private BotProactiveMessageSenderRouter proactiveSenders;
+    private BotProactiveMessageSenderRouter botProactiveMessageSenderRouter;
 
     /**
      * 准备选路后的命令回复及渠道素材。
@@ -31,7 +31,7 @@ public class ReplyDeliveryExecutor {
      */
     public PreparedBotMessage prepare(BotMessageContext botMessageContext, ResponsePlan plan,
         BotMessageSendPermit permit) {
-        return senders.prepare(botMessageContext, plan.parts(), plan.mentionUserId(), permit);
+        return botMessageSenderRouter.prepare(botMessageContext, plan.parts(), plan.mentionUserId(), permit);
     }
 
     /**
@@ -42,7 +42,7 @@ public class ReplyDeliveryExecutor {
      * @return 由调用方管理资源生命周期的待发送对象
      */
     public PreparedBotMessage prepare(BotProactiveTarget botProactiveTarget, ResponsePlan plan) {
-        return proactiveSenders.prepare(botProactiveTarget, plan.parts());
+        return botProactiveMessageSenderRouter.prepare(botProactiveTarget, plan.parts());
     }
 
     /**

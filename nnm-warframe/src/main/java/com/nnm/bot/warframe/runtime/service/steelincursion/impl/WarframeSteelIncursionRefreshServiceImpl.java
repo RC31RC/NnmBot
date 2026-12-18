@@ -24,7 +24,7 @@ public class WarframeSteelIncursionRefreshServiceImpl implements WarframeSteelIn
     @Resource
     private WarframeSteelIncursionParser warframeSteelIncursionParser;
     @Resource
-    private WarframeSteelIncursionSnapshotStore snapshots;
+    private WarframeSteelIncursionSnapshotStore warframeSteelIncursionSnapshotStore;
     @Resource
     private WarframeSteelIncursionProperties warframeSteelIncursionProperties;
     @Resource
@@ -39,7 +39,7 @@ public class WarframeSteelIncursionRefreshServiceImpl implements WarframeSteelIn
             try {
                 List<SteelIncursionEntryDTO> entries =
                     warframeSteelIncursionParser.parse(warframeSteelIncursionClient.fetch());
-                snapshots.replace(entries, warframeClock.instant());
+                warframeSteelIncursionSnapshotStore.replace(entries, warframeClock.instant());
             } catch (RuntimeException exception) {
                 log.warn("钢铁侵袭排期刷新失败，保留最近一次有效内存快照，等待下次检查 source={}", warframeSteelIncursionProperties.requestUrl(),
                     exception);

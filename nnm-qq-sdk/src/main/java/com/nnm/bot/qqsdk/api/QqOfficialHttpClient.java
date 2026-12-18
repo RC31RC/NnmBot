@@ -10,22 +10,22 @@ import java.util.function.Supplier;
 
 /** QQ 官方 API 客户端，负责 QQBot 授权及失效令牌的清理。 */
 public final class QqOfficialHttpClient {
-    private final QqOfficialTransport transport;
-    private final QqOfficialTokenClient tokens;
+    private final QqOfficialTransport qqOfficialTransport;
+    private final QqOfficialTokenClient qqOfficialTokenClient;
     private final QqOfficialConnection connection;
     private final String apiBase;
 
     /**
      * 初始化QQ 官方HTTP客户端持有的状态与依赖。
      *
-     * @param transport 传输
-     * @param tokens {@code tokens}
+     * @param qqOfficialTransport 传输
+     * @param qqOfficialTokenClient {@code qqOfficialTokenClient}
      * @param connection 连接
      */
-    public QqOfficialHttpClient(QqOfficialTransport transport, QqOfficialTokenClient tokens,
+    public QqOfficialHttpClient(QqOfficialTransport qqOfficialTransport, QqOfficialTokenClient qqOfficialTokenClient,
         QqOfficialConnection connection) {
-        this.transport = transport;
-        this.tokens = tokens;
+        this.qqOfficialTransport = qqOfficialTransport;
+        this.qqOfficialTokenClient = qqOfficialTokenClient;
         this.connection = connection;
         this.apiBase = connection.apiBaseUrl().replaceAll("/+$", "");
     }
@@ -54,13 +54,14 @@ public final class QqOfficialHttpClient {
             throw new IllegalArgumentException("QQ API 路径必须是官方相对路径");
         }
         URI uri = URI.create(apiBase + path);
-        String token = tokens.getAccessToken();
+        String token = qqOfficialTokenClient.getAccessToken();
         return () -> {
             try {
-                return transport.request(method, uri, Map.of("Authorization", "QQBot " + token), body, responseType);
+                return qqOfficialTransport.request(method, uri, Map.of("Authorization", "QQBot " + token), body,
+                    responseType);
             } catch (QqOfficialHttpException exception) {
                 if (exception.status() == 401) {
-                    tokens.invalidate(token);
+                    qqOfficialTokenClient.invalidate(token);
                 }
                 throw exception;
             }

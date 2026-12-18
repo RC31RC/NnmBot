@@ -13,7 +13,7 @@ import jakarta.annotation.Resource;
 public final class WeaponVendorsPlugin extends BotPlugin<Void> {
     /** 提供管理端与命令共用的轮换数据和商品图片。 */
     @Resource
-    private WarframeVendorRotationService rotations;
+    private WarframeVendorRotationService warframeVendorRotationService;
 
     /**
      * 执行武器{@code Vendors}插件命令，并组装可供回复层投递的数据。
@@ -24,6 +24,6 @@ public final class WeaponVendorsPlugin extends BotPlugin<Void> {
      */
     @Override
     public CommandResult handle(CommandInvocation invocation, Void parsed) {
-        return CommandResult.html(rotations.weapons());
+        return CommandResult.html(warframeVendorRotationService.weapons());
     }
 }

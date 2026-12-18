@@ -27,9 +27,9 @@ import java.util.List;
 public class OnlineSessionServiceImpl implements OnlineSessionService {
 
     @Resource
-    private SysUserRepository userRepository;
+    private SysUserRepository sysUserRepository;
     @Resource
-    private OperationAuditService auditService;
+    private OperationAuditService operationAuditService;
 
     /**
      * 返回符合当前条件的{@code sessions}集合。
@@ -59,7 +59,7 @@ public class OnlineSessionServiceImpl implements OnlineSessionService {
             throw new BusinessException(RbacErrorCode.ONLINE_SESSION_NOT_FOUND);
         }
         logic.kickoutByTokenValue(token);
-        auditService.record("SESSION_KICKOUT", "SESSION", loginId, "强制下线指定会话");
+        operationAuditService.record("SESSION_KICKOUT", "SESSION", loginId, "强制下线指定会话");
     }
 
     /**
@@ -80,7 +80,7 @@ public class OnlineSessionServiceImpl implements OnlineSessionService {
         } catch (NumberFormatException ignored) {
             return null;
         }
-        SysUser user = userRepository.findById(userId).orElse(null);
+        SysUser user = sysUserRepository.findById(userId).orElse(null);
         if (ObjUtil.isNull(user)) {
             return null;
         }

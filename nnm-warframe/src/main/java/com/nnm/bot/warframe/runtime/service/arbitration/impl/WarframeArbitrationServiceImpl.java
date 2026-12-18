@@ -44,7 +44,7 @@ import static com.nnm.bot.warframe.runtime.constant.WarframeRuntimeQueryConstant
 public class WarframeArbitrationServiceImpl implements WarframeArbitrationService {
     /** 每个 JVM 独立持有最近一次成功刷新的有界内存快照。 */
     @Resource
-    private WarframeArbitrationSnapshotStore snapshots;
+    private WarframeArbitrationSnapshotStore warframeArbitrationSnapshotStore;
     @Resource
     private WarframeArbitrationScheduleParser warframeArbitrationScheduleParser;
     /** 自然日、预览范围及陈旧提示。 */
@@ -54,9 +54,9 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
     @Resource
     private Clock warframeClock;
     @Resource
-    private WarframeArbitrationSourceProperties sourceProperties;
+    private WarframeArbitrationSourceProperties warframeArbitrationSourceProperties;
     @Resource
-    private WarframeCommunityCatalogService communityCatalog;
+    private WarframeCommunityCatalogService warframeCommunityCatalogService;
 
     /**
      * 按真实查询范围筛选最近一次成功的 JVM 内存快照，不在机器人请求中下载来源。
@@ -75,7 +75,7 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
         };
         Instant from = requestedDay == null ? now
             : requestedDay.atStartOfDay(warframeArbitrationProperties.getZone()).toInstant();
-        Snapshot snapshot = snapshots.current();
+        Snapshot snapshot = warframeArbitrationSnapshotStore.current();
         Instant until = switch (query) {
             case CURRENT -> now.plusNanos(1);
             case TODAY, TOMORROW -> requestedDay.plusDays(1).atStartOfDay(warframeArbitrationProperties.getZone()).toInstant();
@@ -114,7 +114,7 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
     /** {@inheritDoc} 使用排期刷新时去重的内存词表。 */
     @Override
     public boolean recognizesFilterKeywords(List<String> keywords) {
-        Set<String> filterLabels = snapshots.current().filterLabels();
+        Set<String> filterLabels = warframeArbitrationSnapshotStore.current().filterLabels();
         return keywords.stream().allMatch(keyword ->
             filterLabels.stream().anyMatch(label -> CharSequenceUtil.containsIgnoreCase(label, keyword)));
     }
@@ -122,24 +122,28 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
     /**
      * 查询快照中的任意时间范围；只对当前页重解释静态引用。
      *
-     * @param query 时间、关键词和分页条件。
+     * @param warframeArbitrationQuery 时间、关键词和分页条件。
      * @return 完整快照元数据及分页后的展示行。
      */
     @Override
-    public WarframeArbitrationManagementVO page(WarframeArbitrationQuery query) {
-        int current = ObjUtil.defaultIfNull(query.current(), 1);
-        int size = ObjUtil.defaultIfNull(query.size(), DEFAULT_PAGE_SIZE);
+    public WarframeArbitrationManagementVO page(WarframeArbitrationQuery warframeArbitrationQuery) {
+        int current = ObjUtil.defaultIfNull(warframeArbitrationQuery.current(), 1);
+        int size = ObjUtil.defaultIfNull(warframeArbitrationQuery.size(), DEFAULT_PAGE_SIZE);
         BusinessAssert.isTrue(current > 0 && size > 0 && size <= MAX_PAGE_SIZE,
             WarframeArbitrationErrorCode.QUERY_INVALID);
-        BusinessAssert.isTrue(query.from() == null || query.until() == null || query.from().isBefore(query.until()),
+        BusinessAssert.isTrue(
+            warframeArbitrationQuery.from() == null || warframeArbitrationQuery.until() == null
+                || warframeArbitrationQuery.from().isBefore(warframeArbitrationQuery.until()),
             WarframeArbitrationErrorCode.TIME_RANGE_INVALID);
-        String keyword = CharSequenceUtil.trimToEmpty(query.keyword());
-        Snapshot snapshot = snapshots.current();
-        List<ArbitrationScheduleEntryDTO> matches =
-            snapshot.entries().stream().filter(entry -> query.from() == null || entry.expiry().isAfter(query.from()))
-                .filter(entry -> query.until() == null || entry.activation().isBefore(query.until()))
-                .filter(entry -> CharSequenceUtil.isEmpty(keyword) || Stream
-                    .of(entry.node(), entry.missionType(), entry.enemy(), entry.planet(), entry.nodeReference())
+        String keyword = CharSequenceUtil.trimToEmpty(warframeArbitrationQuery.keyword());
+        Snapshot snapshot = warframeArbitrationSnapshotStore.current();
+        List<ArbitrationScheduleEntryDTO> matches = snapshot.entries().stream()
+            .filter(entry -> warframeArbitrationQuery.from() == null
+                || entry.expiry().isAfter(warframeArbitrationQuery.from()))
+            .filter(entry -> warframeArbitrationQuery.until() == null
+                || entry.activation().isBefore(warframeArbitrationQuery.until()))
+            .filter(entry -> CharSequenceUtil.isEmpty(keyword)
+                || Stream.of(entry.node(), entry.missionType(), entry.enemy(), entry.planet(), entry.nodeReference())
                     .anyMatch(value -> CharSequenceUtil.containsIgnoreCase(value, keyword)))
                 .toList();
         int start = (int)Math.min((current - 1L) * size, matches.size());
@@ -162,9 +166,9 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
             && !warframeClock.instant().isBefore(fetchedAt.plus(warframeArbitrationProperties.getStaleAfter()));
         Instant from = CollUtil.isEmpty(snapshot.entries()) ? null : snapshot.entries().getFirst().activation();
         Instant until = CollUtil.isEmpty(snapshot.entries()) ? null : snapshot.entries().getLast().expiry();
-        return new WarframeArbitrationManagementVO(fetchedAt != null, stale, sourceProperties.requestUrl().toString(),
-            fetchedAt, from, until, PageResult.of(records, current, size, matches.size()),
-            "第三方预测排期，以游戏内实际任务为准；当前页面只查询本实例快照。");
+        return new WarframeArbitrationManagementVO(fetchedAt != null, stale,
+            warframeArbitrationSourceProperties.requestUrl().toString(), fetchedAt, from, until,
+            PageResult.of(records, current, size, matches.size()), "第三方预测排期，以游戏内实际任务为准；当前页面只查询本实例快照。");
     }
 
     /**
@@ -188,7 +192,7 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
 
     /** 仅把已入库的节点估值与评级附加到本次结果，不改变上游排期快照。 */
     private List<ArbitrationScheduleEntryDTO> withCommunityReferences(List<ArbitrationScheduleEntryDTO> entries) {
-        List<WarframeCommunityRecordDTO<EssenceDTO>> records = communityCatalog.arbitrationEssences();
+        List<WarframeCommunityRecordDTO<EssenceDTO>> records = warframeCommunityCatalogService.arbitrationEssences();
         if (records.isEmpty())
             return entries;
         Map<String, EssenceDTO> byNode = new LinkedHashMap<>();

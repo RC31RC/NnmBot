@@ -2,41 +2,41 @@ package com.nnm.bot.admin.service.bot.notification.impl;
 
 import com.nnm.bot.admin.constant.bot.BotManagementErrorCode;
 import com.nnm.bot.admin.constant.bot.notification.BotNotificationConstants.GroupDeliveryStatus;
-import com.nnm.bot.core.channel.model.BotChannelSnapshot;
-import com.nnm.bot.core.plugin.api.ReplyBlock.Image;
-import com.nnm.bot.core.plugin.api.ReplyBlock.Markdown;
-import com.nnm.bot.core.plugin.api.ReplyBlock.Text;
-import com.nnm.bot.admin.pojo.entity.bot.channel.BotChannelInstance;
 import com.nnm.bot.admin.pojo.dto.bot.notification.BotGroupNotificationDTO;
-import com.nnm.bot.admin.pojo.dto.bot.notification.BotGroupNotificationReportDTO;
 import com.nnm.bot.admin.pojo.dto.bot.notification.BotGroupNotificationReportDTO.DeliveryDTO;
+import com.nnm.bot.admin.pojo.dto.bot.notification.BotGroupNotificationReportDTO;
 import com.nnm.bot.admin.pojo.dto.bot.notification.BotNotificationPreviewDTO;
+import com.nnm.bot.admin.pojo.entity.bot.channel.BotChannelInstance;
 import com.nnm.bot.admin.repository.bot.channel.BotChannelInstanceRepository;
 import com.nnm.bot.admin.service.bot.notification.BotGroupNotificationService;
 import com.nnm.bot.common.error.SystemException;
-import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandErrorCode;
-import com.nnm.bot.core.task.service.TaskProgressReporter;
 import com.nnm.bot.common.validation.BusinessAssert;
-import com.nnm.bot.core.mq.message.notification.GroupNotificationMessage;
-import com.nnm.bot.core.mq.message.notification.GroupNotificationDTO;
-import com.nnm.bot.core.mq.message.notification.NotificationResourceManifest;
+import com.nnm.bot.core.channel.constant.BotChannelStatus;
+import com.nnm.bot.core.channel.model.BotChannelKey;
+import com.nnm.bot.core.channel.model.BotChannelSnapshot;
 import com.nnm.bot.core.channel.notification.constant.NotificationConstants.GroupResultStatus;
 import com.nnm.bot.core.channel.notification.store.GroupNotificationResultStore;
 import com.nnm.bot.core.channel.notification.store.NotificationCancellationStore;
 import com.nnm.bot.core.channel.notification.store.NotificationResourceStorage;
-import com.nnm.bot.core.channel.model.BotChannelKey;
 import com.nnm.bot.core.channel.runtime.ClusterBotRuntime;
 import com.nnm.bot.core.config.BotNotificationProperties;
 import com.nnm.bot.core.config.ReplyProperties;
-import com.nnm.bot.core.channel.constant.BotChannelStatus;
 import com.nnm.bot.core.group.domain.BotGroup;
 import com.nnm.bot.core.group.domain.BotGroupBot;
-import com.nnm.bot.core.group.repository.BotGroupBotRepository;
-import com.nnm.bot.core.group.repository.BotGroupRepository;
+import com.nnm.bot.core.group.service.BotGroupBindingService;
+import com.nnm.bot.core.group.service.BotGroupService;
 import com.nnm.bot.core.messaging.model.BotProactiveTarget;
+import com.nnm.bot.core.mq.message.notification.GroupNotificationDTO;
+import com.nnm.bot.core.mq.message.notification.GroupNotificationMessage;
+import com.nnm.bot.core.mq.message.notification.NotificationResourceManifest;
+import com.nnm.bot.core.plugin.api.ReplyBlock.Image;
+import com.nnm.bot.core.plugin.api.ReplyBlock.Markdown;
+import com.nnm.bot.core.plugin.api.ReplyBlock.Text;
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandErrorCode;
 import com.nnm.bot.core.plugin.response.DeliveryReport;
-import com.nnm.bot.core.plugin.response.ResponsePlan;
 import com.nnm.bot.core.plugin.response.ProactiveReplyDispatcher;
+import com.nnm.bot.core.plugin.response.ResponsePlan;
+import com.nnm.bot.core.task.service.TaskProgressReporter;
 import io.github.rdt.exception.RdtQueueException;
 import io.github.rdt.queue.RdtMessageSendManager;
 import jakarta.annotation.Resource;
@@ -60,27 +60,27 @@ import org.springframework.stereotype.Service;
 @Service
 public class BotGroupNotificationServiceImpl implements BotGroupNotificationService {
     @Resource
-    private BotGroupRepository groups;
+    private BotGroupService botGroupService;
     @Resource
-    private BotGroupBotRepository bindings;
+    private BotGroupBindingService botGroupBindingService;
     @Resource
-    private BotChannelInstanceRepository instances;
+    private BotChannelInstanceRepository botChannelInstanceRepository;
     @Resource
-    private RdtMessageSendManager messages;
+    private RdtMessageSendManager rdtMessageSendManager;
     @Resource
-    private GroupNotificationResultStore results;
+    private GroupNotificationResultStore groupNotificationResultStore;
     @Resource
     private BotNotificationProperties botNotificationProperties;
     @Resource
-    private ReplyProperties replyLimits;
+    private ReplyProperties replyProperties;
     @Resource
-    private ClusterBotRuntime runtime;
+    private ClusterBotRuntime clusterBotRuntime;
     @Resource
-    private ProactiveReplyDispatcher dispatcher;
+    private ProactiveReplyDispatcher proactiveReplyDispatcher;
     @Resource
-    private NotificationResourceStorage resources;
+    private NotificationResourceStorage notificationResourceStorage;
     @Resource
-    private NotificationCancellationStore cancellations;
+    private NotificationCancellationStore notificationCancellationStore;
 
     /**
      * 预览机器人业务群通知。
@@ -91,9 +91,10 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
      */
     @Override
     public List<BotNotificationPreviewDTO> preview(long ownerId, BotGroupNotificationDTO botGroupNotification) {
-        botGroupNotification.content().validate(replyLimits);
-        botGroupNotification.content().resourceIds().forEach(id -> resources.owned(ownerId, id));
-        return targets(botGroupNotification, resources.drafts(ownerId, botGroupNotification.content().resourceIds()))
+        botGroupNotification.content().validate(replyProperties);
+        botGroupNotification.content().resourceIds().forEach(id -> notificationResourceStorage.owned(ownerId, id));
+        return targets(botGroupNotification,
+            notificationResourceStorage.drafts(ownerId, botGroupNotification.content().resourceIds()))
             .stream()
             .map(target -> new BotNotificationPreviewDTO(target.group().getId(), target.group().getName(),
                 target.platform(), target.target() == null ? "" : target.target().botAccountId(),
@@ -117,23 +118,23 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
     /**
      * 发送机器人业务群通知报告。
      *
-     * @param request 业务输入中的机器人业务群通知
+     * @param botGroupNotificationDTO 业务输入中的机器人业务群通知
      * @param manifest 清单
      * @param reporter 上报器
      * @return 机器人业务群通知报告
      * @throws InterruptedException 等待或执行期间线程被中断
      */
     @Override
-    public BotGroupNotificationReportDTO send(BotGroupNotificationDTO request, NotificationResourceManifest manifest,
-        TaskProgressReporter reporter) throws InterruptedException {
-        request.content().validate(replyLimits);
+    public BotGroupNotificationReportDTO send(BotGroupNotificationDTO botGroupNotificationDTO,
+        NotificationResourceManifest manifest, TaskProgressReporter reporter) throws InterruptedException {
+        botGroupNotificationDTO.content().validate(replyProperties);
         List<DeliveryDTO> deliveries = new ArrayList<>();
         Map<UUID, DeliveryDTO> waiting = new LinkedHashMap<>();
         Instant expires = Instant.now().plus(botNotificationProperties.responseTimeout());
-        for (Target selected : targets(request, manifest)) {
+        for (Target selected : targets(botGroupNotificationDTO, manifest)) {
             DeliveryDTO delivery = new DeliveryDTO(selected.group().getId(), selected.group().getName(),
                 selected.platform(), selected.conversationId(), GroupDeliveryStatus.IN_PROGRESS, "", null);
-            if (cancellations.cancelled(manifest.submissionId())) {
+            if (notificationCancellationStore.cancelled(manifest.submissionId())) {
                 deliveries.add(outcome(delivery, GroupDeliveryStatus.CANCELLED, "通知已取消，未入队", null));
                 continue;
             }
@@ -144,8 +145,8 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
             UUID id = UUID.nameUUIDFromBytes(
                 (manifest.submissionId() + ":" + selected.target().identity()).getBytes(StandardCharsets.UTF_8));
             try {
-                messages.send(new GroupNotificationMessage(
-                    new GroupNotificationDTO(id, selected.target(), request.content(), manifest, expires)));
+                rdtMessageSendManager.send(new GroupNotificationMessage(new GroupNotificationDTO(id, selected.target(),
+                    botGroupNotificationDTO.content(), manifest, expires)));
                 waiting.put(id, delivery);
             } catch (RdtQueueException rejected) {
                 String reason = switch (rejected.code()) {
@@ -154,14 +155,14 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
                     default -> "通知入队失败";
                 };
                 deliveries.add(outcome(delivery, GroupDeliveryStatus.FAILED, reason, null));
-                log.warn("Notification enqueue rejected submission={} target={} code={}", request.submissionId(), id,
-                    rejected.code());
+                log.warn("Notification enqueue rejected submission={} target={} code={}",
+                    botGroupNotificationDTO.submissionId(), id, rejected.code());
             }
         }
         int total = deliveries.size() + waiting.size();
         long deadline = System.nanoTime() + botNotificationProperties.responseTimeout().toNanos();
         while (!waiting.isEmpty() && System.nanoTime() < deadline) {
-            results.findAll(waiting.keySet()).forEach((id, result) -> deliveries
+            groupNotificationResultStore.findAll(waiting.keySet()).forEach((id, result) -> deliveries
                 .add(outcome(waiting.remove(id), deliveryStatus(result.status()), result.message(), result.report())));
             reporter.report("SENDING", "等待各目标逐条发送结果", deliveries.size(), total);
             if (!waiting.isEmpty())
@@ -182,22 +183,24 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
     /**
      * 返回符合当前条件的目标集合。
      *
-     * @param request 业务输入中的机器人业务群通知
+     * @param botGroupNotificationDTO 业务输入中的机器人业务群通知
      * @param manifest 清单
      * @return 匹配到的目标列表
      */
-    private List<Target> targets(BotGroupNotificationDTO request, NotificationResourceManifest manifest) {
-        List<Long> ids = request.groupIds().stream().distinct().toList();
+    private List<Target> targets(BotGroupNotificationDTO botGroupNotificationDTO,
+        NotificationResourceManifest manifest) {
+        List<Long> ids = botGroupNotificationDTO.groupIds().stream().distinct().toList();
         BusinessAssert.isTrue(!ids.isEmpty() && ids.size() <= 200, BotManagementErrorCode.GROUP_SELECTION_INVALID);
-        Map<Long, BotGroup> selected =
-            groups.findAllById(ids).stream().collect(Collectors.toMap(BotGroup::getId, Function.identity()));
+        Map<Long, BotGroup> selected = botGroupService.findGroups(ids).stream()
+            .collect(Collectors.toMap(BotGroup::getId, Function.identity()));
         BusinessAssert.isTrue(selected.size() == ids.size(), BotManagementErrorCode.GROUP_SELECTION_MISSING);
-        List<BotGroupBot> candidates = bindings.findAllByGroup_IdInAndEnabledTrue(ids).stream()
+        List<BotGroupBot> candidates = botGroupBindingService.enabledBindings(ids).stream()
             .sorted(Comparator.comparingInt(BotGroupBot::getReplyPriority).thenComparing(BotGroupBot::getId)).toList();
-        Map<Long, BotChannelInstance> bots =
-            instances.findAllById(candidates.stream().map(BotGroupBot::getBotInstanceId).distinct().toList()).stream()
+        Map<Long,
+            BotChannelInstance> bots = botChannelInstanceRepository
+                .findAllById(candidates.stream().map(BotGroupBot::getBotInstanceId).distinct().toList()).stream()
                 .collect(Collectors.toMap(BotChannelInstance::getId, Function.identity()));
-        Map<BotChannelKey, BotChannelSnapshot> snapshots = runtime.snapshots(bots.values().stream()
+        Map<BotChannelKey, BotChannelSnapshot> snapshots = clusterBotRuntime.snapshots(bots.values().stream()
             .map(bot -> new BotChannelKey(bot.getPlatform(), bot.getBotAccountId())).distinct().toList());
         Map<String, Target> destinations = new LinkedHashMap<>();
         HashSet<Long> represented = new HashSet<Long>();
@@ -216,7 +219,8 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
                 snapshots.get(new BotChannelKey(bot.getPlatform(), bot.getBotAccountId()));
             List<ResponsePlan> plans =
                 botChannelSnapshot != null && botChannelSnapshot.status() == BotChannelStatus.CONNECTED
-                    ? dispatcher.preview(botProactiveTarget, request.content(), manifest) : List.of();
+                    ? proactiveReplyDispatcher.preview(botProactiveTarget, botGroupNotificationDTO.content(), manifest)
+                    : List.of();
             destinations.put(botProactiveTarget.identity(), new Target(group, bot.getPlatform().name(),
                 binding.getScopeKey(), botProactiveTarget, plans, plans.isEmpty() ? "没有在线且满足完整展示方案的机器人" : ""));
         }

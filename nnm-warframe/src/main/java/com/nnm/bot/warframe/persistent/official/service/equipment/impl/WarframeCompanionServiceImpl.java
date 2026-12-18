@@ -1,36 +1,26 @@
 package com.nnm.bot.warframe.persistent.official.service.equipment.impl;
 
 import static com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.OFFICIAL_SOURCE_CODE;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.equipment.OfficialSentinelsDTO;
-import com.nnm.bot.warframe.constant.WarframeCommandCatalog.Category;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
-import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialSelectionService;
-import jakarta.annotation.Resource;
-import org.springframework.stereotype.Service;
-import java.util.ArrayList;
-import java.util.List;
 import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
-import com.nnm.bot.warframe.persistent.official.service.equipment.WarframeCompanionService;
-import com.nnm.bot.warframe.persistent.official.pojo.vo.equipment.WarframeCompanionVO;
+
+import com.nnm.bot.warframe.constant.WarframeCommandCatalog.Category;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.equipment.OfficialSentinelsDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.equipment.WarframeCompanionVO.EntryVO;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.equipment.WarframeCompanionVO.ReferenceVO;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.equipment.WarframeCompanionVO.UpgradeVO;
-import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.pojo.vo.equipment.WarframeCompanionVO;
+import com.nnm.bot.warframe.persistent.official.service.equipment.WarframeCompanionService;
+import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialSelectionService;
+import jakarta.annotation.Resource;
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.stereotype.Service;
 
 @Service
 public class WarframeCompanionServiceImpl implements WarframeCompanionService {
     @Resource
     private WarframeOfficialSelectionService warframeOfficialSelectionService;
-
-    /**
-     * 读取本业务直接使用的已采纳同伴资料。
-     *
-     * @return 当前独立官方记录的摘要及类型化详情组成的列表。
-     */
-    @Override
-    public List<WarframeOfficialRecordReadDTO> selectedRecords() {
-        return warframeOfficialSelectionService.records(Category.COMPANION);
-    }
 
     /**
      * 按给定业务条件查询同伴资料。

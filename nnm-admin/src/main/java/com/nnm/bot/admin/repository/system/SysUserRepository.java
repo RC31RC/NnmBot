@@ -1,17 +1,17 @@
 package com.nnm.bot.admin.repository.system;
 
+import com.nnm.bot.admin.pojo.dto.bot.scope.BotScopeAccountDTO;
 import com.nnm.bot.admin.pojo.entity.system.SysUser;
+import jakarta.persistence.LockModeType;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
-import jakarta.persistence.LockModeType;
-
-import java.util.Collection;
-import java.util.List;
-import java.util.Optional;
 
 /** 查询后台用户、账号状态及其角色关联。 */
 public interface SysUserRepository extends JpaRepository<SysUser, Long> {
@@ -87,14 +87,11 @@ public interface SysUserRepository extends JpaRepository<SysUser, Long> {
      */
     boolean existsByUsernameIgnoreCase(String username);
 
-    /**
-     * 按角色集合标识查找后台用户。
-     *
-     * @param roleId 角色标识
-     * @return 匹配到的后台用户列表
-     */
-    @EntityGraph(SysUser.GRAPH_ROLES)
-    List<SysUser> findAllByRoles_Id(Long roleId);
+    /** 删除角色前检查是否仍被分配，无需加载用户和角色集合。 */
+    boolean existsByRoles_Id(Long roleId);
+
+    /** 按发现的群成员批量读取已有绑定，未知号码不创建账号。 */
+    List<BotScopeAccountDTO> findScopeAccountsByQqNumberIn(Collection<String> qqNumbers);
 
     /**
      * 按查找后台用户。
@@ -140,4 +137,16 @@ public interface SysUserRepository extends JpaRepository<SysUser, Long> {
          */
         Long getId();
     }
+
+    /** 只投影启用的管理员标识。任务权限可来自其他启用角色，超级管理员无需单独授权。 */
+    @Query("""
+        select distinct u.id from SysUser u join u.roles adminRole
+        where u.enabled = true and adminRole.enabled = true and adminRole.code in ('R_SUPER', 'R_ADMIN')
+        and (:permission is null or adminRole.code = 'R_SUPER' or exists (
+            select grantRole.id from SysUser recipient join recipient.roles grantRole
+            join grantRole.permissions p where recipient.id = u.id and grantRole.enabled = true
+            and p.enabled = true and p.code = :permission
+        ))
+        """)
+    List<Long> findNoticeRecipientIds(String permission);
 }

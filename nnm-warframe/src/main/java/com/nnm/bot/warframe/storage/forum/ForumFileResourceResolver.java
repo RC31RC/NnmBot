@@ -17,38 +17,38 @@ import org.springframework.web.servlet.resource.ResourceResolverChain;
 /** 将论坛公开附件地址解析为受文件服务校验的对象存储资源。 */
 public class ForumFileResourceResolver extends AbstractResourceResolver {
 
-    private final ForumFileService fileService;
+    private final ForumFileService forumFileService;
     private final boolean temporary;
 
     /**
      * 指定文件服务和附件生命周期。
      *
-     * @param fileService 负责路径校验与对象读取的文件服务。
+     * @param forumFileService 负责路径校验与对象读取的文件服务。
      * @param temporary 是否读取临时附件。
      */
-    public ForumFileResourceResolver(ForumFileService fileService, boolean temporary) {
-        this.fileService = fileService;
+    public ForumFileResourceResolver(ForumFileService forumFileService, boolean temporary) {
+        this.forumFileService = forumFileService;
         this.temporary = temporary;
     }
 
     /**
      * 按年份、月份和文件名解析公开附件，禁止将任意存储路径交给客户端。
      *
-     * @param request 当前 HTTP 请求；资源预解析时可以为空。
+     * @param httpServletRequest 当前 HTTP 请求；资源预解析时可以为空。
      * @param requestPath 相对附件路径。
      * @param locations 已注册的资源位置。
      * @param chain 后续资源解析链。
      * @return 可读取的资源；路径层级不合法时返回空。
      */
     @Override
-    protected Resource resolveResourceInternal(HttpServletRequest request, String requestPath,
+    protected Resource resolveResourceInternal(HttpServletRequest httpServletRequest, String requestPath,
         List<? extends Resource> locations, ResourceResolverChain chain) {
         String[] segments = requestPath.split("/", -1);
         if (segments.length != 3) {
             return null;
         }
-        ForumStoredFileDTO file = temporary ? fileService.loadTemporary(segments[0], segments[1], segments[2])
-            : fileService.loadPermanent(segments[0], segments[1], segments[2]);
+        ForumStoredFileDTO file = temporary ? forumFileService.loadTemporary(segments[0], segments[1], segments[2])
+            : forumFileService.loadPermanent(segments[0], segments[1], segments[2]);
         return new StoredForumResource(file, segments[2]);
     }
 

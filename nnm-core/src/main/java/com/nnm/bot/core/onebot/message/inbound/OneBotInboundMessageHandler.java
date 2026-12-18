@@ -27,7 +27,7 @@ public class OneBotInboundMessageHandler {
     @Resource
     private CommandIngressService commandIngressService;
     @Resource
-    private OneBotMessageArrivalCache messageArrivals;
+    private OneBotMessageArrivalCache oneBotMessageArrivalCache;
 
     // @GuildMessageHandler
     // @PrivateMessageHandler
@@ -42,8 +42,8 @@ public class OneBotInboundMessageHandler {
     @AnyMessageHandler
     public boolean onMessage(Bot bot, AnyMessageEvent event) {
         WebSocketSession webSocketSession = bot.getSession();
-        long receivedAt = messageArrivals.receivedAt(webSocketSession.getId(), String.valueOf(bot.getSelfId()),
-            String.valueOf(event.getMessageId()));
+        long receivedAt = oneBotMessageArrivalCache.receivedAt(webSocketSession.getId(),
+            String.valueOf(bot.getSelfId()), String.valueOf(event.getMessageId()));
         BotMessageContext botMessageContext = OneBotMessageContextFactory.from(bot, event).withReceivedAt(receivedAt);
         return commandIngressService.accept(botMessageContext, webSocketSession::isOpen).handled();
     }

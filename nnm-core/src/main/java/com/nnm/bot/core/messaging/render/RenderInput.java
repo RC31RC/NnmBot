@@ -26,8 +26,8 @@ public final class RenderInput {
     }
 
     /** 在工作线程恢复独立变量，避免等待超时后与调用方共享可变对象。 */
-    public Map<String, Object> read(ObjectMapper mapper) throws IOException {
-        return mapper.readValue(json, new TypeReference<>() {});
+    public Map<String, Object> read(ObjectMapper objectMapper) throws IOException {
+        return objectMapper.readValue(json, new TypeReference<>() {});
     }
 
     /**
@@ -37,7 +37,7 @@ public final class RenderInput {
      * @param limit 最大序列化字节数
      * @return 变量 JSON 字节
      */
-    public static RenderInput capture(ObjectMapper mapper, Map<String, Object> data, int limit) {
+    public static RenderInput capture(ObjectMapper objectMapper, Map<String, Object> data, int limit) {
         try (ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream() {
             @Override
             public void write(byte[] bytes, int offset, int length) {
@@ -53,7 +53,7 @@ public final class RenderInput {
                 super.write(value);
             }
         }) {
-            mapper.writer().without(SerializationFeature.WRAP_EXCEPTIONS).writeValue(byteArrayOutputStream,
+            objectMapper.writer().without(SerializationFeature.WRAP_EXCEPTIONS).writeValue(byteArrayOutputStream,
                 data);
             return new RenderInput(byteArrayOutputStream.toByteArray());
         } catch (IOException exception) {

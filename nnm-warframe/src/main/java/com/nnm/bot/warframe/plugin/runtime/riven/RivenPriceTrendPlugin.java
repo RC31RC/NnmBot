@@ -25,7 +25,7 @@ import java.time.Duration;
 public final class RivenPriceTrendPlugin extends BotPlugin<String> {
     /** 按拍卖武器身份取得价格资料。 */
     @Resource
-    private WarframeRivenPriceTrendService trendService;
+    private WarframeRivenPriceTrendService warframeRivenPriceTrendService;
     /** 解析价格图表和摘要使用的白金图标。 */
     @Resource
     private WarframeCurrencyIconMapper warframeCurrencyIconMapper;
@@ -72,7 +72,7 @@ public final class RivenPriceTrendPlugin extends BotPlugin<String> {
             return null;
         WarframeRivenPriceTrendVO warframeRivenPriceTrend;
         try {
-            warframeRivenPriceTrend = trendService.find(arguments.strip());
+            warframeRivenPriceTrend = warframeRivenPriceTrendService.find(arguments.strip());
         } catch (BusinessException failure) {
             if (failure.getCode() == WarframeRivenErrorCode.WEAPON_NOT_FOUND.getCode()
                 || failure.getCode() == WarframeRivenErrorCode.WEAPON_AMBIGUOUS.getCode())

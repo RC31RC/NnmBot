@@ -1,22 +1,20 @@
 package com.nnm.bot.warframe.persistent.official.service.record.impl;
 
-import cn.hutool.core.collection.CollUtil;
 import static com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.IMPORT_HEAD_ID;
 import static com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.METADATA_BKEY;
+
+import cn.hutool.core.collection.CollUtil;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.support.OfficialObjectDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.support.OfficialRecordDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialRegionDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.world.WarframeOfficialRegionDTO;
 import com.nnm.bot.warframe.persistent.official.repository.snapshot.WarframeOfficialImportHeadRepository;
 import com.nnm.bot.warframe.persistent.official.repository.support.OfficialRepositoryRegistry;
 import com.nnm.bot.warframe.persistent.official.repository.support.OfficialTableRelations;
 import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialRecordReadService;
 import jakarta.annotation.Resource;
-import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -32,12 +30,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class WarframeOfficialRecordReadServiceImpl implements WarframeOfficialRecordReadService {
 
     @Resource
-    private WarframeOfficialImportHeadRepository heads;
+    private WarframeOfficialImportHeadRepository warframeOfficialImportHeadRepository;
 
     @Resource
     private OfficialRepositoryRegistry officialRepositoryRegistry;
     @Resource
-    private OfficialTableRelations relations;
+    private OfficialTableRelations officialTableRelations;
 
     /**
      * 读取当前已采纳的官方数据批次标识，尚无基线时返回空结果。
@@ -46,7 +44,7 @@ public class WarframeOfficialRecordReadServiceImpl implements WarframeOfficialRe
      */
     @Override
     public Optional<String> currentBatchId() {
-        return heads.findBatchId(IMPORT_HEAD_ID);
+        return warframeOfficialImportHeadRepository.findBatchId(IMPORT_HEAD_ID);
     }
 
     /**
@@ -61,8 +59,8 @@ public class WarframeOfficialRecordReadServiceImpl implements WarframeOfficialRe
     public List<WarframeOfficialRecordReadDTO> records(WarframeOfficialDataDomain domain) {
         List<WarframeOfficialRecordDTO> roots = officialRepositoryRegistry.require(domain).findSummaries().stream()
             .filter(record -> !record.getBkey().equals(METADATA_BKEY)).toList();
-        Map<Long, OfficialRecordDTO> details =
-            relations.load(domain.domainCode(), roots.stream().map(WarframeOfficialRecordDTO::getId).toList());
+        Map<Long, OfficialRecordDTO> details = officialTableRelations.load(domain.domainCode(),
+            roots.stream().map(WarframeOfficialRecordDTO::getId).toList());
         return roots.stream().map(record -> toRecord(record, details.get(record.getId()))).toList();
     }
 
@@ -96,8 +94,8 @@ public class WarframeOfficialRecordReadServiceImpl implements WarframeOfficialRe
             return List.of();
         List<WarframeOfficialRecordDTO> roots =
             officialRepositoryRegistry.require(domain).findPreferredSummariesByKeys(keys);
-        Map<Long, OfficialRecordDTO> details =
-            relations.load(domain.domainCode(), roots.stream().map(WarframeOfficialRecordDTO::getId).toList());
+        Map<Long, OfficialRecordDTO> details = officialTableRelations.load(domain.domainCode(),
+            roots.stream().map(WarframeOfficialRecordDTO::getId).toList());
         return roots.stream().map(root -> toRecord(root, details.get(root.getId()))).toList();
     }
 
@@ -116,8 +114,8 @@ public class WarframeOfficialRecordReadServiceImpl implements WarframeOfficialRe
             return List.of();
         List<WarframeOfficialRecordDTO> roots = officialRepositoryRegistry.require(domain).findSummariesByIds(recordIds)
             .stream().filter(record -> record.isEnabled() && !METADATA_BKEY.equals(record.getBkey())).toList();
-        Map<Long, OfficialRecordDTO> details =
-            relations.load(domain.domainCode(), roots.stream().map(WarframeOfficialRecordDTO::getId).toList());
+        Map<Long, OfficialRecordDTO> details = officialTableRelations.load(domain.domainCode(),
+            roots.stream().map(WarframeOfficialRecordDTO::getId).toList());
         Map<Long, WarframeOfficialRecordDTO> byId = new LinkedHashMap<>();
         roots.forEach(record -> byId.put(record.getId(), record));
         return new LinkedHashSet<>(recordIds).stream().map(byId::get).filter(Objects::nonNull)
@@ -136,34 +134,8 @@ public class WarframeOfficialRecordReadServiceImpl implements WarframeOfficialRe
     public Optional<WarframeOfficialRecordReadDTO> record(WarframeOfficialDataDomain domain, String bkey) {
         Optional<WarframeOfficialRecordDTO> selected =
             officialRepositoryRegistry.require(domain).findPreferredSummary(bkey);
-        return selected
-            .map(root -> toRecord(root, relations.load(domain.domainCode(), List.of(root.getId())).get(root.getId())));
-    }
-
-    /**
-     * 读取已采纳的星系和节点资料，供引用解析与展示使用。
-     *
-     * @return 按当前条件筛选或转换后的数据集合。
-     */
-    @Override
-    public List<WarframeOfficialRegionDTO> regions() {
-        return records(WarframeOfficialDataDomain.REGION).stream().map(record -> {
-            OfficialRegionDTO officialRegion = (OfficialRegionDTO)record.data();
-            return new WarframeOfficialRegionDTO(record, officialRegion.getSystemName(),
-                officialRegion.getZhSystemName(), integer(officialRegion.getSystemIndex()),
-                integer(officialRegion.getNodeType()), integer(officialRegion.getMasteryReq()),
-                integer(officialRegion.getMinEnemyLevel()), integer(officialRegion.getMaxEnemyLevel()));
-        }).toList();
-    }
-
-    /**
-     * 可选整数精确转换，拒绝悄悄截断小数和超出范围的值。
-     *
-     * @param value 待校验的精确数值；缺失值保持为空。
-     * @return 当前操作计算或读取的数值。
-     */
-    private static Integer integer(BigDecimal value) {
-        return value == null ? null : value.intValueExact();
+        return selected.map(root -> toRecord(root,
+            officialTableRelations.load(domain.domainCode(), List.of(root.getId())).get(root.getId())));
     }
 
     /**

@@ -26,12 +26,12 @@ public class BotRuntimeStateStore {
     @Resource
     private SharedStateStore sharedStateStore;
     @Resource
-    private RedisOwnerLeaseService leases;
+    private RedisOwnerLeaseService redisOwnerLeaseService;
     /** 存储各实例的机器人运行期望状态。 */
     @Resource(name = "rdtRuntimeRedis")
     private RedissonClient runtimeRedisClient;
     @Resource
-    private KeySpace keys;
+    private KeySpace keySpace;
     @Resource
     private ClusterProperties clusterProperties;
 
@@ -43,7 +43,7 @@ public class BotRuntimeStateStore {
      */
     public void request(String instanceId, boolean running) {
         clearStartFailure(instanceId);
-        runtimeRedisClient.<String, String>getMap(keys.key("bot", "desired"), StringCodec.INSTANCE).put(instanceId,
+        runtimeRedisClient.<String, String>getMap(keySpace.key("bot", "desired"), StringCodec.INSTANCE).put(instanceId,
             Boolean.toString(running));
     }
 
@@ -53,8 +53,8 @@ public class BotRuntimeStateStore {
      * @return 按键组织的字符串映射
      */
     public Map<String, String> desiredStates() {
-        return Map.copyOf(
-            runtimeRedisClient.<String, String>getMap(keys.key("bot", "desired"), StringCodec.INSTANCE).readAllMap());
+        return Map.copyOf(runtimeRedisClient
+            .<String, String>getMap(keySpace.key("bot", "desired"), StringCodec.INSTANCE).readAllMap());
     }
 
     /**
@@ -105,8 +105,8 @@ public class BotRuntimeStateStore {
             return failure == null ? Stream.empty() : Stream.of(failure.lease(), failure.affinity());
         })).filter(lease -> lease != null).toList();
         // 同一轮状态展示共用一批租约代次，避免逐实例查询以及旧 owner 的错误覆盖接管后的连接。
-        Map<String, Lease> current =
-            expected.isEmpty() ? Map.of() : leases.findAll(expected.stream().map(Lease::name).distinct().toList());
+        Map<String, Lease> current = expected.isEmpty() ? Map.of()
+            : redisOwnerLeaseService.findAll(expected.stream().map(Lease::name).distinct().toList());
         Map<BotChannelKey, BotChannelSnapshot> snapshots = new HashMap<>();
         Map<String, BotChannelSnapshot> failures = new HashMap<>();
         requested.forEach((key, id) -> {
@@ -177,8 +177,8 @@ public class BotRuntimeStateStore {
             sharedStateStore.getAll(ids.stream().map(this::failureKey).toList(), StartFailure.class);
         List<Lease> expected = values.values().stream().filter(failure -> failure != null)
             .flatMap(failure -> Stream.of(failure.lease(), failure.affinity())).filter(lease -> lease != null).toList();
-        Map<String, Lease> current =
-            expected.isEmpty() ? Map.of() : leases.findAll(expected.stream().map(Lease::name).distinct().toList());
+        Map<String, Lease> current = expected.isEmpty() ? Map.of()
+            : redisOwnerLeaseService.findAll(expected.stream().map(Lease::name).distinct().toList());
         Map<String, BotChannelSnapshot> failures = new HashMap<>();
         ids.forEach(id -> {
             StartFailure failure = values.get(failureKey(id));

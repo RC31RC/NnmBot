@@ -29,13 +29,13 @@ public class HttpExchangeRateLimitInterceptor implements ClientHttpRequestInterc
     private HttpClientProperties httpClientProperties;
     /** 请求开始时获取 RDT 限流器，避免 HTTP 代理初始化时访问 Redis。 */
     @Resource
-    private ObjectProvider<RateLimiterTemplate> rateLimiterProvider;
+    private ObjectProvider<RateLimiterTemplate> rateLimiterTemplateProvider;
 
     /** 每次实际发送（含重试）都消耗许可；满载沿用 HTTP 429 的业务处理。 */
     @Override
-    public ClientHttpResponse intercept(HttpRequest request, byte[] body, ClientHttpRequestExecution execution)
+    public ClientHttpResponse intercept(HttpRequest httpRequest, byte[] body, ClientHttpRequestExecution execution)
         throws IOException {
-        String host = request.getURI().getHost();
+        String host = httpRequest.getURI().getHost();
         if (host != null) {
             String normalizedHost = host.toLowerCase(Locale.ROOT);
             Duration interval = httpClientProperties.getExchangeRateLimits().get(normalizedHost);
@@ -43,12 +43,12 @@ public class HttpExchangeRateLimitInterceptor implements ClientHttpRequestInterc
                 acquire(normalizedHost, interval);
             }
         }
-        return execution.execute(request, body);
+        return execution.execute(httpRequest, body);
     }
 
     /** 许可服务不可用时保留失败原因，并在调用方收到响应前停止发送。 */
     private void acquire(String host, Duration interval) {
-        RateLimiterTemplate rateLimiter = rateLimiterProvider.getIfAvailable();
+        RateLimiterTemplate rateLimiter = rateLimiterTemplateProvider.getIfAvailable();
         if (rateLimiter == null) {
             throw new RestClientException("HTTP exchange rate limiter is unavailable for " + host);
         }

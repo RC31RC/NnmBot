@@ -11,13 +11,8 @@ import com.nnm.bot.core.plugin.api.RelatedCommand;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
-import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
-import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialRivenWeaponDTO;
-import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.AuctionType;
-import com.nnm.bot.warframe.runtime.mapper.market.WarframeMarketItemMapper;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeAuctionWeaponDetailsDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionInputDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionPageDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
@@ -31,7 +26,6 @@ import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -75,16 +69,13 @@ public final class MarketRivenPlugin extends AbstractMarketPlugin<WarframeMarket
 
     /** 在已经获取的武器目录中解析武器与筛选词条。 */
     @Resource
-    private WarframeRivenAuctionInputService rivenAuctionInputService;
+    private WarframeRivenAuctionInputService warframeRivenAuctionInputService;
     /** 负责目录获取、拍卖筛选和分页，命令不直接调用 HTTP。 */
     @Resource
-    private WarframeMarketService marketService;
-    /** 按已确认的武器路径，从受数据版本管理的本地缓存读取图标。 */
-    @Resource
-    private WarframeOfficialLookupService officialLookup;
+    private WarframeMarketService warframeMarketService;
     /** 对当前页的每张卡复用紫卡分析参考区间。 */
     @Resource
-    private WarframeRivenAuctionReviewService rivenAuctionReviewService;
+    private WarframeRivenAuctionReviewService warframeRivenAuctionReviewService;
 
     /**
      * 执行市场紫卡插件命令，并组装可供回复层投递的数据。
@@ -98,11 +89,11 @@ public final class MarketRivenPlugin extends AbstractMarketPlugin<WarframeMarket
         String type = AuctionType.RIVEN.getCode();
         if (parsed == null)
             return null;
-        List<WarframeMarketAuctionWeaponDTO> weapons = marketService.fetchAuctionWeapons(type);
+        List<WarframeMarketAuctionWeaponDTO> weapons = warframeMarketService.fetchAuctionWeapons(type);
         if (CollUtil.isEmpty(weapons)) {
             return CommandResult.rejected("暂时无法获取拍卖武器目录，请稍后再试");
         }
-        if (!(rivenAuctionInputService.parse(parsed.tokens(), weapons) instanceof ResolvedDTO criteria))
+        if (!(warframeRivenAuctionInputService.parse(parsed.tokens(), weapons) instanceof ResolvedDTO criteria))
             return null;
         WarframeMarketAuctionWeaponDTO weapon = criteria.weapon();
         List<String> positive = criteria.positiveStats();
@@ -110,12 +101,13 @@ public final class MarketRivenPlugin extends AbstractMarketPlugin<WarframeMarket
         boolean requireNegative = criteria.requireNegative();
         WarframeMarketAuctionQuery query = new WarframeMarketAuctionQuery(type, weapon.displayName(), weapon.slug(),
             positive, negative, parsed.page(), requireNegative);
-        Optional<WarframeMarketAuctionPageDTO> auctions = marketService.queryAuctions(query);
+        Optional<WarframeMarketAuctionPageDTO> auctions = warframeMarketService.queryAuctions(query);
         if (auctions.isEmpty())
             return CommandResult.rejected("暂时无法获取市场拍卖数据，请稍后再试");
         WarframeMarketAuctionPageDTO warframeMarketAuctionPage = auctions.get();
         if (warframeMarketAuctionPage.auctions().records().isEmpty())
-            return null;
+            return CommandResult.rejected(parsed.page() > 1 ? "此页没有挂牌，请查询前面的页码"
+                : "当前未查到符合条件的紫卡挂牌");
         // Service 保留完整分页结果；命令出口选择交易字段，词条名称优先使用社区中文。
         Map<String, String> attributeNames = new LinkedHashMap<>();
         criteria.attributeDefinitions().forEach(details -> {
@@ -123,23 +115,15 @@ public final class MarketRivenPlugin extends AbstractMarketPlugin<WarframeMarket
                 attributeNames.putIfAbsent(details.code(), details.effect());
             }
         });
-        String weaponKey = CharSequenceUtil.trimToEmpty(weapon.gameRef()).toLowerCase(Locale.ROOT);
-        String rivenIcon = weaponKey.isEmpty() ? null
-            : Optional
-                .ofNullable(
-                    officialLookup.records(WarframeOfficialDataDomain.RIVEN_WEAPON, List.of(weaponKey)).get(weaponKey))
-                .map(WarframeOfficialRecordReadDTO::data).filter(OfficialRivenWeaponDTO.class::isInstance)
-                .map(OfficialRivenWeaponDTO.class::cast).map(OfficialRivenWeaponDTO::getIconUrl).orElse(null);
-        WarframeOfficialRecordReadDTO equipment = weaponKey.isEmpty() ? null
-            : officialLookup.records(WarframeOfficialDataDomain.WEAPON, List.of(weaponKey)).get(weaponKey);
-        String icon = equipment == null ? rivenIcon
-            : CharSequenceUtil.blankToDefault(WarframeOfficialValues.iconUrl(equipment.data()), rivenIcon);
-        String description = CharSequenceUtil.blankToDefault(WarframeMarketItemMapper.gameDescription(equipment),
-            "可用于 " + weapon.displayName() + " 的裂罅 MOD。");
+        Optional<WarframeAuctionWeaponDetailsDTO> details =
+            warframeMarketService.auctionWeaponDetails(weapon.gameRef(), AuctionType.RIVEN);
+        String icon = details.map(WarframeAuctionWeaponDetailsDTO::iconUrl).orElse(null);
+        String description = details.map(WarframeAuctionWeaponDetailsDTO::description)
+            .filter(CharSequenceUtil::isNotBlank).orElse("可用于 " + weapon.displayName() + " 的裂罅 MOD。");
         WarframeMarketAuctionVO display = WarframeMarketAuctionVO.from(warframeMarketAuctionPage, icon, platinumIcon(),
             textIcon(RIVEN), reputationIcon(), description,
             code -> attributeNames.getOrDefault(code, code),
-            rivenAuctionReviewService.review(criteria, warframeMarketAuctionPage));
+            warframeRivenAuctionReviewService.review(criteria, warframeMarketAuctionPage));
         List<ReplyBlock> blocks = new ArrayList<>();
         blocks.add(new ReplyBlock.HtmlData<>(display));
         warframeMarketAuctionPage.auctions().records().stream()

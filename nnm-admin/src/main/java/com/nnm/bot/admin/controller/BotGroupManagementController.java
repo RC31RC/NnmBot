@@ -40,9 +40,9 @@ public class BotGroupManagementController {
     @Resource
     private BotGroupManagementService botGroupManagementService;
     @Resource
-    private BotGroupNotificationService notifications;
+    private BotGroupNotificationService botGroupNotificationService;
     @Resource
-    private BotNotificationJobService notificationJobs;
+    private BotNotificationJobService botNotificationJobService;
 
     /**
      * list机器人业务群管理。
@@ -66,7 +66,7 @@ public class BotGroupManagementController {
     @SaCheckPermission("bot:notification:send")
     public ApiResponse<BotNotificationJobVO> sendNotification(@Valid @RequestBody BotGroupNotificationDTO request) {
         return ApiResponse.ok(AdminBotNotificationViewAssembler
-            .toBotNotificationJobVO(notificationJobs.submit(StpUtil.getLoginIdAsLong(), request)));
+            .toBotNotificationJobVO(botNotificationJobService.submit(StpUtil.getLoginIdAsLong(), request)));
     }
 
     /**
@@ -78,7 +78,7 @@ public class BotGroupManagementController {
     @SaCheckPermission("bot:notification:send")
     public ApiResponse<List<BotNotificationJobVO>> notificationJobs() {
         return ApiResponse.ok(AdminBotNotificationViewAssembler
-            .toBotNotificationJobVO(notificationJobs.list(StpUtil.getLoginIdAsLong())));
+            .toBotNotificationJobVO(botNotificationJobService.list(StpUtil.getLoginIdAsLong())));
     }
 
     /**
@@ -91,7 +91,7 @@ public class BotGroupManagementController {
     @SaCheckPermission("bot:notification:send")
     public ApiResponse<BotNotificationJobVO> cancelNotification(@PathVariable UUID id) {
         return ApiResponse.ok(AdminBotNotificationViewAssembler
-            .toBotNotificationJobVO(notificationJobs.cancel(StpUtil.getLoginIdAsLong(), id)));
+            .toBotNotificationJobVO(botNotificationJobService.cancel(StpUtil.getLoginIdAsLong(), id)));
     }
 
     /**
@@ -105,7 +105,7 @@ public class BotGroupManagementController {
     public ApiResponse<List<BotNotificationPreviewVO>>
         previewNotification(@Valid @RequestBody BotGroupNotificationDTO request) {
         return ApiResponse.ok(AdminBotNotificationViewAssembler
-            .toBotNotificationPreviewVO(notifications.preview(StpUtil.getLoginIdAsLong(), request)));
+            .toBotNotificationPreviewVO(botGroupNotificationService.preview(StpUtil.getLoginIdAsLong(), request)));
     }
 
     /**

@@ -27,12 +27,12 @@ import java.util.List;
 public class SystemMonitorController {
 
     @Resource
-    private OperationAuditService auditService;
+    private OperationAuditService operationAuditService;
     @Resource
     private OnlineSessionService onlineSessionService;
     /** 当前集群的实例性能读数。 */
     @Resource
-    private PerformanceMonitorService performanceMonitor;
+    private PerformanceMonitorService performanceMonitorService;
 
     /** 获取集群当前有效的监控快照。 */
     @PostMapping("/performance/query")
@@ -40,7 +40,7 @@ public class SystemMonitorController {
     public ApiResponse<PerformanceClusterVO> performance(
         @RequestBody(required = false)
         EmptyDTO ignored) {
-        return ApiResponse.ok(performanceMonitor.cluster());
+        return ApiResponse.ok(performanceMonitorService.cluster());
     }
 
     /**
@@ -52,8 +52,9 @@ public class SystemMonitorController {
     @PostMapping("/operation-logs/query")
     @SaCheckPermission("system:audit:view")
     public ApiResponse<PageResult<OperationLogVO>> operationLogs(@RequestBody OperationLogQuery request) {
-        return ApiResponse.ok(AdminSystemViewAssembler.toOperationLogVO(auditService.logs(request.operatorName(),
-            ObjUtil.defaultIfNull(request.current(), 1), ObjUtil.defaultIfNull(request.size(), 20))));
+        return ApiResponse
+            .ok(AdminSystemViewAssembler.toOperationLogPage(operationAuditService.logs(request.operatorName(),
+                ObjUtil.defaultIfNull(request.current(), 1), ObjUtil.defaultIfNull(request.size(), 20))));
     }
 
     /**
@@ -65,7 +66,7 @@ public class SystemMonitorController {
     @PostMapping("/sessions/query")
     @SaCheckPermission("system:session:view")
     public ApiResponse<List<SessionVO>> sessions(@RequestBody(required = false) EmptyDTO ignored) {
-        return ApiResponse.ok(AdminSystemViewAssembler.toSessionVO(onlineSessionService.sessions()));
+        return ApiResponse.ok(AdminSystemViewAssembler.toSessions(onlineSessionService.sessions()));
     }
 
     /**

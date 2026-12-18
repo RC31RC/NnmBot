@@ -35,14 +35,14 @@ public final class BoundedTaskExecutor implements AutoCloseable {
     /**
      * 初始化有界任务执行器持有的状态与依赖。
      *
-     * @param executor 执行器
+     * @param asyncTaskExecutor 执行器
      * @param maxInFlight 最大在集合中{@code Flight}
      * @param maxQueueWait 本次操作使用的最大队列{@code Wait}
      * @param resultTimeout 本次操作使用的结果超时
      */
-    public BoundedTaskExecutor(AsyncTaskExecutor executor, int maxInFlight, Duration maxQueueWait,
+    public BoundedTaskExecutor(AsyncTaskExecutor asyncTaskExecutor, int maxInFlight, Duration maxQueueWait,
         Duration resultTimeout) {
-        this.executor = Objects.requireNonNull(executor, "executor must not be null");
+        this.executor = Objects.requireNonNull(asyncTaskExecutor, "executor must not be null");
         if (maxInFlight < 1 || maxQueueWait == null || maxQueueWait.toNanos() < 1 || resultTimeout == null
             || resultTimeout.compareTo(maxQueueWait) < 0) {
             throw new IllegalArgumentException("Invalid computation capacity or timing");

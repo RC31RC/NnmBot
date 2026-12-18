@@ -12,14 +12,14 @@ public class WarframeKuvaMissionClient {
     @Resource
     private HttpClient httpClient;
     @Resource
-    private WarframeKuvaMissionHttpExchange httpExchange;
+    private WarframeKuvaMissionHttpExchange warframeKuvaMissionHttpExchange;
     @Resource
     private WarframeKuvaMissionProperties warframeKuvaMissionProperties;
 
     /** @return 有界读取的 UTF-8 JSON 响应字节。 */
     public byte[] fetch() {
         String body = httpClient.executeGetOrThrow(warframeKuvaMissionProperties.requestUrl().toString(),
-            () -> httpExchange.fetch(warframeKuvaMissionProperties.getUrl())).body();
+            () -> warframeKuvaMissionHttpExchange.fetch(warframeKuvaMissionProperties.getUrl())).body();
         return body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8);
     }
 }

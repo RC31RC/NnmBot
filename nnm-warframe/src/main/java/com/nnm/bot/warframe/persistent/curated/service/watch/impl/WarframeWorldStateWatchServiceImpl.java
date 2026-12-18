@@ -1,68 +1,63 @@
 package com.nnm.bot.warframe.persistent.curated.service.watch.impl;
 
-import cn.hutool.core.text.CharSequenceUtil;
-
 import cn.hutool.core.collection.CollUtil;
-import com.nnm.bot.warframe.persistent.curated.constant.WarframeArbitrationEfficiencyGrade;
-import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleDTO;
-import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleEntryDTO;
-import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.BountyCycleJobDTO;
-import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.SyndicateMissionDTO;
-import java.util.Map.Entry;
+import cn.hutool.core.text.CharSequenceUtil;
+import com.nnm.bot.core.channel.constant.BotChannelCapability;
+import com.nnm.bot.core.channel.constant.BotChannelStatus;
+import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.channel.model.BotChannelInstanceMetadata;
 import com.nnm.bot.core.channel.model.BotChannelInstanceRecord;
 import com.nnm.bot.core.channel.model.BotChannelKey;
-import com.nnm.bot.core.channel.model.BotChannelTarget;
 import com.nnm.bot.core.channel.model.BotChannelSnapshot;
+import com.nnm.bot.core.channel.model.BotChannelTarget;
 import com.nnm.bot.core.channel.port.BotChannelInstanceIdentityResolver;
 import com.nnm.bot.core.channel.port.BotChannelInstanceProvider;
 import com.nnm.bot.core.channel.registry.BotChannelRegistry;
 import com.nnm.bot.core.channel.runtime.BotChannelTargetSelector;
 import com.nnm.bot.core.channel.runtime.ClusterBotRuntime;
-import com.nnm.bot.core.channel.constant.BotChannelCapability;
-import com.nnm.bot.core.channel.constant.BotChannelStatus;
-import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.group.domain.BotGroupBot;
 import com.nnm.bot.core.group.domain.BotGroupMember;
-import com.nnm.bot.core.group.repository.BotGroupBotRepository;
-import com.nnm.bot.core.group.repository.BotGroupMemberRepository;
+import com.nnm.bot.core.group.service.BotGroupBindingService;
+import com.nnm.bot.core.group.service.BotGroupMemberService;
 import com.nnm.bot.core.messaging.constant.BotMessageConstants.PartKind;
 import com.nnm.bot.core.messaging.model.BotMessagePart;
-import com.nnm.bot.core.messaging.model.BotProactiveTarget;
 import com.nnm.bot.core.messaging.model.BotProactiveGroupMessage;
+import com.nnm.bot.core.messaging.model.BotProactiveTarget;
 import com.nnm.bot.core.messaging.model.PreparedBotMessage;
-import com.nnm.bot.warframe.runtime.mapper.WarframeTimeDisplay;
-import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeSubscriptionNotificationImageProvider;
 import com.nnm.bot.core.messaging.sender.BotProactiveMessageSenderRouter;
-import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeWorldStateWatchService;
-import com.nnm.bot.warframe.persistent.curated.config.watch.WarframeSubscriptionProperties;
-import com.nnm.bot.warframe.runtime.constant.ArbitrationConstants.QueryType;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeWatchMatchDTO;
 import com.nnm.bot.warframe.persistent.curated.cache.watch.WarframeSubscriptionEventMemory;
-import com.nnm.bot.warframe.runtime.service.arbitration.WarframeArbitrationService;
-import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateProjector;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
-import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
-import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateCommandVO;
-import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeGroupWatchRuleService;
-import com.nnm.bot.warframe.runtime.service.worldstate.WarframeReferenceProjectionEnrichmentService;
-import com.nnm.bot.warframe.runtime.service.vendor.WarframeVendorRotationService;
-import jakarta.annotation.Resource;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.stereotype.Service;
+import com.nnm.bot.warframe.persistent.curated.config.watch.WarframeSubscriptionProperties;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeArbitrationEfficiencyGrade;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionSpecDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeWatchMatchDTO;
+import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeGroupWatchRuleService;
+import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeSubscriptionNotificationImageProvider;
+import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeWorldStateWatchService;
+import com.nnm.bot.warframe.runtime.constant.ArbitrationConstants.QueryType;
+import com.nnm.bot.warframe.runtime.mapper.WarframeTimeDisplay;
+import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateProjector;
+import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleEntryDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.BountyCycleJobDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.SyndicateJobDTO;
-import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.SyndicateMissionDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
 import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO.VendorVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO.WeaponVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateCommandVO;
+import com.nnm.bot.warframe.runtime.service.arbitration.WarframeArbitrationService;
+import com.nnm.bot.warframe.runtime.service.vendor.WarframeVendorRotationService;
+import com.nnm.bot.warframe.runtime.service.worldstate.WarframeReferenceProjectionEnrichmentService;
+import jakarta.annotation.Resource;
 import java.math.BigDecimal;
-import java.time.Clock;
-import java.time.Instant;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HexFormat;
@@ -70,6 +65,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map.Entry;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -77,6 +73,9 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.stereotype.Service;
 
 /**
  * 在 WorldStateDTO 更新后批量检查群组成员的蹲任务规则。
@@ -91,38 +90,38 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
 
     private static final int MAX_LOG_VALUE_LENGTH = 160;
     @Resource
-    private WarframeGroupWatchRuleService ruleService;
+    private WarframeGroupWatchRuleService warframeGroupWatchRuleService;
     /** 在同一进程内防止重复处理已认领的事件。 */
     @Resource
-    private WarframeSubscriptionEventMemory eventMemory;
+    private WarframeSubscriptionEventMemory warframeSubscriptionEventMemory;
     @Resource
-    private WarframeReferenceProjectionEnrichmentService projectionEnricher;
+    private WarframeReferenceProjectionEnrichmentService warframeReferenceProjectionEnrichmentService;
     @Resource
-    private BotGroupBotRepository groupBotRepository;
+    private BotGroupBindingService botGroupBindingService;
     @Resource
-    private BotGroupMemberRepository groupMemberRepository;
+    private BotGroupMemberService botGroupMemberService;
     @Resource
-    private BotChannelInstanceProvider instanceProvider;
+    private BotChannelInstanceProvider botChannelInstanceProvider;
     @Resource
-    private BotChannelInstanceIdentityResolver instanceIdentityResolver;
+    private BotChannelInstanceIdentityResolver botChannelInstanceIdentityResolver;
     @Resource
-    private BotChannelRegistry channelRegistry;
+    private BotChannelRegistry botChannelRegistry;
     @Resource
-    private BotProactiveMessageSenderRouter messageSenderRouter;
+    private BotProactiveMessageSenderRouter botProactiveMessageSenderRouter;
     /** 为主动通知提供群主题的图片。 */
     @Resource
-    private WarframeSubscriptionNotificationImageProvider subscriptionNotificationImageProvider;
+    private WarframeSubscriptionNotificationImageProvider warframeSubscriptionNotificationImageProvider;
     @Resource
-    private ObjectProvider<ClusterBotRuntime> clusterProvider;
+    private ObjectProvider<ClusterBotRuntime> clusterBotRuntimeProvider;
     @Resource
-    private BotChannelTargetSelector targetSelector;
+    private BotChannelTargetSelector botChannelTargetSelector;
     @Resource
-    private WarframeSubscriptionProperties subscriptionProperties;
+    private WarframeSubscriptionProperties warframeSubscriptionProperties;
     @Resource
-    private WarframeArbitrationService arbitrationService;
+    private WarframeArbitrationService warframeArbitrationService;
     /** 订阅与命令、世界数据共用同一套商人轮次。 */
     @Resource
-    private WarframeVendorRotationService vendorRotations;
+    private WarframeVendorRotationService warframeVendorRotationService;
     @Resource
     private Clock warframeClock;
 
@@ -136,8 +135,8 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
         if (current == null) {
             return;
         }
-        eventMemory.pruneExpired();
-        List<WarframeGroupWatchRuleDTO> rules = ruleService.findEnabledRules();
+        warframeSubscriptionEventMemory.pruneExpired();
+        List<WarframeGroupWatchRuleDTO> rules = warframeGroupWatchRuleService.findEnabledRules();
         if (rules.isEmpty()) {
             return;
         }
@@ -159,7 +158,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                 if (CollUtil.isEmpty(matches)) {
                     continue;
                 }
-                Set<String> claimed = eventMemory.claim(rule.getId(), matches.stream()
+                Set<String> claimed = warframeSubscriptionEventMemory.claim(rule.getId(), matches.stream()
                     .map(candidate -> new WarframeWatchMatchDTO(candidate.stableKey(), candidate.expiry())).toList());
                 matches = matches.stream().filter(candidate -> claimed.contains(candidate.stableKey())).toList();
                 if (CollUtil.isEmpty(matches))
@@ -181,7 +180,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
             }
         }
         if (!notifications.isEmpty()) {
-            Set<Long> activeRules = ruleService.findActiveNotificationIds(
+            Set<Long> activeRules = warframeGroupWatchRuleService.findActiveNotificationIds(
                 notifications.stream().map(notification -> notification.rule().getId()).toList());
             Map<Long, GroupNotification> groups = new LinkedHashMap<>();
             for (MatchedSubscription notification : notifications) {
@@ -359,14 +358,15 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
             projections.add(new TypedProjection(WarframeSubscriptionTopic.STEEL_PATH, steelPath(state)));
         }
         Instant now = warframeClock.instant();
-        Instant horizon = now.plus(subscriptionProperties.getAdvanceNotice());
+        Instant horizon = now.plus(warframeSubscriptionProperties.getAdvanceNotice());
         if (watches(types, WarframeSubscriptionTopic.ARBITRATION))
             addUpcomingArbitration(projections, now, horizon);
         // 给投影附加原始协议身份，再执行本地化；显示名或剩余分钟变化不改变事件身份。
         projections = projections.stream().filter(projection -> watches(types, projection.type()))
             .map(WarframeWorldStateWatchServiceImpl::withEventKeys).toList();
-        List<WarframeWorldStateCommandVO> outputs = projections.isEmpty() ? List.of()
-            : projectionEnricher.enrichAll(projections.stream().map(TypedProjection::output).toList());
+        List<WarframeWorldStateCommandVO> outputs =
+            projections.isEmpty() ? List.of() : warframeReferenceProjectionEnrichmentService
+                .enrichAll(projections.stream().map(TypedProjection::output).toList());
         List<WatchCandidate> result = new ArrayList<>();
         for (int index = 0; index < outputs.size(); index++) {
             add(result, projections.get(index).type(), outputs.get(index));
@@ -395,7 +395,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
     private void addUpcomingArbitration(List<TypedProjection> projections, Instant now, Instant horizon) {
         // PHP 可能完全不下发仲裁，直接从已采纳排期获取节点及社区评级。
         try {
-            ArbitrationScheduleDTO schedule = arbitrationService.query(QueryType.UPCOMING);
+            ArbitrationScheduleDTO schedule = warframeArbitrationService.query(QueryType.UPCOMING);
             if (schedule == null)
                 return;
             List<Map<String, Object>> rows = schedule.entries().stream()
@@ -447,7 +447,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
      * @return Warframe世界状态命令
      */
     private WarframeWorldStateCommandVO steelPath(WorldStateDTO state) {
-        WarframeWorldStateCommandVO projection = vendorRotations.steelPath(state);
+        WarframeWorldStateCommandVO projection = warframeVendorRotationService.steelPath(state);
         List<?> items = (List<?>)projection.data().get("items");
         // 只提醒已确认的本周轮换；未确认候选及每周固定商品不产生提醒。
         List<?> current = items.stream().filter(item -> item instanceof Map<?, ?> row
@@ -483,7 +483,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
             return candidate;
         }
         String rewards = invasionRewards(candidate);
-        boolean special = subscriptionProperties.getSpecialInvasionRewards().stream()
+        boolean special = warframeSubscriptionProperties.getSpecialInvasionRewards().stream()
             .map(WarframeWorldStateWatchServiceImpl::normalize).anyMatch(rewards::contains);
         Map<String, Object> fields = new LinkedHashMap<>(candidate.values());
         fields.put("defaultMatch", special);
@@ -506,7 +506,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
     /** 只使用当轮已有实测值，轮次和武器共同标识一次达标事件。 */
     private void addWeaponBonuses(List<WatchCandidate> result, Set<String> types) {
         try {
-            WarframeWeaponVendorVO weapons = vendorRotations.weapons();
+            WarframeWeaponVendorVO weapons = warframeVendorRotationService.weapons();
             for (VendorVO vendor : weapons.vendors()) {
                 WarframeSubscriptionTopic type = WarframeSubscriptionTopic.find(vendor.code());
                 if (type == null || !watches(types, type)) {
@@ -573,8 +573,8 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
             return new NotificationRoutes(Set.of(), Set.of());
         }
         Map<Long, BotChannelInstanceRecord> instances = loadInstancesByDatabaseId();
-        Map<Long, List<BotGroupBot>> bindings = groupBotRepository.findAllByGroup_IdInAndEnabledTrue(groupIds).stream()
-            .collect(Collectors.groupingBy(BotGroupBot::getGroupId));
+        Map<Long, List<BotGroupBot>> bindings = botGroupBindingService.enabledBindings(groupIds)
+            .stream().collect(Collectors.groupingBy(BotGroupBot::getGroupId));
         Set<Long> local = new LinkedHashSet<>();
         Map<Long, List<BotChannelKey>> nonLocal = new LinkedHashMap<>();
         for (long groupId : groupIds) {
@@ -594,7 +594,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
         }
         List<BotChannelKey> externalKeys = nonLocal.values().stream().flatMap(List::stream).distinct().toList();
         Map<BotChannelKey, BotChannelSnapshot> shared =
-            externalKeys.isEmpty() ? Map.of() : clusterProvider.getObject().snapshots(externalKeys);
+            externalKeys.isEmpty() ? Map.of() : clusterBotRuntimeProvider.getObject().snapshots(externalKeys);
         Set<Long> unavailable = nonLocal.entrySet().stream()
             .filter(entry -> entry.getValue().stream().allMatch(key -> knownUnavailable(shared.get(key))))
             .map(Entry::getKey).collect(Collectors.toSet());
@@ -630,9 +630,9 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
             notifications.stream().map(GroupNotification::groupId).collect(Collectors.toCollection(LinkedHashSet::new));
         Set<Long> memberIds = notifications.stream().flatMap(notification -> notification.memberIds().stream())
             .collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<Long, BotGroupMember> members = groupMemberRepository.findAllByIdInAndEnabledTrue(memberIds).stream()
+        Map<Long, BotGroupMember> members = botGroupMemberService.enabledMembers(memberIds).stream()
             .collect(Collectors.toMap(BotGroupMember::getId, Function.identity()));
-        Map<Long, List<BotGroupBot>> bindingsByGroup = groupBotRepository.findAllByGroup_IdInAndEnabledTrue(groupIds)
+        Map<Long, List<BotGroupBot>> bindingsByGroup = botGroupBindingService.enabledBindings(groupIds)
             .stream().collect(Collectors.groupingBy(BotGroupBot::getGroupId, LinkedHashMap::new, Collectors.toList()));
         Map<Long, BotChannelInstanceRecord> instances = loadInstancesByDatabaseId();
 
@@ -679,11 +679,12 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
         List<WatchCandidate> candidates) {
         List<Map<String, Object>> rows = candidates.stream().map(WatchCandidate::displayRow).toList();
         PreparedBotMessage preparedImage = null;
-        if (messageSenderRouter.target(target).supportsComposition(List.of(PartKind.IMAGE))) {
+        if (botProactiveMessageSenderRouter.target(target).supportsComposition(List.of(PartKind.IMAGE))) {
             try {
-                Optional<BotMessagePart.Image> image = subscriptionNotificationImageProvider.render(groupId, rows);
+                Optional<BotMessagePart.Image> image =
+                    warframeSubscriptionNotificationImageProvider.render(groupId, rows);
                 if (image.isPresent())
-                    preparedImage = messageSenderRouter.prepare(target, List.of(image.get()));
+                    preparedImage = botProactiveMessageSenderRouter.prepare(target, List.of(image.get()));
             } catch (RuntimeException exception) {
                 log.warn("订阅图片准备失败，使用文字通知", exception);
             }
@@ -695,8 +696,8 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
             return;
         }
         String text = rows.stream().map(WatchCandidate::messageLine).collect(Collectors.joining("\n"));
-        messageSenderRouter.sendGroupText(target.platform(), new BotProactiveGroupMessage(target.botAccountId(),
-            target.conversationId(), text, target.mentionUserIds()));
+        botProactiveMessageSenderRouter.sendGroupText(target.platform(), new BotProactiveGroupMessage(
+            target.botAccountId(), target.conversationId(), text, target.mentionUserIds()));
     }
 
     /**
@@ -706,11 +707,11 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
      */
     private Map<Long, BotChannelInstanceRecord> loadInstancesByDatabaseId() {
         Map<Long, BotChannelInstanceRecord> result = new LinkedHashMap<>();
-        for (BotChannelInstanceRecord instance : instanceProvider.findAll()) {
+        for (BotChannelInstanceRecord instance : botChannelInstanceProvider.findAll()) {
             if (!instance.enabled()) {
                 continue;
             }
-            instanceIdentityResolver.resolveId(instance.platform(), instance.botAccountId())
+            botChannelInstanceIdentityResolver.resolveId(instance.platform(), instance.botAccountId())
                 .ifPresent(id -> result.put(id, instance));
         }
         return result;
@@ -726,7 +727,9 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
     private Optional<SelectedChannel> selectChannel(List<BotGroupBot> bindings,
         Map<Long, BotChannelInstanceRecord> instances) {
         Optional<BotChannelTarget> selected =
-            targetSelector.candidates(bindings, instances, Set.of(BotChannelCapability.TEXT_MESSAGE)).stream()
+            botChannelTargetSelector
+                .targetsWithRequiredCapabilities(bindings, instances, Set.of(BotChannelCapability.TEXT_MESSAGE))
+                .stream()
                 .filter(target -> connected(
                     new SelectedChannel(target.binding(), target.instance(), target.instance().platform())))
                 .findFirst();
@@ -742,10 +745,11 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
      */
     private boolean connected(SelectedChannel channel) {
         BotChannelKey key = new BotChannelKey(channel.platform(), channel.instance().botAccountId());
-        ClusterBotRuntime cluster = clusterProvider.getObject();
+        ClusterBotRuntime cluster = clusterBotRuntimeProvider.getObject();
         if (!cluster.isLocalOwner(key))
             return false;
-        return channelRegistry.find(key).map(snapshot -> snapshot.status() == BotChannelStatus.CONNECTED).orElse(false);
+        return botChannelRegistry.find(key).map(snapshot -> snapshot.status() == BotChannelStatus.CONNECTED)
+            .orElse(false);
     }
 
     /**

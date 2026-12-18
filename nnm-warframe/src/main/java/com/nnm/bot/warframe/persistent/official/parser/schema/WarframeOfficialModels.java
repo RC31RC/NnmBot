@@ -21,7 +21,7 @@ import java.util.stream.Collectors;
 @Component
 public class WarframeOfficialModels {
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
 
     private Map<String, RowModel> tables;
     private Map<String, RowModel> roots;
@@ -37,7 +37,7 @@ public class WarframeOfficialModels {
     void initialize() throws IOException, ReflectiveOperationException {
         Contract contract;
         try (InputStream inputStream = new ClassPathResource("warframe/official-models.json").getInputStream()) {
-            contract = jsonObjectMapper.readValue(inputStream, Contract.class);
+            contract = objectMapper.readValue(inputStream, Contract.class);
         }
         Map<String, RowModel> models = new LinkedHashMap<>();
         for (Model definition : contract.models()) {
@@ -73,7 +73,7 @@ public class WarframeOfficialModels {
      * @param json 待绑定的 JSON 文本。
      */
     public void validate(String domain, String json) {
-        WarframeOfficialInputParser.parseCompleteJson(jsonObjectMapper, WarframeOfficialDataDomain.fromCode(domain),
+        WarframeOfficialInputParser.parseCompleteJson(objectMapper, WarframeOfficialDataDomain.fromCode(domain),
             json);
     }
 

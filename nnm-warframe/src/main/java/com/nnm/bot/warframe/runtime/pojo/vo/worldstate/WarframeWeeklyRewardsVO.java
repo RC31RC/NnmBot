@@ -18,13 +18,15 @@ public record WarframeWeeklyRewardsVO(
         List<RewardVO> rewards) {
     }
 
-    /** 奖项说明可包含难度、楼层、数量或元素加成。 */
+    /** 楼层按难度分列，其他奖励不指定列。 */
     public record RewardVO(
         @JsonPropertyDescription("物品")
         String name,
         @CommandTextHidden
         String imageUrl,
         @JsonPropertyDescription("说明")
-        String detail) {
+        String detail,
+        @CommandTextHidden
+        String difficulty) {
     }
 }

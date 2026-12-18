@@ -22,7 +22,7 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficial
 @Service
 public class WarframeNightwaveDefinitionServiceImpl implements WarframeNightwaveDefinitionService {
     @Resource
-    private WarframeOfficialSelectionService selection;
+    private WarframeOfficialSelectionService warframeOfficialSelectionService;
 
     @Resource
     private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
@@ -43,7 +43,7 @@ public class WarframeNightwaveDefinitionServiceImpl implements WarframeNightwave
         for (WarframeOfficialRecordReadDTO root : warframeOfficialRecordReadService
             .records(WarframeOfficialDataDomain.NIGHTWAVE)) {
             String prefix = section == NightwaveSection.CHALLENGES ? "challenges/" : "rewards/";
-            if (!root.bkey().startsWith(prefix) || !selection.matches(root, keyword))
+            if (!root.bkey().startsWith(prefix) || !warframeOfficialSelectionService.matches(root, keyword))
                 continue;
             OfficialNightwaveDTO officialNightwave = (OfficialNightwaveDTO)root.data();
             result.add(new EntryVO(root.databaseId(), root.bkey(), null, season, OFFICIAL_SOURCE_CODE,

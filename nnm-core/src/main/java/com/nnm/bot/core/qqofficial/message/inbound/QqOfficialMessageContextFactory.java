@@ -89,7 +89,7 @@ public final class QqOfficialMessageContextFactory {
         }
         return switch (chatType) {
             case C2C -> text(author.userOpenid());
-            case GROUP -> firstText(author.memberOpenid(), author.userOpenid());
+            case GROUP -> CharSequenceUtil.firstNonBlank(author.memberOpenid(), author.userOpenid());
             case CHANNEL, DIRECT -> text(author.id());
         };
     }
@@ -221,19 +221,6 @@ public final class QqOfficialMessageContextFactory {
         return CharSequenceUtil.isBlank(value) ? null : value;
     }
 
-    /**
-     * 返回第一项文本。
-     *
-     * @param values 值集合
-     * @return 第一项文本文本
-     */
-    private static String firstText(String... values) {
-        for (String value : values) {
-            if (text(value) != null)
-                return value;
-        }
-        return null;
-    }
 
     /**
      * 将 QQ 正文里的成员提及替换成分隔空格，保留原始事件供引用与诊断。
@@ -244,5 +231,4 @@ public final class QqOfficialMessageContextFactory {
     private static String normalizeContent(String content) {
         return MEMBER_MENTION.matcher(content).replaceAll(" ").strip();
     }
-
 }

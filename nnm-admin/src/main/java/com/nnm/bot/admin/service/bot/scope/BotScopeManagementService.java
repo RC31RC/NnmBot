@@ -29,18 +29,18 @@ public interface BotScopeManagementService {
     /**
      * 创建作用域。
      *
-     * @param request 作用域资料
+     * @param botScopeCreateDTO 作用域资料
      * @return 新作用域主键
      */
-    long create(BotScopeCreateDTO request);
+    long create(BotScopeCreateDTO botScopeCreateDTO);
 
     /**
      * 更新作用域资料。
      *
      * @param id 作用域主键
-     * @param request 更新内容
+     * @param botScopeUpdateDTO 更新内容
      */
-    void update(long id, BotScopeUpdateDTO request);
+    void update(long id, BotScopeUpdateDTO botScopeUpdateDTO);
 
     /**
      * 删除作用域及其成员关系。
@@ -62,8 +62,8 @@ public interface BotScopeManagementService {
      *
      * @param scopeId 作用域主键
      * @param memberId 成员主键
-     * @param request 更新内容
+     * @param botScopeMemberUpdateDTO 更新内容
      */
-    void updateMember(long scopeId, long memberId, BotScopeMemberUpdateDTO request);
+    void updateMember(long scopeId, long memberId, BotScopeMemberUpdateDTO botScopeMemberUpdateDTO);
 
 }

@@ -24,13 +24,13 @@ import java.util.Map;
 @Component
 public class WarframeRivenWeeklyParser {
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     private ObjectReader inputReader;
 
     /** 官方接口允许单引号和无引号字段名，只放宽该协议所需的语法。 */
     @PostConstruct
     void initialize() {
-        inputReader = WarframeInputBinding.strictMapper(jsonObjectMapper).readerForListOf(RivenWeeklyRawData.class)
+        inputReader = WarframeInputBinding.strictMapper(objectMapper).readerForListOf(RivenWeeklyRawData.class)
             .with(JsonReadFeature.ALLOW_SINGLE_QUOTES.mappedFeature())
             .with(JsonReadFeature.ALLOW_UNQUOTED_FIELD_NAMES.mappedFeature());
     }

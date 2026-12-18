@@ -80,7 +80,10 @@ nnm:
     temporary-directory: ${user.dir}/data/jmcomic
     request-timeout: 30s
     whole-file-timeout: 10m
-    # 每个 JVM 的章节下载并发和同时处理的作品数。
+    # 单页请求超时与总尝试次数，重试只针对网络中断与临时服务错误。
+    page-timeout: 45s
+    page-attempts: 2
+    # 每个 JVM 的章节和单页共享下载并发和同时处理的作品数。
     download-threads: 4
     max-concurrent-tasks: 2
     download-wait-timeout: 45s
@@ -104,7 +107,8 @@ nnm:
       - https://rup4a04-c01.tos-ap-southeast-1.bytepluses.com/newsvr-2025.txt
       - https://rup4a04-c02.tos-cn-hongkong.bytepluses.com/newsvr-2025.txt
     mirror-probe-timeout: 3s
-    app-version: 2.1.14
+    # 移动端登录的启动版本，探活从 setting.jm3_version 读取新版本并仅向上更新。
+    app-version: 2.1.15
   system:
     http:
       # 通用 HTTP 客户端的连接和读取超时。GET 的尝试次数包含首次请求。
@@ -148,6 +152,11 @@ nnm:
       playwright:
         # 有两个可用浏览器工作实例时，仅预热一个。单实例预算始终按需启动。
         warmup: ${NNM_RENDER_WARMUP:true}
+        # 公共图片跨重启复用，最多 7 天，响应头指定更短期限时提前失效。
+        asset-cache-ttl: ${NNM_RENDER_ASSET_CACHE_TTL:7d}
+        # 每个实例使用独立目录，默认 128 MiB，单位字节，设为 0 仅关闭磁盘层。
+        asset-cache-directory: ${NNM_RENDER_ASSET_CACHE_DIR:${user.dir}/data/render-assets}
+        max-disk-asset-cache-bytes: ${NNM_RENDER_ASSET_DISK_BYTES:134217728}
       template-asset-origin: ${NNM_TEMPLATE_ASSET_ORIGIN:http://localhost:8080}
       # 如需指定字体文件，可覆盖 fonts.paths。默认按系统查找常见 CJK 字体。
       limits:
@@ -173,9 +182,6 @@ nnm:
       enabled: true
       username: admin
       password: admin123
-  template-cache:
-    capacity: ${NNM_TEMPLATE_CACHE_CAPACITY:128}
-    ttl: ${NNM_TEMPLATE_CACHE_TTL:30s}
   executor:
     # 应用关闭时等待通用执行器和本地调度退出的上限。
     await-termination: 30s

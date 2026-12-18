@@ -1,5 +1,7 @@
 package com.nnm.bot.core.render.engine;
 
+import com.google.gson.JsonObject;
+import com.microsoft.playwright.CDPSession;
 import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.BrowserType;
@@ -11,11 +13,13 @@ import com.nnm.bot.common.constant.ComputationErrorCode;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.core.messaging.exception.BotImageRenderException;
 import com.nnm.bot.core.messaging.render.RenderedCommandImage;
-import com.nnm.bot.core.plugin.constant.CommandTemplateConstants;
+import com.nnm.bot.core.resource.constant.TemplateAssetConstants;
+import com.nnm.bot.core.resource.PlaywrightDriver;
 import com.nnm.bot.core.render.RenderEngine;
 import com.nnm.bot.core.render.RenderOptions;
 import com.nnm.bot.core.render.config.RenderProperties;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -58,8 +62,8 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
     private MeterRegistry metrics;
 
     /** 在接收任务前绑定运行指标。 */
-    public void observe(MeterRegistry registry) {
-        metrics = registry;
+    public void observe(MeterRegistry meterRegistry) {
+        metrics = meterRegistry;
     }
 
     /** 隔离浏览器驱动及页面，只共享有字节上限的公共图片缓存。 */
@@ -106,7 +110,7 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
     public void configureMaterial(RenderProperties.Playwright settings) {
         assetTimeout = settings.getAssetTimeout();
         templateArtTimeout = settings.getTemplateArtTimeout();
-        assets = new MaterialImageCache(settings.getMaxAssetCacheBytes(), settings.getAssetCacheTtl());
+        assets = new MaterialImageCache(settings);
     }
 
     /**
@@ -206,15 +210,15 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
                     throw new BusinessException(ComputationErrorCode.RESULT_TOO_LARGE);
             }
             double density = rasterDensity(documentSize, options, preferredDensity, material);
-            RenderedCommandImage result = density < preferredDensity
-                ? captureAtReducedDensity(page, viewportWidth, viewportHeight, density, complete)
-                : new RenderedCommandImage(screenshot(page), complete);
+            byte[] png = density < preferredDensity
+                ? captureAtReducedDensity(page, documentSize, density / preferredDensity) : screenshot(page);
+            RenderedCommandImage result = new RenderedCommandImage(png, complete);
             BotMetrics.duration(metrics, "screenshot", System.nanoTime() - shooting);
             BotMetrics.duration(metrics, "browser", loading - started);
             BotMetrics.duration(metrics, "assets", shooting - loading);
             if (!complete)
                 BotMetrics.event(metrics, "asset.incomplete");
-            log.debug("命令图片渲染 初始化ms={} 素材ms={} 截图ms={} 缺失素材={} DPR={}", ms(loading - started), ms(shooting - loading),
+            log.info("命令图片渲染 初始化ms={} 素材ms={} 截图ms={} 缺失素材={} DPR={}", ms(loading - started), ms(shooting - loading),
                 ms(System.nanoTime() - shooting), missing, density);
             if (!complete)
                 log.warn("模板素材未全部就绪 缺失图片={} 其中超时={} 字体就绪={}", missing, readiness.get("timedOut"),
@@ -236,8 +240,10 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
         if (browser != null && browser.isConnected())
             return browser;
         closeBrowser();
-        playwright = Playwright.create();
-        browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true).setArgs(chromiumArgs));
+        playwright = PlaywrightDriver.open();
+        // 截图使用预装完整 Chromium 的无头模式。
+        browser = playwright.chromium().launch(new BrowserType.LaunchOptions()
+            .setChannel("chromium").setHeadless(true).setArgs(chromiumArgs));
         return browser;
     }
 
@@ -281,7 +287,15 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
                   const decode = async image => {
                     image.loading = 'eager';
                     try {
-                      await image.decode();
+                      try {
+                        await image.decode();
+                      } catch (error) {
+                        // 仅首选图失败时按需加载原图，两次解码共享正文的等待上限。
+                        const original = image.getAttribute('data-nnm-original-src');
+                        if (!original || !original.startsWith('https://') || original === image.src) throw error;
+                        image.src = original;
+                        await image.decode();
+                      }
                       if (image.naturalWidth > 0) {
                         decoded.add(image);
                         loaded.add(image.currentSrc);
@@ -315,7 +329,7 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
                 }
                 """,
             List.of((double)assetTimeout.toMillis(), (double)templateArtTimeout.toMillis(),
-                CommandTemplateConstants.PUBLIC_ASSET_PATH, CommandTemplateConstants.PUBLIC_ASSET_PATH_PATTERN));
+                TemplateAssetConstants.PUBLIC_ASSET_PATH, TemplateAssetConstants.PUBLIC_ASSET_PATH_PATTERN));
     }
 
     /**
@@ -361,31 +375,23 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
         return density;
     }
 
-    /**
-     * 以实际输出密度创建截图上下文。沿用已重排的文档、素材缓存及占位符，避免在截图时重设设备指标。
-     *
-     * @param sourcePage 已完成重排及素材降级的页面
-     * @param viewportWidth 原布局的 CSS 宽度
-     * @param viewportHeight 原布局的 CSS 高度
-     * @param density 已通过像素预算校验的输出密度
-     * @param assetsComplete 原页面是否加载了全部素材
-     * @return 保留原内容与实际素材状态的整张位图
-     */
-    private RenderedCommandImage captureAtReducedDensity(Page sourcePage, int viewportWidth, int viewportHeight,
-        double density, boolean assetsComplete) {
-        try (BrowserContext context = browser().newContext(new Browser.NewContextOptions()
-            .setViewportSize(viewportWidth, viewportHeight).setDeviceScaleFactor(density))) {
-            Page page = context.newPage();
-            page.setDefaultTimeout(8000);
-            MaterialImageCache.PageAssets pageAssets = assets.attach(page, metrics);
-            BundledCardFont.route(page);
-            page.setContent(sourcePage.content(),
-                new Page.SetContentOptions().setWaitUntil(WaitUntilState.DOMCONTENTLOADED));
-            Map<?, ?> readiness = awaitAssets(page);
-            pageAssets.remember((List<?>)readiness.get("loaded"));
-            boolean complete = assetsComplete && ((Number)readiness.get("missing")).intValue() == 0
-                && Boolean.TRUE.equals(readiness.get("fontsReady"));
-            return new RenderedCommandImage(screenshot(page), complete);
+    /** 在已解码的 Chromium 页面直接按目标比例截取整页，避免另开上下文重新请求素材。 */
+    private static byte[] captureAtReducedDensity(Page page, DocumentSize document, double scale) {
+        CDPSession session = page.context().newCDPSession(page);
+        try {
+            JsonObject clip = new JsonObject();
+            clip.addProperty("x", 0);
+            clip.addProperty("y", 0);
+            clip.addProperty("width", document.width());
+            clip.addProperty("height", document.height());
+            clip.addProperty("scale", scale);
+            JsonObject options = new JsonObject();
+            options.add("clip", clip);
+            options.addProperty("captureBeyondViewport", true);
+            options.addProperty("format", "png");
+            return Base64.getDecoder().decode(session.send("Page.captureScreenshot", options).get("data").getAsString());
+        } finally {
+            session.detach();
         }
     }
 

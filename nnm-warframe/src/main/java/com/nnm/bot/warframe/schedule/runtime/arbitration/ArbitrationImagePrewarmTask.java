@@ -18,14 +18,14 @@ import org.springframework.stereotype.Component;
 public class ArbitrationImagePrewarmTask {
 
     @Resource
-    private ArbitrationImagePrewarmer imagePrewarmService;
+    private ArbitrationImagePrewarmer arbitrationImagePrewarmer;
 
     /**
      * 预热本实例的当日仲裁图片；渲染失败直接抛出，由调度框架记录。
      */
     @Scheduled(cron = Scheduled.CRON_DISABLED)
     public void prewarm() {
-        if (imagePrewarmService.prewarmDailyArbitrationImage()) {
+        if (arbitrationImagePrewarmer.prewarmDailyArbitrationImage()) {
             log.info("仲裁图片预热完成");
         }
     }

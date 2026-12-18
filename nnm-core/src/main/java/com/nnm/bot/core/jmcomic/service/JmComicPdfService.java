@@ -1,7 +1,7 @@
 package com.nnm.bot.core.jmcomic.service;
 
+import com.nnm.bot.core.jmcomic.model.JmComicPageFileDTO;
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.List;
 import org.apache.pdfbox.pdmodel.PDDocument;
 
@@ -15,7 +15,7 @@ public interface JmComicPdfService {
      * @param imageFiles 已按页码排列的本地图片
      * @throws IOException 读取图片或写入页面失败
      */
-    void appendPages(PDDocument document, List<Path> imageFiles) throws IOException;
+    void appendPages(PDDocument document, List<JmComicPageFileDTO> imageFiles) throws IOException;
 
     /**
      * 将上游 PDF 裁剪框内的原始内容按阅读顺序拼成一页。

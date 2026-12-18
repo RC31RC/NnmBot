@@ -39,15 +39,15 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
 
     /** 保存前重新校验当前有效的周次。 */
     @Resource
-    private WarframeWorldStateService worldState;
+    private WarframeWorldStateService warframeWorldStateService;
 
     /** 按周次读取和写入各实例共用的奖励确认。 */
     @Resource
-    private WarframeRotationConfirmationCache confirmationCache;
+    private WarframeRotationConfirmationCache warframeRotationConfirmationCache;
 
     /** 同周同难度的玩家上报，不能替换人工选择。 */
     @Resource
-    private WarframeRotationWikiSource wikiSource;
+    private WarframeRotationWikiSource warframeRotationWikiSource;
 
     private static final String NORMAL = "normal";
     private static final String STEEL_PATH = "steelPath";
@@ -66,9 +66,9 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
             return projected;
         Map<String, Object> week = toStringKeys(weeks.getFirst());
         String weekKey = key(week);
-        Map<String, String> confirmed = confirmationCache.descendiaSelections(weekKey);
+        Map<String, String> confirmed = warframeRotationConfirmationCache.descendiaSelections(weekKey);
         Map<Integer, WikiRotationRawData.Floor> reports = weekKey == null ? Map.of()
-            : wikiSource.descendia(Instant.parse(week.get("expiryInstant").toString()))
+            : warframeRotationWikiSource.descendia(Instant.parse(week.get("expiryInstant").toString()))
                 .map(WikiRotationRawData::floors).orElse(Map.of());
         Map<Floor, DescendiaRewardGroupDTO> groups = new LinkedHashMap<>();
         for (DescendiaRewardGroupDTO group : warframeDescendiaRewardCatalogService.findAll())
@@ -124,7 +124,7 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
             selection != null && selection.floor() != null
                 && (NORMAL.equals(selection.difficulty()) || STEEL_PATH.equals(selection.difficulty())),
             WarframeWorldStateErrorCode.DESCENDIA_REWARD_INVALID);
-        Map<?, ?> current = activeWeek(worldState.getCurrentState());
+        Map<?, ?> current = activeWeek(warframeWorldStateService.getCurrentState());
         String week = current == null ? null : key(current);
         BusinessAssert.isTrue(week != null && week.equals(selection.week()),
             WarframeWorldStateErrorCode.DESCENDIA_WEEK_CHANGED);
@@ -138,10 +138,11 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
                 && (selection.optionKey() == null
                     || group.options().stream().anyMatch(option -> optionKey(option).equals(selection.optionKey()))),
             WarframeWorldStateErrorCode.DESCENDIA_REWARD_INVALID);
-        Map<?, ?> latest = activeWeek(worldState.getCurrentState());
+        Map<?, ?> latest = activeWeek(warframeWorldStateService.getCurrentState());
         BusinessAssert.isTrue(latest != null && week.equals(key(latest)),
             WarframeWorldStateErrorCode.DESCENDIA_WEEK_CHANGED);
-        confirmationCache.saveDescendiaSelection(selection, Instant.parse((String)latest.get("expiryInstant")));
+        warframeRotationConfirmationCache.saveDescendiaSelection(selection,
+            Instant.parse((String)latest.get("expiryInstant")));
     }
 
     /**

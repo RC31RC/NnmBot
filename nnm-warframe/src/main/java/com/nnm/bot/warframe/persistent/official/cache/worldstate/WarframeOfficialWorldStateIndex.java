@@ -1,31 +1,44 @@
 package com.nnm.bot.warframe.persistent.official.cache.worldstate;
 
 import cn.hutool.core.text.CharSequenceUtil;
-
-import cn.hutool.core.collection.CollUtil;
-import com.nnm.bot.warframe.runtime.cache.dataset.WarframeDatasetCache;
 import com.nnm.bot.warframe.constant.WarframeDatasetCacheNames;
+import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
 import com.nnm.bot.warframe.persistent.official.config.worldstate.WarframeWorldStateDataProperties;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeReferenceResolutionStatus;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeReferenceType;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.progression.OfficialChallengeDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.reference.OfficialLanguageStringDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.RewardPoolDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsGroupsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsGroupsGroupsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsGroupsGroupsGroupsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsGroupsGroupsGroupsRewardsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsGroupsGroupsRewardsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsGroupsRewardsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsRewardsDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyStageDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.support.OfficialRecordDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialRegionDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.OfficialBossDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.WarframeBountyPoolRewardDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.OfficialFactionDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.OfficialFissureModifierDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.OfficialMissionTypeDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.OfficialSyndicateDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.OfficialUpgradeTypeDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.WarframeBountyPoolRewardDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.WarframeBountySnapshotDTO.BountyPoolDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.WarframeBountySnapshotDTO.ReferenceDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.WarframeBountySnapshotDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.WarframeWorldStateCodebookEntryDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.query.worldstate.WarframeBountyReferenceQuery;
 import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
 import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialRecordReadService;
-import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
+import com.nnm.bot.warframe.persistent.official.service.worldstate.WarframeBountyReferenceService;
+import com.nnm.bot.warframe.runtime.cache.dataset.WarframeDatasetCache;
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -38,27 +51,16 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Collectors;
 import java.util.function.Function;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Component;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.RewardPoolDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsGroupsDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsGroupsGroupsDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsGroupsGroupsGroupsDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsGroupsGroupsGroupsRewardsDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsGroupsGroupsRewardsDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsGroupsRewardsDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyDTO.StagesGroupsRewardsDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialBountyStageDTO;
-import java.util.regex.Matcher;
 
 /** 通过统一类型化查询构建不可变 WorldState 静态代码簿。 */
 @Component
-public class WarframeOfficialWorldStateIndex {
+public class WarframeOfficialWorldStateIndex implements WarframeBountyReferenceService {
     private static final String GAME_FACTION_LANGUAGE_PREFIX = "/Lotus/Language/Game/Faction_";
     private static final String FACTION_LANGUAGE_PREFIX = "/Lotus/Language/Factions/Faction_";
     private static final Pattern BOUNTY_LEVEL = Pattern.compile("^Level\\s+(\\d{1,3})\\s*-\\s*(\\d{1,3})\\b");
@@ -70,33 +72,37 @@ public class WarframeOfficialWorldStateIndex {
     @Resource
     private WarframeDatasetCache warframeDatasetCache;
     @Resource
-    private WarframeWorldStateDataProperties codebookProperties;
+    private WarframeWorldStateDataProperties warframeWorldStateDataProperties;
 
     /**
      * 只组合本次赏金需要的独立静态投影，不常驻一份跨表合并索引。
      *
-     * @param query 本轮验证后的节点、挑战和静态候选池引用。
+     * @param warframeBountyReferenceQuery 本轮验证后的节点、挑战和静态候选池引用。
      * @return 请求范围内的星图、挑战和候选奖励池。
      */
-    public Snapshot current(WarframeBountyReferenceQuery query) {
+    @Override
+    public WarframeBountySnapshotDTO current(WarframeBountyReferenceQuery warframeBountyReferenceQuery) {
         Map<String,
-            Reference> nodes = references(WarframeOfficialDataDomain.REGION, query.nodes(), OfficialRegionDTO.class,
-                (key, value) -> new Reference(key, first(value.getZhName(), value.getName(), value.getNameEn()),
-                    first(value.getNameEn(), value.getName()), null,
+            ReferenceDTO> nodes = references(WarframeOfficialDataDomain.REGION, warframeBountyReferenceQuery.nodes(),
+                OfficialRegionDTO.class,
+                (key, value) -> new ReferenceDTO(key,
+                    CharSequenceUtil.firstNonBlank(value.getZhName(), value.getName(), value.getNameEn()),
+                    CharSequenceUtil.firstNonBlank(value.getNameEn(), value.getName()), null,
                     localized(value.getMissionTypeNameZh(), value.getMissionTypeName(), value.getMissionType()),
                     localized(value.getZhSystemName(), value.getSystemName(), null), value.getMissionType()));
-        Map<String, Reference> challengeReferences = references(WarframeOfficialDataDomain.CHALLENGE,
-            query.challenges(), OfficialChallengeDTO.class, (key, value) -> {
-                String description = first(value.getDescriptionZh(), value.getDescriptionEn(), value.getDescription());
+        Map<String, ReferenceDTO> challengeReferences = references(WarframeOfficialDataDomain.CHALLENGE,
+            warframeBountyReferenceQuery.challenges(), OfficialChallengeDTO.class, (key, value) -> {
+                String description = CharSequenceUtil.firstNonBlank(value.getDescriptionZh(), value.getDescriptionEn(),
+                    value.getDescription());
                 if (description != null && value.getRequiredCount() != null) {
                     description =
                         description.replace("|COUNT|", value.getRequiredCount().stripTrailingZeros().toPlainString());
                 }
-                return new Reference(key, first(value.getNameZh(), value.getName()),
-                    first(value.getNameEn(), value.getName()), description, null, null, null);
+                return new ReferenceDTO(key, CharSequenceUtil.firstNonBlank(value.getNameZh(), value.getName()),
+                    CharSequenceUtil.firstNonBlank(value.getNameEn(), value.getName()), description, null, null, null);
             });
 
-        return new Snapshot(nodes, challengeReferences, readPools(query.poolsBySyndicate()));
+        return new WarframeBountySnapshotDTO(nodes, challengeReferences, readPools(warframeBountyReferenceQuery.poolsBySyndicate()));
     }
 
     /**
@@ -108,12 +114,12 @@ public class WarframeOfficialWorldStateIndex {
      * @param recordMapper 记录映射器
      * @return 按键组织的引用映射
      */
-    private <T extends OfficialRecordDTO> Map<String, Reference> references(WarframeOfficialDataDomain domain,
-        Collection<String> keys, Class<T> type, RecordMapper<T, Reference> recordMapper) {
+    private <T extends OfficialRecordDTO> Map<String, ReferenceDTO> references(WarframeOfficialDataDomain domain,
+        Collection<String> keys, Class<T> type, RecordMapper<T, ReferenceDTO> recordMapper) {
         if (keys.isEmpty())
             return Map.of();
         Map<String, WarframeOfficialRecordReadDTO> records = warframeOfficialLookupService.records(domain, keys);
-        Map<String, Reference> result = new LinkedHashMap<>();
+        Map<String, ReferenceDTO> result = new LinkedHashMap<>();
         for (String key : keys) {
             WarframeOfficialRecordReadDTO record = records.get(normalize(key));
             if (record != null)
@@ -193,6 +199,7 @@ public class WarframeOfficialWorldStateIndex {
      * @param keys 本次使用的语言键。
      * @return 已找到的语言文本。
      */
+    @Override
     public Map<String, String> language(Collection<String> keys) {
         Map<String, String> factionKeys = new LinkedHashMap<>();
         Set<String> lookupKeys = new LinkedHashSet<>(keys);
@@ -207,7 +214,7 @@ public class WarframeOfficialWorldStateIndex {
         warframeOfficialLookupService.records(WarframeOfficialDataDomain.LANGUAGE_STRING, lookupKeys).forEach((key, row) -> {
             OfficialLanguageStringDTO officialLanguageString = (OfficialLanguageStringDTO)row.data();
             String text = english() ? officialLanguageString.getText()
-                : first(officialLanguageString.getZhText(), officialLanguageString.getText());
+                : CharSequenceUtil.firstNonBlank(officialLanguageString.getZhText(), officialLanguageString.getText());
             if (CharSequenceUtil.isNotBlank(text))
                 result.put(key, text);
         });
@@ -230,17 +237,17 @@ public class WarframeOfficialWorldStateIndex {
      * @param poolsBySyndicate 集团到候选池业务键的受管映射。
      * @return 以集团代码组织的候选池。
      */
-    private Map<String, List<RewardPool>> readPools(Map<String, String> poolsBySyndicate) {
+    private Map<String, List<BountyPoolDTO>> readPools(Map<String, String> poolsBySyndicate) {
         if (poolsBySyndicate.isEmpty())
             return Map.of();
-        Map<String, List<RewardPool>> result = new LinkedHashMap<>();
+        Map<String, List<BountyPoolDTO>> result = new LinkedHashMap<>();
         List<String> keys = poolsBySyndicate.values().stream().distinct().toList();
         Map<String, OfficialBountyDTO> byKey = new LinkedHashMap<>();
         warframeOfficialLookupService.records(WarframeOfficialDataDomain.BOUNTY, keys)
             .forEach((key, row) -> byKey.put(key, (OfficialBountyDTO)row.data()));
         for (Map.Entry<String, String> category : poolsBySyndicate.entrySet()) {
             OfficialBountyDTO bounty = byKey.get(normalize(category.getValue()));
-            List<RewardPool> values = new ArrayList<>();
+            List<BountyPoolDTO> values = new ArrayList<>();
             if (bounty != null && bounty.getStages() != null) {
                 for (OfficialBountyStageDTO stage : bounty.getStages()) {
                     RewardPoolDTO rewardPool = stage.rewardPool();
@@ -252,16 +259,17 @@ public class WarframeOfficialWorldStateIndex {
                     if (rewardPool.getGroups() != null)
                         for (StagesGroupsDTO group : rewardPool.getGroups())
                             collectRewards(group, rewards);
-                    String sourceName = first(rewardPool.getSourceNameEn(), rewardPool.getSourceName());
+                    String sourceName =
+                        CharSequenceUtil.firstNonBlank(rewardPool.getSourceNameEn(), rewardPool.getSourceName());
                     Matcher levelRange = sourceName == null ? null : BOUNTY_LEVEL.matcher(sourceName);
                     boolean hasLevelRange = levelRange != null && levelRange.find();
-                    values.add(new RewardPool(rewardPool.getPoolId(), name, sourceName, List.copyOf(rewards),
+                    values.add(new BountyPoolDTO(rewardPool.getPoolId(), name, sourceName, List.copyOf(rewards),
                         hasLevelRange ? Integer.valueOf(levelRange.group(1)) : null,
                         hasLevelRange ? Integer.valueOf(levelRange.group(2)) : null));
                 }
             }
-            values.sort(Comparator.comparing(RewardPool::minLevel, Comparator.nullsLast(Integer::compareTo))
-                .thenComparing(RewardPool::id, Comparator.nullsLast(String::compareTo)));
+            values.sort(Comparator.comparing(BountyPoolDTO::minLevel, Comparator.nullsLast(Integer::compareTo))
+                .thenComparing(BountyPoolDTO::id, Comparator.nullsLast(String::compareTo)));
             result.put(category.getKey(), List.copyOf(values));
         }
         return result;
@@ -466,20 +474,8 @@ public class WarframeOfficialWorldStateIndex {
      * @return 本地化对应的文本。
      */
     private String localized(String zh, String en, String fallback) {
-        return english() ? first(en, fallback, zh) : first(zh, en, fallback);
-    }
-
-    /**
-     * 返回首个非空文本。
-     *
-     * @param values 待处理的值集合。
-     * @return 按约定优先顺序取得的首个有效文本；均缺省时为空。
-     */
-    private static String first(String... values) {
-        for (String value : values)
-            if (CharSequenceUtil.isNotBlank(value))
-                return value;
-        return null;
+        return english() ? CharSequenceUtil.firstNonBlank(en, fallback, zh)
+            : CharSequenceUtil.firstNonBlank(zh, en, fallback);
     }
 
     /**
@@ -498,7 +494,7 @@ public class WarframeOfficialWorldStateIndex {
      * @return 满足本方法说明的业务条件时返回真，否则返回假。
      */
     private boolean english() {
-        return "en".equalsIgnoreCase(codebookProperties.getLocale());
+        return "en".equalsIgnoreCase(warframeWorldStateDataProperties.getLocale());
     }
 
     /** 将具体文件 DTO 映射为代码簿条目的内部函数。 */
@@ -514,59 +510,4 @@ public class WarframeOfficialWorldStateIndex {
         R map(String key, T value);
     }
 
-    /**
-     * 已采纳静态资料的不可变代码簿快照。
-     *
-     * @param nodes 星图节点索引
-     * @param challenges 挑战定义索引
-     * @param pools 辛迪加候选奖励池
-     */
-    public record Snapshot(Map<String, Reference> nodes, Map<String, Reference> challenges,
-        Map<String, List<RewardPool>> pools) {
-        /**
-         * 检查星图和挑战是否足以支撑动态数据补全。
-         *
-         * @return 满足本方法说明的业务条件时返回真，否则返回假。
-         */
-        public boolean available() {
-            return CollUtil.isNotEmpty(nodes) && CollUtil.isNotEmpty(challenges);
-        }
-    }
-
-    /**
-     * 解析动态引用所需的官方静态字段。
-     *
-     * @param key 原始引用键
-     * @param nameZh 中文名称
-     * @param nameEn 英文名称
-     * @param descriptionZh 中文说明
-     * @param missionType 已翻译任务类型
-     * @param systemName 所属星球或区域
-     * @param missionTypeKey 任务类型原始代码
-     */
-    public record Reference(String key, String nameZh, String nameEn, String descriptionZh, String missionType,
-        String systemName, String missionTypeKey) {
-        /**
-         * 优先返回中文名称，缺少时使用英文名称。
-         *
-         * @return 展示名称对应的文本。
-         */
-        public String displayName() {
-            return CharSequenceUtil.isBlank(nameZh) ? nameEn : nameZh;
-        }
-    }
-
-    /**
-     * 一个静态候选奖励池，不代表本轮必然奖励。
-     *
-     * @param id 奖励池标识
-     * @param name 奖励池名称
-     * @param sourceName 供业务关联使用的掉落表原始标题
-     * @param rewards 候选奖励名称
-     * @param minLevel 静态定义的最低敌人等级；未知时为空
-     * @param maxLevel 静态定义的最高敌人等级；未知时为空
-     */
-    public record RewardPool(String id, String name, String sourceName, List<WarframeBountyPoolRewardDTO> rewards,
-        Integer minLevel, Integer maxLevel) {
-    }
 }

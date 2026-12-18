@@ -1,26 +1,27 @@
 package com.nnm.bot.warframe.persistent.official.service.items.impl;
 
 import static com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.OFFICIAL_SOURCE_CODE;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialKeysDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialInboxDTO;
+import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
+
 import com.nnm.bot.warframe.constant.WarframeCommandCatalog.Category;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
-import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialRecordReadService;
-import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialSelectionService;
-import jakarta.annotation.Resource;
-import org.springframework.stereotype.Service;
-import java.util.ArrayList;
-import java.util.List;
-import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
-import com.nnm.bot.warframe.persistent.official.service.items.WarframeKeyService;
-import com.nnm.bot.warframe.persistent.official.pojo.vo.items.WarframeKeyVO;
-import com.nnm.bot.warframe.persistent.official.pojo.vo.items.WarframeEmailVO;
-import com.nnm.bot.warframe.persistent.official.pojo.vo.items.WarframeMailVO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialInboxDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialKeysDTO.ChainStagesDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialKeysDTO.ChainStagesMessageToSendWhenTriggeredCountedAttachmentsDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialKeysDTO.RewardsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialKeysDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.vo.items.WarframeEmailVO;
+import com.nnm.bot.warframe.persistent.official.pojo.vo.items.WarframeKeyVO;
+import com.nnm.bot.warframe.persistent.official.pojo.vo.items.WarframeMailVO;
+import com.nnm.bot.warframe.persistent.official.service.items.WarframeKeyService;
+import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialRecordReadService;
+import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialSelectionService;
+import jakarta.annotation.Resource;
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.stereotype.Service;
 
 @Service
 public class WarframeKeyServiceImpl implements WarframeKeyService {
@@ -28,16 +29,6 @@ public class WarframeKeyServiceImpl implements WarframeKeyService {
     private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
     @Resource
     private WarframeOfficialSelectionService warframeOfficialSelectionService;
-
-    /**
-     * 读取本业务直接使用的已采纳钥匙及邮件定义。
-     *
-     * @return 当前独立官方记录的摘要及类型化详情组成的列表。
-     */
-    @Override
-    public List<WarframeOfficialRecordReadDTO> selectedRecords() {
-        return warframeOfficialSelectionService.records(Category.KEY);
-    }
 
     /**
      * 按关键词分页查询钥匙及任务入口定义。

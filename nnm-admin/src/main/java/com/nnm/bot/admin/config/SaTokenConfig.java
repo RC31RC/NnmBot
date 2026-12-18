@@ -25,36 +25,36 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class SaTokenConfig implements WebMvcConfigurer {
 
     @Resource
-    private RbacAccountService accountService;
+    private RbacAccountService rbacAccountService;
 
     @Resource
-    private WebCorsProperties corsProperties;
+    private WebCorsProperties webCorsProperties;
 
     /**
      * 添加{@code Interceptors}。
      *
-     * @param registry 注册表
+     * @param interceptorRegistry 注册表
      */
     @Override
-    public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(new AdminSaInterceptor(handler -> {
+    public void addInterceptors(InterceptorRegistry interceptorRegistry) {
+        interceptorRegistry.addInterceptor(new AdminSaInterceptor(handler -> {
             StpUtil.checkLogin();
-            accountService.checkEnabled(StpUtil.getLoginIdAsLong());
+            rbacAccountService.checkEnabled(StpUtil.getLoginIdAsLong());
         })).addPathPatterns("/api/admin/**").excludePathPatterns("/api/admin/auth/login", "/api/admin/auth/refresh");
     }
 
     /**
      * 添加CORS映射集合。
      *
-     * @param registry 注册表
+     * @param corsRegistry 注册表
      */
     @Override
-    public void addCorsMappings(CorsRegistry registry) {
-        registry.addMapping("/**").allowedOrigins(corsProperties.getAllowedOrigins().toArray(String[]::new))
-            .allowedOriginPatterns(corsProperties.getAllowedOriginPatterns().toArray(String[]::new))
-            .allowedMethods(corsProperties.getAllowedMethods().toArray(String[]::new))
-            .allowedHeaders(corsProperties.getAllowedHeaders().toArray(String[]::new))
-            .allowCredentials(corsProperties.isAllowCredentials()).maxAge(corsProperties.getMaxAge());
+    public void addCorsMappings(CorsRegistry corsRegistry) {
+        corsRegistry.addMapping("/**").allowedOrigins(webCorsProperties.getAllowedOrigins().toArray(String[]::new))
+            .allowedOriginPatterns(webCorsProperties.getAllowedOriginPatterns().toArray(String[]::new))
+            .allowedMethods(webCorsProperties.getAllowedMethods().toArray(String[]::new))
+            .allowedHeaders(webCorsProperties.getAllowedHeaders().toArray(String[]::new))
+            .allowCredentials(webCorsProperties.isAllowCredentials()).maxAge(webCorsProperties.getMaxAge());
     }
 
     /**
@@ -63,7 +63,7 @@ public class SaTokenConfig implements WebMvcConfigurer {
      * @return 密码编码器
      */
     @Bean
-    PasswordEncoder passwordEncoder() {
+    static PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
     }
 

@@ -20,35 +20,36 @@ public final class AdminBotCommandViewAssembler {
     /**
      * 将当前数据转换为机器人命令消耗积分VO。
      *
-     * @param value 待转换的机器人命令消耗积分数据
+     * @param botCommandCostDTO 待转换的机器人命令消耗积分数据
      * @return 匹配或构造出的结果，无法取得时返回 null
      */
-    public static BotCommandCostVO toBotCommandCostVO(BotCommandCostDTO value) {
-        if (value == null)
+    public static BotCommandCostVO toBotCommandCostVO(BotCommandCostDTO botCommandCostDTO) {
+        if (botCommandCostDTO == null)
             return null;
-        return new BotCommandCostVO(value.commandCode(), value.costPoints(), value.enabled(), value.rewardPoints(),
-            value.rewardEnabled());
+        return new BotCommandCostVO(botCommandCostDTO.commandCode(), botCommandCostDTO.costPoints(),
+            botCommandCostDTO.enabled(), botCommandCostDTO.rewardPoints(), botCommandCostDTO.rewardEnabled());
     }
 
     /**
      * 将当前数据转换为机器人命令VO。
      *
-     * @param value 待转换的机器人命令数据
+     * @param botCommandDTO 待转换的机器人命令数据
      * @return 匹配或构造出的结果，无法取得时返回 null
      */
-    public static BotCommandVO toBotCommandVO(BotCommandDTO value) {
-        if (value == null)
+    public static BotCommandVO toBotCommandVO(BotCommandDTO botCommandDTO) {
+        if (botCommandDTO == null)
             return null;
-        return new BotCommandVO(value.id(), value.isNew(), value.code(), value.name(), value.gameCode(),
-            value.description(), value.matchType(), value.enabled(),
-            value.triggers() == null ? null
-                : value.triggers().stream().map(AdminBotCommandViewAssembler::toBotCommandTriggerVO).toList(),
-            value.cooldownSeconds(), value.mentionInvoker(), value.permissionOverride(),
-            value.systemRoles().stream()
+        return new BotCommandVO(botCommandDTO.id(), botCommandDTO.isNew(), botCommandDTO.code(), botCommandDTO.name(),
+            botCommandDTO.gameCode(), botCommandDTO.description(), botCommandDTO.matchType(), botCommandDTO.enabled(),
+            botCommandDTO.triggers() == null ? null
+                : botCommandDTO.triggers().stream().map(AdminBotCommandViewAssembler::toBotCommandTriggerVO).toList(),
+            botCommandDTO.cooldownSeconds(), botCommandDTO.mentionInvoker(), botCommandDTO.permissionOverride(),
+            botCommandDTO.systemRoles().stream()
                 .map(role -> new BotCommandVO.SystemRoleVO(role.id(), role.name(), role.enabled())).toList(),
-            value.groupRoleRequired(), value.memberRecordRequired(), value.templateScenes().stream()
+            botCommandDTO.groupRoleRequired(), botCommandDTO.memberRecordRequired(),
+            botCommandDTO.templateScenes().stream()
                 .map(scene -> new BotCommandVO.TemplateSceneVO(scene.code(), scene.label())).toList(),
-            value.createdAt(), value.updatedAt());
+            botCommandDTO.createdAt(), botCommandDTO.updatedAt());
     }
 
     /**
@@ -64,13 +65,14 @@ public final class AdminBotCommandViewAssembler {
     /**
      * 将当前数据转换为机器人命令角色VO。
      *
-     * @param value 待转换的机器人命令角色数据
+     * @param botCommandRoleDTO 待转换的机器人命令角色数据
      * @return 匹配或构造出的结果，无法取得时返回 null
      */
-    public static BotCommandRoleVO toBotCommandRoleVO(BotCommandRoleDTO value) {
-        if (value == null)
+    public static BotCommandRoleVO toBotCommandRoleVO(BotCommandRoleDTO botCommandRoleDTO) {
+        if (botCommandRoleDTO == null)
             return null;
-        return new BotCommandRoleVO(value.roleId(), value.roleName(), value.enabled(), value.assigned());
+        return new BotCommandRoleVO(botCommandRoleDTO.roleId(), botCommandRoleDTO.roleName(),
+            botCommandRoleDTO.enabled(), botCommandRoleDTO.assigned());
     }
 
     /**
@@ -86,26 +88,27 @@ public final class AdminBotCommandViewAssembler {
     /**
      * 将当前数据转换为机器人命令{@code Trigger}VO。
      *
-     * @param value 待转换的机器人命令{@code Trigger}数据
+     * @param botCommandTriggerDTO 待转换的机器人命令{@code Trigger}数据
      * @return 匹配或构造出的结果，无法取得时返回 null
      */
-    public static BotCommandTriggerVO toBotCommandTriggerVO(BotCommandTriggerDTO value) {
-        if (value == null)
+    public static BotCommandTriggerVO toBotCommandTriggerVO(BotCommandTriggerDTO botCommandTriggerDTO) {
+        if (botCommandTriggerDTO == null)
             return null;
-        return new BotCommandTriggerVO(value.name(), value.boundaryPolicy());
+        return new BotCommandTriggerVO(botCommandTriggerDTO.name(), botCommandTriggerDTO.boundaryPolicy());
     }
 
     /**
      * 将当前数据转换为机器人模板VO。
      *
-     * @param value 待转换的机器人模板数据
+     * @param botTemplateDTO 待转换的机器人模板数据
      * @return 匹配或构造出的结果，无法取得时返回 null
      */
-    public static BotTemplateVO toBotTemplateVO(BotTemplateDTO value) {
-        if (value == null)
+    public static BotTemplateVO toBotTemplateVO(BotTemplateDTO botTemplateDTO) {
+        if (botTemplateDTO == null)
             return null;
-        return new BotTemplateVO(value.id(), value.themeId(), value.templateCode(), value.name(), value.commandId(),
-            value.scene(), value.htmlContent(), value.enabled(), value.createdAt(), value.updatedAt());
+        return new BotTemplateVO(botTemplateDTO.id(), botTemplateDTO.themeId(), botTemplateDTO.templateCode(),
+            botTemplateDTO.name(), botTemplateDTO.commandId(), botTemplateDTO.scene(), botTemplateDTO.htmlContent(),
+            botTemplateDTO.enabled(), botTemplateDTO.createdAt(), botTemplateDTO.updatedAt());
     }
 
     /**

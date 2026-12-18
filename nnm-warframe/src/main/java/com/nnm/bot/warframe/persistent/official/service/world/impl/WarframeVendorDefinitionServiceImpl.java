@@ -23,7 +23,7 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficial
 @Service
 public class WarframeVendorDefinitionServiceImpl implements WarframeVendorDefinitionService {
     @Resource
-    private WarframeOfficialSelectionService selection;
+    private WarframeOfficialSelectionService warframeOfficialSelectionService;
 
     @Resource
     private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
@@ -54,7 +54,8 @@ public class WarframeVendorDefinitionServiceImpl implements WarframeVendorDefini
                     OfficialVendorDTO.ItemsItemReferencesDTO reference = at(child.getItemReferences(), 0);
                     String itemName = reference == null ? ""
                         : first(reference.getNameZh(), reference.getNameEn(), reference.getName());
-                    if (!selection.matches(root, keyword) && !itemName.toLowerCase().contains(keyword.toLowerCase())) {
+                    if (!warframeOfficialSelectionService.matches(root, keyword)
+                        && !itemName.toLowerCase().contains(keyword.toLowerCase())) {
                         order++;
                         continue;
                     }
@@ -85,7 +86,8 @@ public class WarframeVendorDefinitionServiceImpl implements WarframeVendorDefini
                         String name = values(price.getItemReferences()).stream()
                             .map(item -> first(item.getNameZh(), item.getNameEn(), item.getName())).findFirst()
                             .orElse("");
-                        if (selection.matches(root, keyword) || name.toLowerCase().contains(keyword.toLowerCase())) {
+                        if (warframeOfficialSelectionService.matches(root, keyword)
+                            || name.toLowerCase().contains(keyword.toLowerCase())) {
                             result.add(new EntryVO(null, null, null, null, root.bkey(), OFFICIAL_SOURCE_CODE,
                                 OFFICIAL_SOURCE_CODE, "ROOT_SELECTED", order++, first(price.getType()), name, vendor,
                                 null, List.of(), bin, count(price.getCountMinValue()),

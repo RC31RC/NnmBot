@@ -2,9 +2,9 @@ package com.nnm.bot.warframe.persistent.official.pojo.vo.world;
 
 import cn.hutool.core.collection.CollUtil;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeCatalogConstants.EnemySection;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.support.OfficialObjectDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.reference.WarframeDefinitionVO.FactVO;
 import java.util.List;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.support.OfficialObjectDTO;
 
 public record WarframeEnemyVO(EnemySection section, String query, int page, int totalPages, int totalCount,
     List<EntryVO> items) {
@@ -20,23 +20,6 @@ public record WarframeEnemyVO(EnemySection section, String query, int page, int 
      */
     public WarframeEnemyVO {
         items = List.copyOf(items);
-    }
-
-    /**
-     * 对已筛选数据执行分页。
-     *
-     * @param query 当前业务的查询条件。
-     * @param section 分区。
-     * @param matches 匹配集合。
-     * @param requested 请求的。
-     * @return 敌人资料的分页视图。
-     */
-    public static WarframeEnemyVO page(String query, EnemySection section, List<EntryVO> matches, int requested) {
-        int pages = Math.max(1, (int)((matches.size() + 3L) / 4));
-        int page = Math.max(1, Math.min(requested, pages));
-        int from = (page - 1) * 4;
-        return new WarframeEnemyVO(section, query, page, pages, matches.size(),
-            matches.subList(from, Math.min(from + 4, matches.size())));
     }
 
     /**

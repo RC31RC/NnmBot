@@ -26,7 +26,7 @@ public class QqOfficialProactiveMessageSender implements BotProactiveMessageSend
     private static final Pattern MARKDOWN_PUNCTUATION = Pattern.compile("[\\\\`*_{}\\[\\]()#+.!|~=-]");
 
     @Resource
-    private QqOfficialGatewayClient gatewayClient;
+    private QqOfficialGatewayClient qqOfficialGatewayClient;
 
     /**
      * 提供该实现适用的机器人渠道平台。
@@ -83,10 +83,10 @@ public class QqOfficialProactiveMessageSender implements BotProactiveMessageSend
             parts = parts.size() == 1 ? List.of(mentionedText) : List.of(mentionedText, parts.get(1));
         }
         if (mentionsRequired && parts.size() == 2)
-            return gatewayClient.apiClient(botProactiveTarget.botAccountId()).prepare(qqOfficialMessageSource, parts,
-                BotMessageSendPermit.unrestricted(), false);
-        return gatewayClient.apiClient(botProactiveTarget.botAccountId()).prepare(qqOfficialMessageSource, parts,
-            BotMessageSendPermit.unrestricted());
+            return qqOfficialGatewayClient.apiClient(botProactiveTarget.botAccountId()).prepare(qqOfficialMessageSource,
+                parts, BotMessageSendPermit.unrestricted(), false);
+        return qqOfficialGatewayClient.apiClient(botProactiveTarget.botAccountId()).prepare(qqOfficialMessageSource,
+            parts, BotMessageSendPermit.unrestricted());
     }
 
     /**

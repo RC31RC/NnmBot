@@ -20,7 +20,7 @@ class WarframeRivenSaleHints {
 
     /** 解析随项目验证过的候选文件。 */
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
 
     private Map<String, Set<String>> hints = Map.of();
 
@@ -32,7 +32,7 @@ class WarframeRivenSaleHints {
     @PostConstruct
     void load() throws IOException {
         try (InputStream inputStream = DATA.getInputStream()) {
-            SaleHintsFile saleHintsFile = jsonObjectMapper.readValue(inputStream, SaleHintsFile.class);
+            SaleHintsFile saleHintsFile = objectMapper.readValue(inputStream, SaleHintsFile.class);
             if (saleHintsFile.weapons() == null || saleHintsFile.weapons().isEmpty())
                 throw new IllegalStateException("Empty 44bananas sale-candidate file");
             hints = saleHintsFile.weapons().entrySet().stream()

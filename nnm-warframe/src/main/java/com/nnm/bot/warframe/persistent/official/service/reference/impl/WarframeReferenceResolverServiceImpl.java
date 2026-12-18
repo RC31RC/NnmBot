@@ -24,10 +24,10 @@ import org.springframework.stereotype.Service;
 public class WarframeReferenceResolverServiceImpl implements WarframeReferenceResolverService {
     /** 按资料类型批量查找官方代码及语言键。 */
     @Resource
-    private WarframeWorldStateCodebookService worldStateCodebookService;
+    private WarframeWorldStateCodebookService warframeWorldStateCodebookService;
     /** 查询物品身份，兼顾缺少专用表记录的修饰项。 */
     @Resource
-    private WarframeItemNameService itemNameService;
+    private WarframeItemNameService warframeItemNameService;
 
     /**
      * 解析引用或输入对应的实际业务对象。
@@ -58,7 +58,7 @@ public class WarframeReferenceResolverServiceImpl implements WarframeReferenceRe
             .filter(
                 query -> query.type() == WarframeReferenceType.ITEM || query.type() == WarframeReferenceType.MODIFIER)
             .map(WarframeReferenceQuery::reference).filter(CharSequenceUtil::isNotBlank).distinct().toList();
-        Map<String, WarframeReferenceResolutionDTO> items = itemNameService.resolveAll(itemKeys);
+        Map<String, WarframeReferenceResolutionDTO> items = warframeItemNameService.resolveAll(itemKeys);
         Map<WarframeReferenceType, List<String>> typedReferences = new EnumMap<>(WarframeReferenceType.class);
         references.forEach(query -> {
             if (CharSequenceUtil.isNotBlank(query.reference()) && query.type() != WarframeReferenceType.ITEM)
@@ -66,7 +66,8 @@ public class WarframeReferenceResolverServiceImpl implements WarframeReferenceRe
         });
         Map<WarframeReferenceType, Map<String, WarframeWorldStateCodebookEntryDTO>> codebooks =
             new EnumMap<>(WarframeReferenceType.class);
-        typedReferences.forEach((type, keys) -> codebooks.put(type, worldStateCodebookService.findAll(type, keys)));
+        typedReferences
+            .forEach((type, keys) -> codebooks.put(type, warframeWorldStateCodebookService.findAll(type, keys)));
         Map<WarframeReferenceQuery, WarframeReferenceResolutionDTO> result = new LinkedHashMap<>();
         for (WarframeReferenceQuery query : references) {
             String reference = query.reference();

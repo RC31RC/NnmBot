@@ -31,7 +31,7 @@ import com.nnm.bot.core.messaging.model.BotMessagePart;
 public class BotMessageSenderRouter {
 
     @Resource
-    private List<BotMessageSender> platformSenders;
+    private List<BotMessageSender> botMessageSenders;
 
     private Map<BotPlatform, BotMessageSender> senders = Map.of();
 
@@ -40,7 +40,7 @@ public class BotMessageSenderRouter {
     private void initialize() {
         // 数据库实例可在运行期新增，路由只绑定协议，账号由适配器在发送时解析。
         Map<BotPlatform, BotMessageSender> registry = new HashMap<>();
-        for (BotMessageSender botMessageSender : this.platformSenders) {
+        for (BotMessageSender botMessageSender : this.botMessageSenders) {
             BotMessageSender previous = registry.put(botMessageSender.platform(), botMessageSender);
             if (ObjUtil.isNotNull(previous)) {
                 throw new BusinessException(BotChannelErrorCode.SENDER_REGISTRATION_CONFLICT);

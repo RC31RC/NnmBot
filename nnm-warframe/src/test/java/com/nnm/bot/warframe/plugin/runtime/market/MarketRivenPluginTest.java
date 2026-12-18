@@ -1,59 +1,55 @@
 package com.nnm.bot.warframe.plugin.runtime.market;
 
-import com.nnm.bot.warframe.runtime.mapper.market.WarframeCurrencyIconMapper;
-import com.nnm.bot.core.plugin.api.CommandInput;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.core.plugin.api.ReplyBlock;
-import com.nnm.bot.core.plugin.api.RelatedCommand;
-import java.io.InputStream;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nnm.bot.common.response.PageResult;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
-import com.nnm.bot.warframe.plugin.CommandReplyTestData;
-import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketAuctionVO;
-import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketAuctionQuery;
-import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionPageDTO;
-import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionEntryDTO;
-import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionInputDTO;
-import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
-import com.nnm.bot.warframe.runtime.service.market.impl.WarframeRivenAuctionInputServiceImpl;
-import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenAuctionReviewService;
-import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeRivenAuctionParseDTO;
-import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeRivenAuctionParseDTO.AmbiguousWeaponDTO;
-import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeRivenAuctionParseDTO.ResolvedDTO;
-import com.nnm.bot.warframe.runtime.service.market.WarframeMarketService;
-import com.nnm.bot.warframe.runtime.service.market.impl.WarframeMarketWeaponMatcherImpl;
-import com.nnm.bot.warframe.plugin.runtime.riven.RivenPriceTrendPlugin;
-import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenPriceTrendVO;
-import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenPriceTrendVO.HistoryVO;
-import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenPriceHistoryService;
-import com.nnm.bot.warframe.plugin.runtime.market.WarframePriceTrendChart.ChartedVO;
-import com.nnm.bot.warframe.runtime.service.riven.impl.WarframeRivenPriceTrendServiceImpl;
-import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeItemResolverService;
+import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.core.plugin.api.RelatedCommand;
+import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenAttributeDTO;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
-import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenAttributeService;
-import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
-import java.util.Set;
+import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeItemResolverService;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenAttributeDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenFamilyDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenWeaponDTO;
+import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenAttributeService;
 import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenWeaponService;
+import com.nnm.bot.warframe.plugin.CommandReplyTestData;
+import com.nnm.bot.warframe.plugin.runtime.market.WarframePriceTrendChart.ChartedVO;
+import com.nnm.bot.warframe.plugin.runtime.riven.RivenPriceTrendPlugin;
+import com.nnm.bot.warframe.runtime.mapper.market.WarframeCurrencyIconMapper;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionEntryDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionInputDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionPageDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeRivenAuctionParseDTO.AmbiguousWeaponDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeRivenAuctionParseDTO.ResolvedDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeRivenAuctionParseDTO;
+import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketAuctionQuery;
+import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketAuctionVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenPriceTrendVO.HistoryVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenPriceTrendVO;
+import com.nnm.bot.warframe.runtime.service.market.WarframeMarketService;
+import com.nnm.bot.warframe.runtime.service.market.impl.WarframeMarketWeaponMatcherImpl;
+import com.nnm.bot.warframe.runtime.service.market.impl.WarframeRivenAuctionInputServiceImpl;
+import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenAuctionReviewService;
+import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenPriceHistoryService;
+import com.nnm.bot.warframe.runtime.service.riven.impl.WarframeRivenPriceTrendServiceImpl;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
 
 class MarketRivenPluginTest {
     private final MarketRivenPlugin plugin = new MarketRivenPlugin();
@@ -67,14 +63,14 @@ class MarketRivenPluginTest {
     @BeforeEach
     void setUp() {
         ReflectionTestUtils.setField(plugin, "warframeCurrencyIconMapper", mock(WarframeCurrencyIconMapper.class));
-        ReflectionTestUtils.setField(plugin, "marketService", service);
-        ReflectionTestUtils.setField(matcher, "itemResolver", resolver);
-        ReflectionTestUtils.setField(plugin, "rivenAuctionInputService", rivenAuctionInputService);
-        ReflectionTestUtils.setField(rivenAuctionInputService, "weaponMatcher", matcher);
+        ReflectionTestUtils.setField(plugin, "warframeMarketService", service);
+        ReflectionTestUtils.setField(matcher, "warframeItemResolverService", resolver);
+        ReflectionTestUtils.setField(plugin, "warframeRivenAuctionInputService", rivenAuctionInputService);
+        ReflectionTestUtils.setField(rivenAuctionInputService, "warframeMarketWeaponMatcher", matcher);
         ReflectionTestUtils.setField(rivenAuctionInputService, "warframeCommunityCatalogService", community);
-        ReflectionTestUtils.setField(rivenAuctionInputService, "officialAttributes", definitions);
-        ReflectionTestUtils.setField(plugin, "officialLookup", mock(WarframeOfficialLookupService.class));
-        ReflectionTestUtils.setField(plugin, "rivenAuctionReviewService", mock(WarframeRivenAuctionReviewService.class));
+        ReflectionTestUtils.setField(rivenAuctionInputService, "warframeRivenAttributeService", definitions);
+        ReflectionTestUtils.setField(plugin, "warframeRivenAuctionReviewService",
+            mock(WarframeRivenAuctionReviewService.class));
         when(definitions.definitions())
             .thenReturn(List.of(definition("multishot", false), definition("critical_chance", false),
                 definition("critical_damage", false), definition("base_damage_/_melee_damage", false),
@@ -193,18 +189,18 @@ class MarketRivenPluginTest {
         assertThat(captureQuery().weaponSlug()).isEqualTo("okina");
 
         WarframeRivenPriceTrendServiceImpl prices = new WarframeRivenPriceTrendServiceImpl();
-        ReflectionTestUtils.setField(prices, "officialLookup", mock(WarframeOfficialLookupService.class));
-        ReflectionTestUtils.setField(prices, "weaponMatcher", matcher);
+        ReflectionTestUtils.setField(prices, "warframeMarketService", service);
+        ReflectionTestUtils.setField(prices, "warframeMarketWeaponMatcher", matcher);
         WarframeRivenWeaponService catalog = mock(WarframeRivenWeaponService.class);
         WarframeRivenWeaponDTO okina = new WarframeRivenWeaponDTO("/okina", "翁", "Okina", null);
         when(catalog.families())
             .thenReturn(List.of(new WarframeRivenFamilyDTO(okina, List.of(okina), "okina", "melee", "melee", null)));
-        ReflectionTestUtils.setField(prices, "weaponCatalog", catalog);
+        ReflectionTestUtils.setField(prices, "warframeRivenWeaponService", catalog);
         WarframeRivenPriceHistoryService history = mock(WarframeRivenPriceHistoryService.class);
         when(history.find("okina")).thenReturn(new HistoryVO("pc", 0, 0, null, null, null, null, List.of(), false));
         ReflectionTestUtils.setField(prices, "warframeRivenPriceHistoryService", history);
         RivenPriceTrendPlugin trend = new RivenPriceTrendPlugin();
-        ReflectionTestUtils.setField(trend, "trendService", prices);
+        ReflectionTestUtils.setField(trend, "warframeRivenPriceTrendService", prices);
         ReflectionTestUtils.setField(trend, "warframeCurrencyIconMapper", mock(WarframeCurrencyIconMapper.class));
 
         String linkedSlug = links(auction).getLast().arguments().getFirst().value();

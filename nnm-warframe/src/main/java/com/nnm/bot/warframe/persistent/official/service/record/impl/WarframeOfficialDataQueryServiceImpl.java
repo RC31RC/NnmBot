@@ -57,11 +57,11 @@ public class WarframeOfficialDataQueryServiceImpl implements WarframeOfficialDat
     @Resource
     private OfficialRepositoryRegistry officialRepositoryRegistry;
     @Resource
-    private OfficialRecordPersistenceService persistence;
+    private OfficialRecordPersistenceService officialRecordPersistenceService;
     @Resource
-    private WarframeOfficialDetailService detailService;
+    private WarframeOfficialDetailService warframeOfficialDetailService;
     @Resource
-    private WarframeOfficialFileRepository files;
+    private WarframeOfficialFileRepository warframeOfficialFileRepository;
 
     /**
      * 按查询条件筛选官方数据记录并返回分页结果。
@@ -95,7 +95,7 @@ public class WarframeOfficialDataQueryServiceImpl implements WarframeOfficialDat
             officialRepositoryRegistry.require(domain).findPage(new OfficialRecordQuery(domain.domainCode(),
                 warframeOfficialRecordQuery.keyword(), maintenance, pageable, group));
         // 一页内批量读取类型化详情，卡片字段与详情接口使用同一份业务属性。
-        Map<Long, Map<String, Object>> attributes = detailService.loadAttributes(domain,
+        Map<Long, Map<String, Object>> attributes = warframeOfficialDetailService.loadAttributes(domain,
             page.getContent().stream().map(WarframeOfficialRecordDTO::getId).toList());
         List<WarframeOfficialRecordVO> records =
             page.getContent().stream().map(item -> toItem(domain, item, attributes.get(item.getId()))).toList();
@@ -112,10 +112,10 @@ public class WarframeOfficialDataQueryServiceImpl implements WarframeOfficialDat
     public WarframeOfficialDatasetOverviewVO overview(String code) {
         WarframeOfficialDataDomain domain = parseDomain(code);
         OfficialMainRepository<?> officialMainRepository = officialRepositoryRegistry.require(domain);
-        WarframeOfficialFile file = files.findById(domain.productPath()).orElse(null);
+        WarframeOfficialFile file = warframeOfficialFileRepository.findById(domain.productPath()).orElse(null);
         WarframeOfficialRecordDTO metadataRecord =
             officialMainRepository.findPreferredSummary(METADATA_BKEY).orElse(null);
-        Map<String, Object> metadata = metadataRecord == null ? Map.of() : detailService
+        Map<String, Object> metadata = metadataRecord == null ? Map.of() : warframeOfficialDetailService
             .loadAttributes(domain, List.of(metadataRecord.getId())).getOrDefault(metadataRecord.getId(), Map.of());
         return new WarframeOfficialDatasetOverviewVO(domain.name(), domain.productPath(),
             file == null ? null : file.getSourceRef(), file == null ? null : file.getBuildId(),
@@ -271,28 +271,32 @@ public class WarframeOfficialDataQueryServiceImpl implements WarframeOfficialDat
      */
     @Override
     public WarframeOfficialRecordVO detail(long id) {
-        WarframeOfficialRecordDTO root = persistence.findDataById(id)
+        WarframeOfficialRecordDTO root = officialRecordPersistenceService.findDataById(id)
             .orElseThrow(() -> new BusinessException(WarframeManagementErrorCode.ITEM_NOT_FOUND));
         WarframeOfficialDataDomain domain = parseDomain(root.getDomainCode());
-        return toItem(domain, root, detailService.loadAttributes(domain, List.of(id)).get(id));
+        return toItem(domain, root, warframeOfficialDetailService.loadAttributes(domain, List.of(id)).get(id));
     }
 
     /**
      * 将单条业务记录转换为当前页面需要的展示条目。
      *
      * @param domain 官方数据文件所属的业务领域。
-     * @param item 当前物品或集合成员。
+     * @param warframeOfficialRecordDTO 当前物品或集合成员。
      * @param detailAttributes 详情属性。
      * @return 官方记录及其类型化详情的管理视图。
      */
-    private static WarframeOfficialRecordVO toItem(WarframeOfficialDataDomain domain, WarframeOfficialRecordDTO item,
-        Map<String, Object> detailAttributes) {
+    private static WarframeOfficialRecordVO toItem(WarframeOfficialDataDomain domain,
+        WarframeOfficialRecordDTO warframeOfficialRecordDTO, Map<String, Object> detailAttributes) {
         Map<String, Object> attributes = detailAttributes == null ? Map.of() : new LinkedHashMap<>(detailAttributes);
-        return new WarframeOfficialRecordVO(item.getId(), domain.name(), item.getBkey(), item.getProductPath(),
-            item.getDomainCode(), item.getOfficialName(), item.getLocalizedName(), item.getParentName(),
-            item.getProductCategory(), item.getExcludeFromCodex(), item.getDescription(), item.getLongDescription(),
-            item.getWikiSlug(), item.getMarketSlug(), item.isEnabled(), attributes, item.getCreatedAt(),
-            item.getUpdatedAt(), item.getMaintenanceType());
+        return new WarframeOfficialRecordVO(warframeOfficialRecordDTO.getId(), domain.name(),
+            warframeOfficialRecordDTO.getBkey(), warframeOfficialRecordDTO.getProductPath(),
+            warframeOfficialRecordDTO.getDomainCode(), warframeOfficialRecordDTO.getOfficialName(),
+            warframeOfficialRecordDTO.getLocalizedName(), warframeOfficialRecordDTO.getParentName(),
+            warframeOfficialRecordDTO.getProductCategory(), warframeOfficialRecordDTO.getExcludeFromCodex(),
+            warframeOfficialRecordDTO.getDescription(), warframeOfficialRecordDTO.getLongDescription(),
+            warframeOfficialRecordDTO.getWikiSlug(), warframeOfficialRecordDTO.getMarketSlug(),
+            warframeOfficialRecordDTO.isEnabled(), attributes, warframeOfficialRecordDTO.getCreatedAt(),
+            warframeOfficialRecordDTO.getUpdatedAt(), warframeOfficialRecordDTO.getMaintenanceType());
     }
 
     /**

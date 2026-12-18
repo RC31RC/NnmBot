@@ -23,49 +23,55 @@ public class WarframeCacheConfiguration {
     /**
      * 根据各业务缓存的容量与过期配置注册 cache2k 缓存管理器。
      *
-     * @param properties 当前业务配置。
+     * @param warframeCacheProperties 当前业务配置。
      * @return 缓存管理器对象。
      */
     @Bean
-    public CacheManager cacheManager(WarframeCacheProperties properties) {
-        properties.validate();
+    public CacheManager cacheManager(WarframeCacheProperties warframeCacheProperties) {
+        warframeCacheProperties.validate();
         String managerName = "nnmBotSpringCache-" + CACHE_MANAGER_SEQUENCE.incrementAndGet();
         SpringCache2kCacheManager cacheManager = new SpringCache2kCacheManager(managerName)
             .defaultSetup(builder -> builder.permitNullValues(false).disableStatistics(false))
-            .addCaches(builder -> region(builder, WarframeCacheNames.METADATA, properties.getMetadata()),
-                builder -> region(builder, WarframeCacheNames.MARKET_STATISTICS, properties.getMarketStatistics()),
-                builder -> region(builder, WarframeCacheNames.RIVEN_WEEKLY, properties.getRivenWeekly()),
-                builder -> imageRegion(builder, properties));
+            .addCaches(builder -> region(builder, WarframeCacheNames.METADATA, warframeCacheProperties.getMetadata()),
+                builder -> region(builder, WarframeCacheNames.MARKET_ORDERS, warframeCacheProperties.getMarketOrders()),
+                builder -> region(builder, WarframeCacheNames.MARKET_AUCTIONS,
+                    warframeCacheProperties.getMarketAuctions()),
+                builder -> region(builder, WarframeCacheNames.MARKET_STATISTICS,
+                    warframeCacheProperties.getMarketStatistics()),
+                builder -> region(builder, WarframeCacheNames.RIVEN_WEEKLY, warframeCacheProperties.getRivenWeekly()),
+                builder -> imageRegion(builder, warframeCacheProperties));
         for (WarframeOfficialDataDomain domain : WarframeOfficialDataDomain.values()) {
             if (domain == WarframeOfficialDataDomain.OTHER)
                 continue;
             String dataset = WarframeDatasetCacheNames.official(domain);
-            CacheRegion records = properties.getDatasets().getOrDefault(domain.domainCode(),
-                domain == WarframeOfficialDataDomain.LANGUAGE_STRING ? properties.getLanguageRecords()
-                    : properties.getDatasetRecords());
+            CacheRegion records = warframeCacheProperties.getDatasets().getOrDefault(domain.domainCode(),
+                domain == WarframeOfficialDataDomain.LANGUAGE_STRING ? warframeCacheProperties.getLanguageRecords()
+                    : warframeCacheProperties.getDatasetRecords());
             cacheManager.addCaches(
                 builder -> region(builder,
                     WarframeDatasetCacheNames.region(dataset, WarframeDatasetCacheNames.SNAPSHOTS),
-                    properties.getDatasetSnapshots()),
+                    warframeCacheProperties.getDatasetSnapshots()),
                 builder -> region(builder, WarframeDatasetCacheNames.region(dataset, WarframeDatasetCacheNames.RECORDS),
                     records));
         }
         for (WarframeCommunityDataset dataset : WarframeCommunityDataset.values()) {
             cacheManager.addCaches(builder -> region(builder, WarframeDatasetCacheNames
                 .region(WarframeDatasetCacheNames.community(dataset), WarframeDatasetCacheNames.SNAPSHOTS),
-                properties.getDatasetSnapshots()));
+                warframeCacheProperties.getDatasetSnapshots()));
         }
         cacheManager.setAllowUnknownCache(false);
         return cacheManager;
     }
 
     /** 小图按最小权重计费以限制条数，大图按实际编码字节计费。 */
-    private Cache2kBuilder<?, ?> imageRegion(Cache2kBuilder<?, ?> builder, WarframeCacheProperties properties) {
-        CacheRegion images = properties.getWorldStateImages();
-        int budget = properties.getImageCacheBytes();
+    private Cache2kBuilder<?, ?> imageRegion(Cache2kBuilder<?, ?> builder,
+        WarframeCacheProperties warframeCacheProperties) {
+        CacheRegion images = warframeCacheProperties.getWorldStateImages();
+        int budget = warframeCacheProperties.getImageCacheBytes();
         int minimumWeight = Math.ceilDiv(budget, images.getCapacity());
         return builder.name(WarframeCacheNames.WORLD_STATE_IMAGES).expireAfterWrite(images.getExpireAfterWrite())
-            .expiryPolicy((key, image, start, previous) -> WorldStateCommandImageCache.expiryTime(key, start))
+            .expiryPolicy((key, image, start, previous) -> WorldStateCommandImageCache.expiryTime(key, start,
+                warframeCacheProperties))
             // 小容量成图集中计算权重，避免按 CPU 划分多个小分区后提前驱逐大图。
             .strictEviction(true).maximumWeight(budget)
             .weigher((key, value) -> Math.max(minimumWeight, ((RenderedCommandImage)value).content().length));

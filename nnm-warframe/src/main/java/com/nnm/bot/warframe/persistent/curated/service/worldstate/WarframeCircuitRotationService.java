@@ -19,5 +19,5 @@ public interface WarframeCircuitRotationService {
     List<ChoiceVO> choices(WarframeCircuitRotationTrack track, String keyword);
 
     /** 写入一周配置，更新时拒绝过期版本。 */
-    void save(WarframeCircuitWeekDTO input);
+    void save(WarframeCircuitWeekDTO warframeCircuitWeekDTO);
 }

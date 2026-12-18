@@ -49,19 +49,19 @@ import java.util.stream.Collectors;
 public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagementService {
 
     @Resource
-    private BotRobotRoleRepository roleRepository;
+    private BotRobotRoleRepository botRobotRoleRepository;
     @Resource
-    private BotRobotRoleInstanceRepository instanceBindingRepository;
+    private BotRobotRoleInstanceRepository botRobotRoleInstanceRepository;
     @Resource
-    private BotCommandRobotRoleRepository commandBindingRepository;
+    private BotCommandRobotRoleRepository botCommandRobotRoleRepository;
     @Resource
-    private BotChannelInstanceRepository instanceRepository;
+    private BotChannelInstanceRepository botChannelInstanceRepository;
     @Resource
-    private BotCommandRepository commandRepository;
+    private BotCommandRepository botCommandRepository;
     @Resource
     private CommandRegistry commandRegistry;
     @Resource
-    private CommandRegistryInvalidator commandInvalidator;
+    private CommandRegistryInvalidator commandRegistryInvalidator;
     @Resource
     private DistributedLockManager distributedLockManager;
 
@@ -73,12 +73,12 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
     @Override
     public List<BotRobotRoleDTO> list() {
         List<BotRobotRole> roles =
-            roleRepository.findAll().stream().sorted(Comparator.comparing(BotRobotRole::getId)).toList();
+            botRobotRoleRepository.findAll().stream().sorted(Comparator.comparing(BotRobotRole::getId)).toList();
         if (roles.isEmpty())
             return List.of();
         List<Long> roleIds = roles.stream().map(BotRobotRole::getId).toList();
-        List<BotRobotRoleInstance> instanceBindings = instanceBindingRepository.findAllByRobotRoleIdIn(roleIds);
-        List<BotCommandRobotRole> commandBindings = commandBindingRepository.findAllByRobotRoleIdIn(roleIds);
+        List<BotRobotRoleInstance> instanceBindings = botRobotRoleInstanceRepository.findAllByRobotRoleIdIn(roleIds);
+        List<BotCommandRobotRole> commandBindings = botCommandRobotRoleRepository.findAllByRobotRoleIdIn(roleIds);
         Map<Long, List<BotRobotRoleInstance>> instancesByRole =
             instanceBindings.stream().collect(Collectors.groupingBy(BotRobotRoleInstance::getRobotRoleId));
         Map<Long, List<BotCommandRobotRole>> commandsByRole =
@@ -88,9 +88,9 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
         Set<Long> commandIds =
             commandBindings.stream().map(BotCommandRobotRole::getCommandId).collect(Collectors.toSet());
         Map<Long, BotChannelInstance> instances =
-            instanceIds.isEmpty() ? Map.of() : instanceRepository.findAllById(instanceIds).stream()
+            instanceIds.isEmpty() ? Map.of() : botChannelInstanceRepository.findAllById(instanceIds).stream()
                 .collect(Collectors.toMap(BotChannelInstance::getId, Function.identity()));
-        Map<Long, BotCommand> commands = commandIds.isEmpty() ? Map.of() : commandRepository.findAllById(commandIds)
+        Map<Long, BotCommand> commands = commandIds.isEmpty() ? Map.of() : botCommandRepository.findAllById(commandIds)
             .stream().collect(Collectors.toMap(BotCommand::getId, Function.identity()));
         return roles.stream().map(role -> toItem(role, instancesByRole.getOrDefault(role.getId(), List.of()),
             commandsByRole.getOrDefault(role.getId(), List.of()), instances, commands)).toList();
@@ -107,10 +107,10 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
     public long create(BotRobotRoleSaveDTO botRobotRoleSave) {
         BotRobotRole role = new BotRobotRole();
         apply(role, botRobotRoleSave);
-        role = roleRepository.save(role);
+        role = botRobotRoleRepository.save(role);
         saveInstanceBindings(role, botRobotRoleSave.botInstanceIds());
         saveCommandBindings(role, botRobotRoleSave.commandCodes());
-        commandInvalidator.invalidateAfterCommit();
+        commandRegistryInvalidator.invalidateAfterCommit();
         return role.getId();
     }
 
@@ -118,18 +118,18 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
      * 更新机器人能力角色管理。
      *
      * @param id 目标机器人能力角色管理的标识
-     * @param request 业务输入中的机器人能力角色保存
+     * @param botRobotRoleSaveDTO 业务输入中的机器人能力角色保存
      */
     @Override
     @Transactional
-    public void update(long id, BotRobotRoleSaveDTO request) {
+    public void update(long id, BotRobotRoleSaveDTO botRobotRoleSaveDTO) {
         BotRobotRole role = role(id);
-        apply(role, request);
-        if (ObjUtil.isNotNull(request.botInstanceIds())) {
-            saveInstanceBindings(role, request.botInstanceIds());
+        apply(role, botRobotRoleSaveDTO);
+        if (ObjUtil.isNotNull(botRobotRoleSaveDTO.botInstanceIds())) {
+            saveInstanceBindings(role, botRobotRoleSaveDTO.botInstanceIds());
         }
-        saveCommandBindings(role, request.commandCodes());
-        commandInvalidator.invalidateAfterCommit();
+        saveCommandBindings(role, botRobotRoleSaveDTO.commandCodes());
+        commandRegistryInvalidator.invalidateAfterCommit();
     }
 
     /**
@@ -145,23 +145,23 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
         // 使用 RDT 锁保护同一实例的角色全集，数据库只负责普通查询和唯一约束。
         distributedLockManager.lock(LockKey.forOperation(BotRobotRoleManagementServiceImpl.class,
             BotRobotRoleLockPurpose.INSTANCE_ROLES.key(), instanceId));
-        instanceRepository.findById(instanceId)
+        botChannelInstanceRepository.findById(instanceId)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.INSTANCE_NOT_FOUND));
         Set<Long> targetRoleIds = CollUtil.isEmpty(roleIds) ? Set.of()
             : roleIds.stream().filter(ObjUtil::isNotNull).collect(Collectors.toSet());
-        if (roleRepository.findAllById(targetRoleIds).size() != targetRoleIds.size()) {
+        if (botRobotRoleRepository.findAllById(targetRoleIds).size() != targetRoleIds.size()) {
             throw new BusinessException(BotManagementErrorCode.ROBOT_ROLE_UNKNOWN);
         }
 
-        List<BotRobotRoleInstance> currentBindings = instanceBindingRepository.findAllByBotInstanceId(instanceId);
+        List<BotRobotRoleInstance> currentBindings = botRobotRoleInstanceRepository.findAllByBotInstanceId(instanceId);
         Set<Long> currentRoleIds =
             currentBindings.stream().map(BotRobotRoleInstance::getRobotRoleId).collect(Collectors.toSet());
 
         List<BotRobotRoleInstance> obsoleteBindings =
             currentBindings.stream().filter(binding -> !targetRoleIds.contains(binding.getRobotRoleId())).toList();
         if (CollUtil.isNotEmpty(obsoleteBindings)) {
-            instanceBindingRepository.deleteAll(obsoleteBindings);
-            instanceBindingRepository.flush();
+            botRobotRoleInstanceRepository.deleteAll(obsoleteBindings);
+            botRobotRoleInstanceRepository.flush();
         }
 
         List<BotRobotRoleInstance> missingBindings =
@@ -172,10 +172,10 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
                 return binding;
             }).toList();
         if (CollUtil.isNotEmpty(missingBindings)) {
-            instanceBindingRepository.saveAll(missingBindings);
+            botRobotRoleInstanceRepository.saveAll(missingBindings);
         }
         if (CollUtil.isNotEmpty(obsoleteBindings) || CollUtil.isNotEmpty(missingBindings))
-            commandInvalidator.invalidateAfterCommit();
+            commandRegistryInvalidator.invalidateAfterCommit();
     }
 
     /**
@@ -187,14 +187,14 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
     @Transactional
     public void delete(long id) {
         BotRobotRole role = role(id);
-        if (instanceBindingRepository.existsByRobotRoleId(id)) {
+        if (botRobotRoleInstanceRepository.existsByRobotRoleId(id)) {
             throw new BusinessException(BotManagementErrorCode.ROBOT_ROLE_IN_USE);
         }
         // 命令关联是角色的能力定义，删除角色时一并清理，避免留下悬挂关联。
-        commandBindingRepository.deleteAllByRobotRoleId(id);
-        commandBindingRepository.flush();
-        roleRepository.delete(role);
-        commandInvalidator.invalidateAfterCommit();
+        botCommandRobotRoleRepository.deleteAllByRobotRoleId(id);
+        botCommandRobotRoleRepository.flush();
+        botRobotRoleRepository.delete(role);
+        commandRegistryInvalidator.invalidateAfterCommit();
     }
 
     /**
@@ -207,18 +207,18 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
         List<Long> ids = CollUtil.isEmpty(botInstanceIds) ? List.of() : botInstanceIds;
         Set<Long> targetInstanceIds = new HashSet<>(ids);
         if (targetInstanceIds.size() != ids.size()
-            || instanceRepository.findAllById(targetInstanceIds).size() != targetInstanceIds.size()) {
+            || botChannelInstanceRepository.findAllById(targetInstanceIds).size() != targetInstanceIds.size()) {
             throw new BusinessException(BotManagementErrorCode.ROBOT_ROLE_INSTANCE_INVALID);
         }
 
-        List<BotRobotRoleInstance> currentBindings = instanceBindingRepository.findAllByRobotRoleId(role.getId());
+        List<BotRobotRoleInstance> currentBindings = botRobotRoleInstanceRepository.findAllByRobotRoleId(role.getId());
         Set<Long> currentInstanceIds =
             currentBindings.stream().map(BotRobotRoleInstance::getBotInstanceId).collect(Collectors.toSet());
         List<BotRobotRoleInstance> obsoleteBindings = currentBindings.stream()
             .filter(binding -> !targetInstanceIds.contains(binding.getBotInstanceId())).toList();
         if (CollUtil.isNotEmpty(obsoleteBindings)) {
-            instanceBindingRepository.deleteAll(obsoleteBindings);
-            instanceBindingRepository.flush();
+            botRobotRoleInstanceRepository.deleteAll(obsoleteBindings);
+            botRobotRoleInstanceRepository.flush();
         }
 
         List<BotRobotRoleInstance> missingBindings = targetInstanceIds.stream()
@@ -229,7 +229,7 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
                 return binding;
             }).toList();
         if (CollUtil.isNotEmpty(missingBindings)) {
-            instanceBindingRepository.saveAll(missingBindings);
+            botRobotRoleInstanceRepository.saveAll(missingBindings);
         }
     }
 
@@ -267,7 +267,7 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
      * @return 机器人能力角色
      */
     private BotRobotRole role(long id) {
-        return roleRepository.findById(id)
+        return botRobotRoleRepository.findById(id)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.ROBOT_ROLE_NOT_FOUND));
     }
 
@@ -275,12 +275,12 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
      * 应用机器人能力角色管理。
      *
      * @param role 角色
-     * @param request 业务输入中的机器人能力角色保存
+     * @param botRobotRoleSaveDTO 业务输入中的机器人能力角色保存
      */
-    private void apply(BotRobotRole role, BotRobotRoleSaveDTO request) {
-        role.setName(CharSequenceUtil.trim(request.name()));
-        role.setDescription(trimToNull(request.description()));
-        role.setEnabled(BooleanUtil.isTrue(request.enabled()));
+    private void apply(BotRobotRole role, BotRobotRoleSaveDTO botRobotRoleSaveDTO) {
+        role.setName(CharSequenceUtil.trim(botRobotRoleSaveDTO.name()));
+        role.setDescription(trimToNull(botRobotRoleSaveDTO.description()));
+        role.setEnabled(BooleanUtil.isTrue(botRobotRoleSaveDTO.enabled()));
     }
 
     /**
@@ -300,19 +300,19 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
             BotCommand> commands = commandRegistry.descriptors().stream()
                 .filter(descriptor -> codes.contains(descriptor.code().toLowerCase(Locale.ROOT)))
                 .collect(Collectors.toMap(
-                    descriptor -> descriptor.code().toLowerCase(Locale.ROOT), descriptor -> commandRepository
+                    descriptor -> descriptor.code().toLowerCase(Locale.ROOT), descriptor -> botCommandRepository
                         .findByCodeIgnoreCase(descriptor.code()).orElseGet(() -> createDefaultCommand(descriptor)),
                     (left, right) -> left));
         if (commands.size() != codes.size()) {
             throw new BusinessException(BotManagementErrorCode.ROBOT_ROLE_COMMAND_UNKNOWN);
         }
         Set<Long> targetIds = commands.values().stream().map(BotCommand::getId).collect(Collectors.toSet());
-        List<BotCommandRobotRole> current = commandBindingRepository.findAllByRobotRoleId(role.getId());
+        List<BotCommandRobotRole> current = botCommandRobotRoleRepository.findAllByRobotRoleId(role.getId());
         Set<Long> currentIds = current.stream().map(BotCommandRobotRole::getCommandId).collect(Collectors.toSet());
         List<BotCommandRobotRole> removed =
             current.stream().filter(binding -> !targetIds.contains(binding.getCommandId())).toList();
         if (!removed.isEmpty())
-            commandBindingRepository.deleteAll(removed);
+            botCommandRobotRoleRepository.deleteAll(removed);
         List<BotCommandRobotRole> added = new ArrayList<>();
         for (String code : codes) {
             if (currentIds.contains(commands.get(code).getId()))
@@ -323,7 +323,7 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
             added.add(binding);
         }
         if (!added.isEmpty())
-            commandBindingRepository.saveAll(added);
+            botCommandRobotRoleRepository.saveAll(added);
     }
 
     /**
@@ -340,7 +340,7 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
         botCommand.setDescription(descriptor.description());
         botCommand.setEnabled(true);
         botCommand.setCooldownSeconds(0);
-        return commandRepository.save(botCommand);
+        return botCommandRepository.save(botCommand);
     }
 
     /**

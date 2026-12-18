@@ -13,7 +13,7 @@ public class WarframeBountyCycleClient {
     @Resource
     private HttpClient httpClient;
     @Resource
-    private WarframeBountyCycleHttpExchange httpExchange;
+    private WarframeBountyCycleHttpExchange warframeBountyCycleHttpExchange;
     @Resource
     private WarframeBountyCycleProperties warframeBountyCycleProperties;
 
@@ -23,15 +23,15 @@ public class WarframeBountyCycleClient {
      * @return 有界读取的 JSON 文本。
      */
     public String fetch() {
-        String body =
-            httpClient.executeGetOrThrow(warframeBountyCycleProperties.getUrl().toString(), httpExchange::fetch).body();
+        String body = httpClient.executeGetOrThrow(warframeBountyCycleProperties.getUrl().toString(),
+            warframeBountyCycleHttpExchange::fetch).body();
         return body == null ? "" : body;
     }
     /** @return 与主赏金接口共享读取限制的营地 JSON */
     public String fetchCampBounties() {
         URI source = warframeBountyCycleProperties.getCetusCampUrl();
         String body = httpClient.executeGetOrThrow(source.toString(),
-            () -> httpExchange.fetchCampBounties(source)).body();
+            () -> warframeBountyCycleHttpExchange.fetchCampBounties(source)).body();
         return body == null ? "" : body;
     }
 }

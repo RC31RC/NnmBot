@@ -2,6 +2,7 @@ package com.nnm.bot.warframe.runtime.parser.riven;
 
 import cn.hutool.core.text.CharSequenceUtil;
 import java.text.Normalizer;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -17,6 +18,9 @@ final class WarframeRivenCardText {
     /** 使用要求；先屏蔽此标记，避免 Mastery Rank 被当成卡片 Rank。 */
     private static final Pattern MASTERY_RANK_PATTERN =
         Pattern.compile("(?i)(?<![a-z])(?:mastery(?:\\s*rank)?|mr|段位(?:需求)?|等级需求)" + "\\s*[:#-]?\\s*(\\d{1,2})(?!\\d)");
+    /** 鼠标挡住「段」时，卡底仍可能读到独立的「位」和段位数字。 */
+    private static final Pattern CLIPPED_MASTERY = Pattern.compile("位\\h*([1-9]\\d?)");
+    private static final Pattern REROLL_COUNT = Pattern.compile("\\d+");
     /** 筛选用的任意负面条件，不代表已识别出某个具体负词条。 */
     private static final Pattern NEGATIVE_ANY_PATTERN = Pattern.compile("(?i)负面?任意|\\bnegative\\s*any\\b");
 
@@ -28,8 +32,19 @@ final class WarframeRivenCardText {
         return findNumber(lines, CARD_RANK_PATTERN, true);
     }
 
-    /** 使用段位只认带段位标签的数值。 */
-    static Integer masteryRank(List<String> lines) {
+    /** 仅在截图最后一条属性之后恢复残缺标签，允许下方另有洗练次数。原文保留供复核。 */
+    static Integer masteryRank(List<String> lines, String lastPhotoAttribute) {
+        if (lastPhotoAttribute != null) {
+            int index = lines.lastIndexOf(lastPhotoAttribute) + 1;
+            if (index > 0 && (index == lines.size() - 1
+                || (index == lines.size() - 2 && REROLL_COUNT.matcher(normalize(lines.getLast())).matches()))) {
+                Matcher clipped = CLIPPED_MASTERY.matcher(normalize(lines.get(index)));
+                if (clipped.matches()) {
+                    lines = new ArrayList<>(lines);
+                    lines.set(index, "段位" + clipped.group(1));
+                }
+            }
+        }
         return findNumber(lines, MASTERY_RANK_PATTERN, false);
     }
 

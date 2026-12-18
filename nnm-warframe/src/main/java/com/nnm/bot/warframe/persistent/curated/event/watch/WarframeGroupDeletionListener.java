@@ -2,7 +2,7 @@ package com.nnm.bot.warframe.persistent.curated.event.watch;
 
 import com.nnm.bot.core.group.event.BotGroupDeletingEvent;
 import com.nnm.bot.core.group.event.BotGroupMemberDeletingEvent;
-import com.nnm.bot.warframe.persistent.curated.repository.watch.WarframeGroupWatchRuleRepository;
+import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeGroupWatchRuleService;
 import jakarta.annotation.Resource;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class WarframeGroupDeletionListener {
     @Resource
-    private WarframeGroupWatchRuleRepository warframeGroupWatchRuleRepository;
+    private WarframeGroupWatchRuleService warframeGroupWatchRuleService;
 
     /**
      * 同步删除群组专属规则；失败直接传播，使群组删除事务回滚。
@@ -20,14 +20,12 @@ public class WarframeGroupDeletionListener {
      */
     @EventListener
     public void delete(BotGroupDeletingEvent event) {
-        warframeGroupWatchRuleRepository.deleteAllByGroupId(event.groupId());
-        warframeGroupWatchRuleRepository.flush();
+        warframeGroupWatchRuleService.deleteGroupRules(event.groupId());
     }
 
     /** 清理成员的订阅，与成员删除在同一个事务提交。 */
     @EventListener
     public void deleteMember(BotGroupMemberDeletingEvent event) {
-        warframeGroupWatchRuleRepository.deleteAllByGroupIdAndMemberId(event.groupId(), event.memberId());
-        warframeGroupWatchRuleRepository.flush();
+        warframeGroupWatchRuleService.deleteMemberRules(event.groupId(), event.memberId());
     }
 }

@@ -24,7 +24,9 @@ public class WarframeCacheProperties {
         return projections;
     }
 
-    private final CacheRegion worldStateImages = new CacheRegion(32, Duration.ofHours(26));
+    private final CacheRegion worldStateImages = new CacheRegion(32, Duration.ofHours(1));
+    private final CacheRegion marketOrders = new CacheRegion(32, Duration.ofSeconds(30));
+    private final CacheRegion marketAuctions = new CacheRegion(32, Duration.ofSeconds(60));
     private final CacheRegion marketStatistics = new CacheRegion(64, Duration.ofHours(1));
     private final CacheRegion datasetSnapshots = new CacheRegion(4, Duration.ofHours(8));
     private final CacheRegion datasetRecords = new CacheRegion(128, Duration.ofHours(1));
@@ -86,6 +88,16 @@ public class WarframeCacheProperties {
         return rivenWeekly;
     }
 
+    /** 普通订单按商品和平台保留完整快照。 */
+    public CacheRegion getMarketOrders() {
+        return marketOrders;
+    }
+
+    /** 拍卖按武器、平台、类型及词条保留完整快照。 */
+    public CacheRegion getMarketAuctions() {
+        return marketAuctions;
+    }
+
     /**
      * 读取市场统计。
      *
@@ -134,6 +146,8 @@ public class WarframeCacheProperties {
         }
         validate(projections, "warframe.cache.projections", true);
         validate(worldStateImages, "warframe.cache.world-state-images", true);
+        validate(marketOrders, "warframe.cache.market-orders", true);
+        validate(marketAuctions, "warframe.cache.market-auctions", true);
         validate(marketStatistics, "warframe.cache.market-statistics", true);
         validate(datasetSnapshots, "warframe.cache.dataset-snapshots", true);
         validate(datasetRecords, "warframe.cache.dataset-records", true);

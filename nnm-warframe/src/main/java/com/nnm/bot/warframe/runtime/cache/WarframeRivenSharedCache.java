@@ -99,7 +99,7 @@ public class WarframeRivenSharedCache {
 
     /** 各环境隔离的请求限流键。 */
     @Resource
-    private KeySpace keys;
+    private KeySpace keySpace;
     /** 最近发布结果和采样日共用 RDT 的 JSON 编码。 */
     @Resource
     private JsonCodec jsonCodec;
@@ -124,7 +124,7 @@ public class WarframeRivenSharedCache {
      */
     public boolean tryRequest(String source, int perMinute) {
         Duration spacing = Duration.ofMillis(Math.ceilDiv(RATE_INTERVAL.toMillis(), perMinute));
-        RRateLimiter rate = cacheRedisClient.getRateLimiter(keys.key(REFRESH_RATE, source));
+        RRateLimiter rate = cacheRedisClient.getRateLimiter(keySpace.key(REFRESH_RATE, source));
         rate.trySetRate(RateType.OVERALL, 1, spacing, RATE_INTERVAL.multipliedBy(2));
         return rate.tryAcquire();
     }
@@ -496,7 +496,7 @@ public class WarframeRivenSharedCache {
      * @return 对应的已发布键
      */
     private String publishedKey(String name) {
-        return keys.taskResourceKey(TASK_ID, PUBLISHED, name);
+        return keySpace.taskResourceKey(TASK_ID, PUBLISHED, name);
     }
 
     /**
@@ -506,7 +506,7 @@ public class WarframeRivenSharedCache {
      * @return 对应的上一已发布键
      */
     private String previousPublishedKey(String name) {
-        return keys.key(PUBLISHED, name);
+        return keySpace.key(PUBLISHED, name);
     }
 
     /**

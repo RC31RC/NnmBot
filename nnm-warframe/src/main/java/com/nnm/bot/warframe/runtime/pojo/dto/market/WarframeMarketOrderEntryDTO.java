@@ -13,16 +13,15 @@ public record WarframeMarketOrderEntryDTO(@JsonPropertyDescription("订单编号
     @JsonPropertyDescription("青蓝星数量") Integer cyanStars, @JsonPropertyDescription("在线状态代码") String status,
     @JsonPropertyDescription("在线状态") String statusText, @JsonPropertyDescription("订单更新时间") String updatedAt) {
 
-    /**
-     * 将输入对象转换为当前业务数据对象。
-     *
-     * @param order 成员在输入集合中的位置。
-     * @return 游戏资料市场订单条目对象。
-     */
-    public static WarframeMarketOrderEntryDTO from(WarframeMarketOrderDTO order) {
-        String statusText = PresenceStatus.fromCode(order.status()).displayText(order.status());
-        return new WarframeMarketOrderEntryDTO(order.id(), order.orderType(), order.userName(), order.reputation(),
-            order.platinum(), order.quantity(), order.perTrade(), order.subtype(), order.rank(), order.charges(),
-            order.amberStars(), order.cyanStars(), order.status(), statusText, order.updatedAt());
+    /** 从订单和关联玩家提取展示字段，缺失的信誉值留空。 */
+    public static WarframeMarketOrderEntryDTO from(WarframeMarketOrderDTO warframeMarketOrderDTO) {
+        WarframeMarketUserDTO user = warframeMarketOrderDTO.user();
+        String statusText = PresenceStatus.fromCode(user.status()).displayText(user.status());
+        String reputation = user.reputation() == null ? "" : user.reputation().toString();
+        return new WarframeMarketOrderEntryDTO(warframeMarketOrderDTO.id(), warframeMarketOrderDTO.orderType(),
+            user.ingameName(), reputation, warframeMarketOrderDTO.platinum(), warframeMarketOrderDTO.quantity(),
+            warframeMarketOrderDTO.perTrade(), warframeMarketOrderDTO.subtype(), warframeMarketOrderDTO.rank(),
+            warframeMarketOrderDTO.charges(), warframeMarketOrderDTO.amberStars(), warframeMarketOrderDTO.cyanStars(),
+            user.status(), statusText, warframeMarketOrderDTO.updatedAt());
     }
 }

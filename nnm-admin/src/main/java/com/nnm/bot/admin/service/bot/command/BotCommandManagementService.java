@@ -24,9 +24,9 @@ public interface BotCommandManagementService {
      * 更新命令基础配置。
      *
      * @param code 命令稳定编码
-     * @param request 更新内容
+     * @param botCommandSaveDTO 更新内容
      */
-    void update(String code, BotCommandSaveDTO request);
+    void update(String code, BotCommandSaveDTO botCommandSaveDTO);
 
     /**
      * 查询命令的机器人角色授权。
@@ -40,9 +40,9 @@ public interface BotCommandManagementService {
      * 替换命令的机器人角色授权。
      *
      * @param code 命令稳定编码
-     * @param request 目标角色集合
+     * @param botCommandRoleSaveDTO 目标角色集合
      */
-    void updateRoles(String code, BotCommandRoleSaveDTO request);
+    void updateRoles(String code, BotCommandRoleSaveDTO botCommandRoleSaveDTO);
 
     /**
      * 查询命令的系统角色授权主键。
@@ -56,9 +56,9 @@ public interface BotCommandManagementService {
      * 替换命令的系统角色授权。
      *
      * @param code 命令稳定编码
-     * @param request 目标系统角色集合
+     * @param botCommandSystemRoleSaveDTO 目标系统角色集合
      */
-    void updateSystemRoles(String code, BotCommandSystemRoleSaveDTO request);
+    void updateSystemRoles(String code, BotCommandSystemRoleSaveDTO botCommandSystemRoleSaveDTO);
 
     /**
      * 查询命令执行成本配置。
@@ -72,7 +72,7 @@ public interface BotCommandManagementService {
      * 更新命令执行成本配置。
      *
      * @param code 命令稳定编码
-     * @param request 成本参数
+     * @param botCommandCostSaveDTO 成本参数
      */
-    void updateCost(String code, BotCommandCostSaveDTO request);
+    void updateCost(String code, BotCommandCostSaveDTO botCommandCostSaveDTO);
 }

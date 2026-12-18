@@ -11,7 +11,7 @@ public class WarframeArbitrationClient {
     @Resource
     private HttpClient httpClient;
     @Resource
-    private WarframeArbitrationHttpExchange httpExchange;
+    private WarframeArbitrationHttpExchange warframeArbitrationHttpExchange;
     @Resource
     private WarframeArbitrationSourceProperties warframeArbitrationSourceProperties;
 
@@ -21,8 +21,10 @@ public class WarframeArbitrationClient {
      * @return 按配置获取外部响应对应的文本。
      */
     public String fetch() {
-        String body = httpClient.executeGetOrThrow(warframeArbitrationSourceProperties.requestUrl().toString(),
-            () -> httpExchange.fetch("identity", warframeArbitrationSourceProperties.getUrl())).body();
+        String body = httpClient
+            .executeGetOrThrow(warframeArbitrationSourceProperties.requestUrl().toString(),
+                () -> warframeArbitrationHttpExchange.fetch("identity", warframeArbitrationSourceProperties.getUrl()))
+            .body();
         return body == null ? "" : body;
     }
 }

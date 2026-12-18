@@ -30,7 +30,7 @@ public class WarframeDescendiaRewardCatalogServiceImpl implements WarframeDescen
     @Resource
     private WarframeCommunityDescendiaRewardRepository warframeCommunityDescendiaRewardRepository;
     @Resource
-    private WarframeOfficialLookupService officialLookup;
+    private WarframeOfficialLookupService warframeOfficialLookupService;
 
     /** @return 资料可核对的楼层和候选池，概率仅取资料中明确的值。 */
     @Override
@@ -42,7 +42,7 @@ public class WarframeDescendiaRewardCatalogServiceImpl implements WarframeDescen
         Set<String> poolKeys = rows.stream().map(DescendiaRewardRowDTO::getOfficialPoolKey)
             .collect(Collectors.toCollection(LinkedHashSet::new));
         Map<String, WarframeOfficialRecordReadDTO> official =
-            officialLookup.records(WarframeOfficialDataDomain.DROP_TABLE, poolKeys);
+            warframeOfficialLookupService.records(WarframeOfficialDataDomain.DROP_TABLE, poolKeys);
         List<DescendiaRewardGroupDTO> result = new ArrayList<>();
         for (DescendiaRewardRowDTO descendiaRewardRow : rows) {
             WarframeOfficialRecordReadDTO record =
@@ -62,7 +62,8 @@ public class WarframeDescendiaRewardCatalogServiceImpl implements WarframeDescen
 
     /** 官方奖励使用已采纳的中文、图片、数量和概率，不以人工文本覆盖数据源。 */
     private static RewardOptionDTO officialOption(RewardsDTO reward, Integer countOverride) {
-        String name = first(reward.getItemNameZh(), reward.getItemNameEn(), reward.getItemName());
+        String name =
+            CharSequenceUtil.firstNonBlank(reward.getItemNameZh(), reward.getItemNameEn(), reward.getItemName());
         String icon = https(reward.getItemIconUrl());
         if (icon == null && CollUtil.isNotEmpty(reward.getItemCandidates())) {
             // 身份多解时只接受所有候选均相同的图片，不随意指定一种裂罅或蓝图。
@@ -73,21 +74,9 @@ public class WarframeDescendiaRewardCatalogServiceImpl implements WarframeDescen
         }
         BigDecimal count = countOverride == null ? reward.getItemCount() : BigDecimal.valueOf(countOverride);
         String key = reward.getItemUniqueName();
-        return new RewardOptionDTO(key, first(name, key), first(reward.getItemNameEn(), reward.getItemName()),
-            icon, count, reward.getDropChancePercent());
-    }
-
-    /**
-     * 返回第一项。
-     *
-     * @param values 值集合
-     * @return 第一项文本
-     */
-    private static String first(String... values) {
-        for (String value : values)
-            if (value != null && !CharSequenceUtil.isBlank(value))
-                return value;
-        return null;
+        return new RewardOptionDTO(key, CharSequenceUtil.firstNonBlank(name, key),
+            CharSequenceUtil.firstNonBlank(reward.getItemNameEn(), reward.getItemName()), icon, count,
+            reward.getDropChancePercent());
     }
 
     /**

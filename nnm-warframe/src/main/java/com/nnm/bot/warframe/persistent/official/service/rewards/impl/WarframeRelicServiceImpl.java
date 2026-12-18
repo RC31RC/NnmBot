@@ -29,13 +29,13 @@ import java.util.Map;
 @Service
 public class WarframeRelicServiceImpl implements WarframeRelicService {
     @Resource
-    private WarframeOfficialSelectionService selection;
+    private WarframeOfficialSelectionService warframeOfficialSelectionService;
 
     @Resource
     private WarframeOfficialLookupService warframeOfficialLookupService;
 
     @Resource
-    private OfficialRelicRepository relics;
+    private OfficialRelicRepository officialRelicRepository;
 
     /**
      * 按名称或奖励关键词查询遗物及各精炼等级的奖励详情。
@@ -49,7 +49,7 @@ public class WarframeRelicServiceImpl implements WarframeRelicService {
         String query = keyword == null ? "" : CharSequenceUtil.trim(keyword);
         boolean exactRelic = WarframeRelicName.from(query).isPresent();
         List<WarframeRelicDetailsDTO> result = new ArrayList<>();
-        List<Long> candidateIds = relics.findPreferredRelicIds(query);
+        List<Long> candidateIds = officialRelicRepository.findPreferredRelicIds(query);
         Map<Long, WarframeOfficialRecordReadDTO> loaded =
             warframeOfficialLookupService.recordsByIds(WarframeOfficialDataDomain.RELIC, candidateIds);
         for (Long id : candidateIds) {
@@ -67,7 +67,8 @@ public class WarframeRelicServiceImpl implements WarframeRelicService {
                         first(reward.getItemNameZh(), reward.getItemNameEn(), reward.getItemName(),
                             reward.getRewardName()),
                         first(reward.getRarity()),
-                        probability(reward.getDropChancePercent(), reward.getProbability())));
+                        probability(reward.getDropChancePercent(), reward.getProbability()), reward.getItemCount(),
+                        reward.getItemIconUrl(), reward.getItemMarketSlug(), reward.getItemUniqueName()));
                 }
                 for (LocationsDTO drop : values(officialRelic.getLocations())) {
                     drops.add(new DropDTO(first(drop.getSourceZh(), drop.getSource()), first(drop.getRarity()),
@@ -76,7 +77,7 @@ public class WarframeRelicServiceImpl implements WarframeRelicService {
                 String label = name(root);
                 RelicDTO relic = new RelicDTO(root.bkey(), label, value.getVaultedAt() == null ? null : true, quality,
                     first(value.getIcon()), first(value.getIconUrl()), OFFICIAL_SOURCE_CODE);
-                if (exactRelic || selection.matches(root, query)
+                if (exactRelic || warframeOfficialSelectionService.matches(root, query)
                     || rewards.stream().anyMatch(row -> CharSequenceUtil.containsIgnoreCase(row.rewardName(), query))
                     || drops.stream().anyMatch(row -> CharSequenceUtil.containsIgnoreCase(row.locationText(), query))) {
                     result.add(new WarframeRelicDetailsDTO(relic, rewards, drops));

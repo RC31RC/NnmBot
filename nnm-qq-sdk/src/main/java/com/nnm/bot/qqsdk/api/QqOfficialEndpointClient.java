@@ -12,15 +12,15 @@ import java.util.regex.Pattern;
 /** 以官方目录中的方法和路径发起调用，统一编码路径参数和查询参数。 */
 public final class QqOfficialEndpointClient {
     private static final Pattern PATH_PARAMETER = Pattern.compile("\\{([^{}]+)}");
-    private final QqOfficialHttpClient http;
+    private final QqOfficialHttpClient qqOfficialHttpClient;
 
     /**
      * 初始化QQ 官方端点客户端持有的状态与依赖。
      *
-     * @param http HTTP
+     * @param qqOfficialHttpClient HTTP
      */
-    public QqOfficialEndpointClient(QqOfficialHttpClient http) {
-        this.http = Objects.requireNonNull(http);
+    public QqOfficialEndpointClient(QqOfficialHttpClient qqOfficialHttpClient) {
+        this.qqOfficialHttpClient = Objects.requireNonNull(qqOfficialHttpClient);
     }
 
     /**
@@ -60,7 +60,7 @@ public final class QqOfficialEndpointClient {
                 path += "?" + pairs;
             }
         }
-        return http.prepare(endpoint.method(), path, body, responseType);
+        return qqOfficialHttpClient.prepare(endpoint.method(), path, body, responseType);
     }
 
     /**

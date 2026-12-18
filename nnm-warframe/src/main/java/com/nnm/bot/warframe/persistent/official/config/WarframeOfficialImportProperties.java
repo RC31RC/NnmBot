@@ -39,7 +39,6 @@ public class WarframeOfficialImportProperties {
     private Duration activeTaskRetention = Duration.ofHours(3);
     private int maxPendingPreviews = 128;
     private Duration staleStagingTtl = Duration.ofDays(1);
-    private Duration applyPollInterval = Duration.ofSeconds(5);
     private Duration applyLeaseTtl = Duration.ofMinutes(30);
     private int maxApplyAttempts = 3;
 
@@ -62,8 +61,7 @@ public class WarframeOfficialImportProperties {
             || maxTagPages < 1 || maxTagPages > 100 || maxVersionResponseBytes < 1
             || maxVersionResponseBytes > 16 * 1024 * 1024L || maxFileBytes < 1 || maxFileBytes > 20_000_000L
             || maxPendingPreviews < 1 || maxPendingPreviews > maxFiles || staleStagingTtl == null
-            || staleStagingTtl.compareTo(Duration.ofHours(1)) < 0 || applyPollInterval == null
-            || applyPollInterval.isNegative() || applyPollInterval.isZero() || applyLeaseTtl == null
+            || staleStagingTtl.compareTo(Duration.ofHours(1)) < 0 || applyLeaseTtl == null
             || applyLeaseTtl.compareTo(Duration.ofMinutes(1)) < 0 || maxApplyAttempts < 1 || maxApplyAttempts > 100
             || previewTtl == null || previewTtl.isNegative() || previewTtl.isZero() || failedRetention == null
             || failedRetention.isNegative() || failedRetention.isZero() || activeTaskRetention == null

@@ -61,13 +61,13 @@ public class QqOfficialApiClient {
     private static final Pattern MARKDOWN_TEXT_SYNTAX = Pattern.compile("[\\\\`*_{}\\[\\]()<>#!|&$~]");
 
     /** 负责令牌和网关地址查询。 */
-    private final QqOfficialHttpClient api;
+    private final QqOfficialHttpClient qqOfficialHttpClient;
     /** 负责按官方端点目录编码路径和参数。 */
-    private final QqOfficialEndpointClient endpoints;
+    private final QqOfficialEndpointClient qqOfficialEndpointClient;
     /** 按当前会话上传素材，临时 Markdown 图片由消息回执决定清理时机。 */
     private final QqMediaTransfer media;
     /** 只使用固定阶段名称，避免用户标识成为监控标签。 */
-    private final MeterRegistry metrics;
+    private final MeterRegistry meterRegistry;
     /** 被动回复消息类型使用的递增序号。 */
     private final AtomicInteger messageSequence = new AtomicInteger(1);
     /** 校验当前连接是否仍拥有发送租约。 */
@@ -76,23 +76,23 @@ public class QqOfficialApiClient {
     /**
      * 创建单个 QQ 连接的 API 客户端，分片工作线程和素材缓存由应用提供。
      *
-     * @param transport QQ 官方 JSON 和素材传输器
-     * @param tokenClient 当前账号的令牌维护器
+     * @param qqOfficialTransport QQ 官方 JSON 和素材传输器
+     * @param qqOfficialTokenClient 当前账号的令牌维护器
      * @param connection 当前账号的 API 配置
      * @param ownership 可由分片线程调用的连接所有权校验
      * @param mediaCache JVM 级素材引用缓存
      * @param partExecutor 有界分片执行器
      * @param partWorkers JVM 级分片并发上限
-     * @param metrics 本机指标，未启用时为空
+     * @param meterRegistry 本机指标，未启用时为空
      */
-    public QqOfficialApiClient(QqOfficialTransport transport, QqOfficialTokenClient tokenClient,
+    public QqOfficialApiClient(QqOfficialTransport qqOfficialTransport, QqOfficialTokenClient qqOfficialTokenClient,
         QqOfficialConnection connection, BooleanSupplier ownership, QqOfficialMediaCache mediaCache,
-        Executor partExecutor, int partWorkers, MeterRegistry metrics) {
-        this.api = new QqOfficialHttpClient(transport, tokenClient, connection);
-        this.endpoints = new QqOfficialEndpointClient(api);
-        this.metrics = metrics;
-        this.media = new QqMediaTransfer(transport, endpoints, connection, ownership, mediaCache, partExecutor,
-            partWorkers, metrics);
+        Executor partExecutor, int partWorkers, MeterRegistry meterRegistry) {
+        this.qqOfficialHttpClient = new QqOfficialHttpClient(qqOfficialTransport, qqOfficialTokenClient, connection);
+        this.qqOfficialEndpointClient = new QqOfficialEndpointClient(qqOfficialHttpClient);
+        this.meterRegistry = meterRegistry;
+        this.media = new QqMediaTransfer(qqOfficialTransport, qqOfficialEndpointClient, connection, ownership,
+            mediaCache, partExecutor, partWorkers, meterRegistry);
         this.ownership = ownership;
     }
 
@@ -104,7 +104,7 @@ public class QqOfficialApiClient {
      */
     public String gatewayUrl() {
         requireOwnership();
-        String url = api.gatewayUrl();
+        String url = qqOfficialHttpClient.gatewayUrl();
         if (CharSequenceUtil.isBlank(url)) {
             throw new QqOfficialBusinessException(QqOfficialErrorCode.GATEWAY_URL_MISSING);
         }
@@ -448,8 +448,8 @@ public class QqOfficialApiClient {
 
     /** @param interactionId QQ 正常接纳的按钮互动事件标识。 */
     public void acknowledgeInteraction(String interactionId) {
-        endpoints.call(QqOfficialApiEndpoint.INTERACTION_PUT, Map.of("interaction_id", interactionId), Map.of(),
-            new InteractionAckDTO(0), Void.class);
+        qqOfficialEndpointClient.call(QqOfficialApiEndpoint.INTERACTION_PUT, Map.of("interaction_id", interactionId),
+            Map.of(), new InteractionAckDTO(0), Void.class);
     }
 
     /** 读取当前账号有权限访问的频道消息，不适用于群聊及 C2C 引用索引。 */
@@ -503,7 +503,7 @@ public class QqOfficialApiClient {
     private PreparedBotMessage prepareCreate(QqOfficialMessageSource source, QqOfficialApiRequestDTO.MessageDTO body,
         BotMessageSendPermit permit, Runnable cleanup, AtomicBoolean acceptanceUnknown) {
         // 取 token 失败属于准备失败；真正创建前再校验 owner，不把已失效租约当作发送超时。
-        Supplier<MessageDTO> create = endpoints.prepare(source.chatType().messageEndpoint(),
+        Supplier<MessageDTO> create = qqOfficialEndpointClient.prepare(source.chatType().messageEndpoint(),
             source.chatType().target(source.targetId()), Map.of(), body, QqOfficialApiResponseDTO.MessageDTO.class);
         return new PreparedBotMessage(() -> {
             if (!ownership.getAsBoolean())
@@ -522,7 +522,7 @@ public class QqOfficialApiClient {
                 }
                 throw exception;
             } finally {
-                BotMetrics.duration(metrics, "qqMessageCreate", System.nanoTime() - requestStarted);
+                BotMetrics.duration(meterRegistry, "qqMessageCreate", System.nanoTime() - requestStarted);
             }
             int responseError = response == null || response.code() == null ? -1 : response.code();
             if (isMediaFallbackError(responseError)) {
@@ -560,7 +560,7 @@ public class QqOfficialApiClient {
         Class<T> responseType) {
         requireOwnership();
         try {
-            Supplier<T> send = endpoints.prepare(endpoint, parameters, Map.of(), body, responseType);
+            Supplier<T> send = qqOfficialEndpointClient.prepare(endpoint, parameters, Map.of(), body, responseType);
             requireOwnership();
             return send.get();
         } catch (QqOfficialException failure) {

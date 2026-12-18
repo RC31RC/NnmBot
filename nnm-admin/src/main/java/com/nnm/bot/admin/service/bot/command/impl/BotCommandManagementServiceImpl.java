@@ -64,21 +64,21 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
     @Resource
     private CommandRegistry commandRegistry;
     @Resource
-    private CommandRegistryInvalidator commandInvalidator;
+    private CommandRegistryInvalidator commandRegistryInvalidator;
     @Resource
-    private BotCommandRepository commandRepository;
+    private BotCommandRepository botCommandRepository;
     @Resource
-    private BotCommandAliasRepository aliasRepository;
+    private BotCommandAliasRepository botCommandAliasRepository;
     @Resource
-    private BotCommandRobotRoleRepository commandRoleRepository;
+    private BotCommandRobotRoleRepository botCommandRobotRoleRepository;
     @Resource
-    private BotCommandCostRepository costRepository;
+    private BotCommandCostRepository botCommandCostRepository;
     @Resource
-    private BotRobotRoleRepository roleRepository;
+    private BotRobotRoleRepository botRobotRoleRepository;
     @Resource
-    private BotCommandRoleRepository systemRoleBindingRepository;
+    private BotCommandRoleRepository botCommandRoleRepository;
     @Resource
-    private SysRoleRepository systemRoleRepository;
+    private SysRoleRepository sysRoleRepository;
 
     /**
      * 提供可供展示或选择的命令。
@@ -88,7 +88,7 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
     @Override
     public List<BotCommandDTO> commands() {
         Map<String, BotCommand> configured =
-            commandRepository.findAll().stream().collect(Collectors.toMap(command -> normalize(command.getCode()),
+            botCommandRepository.findAll().stream().collect(Collectors.toMap(command -> normalize(command.getCode()),
                 command -> command, (left, right) -> right, LinkedHashMap::new));
         Map<String,
             BotPlugin<?>> plugins = commandRegistry.allPlugins().stream()
@@ -107,11 +107,11 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
      * 更新机器人命令管理。
      *
      * @param code 目标机器人命令管理的编码
-     * @param request 业务输入中的机器人命令保存
+     * @param botCommandSaveDTO 业务输入中的机器人命令保存
      */
     @Override
     @Transactional
-    public void update(String code, BotCommandSaveDTO request) {
+    public void update(String code, BotCommandSaveDTO botCommandSaveDTO) {
         BotPlugin<?> plugin = commandRegistry.plugin(code)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.COMMAND_NOT_FOUND));
         CommandDescriptor descriptor = commandRegistry.command(code).map(RuntimeCommand::descriptor).orElseGet(() -> {
@@ -119,23 +119,23 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             return new CommandDescriptor(metadata.code(), metadata.name(), List.of(), "", "", metadata.matchType(),
                 metadata.order());
         });
-        BotCommand botCommand = commandRepository.findByCodeIgnoreCase(code).orElseGet(BotCommand::new);
+        BotCommand botCommand = botCommandRepository.findByCodeIgnoreCase(code).orElseGet(BotCommand::new);
         botCommand.setCode(descriptor.code());
-        botCommand.setName(valueOr(request.name(), descriptor.name()));
-        botCommand.setGameCode(resolveGameCode(botCommand, descriptor.code(), request.gameCode()));
-        botCommand.setDescription(valueOr(request.description(), descriptor.description()));
-        botCommand.setEnabled(BooleanUtil.isTrue(request.enabled()));
-        botCommand
-            .setCooldownSeconds(Math.max(0, ObjUtil.isNull(request.cooldownSeconds()) ? 0 : request.cooldownSeconds()));
-        botCommand.setMentionInvoker(BooleanUtil.isTrue(request.mentionInvoker()));
-        botCommand.setPermissionOverride(request.permissionOverride());
-        botCommand.setGroupRoleRequired(normalizeGroupRole(request.groupRoleRequired()));
-        botCommand.setMemberRecordRequired(request.memberRecordRequired());
-        BotCommand saved = commandRepository.save(botCommand);
+        botCommand.setName(valueOr(botCommandSaveDTO.name(), descriptor.name()));
+        botCommand.setGameCode(resolveGameCode(botCommand, descriptor.code(), botCommandSaveDTO.gameCode()));
+        botCommand.setDescription(valueOr(botCommandSaveDTO.description(), descriptor.description()));
+        botCommand.setEnabled(BooleanUtil.isTrue(botCommandSaveDTO.enabled()));
+        botCommand.setCooldownSeconds(
+            Math.max(0, ObjUtil.isNull(botCommandSaveDTO.cooldownSeconds()) ? 0 : botCommandSaveDTO.cooldownSeconds()));
+        botCommand.setMentionInvoker(BooleanUtil.isTrue(botCommandSaveDTO.mentionInvoker()));
+        botCommand.setPermissionOverride(botCommandSaveDTO.permissionOverride());
+        botCommand.setGroupRoleRequired(normalizeGroupRole(botCommandSaveDTO.groupRoleRequired()));
+        botCommand.setMemberRecordRequired(botCommandSaveDTO.memberRecordRequired());
+        BotCommand saved = botCommandRepository.save(botCommand);
 
-        Map<String, BotCommandTriggerSaveDTO> triggers = normalizeTriggers(request.triggers());
+        Map<String, BotCommandTriggerSaveDTO> triggers = normalizeTriggers(botCommandSaveDTO.triggers());
         synchronizeTriggers(saved.getId(), triggers);
-        commandInvalidator.invalidateAfterCommit();
+        commandRegistryInvalidator.invalidateAfterCommit();
     }
 
     /**
@@ -146,11 +146,11 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
      */
     @Override
     public List<BotCommandRoleDTO> roles(String code) {
-        BotCommand command = commandRepository.findByCodeIgnoreCase(code)
+        BotCommand command = botCommandRepository.findByCodeIgnoreCase(code)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.COMMAND_NOT_FOUND));
-        Map<Long, BotCommandRobotRole> assigned = commandRoleRepository.findAllByCommandId(command.getId()).stream()
-            .collect(Collectors.toMap(BotCommandRobotRole::getRobotRoleId, item -> item));
-        return roleRepository.findAll().stream().sorted(Comparator.comparing(BotRobotRole::getId))
+        Map<Long, BotCommandRobotRole> assigned = botCommandRobotRoleRepository.findAllByCommandId(command.getId())
+            .stream().collect(Collectors.toMap(BotCommandRobotRole::getRobotRoleId, item -> item));
+        return botRobotRoleRepository.findAll().stream().sorted(Comparator.comparing(BotRobotRole::getId))
             .map(role -> new BotCommandRoleDTO(role.getId(), role.getName(), role.isEnabled(),
                 assigned.containsKey(role.getId())))
             .toList();
@@ -160,26 +160,26 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
      * 更新角色集合。
      *
      * @param code 目标机器人命令管理的编码
-     * @param request 业务输入中的机器人命令角色保存
+     * @param botCommandRoleSaveDTO 业务输入中的机器人命令角色保存
      */
     @Override
     @Transactional
-    public void updateRoles(String code, BotCommandRoleSaveDTO request) {
-        BotCommand command = commandRepository.findByCodeIgnoreCase(code)
+    public void updateRoles(String code, BotCommandRoleSaveDTO botCommandRoleSaveDTO) {
+        BotCommand command = botCommandRepository.findByCodeIgnoreCase(code)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.COMMAND_NOT_FOUND));
-        Map<Long, BotRobotRole> roles = roleRepository.findAllById(request.roleIds()).stream()
+        Map<Long, BotRobotRole> roles = botRobotRoleRepository.findAllById(botCommandRoleSaveDTO.roleIds()).stream()
             .collect(Collectors.toMap(BotRobotRole::getId, item -> item));
-        if (roles.size() != request.roleIds().size()) {
+        if (roles.size() != botCommandRoleSaveDTO.roleIds().size()) {
             throw new BusinessException(BotManagementErrorCode.COMMAND_ROLE_UNKNOWN);
         }
-        List<BotCommandRobotRole> current = commandRoleRepository.findAllByCommandId(command.getId());
+        List<BotCommandRobotRole> current = botCommandRobotRoleRepository.findAllByCommandId(command.getId());
         Set<Long> currentIds = current.stream().map(BotCommandRobotRole::getRobotRoleId).collect(Collectors.toSet());
         List<BotCommandRobotRole> removed =
             current.stream().filter(binding -> !roles.containsKey(binding.getRobotRoleId())).toList();
         if (!removed.isEmpty())
-            commandRoleRepository.deleteAll(removed);
+            botCommandRobotRoleRepository.deleteAll(removed);
         List<BotCommandRobotRole> added = new ArrayList<>();
-        for (Long roleId : request.roleIds()) {
+        for (Long roleId : botCommandRoleSaveDTO.roleIds()) {
             if (currentIds.contains(roleId))
                 continue;
             BotCommandRobotRole binding = new BotCommandRobotRole();
@@ -188,9 +188,9 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             added.add(binding);
         }
         if (!added.isEmpty())
-            commandRoleRepository.saveAll(added);
+            botCommandRobotRoleRepository.saveAll(added);
         if (CollUtil.isNotEmpty(removed) || CollUtil.isNotEmpty(added))
-            commandInvalidator.invalidateAfterCommit();
+            commandRegistryInvalidator.invalidateAfterCommit();
     }
 
     /**
@@ -201,9 +201,9 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
      */
     @Override
     public List<Long> systemRoleIds(String code) {
-        BotCommand command = commandRepository.findByCodeIgnoreCase(code)
+        BotCommand command = botCommandRepository.findByCodeIgnoreCase(code)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.COMMAND_NOT_FOUND));
-        return systemRoleBindingRepository.findAllByCommandId(command.getId()).stream().map(BotCommandRole::getRoleId)
+        return botCommandRoleRepository.findAllByCommandId(command.getId()).stream().map(BotCommandRole::getRoleId)
             .distinct().toList();
     }
 
@@ -211,26 +211,26 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
      * 更新系统角色。
      *
      * @param code 目标机器人命令管理的编码
-     * @param request 业务输入中的机器人命令系统角色保存
+     * @param botCommandSystemRoleSaveDTO 业务输入中的机器人命令系统角色保存
      */
     @Override
     @Transactional
-    public void updateSystemRoles(String code, BotCommandSystemRoleSaveDTO request) {
-        BotCommand command = commandRepository.findByCodeIgnoreCase(code)
+    public void updateSystemRoles(String code, BotCommandSystemRoleSaveDTO botCommandSystemRoleSaveDTO) {
+        BotCommand command = botCommandRepository.findByCodeIgnoreCase(code)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.COMMAND_NOT_FOUND));
-        List<Long> roleIds =
-            CollUtil.isEmpty(request.roleIds()) ? List.of() : request.roleIds().stream().distinct().toList();
+        List<Long> roleIds = CollUtil.isEmpty(botCommandSystemRoleSaveDTO.roleIds()) ? List.of()
+            : botCommandSystemRoleSaveDTO.roleIds().stream().distinct().toList();
         Map<Long, SysRole> roles =
-            systemRoleRepository.findAllById(roleIds).stream().collect(Collectors.toMap(SysRole::getId, item -> item));
+            sysRoleRepository.findAllById(roleIds).stream().collect(Collectors.toMap(SysRole::getId, item -> item));
         if (roles.size() != roleIds.size()) {
             throw new BusinessException(BotManagementErrorCode.COMMAND_SYSTEM_ROLE_UNKNOWN);
         }
-        List<BotCommandRole> current = systemRoleBindingRepository.findAllByCommandId(command.getId());
+        List<BotCommandRole> current = botCommandRoleRepository.findAllByCommandId(command.getId());
         Set<Long> currentIds = current.stream().map(BotCommandRole::getRoleId).collect(Collectors.toSet());
         List<BotCommandRole> removed =
             current.stream().filter(binding -> !roles.containsKey(binding.getRoleId())).toList();
         if (!removed.isEmpty())
-            systemRoleBindingRepository.deleteAll(removed);
+            botCommandRoleRepository.deleteAll(removed);
         List<BotCommandRole> added = new ArrayList<>();
         for (Long roleId : roleIds) {
             if (currentIds.contains(roleId))
@@ -241,13 +241,13 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             added.add(binding);
         }
         if (!added.isEmpty()) {
-            systemRoleBindingRepository.saveAll(added);
+            botCommandRoleRepository.saveAll(added);
             if (current.isEmpty()) {
                 command.setMemberRecordRequired(true);
             }
         }
         if (CollUtil.isNotEmpty(removed) || CollUtil.isNotEmpty(added))
-            commandInvalidator.invalidateAfterCommit();
+            commandRegistryInvalidator.invalidateAfterCommit();
     }
 
     /**
@@ -257,7 +257,7 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
      * @param target 目标
      */
     private void synchronizeTriggers(long commandId, Map<String, BotCommandTriggerSaveDTO> target) {
-        List<BotCommandAlias> current = aliasRepository.findAllByCommandId(commandId);
+        List<BotCommandAlias> current = botCommandAliasRepository.findAllByCommandId(commandId);
         Map<String, BotCommandAlias> retained = new LinkedHashMap<>();
         List<BotCommandAlias> removed = new ArrayList<>();
         for (BotCommandAlias alias : current) {
@@ -266,8 +266,8 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
                 removed.add(alias);
         }
         if (!removed.isEmpty()) {
-            aliasRepository.deleteAll(removed);
-            aliasRepository.flush();
+            botCommandAliasRepository.deleteAll(removed);
+            botCommandAliasRepository.flush();
         }
         List<BotCommandAlias> writing = new ArrayList<>();
         target.forEach((key, trigger) -> {
@@ -284,7 +284,7 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             writing.add(alias);
         });
         if (!writing.isEmpty())
-            aliasRepository.saveAllAndFlush(writing);
+            botCommandAliasRepository.saveAllAndFlush(writing);
     }
 
     /**
@@ -295,9 +295,9 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
      */
     @Override
     public BotCommandCostDTO cost(String code) {
-        BotCommand command = commandRepository.findByCodeIgnoreCase(code)
+        BotCommand command = botCommandRepository.findByCodeIgnoreCase(code)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.COMMAND_NOT_FOUND));
-        BotCommandCost cost = costRepository.findByCommandId(command.getId()).orElse(null);
+        BotCommandCost cost = botCommandCostRepository.findByCommandId(command.getId()).orElse(null);
         return new BotCommandCostDTO(command.getCode(), ObjUtil.isNull(cost) ? 0 : cost.getCostPoints(),
             ObjUtil.isNotNull(cost) && cost.isEnabled(), ObjUtil.isNull(cost) ? 0 : cost.getRewardPoints(),
             ObjUtil.isNotNull(cost) && cost.isRewardEnabled());
@@ -307,26 +307,26 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
      * 更新消耗积分。
      *
      * @param code 目标机器人命令管理的编码
-     * @param request 业务输入中的机器人命令消耗积分保存
+     * @param botCommandCostSaveDTO 业务输入中的机器人命令消耗积分保存
      */
     @Override
     @Transactional
-    public void updateCost(String code, BotCommandCostSaveDTO request) {
-        BotCommand command = commandRepository.findByCodeIgnoreCase(code)
+    public void updateCost(String code, BotCommandCostSaveDTO botCommandCostSaveDTO) {
+        BotCommand command = botCommandRepository.findByCodeIgnoreCase(code)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.COMMAND_NOT_FOUND));
-        BotCommandCost existing = costRepository.findByCommandId(command.getId()).orElse(null);
-        boolean enabled = BooleanUtil.isTrue(request.enabled());
+        BotCommandCost existing = botCommandCostRepository.findByCommandId(command.getId()).orElse(null);
+        boolean enabled = BooleanUtil.isTrue(botCommandCostSaveDTO.enabled());
         if (enabled && (existing == null || !existing.isEnabled())) {
             command.setMemberRecordRequired(true);
         }
         BotCommandCost cost = existing == null ? new BotCommandCost() : existing;
         cost.setCommandId(command.getId());
-        cost.setCostPoints(request.costPoints());
+        cost.setCostPoints(botCommandCostSaveDTO.costPoints());
         cost.setEnabled(enabled);
-        cost.setRewardPoints(request.rewardPoints());
-        cost.setRewardEnabled(BooleanUtil.isTrue(request.rewardEnabled()));
-        costRepository.save(cost);
-        commandInvalidator.invalidateAfterCommit();
+        cost.setRewardPoints(botCommandCostSaveDTO.rewardPoints());
+        cost.setRewardEnabled(BooleanUtil.isTrue(botCommandCostSaveDTO.rewardEnabled()));
+        botCommandCostRepository.save(cost);
+        commandRegistryInvalidator.invalidateAfterCommit();
     }
 
     /**
@@ -359,10 +359,10 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
      * @return 按键组织的列表映射
      */
     private Map<Long, List<SystemRoleDTO>> loadSystemRolesByCommand() {
-        List<BotCommandRole> bindings = systemRoleBindingRepository.findAll();
+        List<BotCommandRole> bindings = botCommandRoleRepository.findAll();
         Set<Long> roleIds = bindings.stream().map(BotCommandRole::getRoleId).collect(Collectors.toSet());
         Map<Long, SysRole> roles =
-            systemRoleRepository.findAllById(roleIds).stream().collect(Collectors.toMap(SysRole::getId, role -> role));
+            sysRoleRepository.findAllById(roleIds).stream().collect(Collectors.toMap(SysRole::getId, role -> role));
         return bindings.stream().sorted(Comparator.comparing(BotCommandRole::getRoleId))
             .collect(Collectors.groupingBy(BotCommandRole::getCommandId, Collectors.mapping(binding -> {
                 Long roleId = binding.getRoleId();
@@ -386,7 +386,7 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
         String code = ObjUtil.isNull(command) ? metadata.code() : command.getCode();
         String gameCode = gameCode(command, plugin, code);
         List<BotCommandTriggerDTO> triggers = ObjUtil.isNull(command) ? List.of()
-            : aliasRepository.findAllByCommandId(command.getId()).stream()
+            : botCommandAliasRepository.findAllByCommandId(command.getId()).stream()
                 .sorted(Comparator.comparing(BotCommandAlias::getId))
                 .map(alias -> new BotCommandTriggerDTO(alias.getAliasName(), alias.getBoundaryPolicy())).toList();
         return new BotCommandDTO(ObjUtil.isNull(command) ? null : command.getId(), ObjUtil.isNull(command), code,

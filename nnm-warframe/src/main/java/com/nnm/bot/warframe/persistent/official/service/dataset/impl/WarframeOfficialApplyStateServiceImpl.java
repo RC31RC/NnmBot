@@ -1,5 +1,7 @@
 package com.nnm.bot.warframe.persistent.official.service.dataset.impl;
 
+import static com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.APPLY_POLL_SECONDS;
+
 import static com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.IMPORT_HEAD_ID;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -48,19 +50,19 @@ import com.nnm.bot.warframe.persistent.official.pojo.entity.snapshot.WarframeOff
 @Service
 public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialApplyStateService {
     @Resource
-    private WarframeOfficialImportBatchRepository batches;
+    private WarframeOfficialImportBatchRepository warframeOfficialImportBatchRepository;
     @Resource
     private WarframeOfficialApplyFileRepository warframeOfficialApplyFileRepository;
     @Resource
-    private WarframeOfficialFileRepository datasetFiles;
+    private WarframeOfficialFileRepository warframeOfficialFileRepository;
     @Resource
-    private WarframeOfficialImportHeadRepository heads;
+    private WarframeOfficialImportHeadRepository warframeOfficialImportHeadRepository;
     @Resource
     private WarframeOfficialSnapshotParser warframeOfficialSnapshotParser;
     @Resource
     private WarframeOfficialImportProperties warframeOfficialImportProperties;
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
 
     /**
      * 在短事务中冻结审批选择并标记批次开始采纳。
@@ -71,10 +73,11 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
     @Override
     @Transactional
     public void freeze(String batchId, WarframeOfficialApplyDTO selection) {
-        WarframeOfficialImportHead head = heads.findFirstById(IMPORT_HEAD_ID).orElseThrow();
-        BusinessAssert.isTrue(!batches.existsByStatus(ImportStatus.APPLYING.name()),
+        WarframeOfficialImportHead head =
+            warframeOfficialImportHeadRepository.findFirstById(IMPORT_HEAD_ID).orElseThrow();
+        BusinessAssert.isTrue(!warframeOfficialImportBatchRepository.existsByStatus(ImportStatus.APPLYING.name()),
             OfficialApprovalErrorCode.OTHER_APPLY_IN_PROGRESS);
-        WarframeOfficialImportBatch batch = batches.lockById(batchId).orElse(null);
+        WarframeOfficialImportBatch batch = warframeOfficialImportBatchRepository.lockById(batchId).orElse(null);
         BusinessAssert.isTrue(batch != null && ImportStatus.PENDING.name().equals(batch.getStatus())
             && batch.getExpiresAt().isAfter(Instant.now()), WarframeManagementErrorCode.DATASET_PREVIEW_NOT_FOUND);
         BusinessAssert.isTrue(selection != null, WarframeManagementErrorCode.DATASET_INVALID);
@@ -85,7 +88,7 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
         batch.setApplySelectionJson(write(selection));
         batch.setStatus(ImportStatus.APPLYING.name());
         batch.setApplyingAt(Instant.now());
-        batches.saveAndFlush(batch);
+        warframeOfficialImportBatchRepository.saveAndFlush(batch);
     }
 
     /**
@@ -111,8 +114,9 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
     @Transactional
     public void prepared(String batchId, OfficialFilteredChangesDTO plan) {
         // 冻结选择只占短准入锁；分类事务按冻结差异独立提交。
-        WarframeOfficialImportHead head = heads.findFirstById(IMPORT_HEAD_ID).orElseThrow();
-        WarframeOfficialImportBatch batch = batches.lockById(batchId).orElseThrow();
+        WarframeOfficialImportHead head =
+            warframeOfficialImportHeadRepository.findFirstById(IMPORT_HEAD_ID).orElseThrow();
+        WarframeOfficialImportBatch batch = warframeOfficialImportBatchRepository.lockById(batchId).orElseThrow();
         if (!ImportStatus.APPLYING.name().equals(batch.getStatus()) || batch.getApplyPlanJson() != null)
             return;
         BusinessAssert.isTrue(
@@ -141,8 +145,9 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
                 || selected(selection, file.path(), ChangeType.REMOVED) || preview == null
                 || preview.addedRecords() == 0 && preview.changedRecords() == 0 && preview.removedRecords() == 0
                     && !Objects.equals(preview.baselineSha256(), file.sha256());
-        }).map(file -> file.path()).sorted().forEach(path -> datasetFiles.findFirstByProductPath(path).orElseThrow(
-            () -> new SystemException(OfficialApprovalErrorCode.APPLY_STATE_INCONSISTENT, "官方文件行不存在：" + path)));
+        }).map(file -> file.path()).sorted()
+            .forEach(path -> warframeOfficialFileRepository.findFirstByProductPath(path).orElseThrow(
+                () -> new SystemException(OfficialApprovalErrorCode.APPLY_STATE_INCONSISTENT, "官方文件行不存在：" + path)));
         List<WarframeOfficialApplyFile> created = new ArrayList<>();
         Instant now = Instant.now();
         for (OfficialFileDigestDTO file : files) {
@@ -171,7 +176,7 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
             OfficialApprovalErrorCode.SELECTION_REQUIRED);
         batch.setApplyPlanJson(write(plan));
         batch.setApplyingAt(Instant.now());
-        batches.save(batch);
+        warframeOfficialImportBatchRepository.save(batch);
     }
 
     /**
@@ -226,7 +231,7 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
         job.setStatus(terminal ? ApplyFileStatus.FAILED.name() : ApplyFileStatus.READY.name());
         job.setOwnerToken(null);
         job.setLeaseUntil(terminal ? null : Instant.now()
-            .plus(warframeOfficialImportProperties.getApplyPollInterval().multipliedBy(job.getAttempts())));
+            .plusSeconds(APPLY_POLL_SECONDS * job.getAttempts()));
         job.setUpdatedAt(Instant.now());
         job.setError(error.getMessage());
         warframeOfficialApplyFileRepository.save(job);
@@ -241,13 +246,13 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
     @Override
     @Transactional
     public void failPreparation(String batchId, Exception error) {
-        WarframeOfficialImportBatch batch = batches.lockById(batchId).orElseThrow();
+        WarframeOfficialImportBatch batch = warframeOfficialImportBatchRepository.lockById(batchId).orElseThrow();
         if (ImportStatus.APPLYING.name().equals(batch.getStatus()) && batch.getApplyPlanJson() == null) {
             retainFailure(batch);
             batch.setStatus(ImportStatus.PARTIAL_FAILED.name());
             batch.setApplyError(error.getMessage());
             batch.setApplyingAt(null);
-            batches.save(batch);
+            warframeOfficialImportBatchRepository.save(batch);
         }
     }
 
@@ -259,7 +264,7 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
     @Override
     @Transactional
     public void finish(String batchId) {
-        WarframeOfficialImportBatch batch = batches.lockById(batchId).orElseThrow();
+        WarframeOfficialImportBatch batch = warframeOfficialImportBatchRepository.lockById(batchId).orElseThrow();
         if (!ImportStatus.APPLYING.name().equals(batch.getStatus()) || batch.getApplyPlanJson() == null)
             return;
         List<WarframeOfficialApplyFile> files = warframeOfficialApplyFileRepository.findAllByBatchId(batchId);
@@ -292,11 +297,11 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
             batch.setRetryExpiresAt(null);
             if (plan.remainingCounts().values().stream().mapToInt(Integer::intValue).sum() == 0) {
                 // 全批次只在最后一个文件提交之后更新指针；不占用分类事务的全局行锁。
-                heads.findFirstById(IMPORT_HEAD_ID).orElseThrow().setBatchId(batchId);
+                warframeOfficialImportHeadRepository.findFirstById(IMPORT_HEAD_ID).orElseThrow().setBatchId(batchId);
             }
         }
         batch.setApplyingAt(null);
-        batches.save(batch);
+        warframeOfficialImportBatchRepository.save(batch);
     }
 
     /**
@@ -319,7 +324,7 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
     @Override
     @Transactional
     public void retry(String batchId) {
-        WarframeOfficialImportBatch batch = batches.lockById(batchId).orElseThrow();
+        WarframeOfficialImportBatch batch = warframeOfficialImportBatchRepository.lockById(batchId).orElseThrow();
         BusinessAssert.isTrue(
             !ImportStatus.EXPIRED.name().equals(batch.getStatus()) || batch.getRetryExpiresAt() == null,
             WarframeManagementErrorCode.DATASET_RETRY_EXPIRED);
@@ -328,7 +333,7 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
             WarframeManagementErrorCode.DATASET_PREVIEW_NOT_FOUND);
         BusinessAssert.isTrue(batch.getRetryExpiresAt() != null && batch.getRetryExpiresAt().isAfter(Instant.now()),
             WarframeManagementErrorCode.DATASET_RETRY_EXPIRED);
-        BusinessAssert.isTrue(!batches.existsByStatus(ImportStatus.APPLYING.name()),
+        BusinessAssert.isTrue(!warframeOfficialImportBatchRepository.existsByStatus(ImportStatus.APPLYING.name()),
             WarframeManagementErrorCode.DATASET_REFRESH_BLOCKED);
         for (WarframeOfficialApplyFile job : warframeOfficialApplyFileRepository.findAllByBatchId(batchId)) {
             if (ApplyFileStatus.FAILED.name().equals(job.getStatus())) {
@@ -343,7 +348,7 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
         batch.setStatus(ImportStatus.APPLYING.name());
         batch.setApplyError(null);
         batch.setApplyingAt(Instant.now());
-        batches.save(batch);
+        warframeOfficialImportBatchRepository.save(batch);
     }
 
     /**
@@ -369,15 +374,15 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
     @Override
     @Transactional
     public void expireFailure(String batchId) {
-        WarframeOfficialImportBatch batch = batches.lockById(batchId).orElseThrow();
+        WarframeOfficialImportBatch batch = warframeOfficialImportBatchRepository.lockById(batchId).orElseThrow();
         if (!ImportStatus.PARTIAL_FAILED.name().equals(batch.getStatus()))
             return;
         if (batch.getRetryExpiresAt() == null) {
             retainFailure(batch);
-            batches.saveAndFlush(batch);
+            warframeOfficialImportBatchRepository.saveAndFlush(batch);
         } else if (!batch.getRetryExpiresAt().isAfter(Instant.now())) {
             batch.setStatus(ImportStatus.EXPIRED.name());
-            batches.saveAndFlush(batch);
+            warframeOfficialImportBatchRepository.saveAndFlush(batch);
         }
     }
 
@@ -390,7 +395,7 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
      */
     private <T> T read(String json, Class<T> type) {
         try {
-            return jsonObjectMapper.readValue(json, type);
+            return objectMapper.readValue(json, type);
         } catch (JsonProcessingException exception) {
             throw new SystemException(OfficialApprovalErrorCode.SAVED_SNAPSHOT_CORRUPTED, "官方审批快照损坏", exception);
         }
@@ -404,7 +409,7 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
      */
     private String write(Object value) {
         try {
-            return jsonObjectMapper.writeValueAsString(value);
+            return objectMapper.writeValueAsString(value);
         } catch (JsonProcessingException exception) {
             throw new SystemException(OfficialApprovalErrorCode.SAVED_SNAPSHOT_CORRUPTED, "无法冻结官方审批快照", exception);
         }

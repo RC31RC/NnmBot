@@ -22,7 +22,7 @@ import org.springframework.stereotype.Component;
 public class QqOfficialMessageReadProvider implements BotMessageReadProvider {
 
     @Resource
-    private QqOfficialGatewayClient gateway;
+    private QqOfficialGatewayClient qqOfficialGatewayClient;
     @Resource
     private HttpClient httpClient;
 
@@ -58,7 +58,7 @@ public class QqOfficialMessageReadProvider implements BotMessageReadProvider {
     public List<BotIncomingAttachment> readReference(BotMessageContext context) {
         if (!canReadReference(context))
             throw unavailable();
-        return QqOfficialMessageAttachmentMapper.from(gateway.apiClient(context.botAccountId())
+        return QqOfficialMessageAttachmentMapper.from(qqOfficialGatewayClient.apiClient(context.botAccountId())
             .readChannelMessage(context.conversationId(), context.reference().id()));
     }
 

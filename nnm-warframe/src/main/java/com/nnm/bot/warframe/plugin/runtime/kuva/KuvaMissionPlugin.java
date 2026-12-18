@@ -16,7 +16,7 @@ import jakarta.annotation.Resource;
 public final class KuvaMissionPlugin extends BotPlugin<Void> {
     /** 管理端和命令共用的运行时排期查询。 */
     @Resource
-    private WarframeKuvaMissionService missions;
+    private WarframeKuvaMissionService warframeKuvaMissionService;
 
     /** {@inheritDoc} */
     @Override
@@ -33,7 +33,8 @@ public final class KuvaMissionPlugin extends BotPlugin<Void> {
      */
     @Override
     public CommandResult handle(CommandInvocation invocation, Void parsed) {
-        WarframeKuvaMissionManagementVO schedule = missions.page(new WarframeKuvaMissionQuery(invocation.arguments(), null, null));
+        WarframeKuvaMissionManagementVO schedule =
+            warframeKuvaMissionService.page(new WarframeKuvaMissionQuery(invocation.arguments(), null, null));
         return !invocation.arguments().isBlank() && schedule.available() && schedule.entries().records().isEmpty()
             ? null : CommandResult.html(schedule);
     }

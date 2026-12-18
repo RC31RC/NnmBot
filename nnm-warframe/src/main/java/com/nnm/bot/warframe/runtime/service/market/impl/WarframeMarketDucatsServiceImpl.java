@@ -4,52 +4,62 @@ import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayCon
 import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY;
 
 import cn.hutool.core.text.CharSequenceUtil;
-
-import com.nnm.bot.common.error.SystemException;
-import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.MarketErrorCode;
-import com.nnm.bot.common.http.HttpClient.HttpResult;
-import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.market.OfficialMarketItemDTO;
-import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialRecordReadService;
-import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData;
-import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData.DucatRawData;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nnm.bot.common.error.SystemException;
+import com.nnm.bot.common.http.HttpClient.HttpResult;
 import com.nnm.bot.warframe.constant.WarframeCacheNames;
+import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
+import com.nnm.bot.warframe.persistent.official.mapper.market.WarframeMarketImages;
+import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialReferenceKeys;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.crafting.OfficialRecipeDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.market.OfficialMarketItemDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.market.WarframeMarketCatalogDTO.ProductDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.WarframeRelicDetailsDTO.RewardDTO;
+import com.nnm.bot.warframe.persistent.official.service.market.WarframeMarketCatalogService;
+import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
 import com.nnm.bot.warframe.runtime.cache.WarframeCacheReader;
 import com.nnm.bot.warframe.runtime.client.market.WarframeMarketApiClient;
 import com.nnm.bot.warframe.runtime.config.market.WarframeMarketApiProperties;
+import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.MarketErrorCode;
 import com.nnm.bot.warframe.runtime.mapper.market.WarframeCurrencyIconMapper;
-import com.nnm.bot.warframe.runtime.mapper.market.WarframeMarketItemMapper;
-import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeDucatRankingVO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeRelicQuoteDTO;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeDucatRankingVO.ItemVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeDucatRankingVO.PeriodVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeDucatRankingVO;
+import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData.DucatRawData;
+import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData.PayloadRawData;
+import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketDucatsService;
 import jakarta.annotation.Resource;
-import org.springframework.stereotype.Service;
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
-import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData.PayloadRawData;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
 
 /** 仅成交统计来自市场动态 API，静态商品名称从审核成品关联；不为每条推荐联网查物品。 */
 @Service
+@Slf4j
 public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsService {
     @Resource
     private WarframeMarketApiClient warframeMarketApiClient;
     @Resource
-    private WarframeCacheReader cacheReader;
+    private WarframeCacheReader warframeCacheReader;
     @Resource
     private WarframeMarketApiProperties warframeMarketApiProperties;
     @Resource
-    private WarframeOfficialRecordReadService officialCatalog;
+    private WarframeMarketCatalogService warframeMarketCatalogService;
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     /** 为杜卡德数量和成交价格补充对应的图标。 */
     @Resource
     private WarframeCurrencyIconMapper warframeCurrencyIconMapper;
@@ -67,7 +77,7 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
         Optional<List<RawPeriod>> raw = periods();
         if (raw.isEmpty())
             return Optional.empty();
-        Map<String, CatalogItem> catalog = catalog();
+        Map<String, ProductDTO> catalog = warframeMarketCatalogService.current().byId();
         List<PeriodVO> periods = new ArrayList<>();
         String filter = keyword == null ? "" : CharSequenceUtil.trim(keyword).toLowerCase(Locale.ROOT);
         for (RawPeriod period : raw.get()) {
@@ -94,9 +104,70 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
         return Map.copyOf(byId);
     }
 
+    /** 部分蓝图的市场图需要站点验证，优先展示官方配方所指向的产物。 */
+    private static boolean needsRecipe(String icon) {
+        return CharSequenceUtil.isBlank(icon) || icon.startsWith("https://warframe.market/");
+    }
+
+    /** 按官方身份批量读取可见奖励，避免反查遗物时加载全部奖励详情。 */
+    @Resource
+    private WarframeOfficialLookupService warframeOfficialLookupService;
+
+    /** {@inheritDoc} */
+    @Override
+    public Map<RewardDTO, WarframeRelicQuoteDTO> relicQuotes(List<RewardDTO> rewards) {
+        List<String> slugs = rewards.stream().map(RewardDTO::marketSlug).filter(CharSequenceUtil::isNotBlank)
+            .distinct().toList();
+        List<String> recipes = rewards.stream().filter(row -> needsRecipe(row.iconUrl()))
+            .flatMap(row -> WarframeOfficialReferenceKeys.candidates(row.itemKey()).stream()).distinct().toList();
+        Map<String, WarframeOfficialRecordReadDTO> items = slugs.isEmpty() ? Map.of()
+            : warframeOfficialLookupService.records(WarframeOfficialDataDomain.MARKET_ITEM, slugs);
+        Map<String, WarframeOfficialRecordReadDTO> blueprints = recipes.isEmpty() ? Map.of()
+            : warframeOfficialLookupService.records(WarframeOfficialDataDomain.RECIPE, recipes);
+        Map<String, ItemVO> prices = Map.of();
+        if (!items.isEmpty()) {
+            try {
+                prices = dailyQuotes();
+            } catch (SystemException failure) {
+                log.warn("遗物行情不可用，保留官方奖励与杜卡德", failure);
+            }
+        }
+        Map<RewardDTO, WarframeRelicQuoteDTO> quotes = new LinkedHashMap<>();
+        for (RewardDTO reward : rewards) {
+            String slug = Objects.toString(reward.marketSlug(), "").toLowerCase(Locale.ROOT);
+            WarframeOfficialRecordReadDTO record = items.get(slug);
+            OfficialMarketItemDTO item = record != null && record.data() instanceof OfficialMarketItemDTO market
+                ? market : null;
+            ItemVO daily = item == null || item.getId() == null ? null : prices.get(item.getId());
+            Integer ducats = item == null || item.getDucats() == null ? null : item.getDucats().intValue();
+            if (daily != null && daily.ducats() > 0)
+                ducats = daily.ducats();
+            BigDecimal price = daily == null ? null : daily.weightedPrice();
+            if (price != null && price.signum() <= 0)
+                price = null;
+            BigDecimal ratio = price == null || ducats == null || ducats <= 0 ? null
+                : BigDecimal.valueOf(ducats).divide(price, 2, RoundingMode.HALF_UP).stripTrailingZeros();
+            String icon = item == null ? null : WarframeMarketImages.adoptedIcon(item);
+            if (CharSequenceUtil.isBlank(icon))
+                icon = reward.iconUrl();
+            if (needsRecipe(icon)) {
+                for (String key : WarframeOfficialReferenceKeys.candidates(reward.itemKey())) {
+                    WarframeOfficialRecordReadDTO recipe = blueprints.get(key.toLowerCase(Locale.ROOT));
+                    if (recipe != null && recipe.data() instanceof OfficialRecipeDTO blueprint
+                        && CharSequenceUtil.isNotBlank(blueprint.getResultItemIconUrl())) {
+                        icon = blueprint.getResultItemIconUrl();
+                        break;
+                    }
+                }
+            }
+            quotes.put(reward, new WarframeRelicQuoteDTO(icon, ducats, price, ratio));
+        }
+        return quotes;
+    }
+
     /** 排行和批量查价共用一份缓存的市场响应。 */
     private Optional<List<RawPeriod>> periods() {
-        return cacheReader.get(WarframeCacheNames.MARKET_STATISTICS,
+        return warframeCacheReader.get(WarframeCacheNames.MARKET_STATISTICS,
             "ducats:" + warframeMarketApiProperties.getPlatform(), this::download);
     }
 
@@ -110,8 +181,8 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
         if (httpResult == null || !httpResult.isSuccess() || httpResult.body() == null)
             return Optional.empty();
         try {
-            MarketResponseRawData<Void> root = jsonObjectMapper.readValue(httpResult.body(),
-                jsonObjectMapper.getTypeFactory().constructParametricType(MarketResponseRawData.class, Void.class));
+            MarketResponseRawData<Void> root = objectMapper.readValue(httpResult.body(),
+                objectMapper.getTypeFactory().constructParametricType(MarketResponseRawData.class, Void.class));
             PayloadRawData payloadRawData = root.getPayload();
             if (payloadRawData == null || payloadRawData.getPreviousHour() == null
                 || payloadRawData.getPreviousDay() == null) {
@@ -146,39 +217,19 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
     }
 
     /**
-     * 建立当前业务需要的静态资料索引。
-     *
-     * @return 以本方法约定的业务键组织的数据映射。
-     */
-    private Map<String, CatalogItem> catalog() {
-        Map<String, CatalogItem> values = new LinkedHashMap<>();
-        for (WarframeOfficialRecordReadDTO record : officialCatalog.records(WarframeOfficialDataDomain.MARKET_ITEM)) {
-            OfficialMarketItemDTO officialMarketItem = (OfficialMarketItemDTO)record.data();
-            String name = record.localizedName() == null ? record.officialName() : record.localizedName();
-            values.put(officialMarketItem.getId(), new CatalogItem(name, officialMarketItem.getSlug(),
-                WarframeMarketItemMapper.adoptedIcon(officialMarketItem)));
-        }
-        return values;
-    }
-
-    /**
      * 结合已采纳资料补全名称与地址标识。
      *
-     * @param item 当前物品或集合成员。
+     * @param itemVO 当前物品或集合成员。
      * @param catalog 资料目录。
      * @return 单个物品的展示条目。
      */
-    private static ItemVO localize(ItemVO item, Map<String, CatalogItem> catalog) {
-        CatalogItem catalogItem = catalog.get(item.itemId());
-        return new ItemVO(item.itemId(),
+    private static ItemVO localize(ItemVO itemVO, Map<String, ProductDTO> catalog) {
+        ProductDTO catalogItem = itemVO.itemId() == null ? null : catalog.get(itemVO.itemId());
+        return new ItemVO(itemVO.itemId(),
             catalogItem == null || catalogItem.name() == null ? "未收录物品" : catalogItem.name(),
             catalogItem == null ? "" : catalogItem.slug(), catalogItem == null ? null : catalogItem.iconUrl(),
-            item.ducats(), item.weightedPrice(),
-            item.ducatsPerPlatinum(), item.volume(), item.statisticsAt());
-    }
-
-    /** 已采纳市场目录中的展示资料。 */
-    private record CatalogItem(String name, String slug, String iconUrl) {
+            itemVO.ducats(), itemVO.weightedPrice(),
+            itemVO.ducatsPerPlatinum(), itemVO.volume(), itemVO.statisticsAt());
     }
 
     private record RawPeriod(String name, List<ItemVO> rows) {

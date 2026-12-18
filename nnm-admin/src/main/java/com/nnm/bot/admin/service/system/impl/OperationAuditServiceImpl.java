@@ -29,9 +29,9 @@ import java.util.List;
 public class OperationAuditServiceImpl implements OperationAuditService {
 
     @Resource
-    private SysOperationLogRepository logRepository;
+    private SysOperationLogRepository sysOperationLogRepository;
     @Resource
-    private SysUserRepository userRepository;
+    private SysUserRepository sysUserRepository;
 
     /**
      * 处理记录相关状态。
@@ -59,7 +59,7 @@ public class OperationAuditServiceImpl implements OperationAuditService {
     @Override
     @Transactional
     public void recordForOperator(long operatorId, String action, String targetType, Object targetId, String detail) {
-        String operatorName = userRepository.findById(operatorId).map(SysUser::getUsername).orElse("unknown");
+        String operatorName = sysUserRepository.findById(operatorId).map(SysUser::getUsername).orElse("unknown");
 
         SysOperationLog log = new SysOperationLog();
         log.setOperatorId(operatorId);
@@ -69,7 +69,7 @@ public class OperationAuditServiceImpl implements OperationAuditService {
         log.setTargetId(ObjUtil.isNull(targetId) ? null : String.valueOf(targetId));
         log.setDetail(detail);
         log.setIpAddress(clientIp());
-        logRepository.save(log);
+        sysOperationLogRepository.save(log);
     }
 
     /**
@@ -84,8 +84,9 @@ public class OperationAuditServiceImpl implements OperationAuditService {
     public PageResult<OperationLogDTO> logs(String operatorName, int current, int size) {
         PageRequest pageable = PageRequest.of(Math.max(current, 1) - 1, Math.min(Math.max(size, 1), 100),
             Sort.by(Sort.Direction.DESC, "createdAt"));
-        Page<SysOperationLog> page = CharSequenceUtil.isBlank(operatorName) ? logRepository.findAll(pageable)
-            : logRepository.findByOperatorNameContainingIgnoreCase(CharSequenceUtil.trim(operatorName), pageable);
+        Page<SysOperationLog> page = CharSequenceUtil.isBlank(operatorName)
+            ? sysOperationLogRepository.findAll(pageable) : sysOperationLogRepository
+                .findByOperatorNameContainingIgnoreCase(CharSequenceUtil.trim(operatorName), pageable);
         List<OperationLogDTO> records = page.getContent().stream()
             .map(log -> new OperationLogDTO(log.getId(), log.getOperatorId(), log.getOperatorName(), log.getAction(),
                 log.getTargetType(), log.getTargetId(), log.getDetail(), log.getIpAddress(), log.getCreatedAt()))

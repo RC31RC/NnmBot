@@ -68,7 +68,7 @@ public record BotTopologySnapshot(String version, Map<Long, BotChannelInstanceRe
         Set<Long> enabled =
             groups.stream().filter(BotGroup::isEnabled).map(BotGroup::getId).collect(Collectors.toSet());
         return new BotTopologySnapshot(version(instances, groups, bindings), instances, metadata,
-            connectionGroups(instances, bindings, enabled), ids,
+            computeConnectionGroups(instances, bindings, enabled), ids,
             groups.stream().map(Group::of).collect(Collectors.toMap(Group::id, Function.identity())),
             values.stream().collect(Collectors.groupingBy(Binding::groupId)),
             values.stream()
@@ -78,7 +78,7 @@ public record BotTopologySnapshot(String version, Map<Long, BotChannelInstanceRe
     }
 
     /** 连接分组只在配置变化时构建，迁移预检查也复用同一算法。 */
-    public static Map<String, String> connectionGroups(Map<Long, BotChannelInstanceRecord> records,
+    public static Map<String, String> computeConnectionGroups(Map<Long, BotChannelInstanceRecord> records,
         List<BotGroupBot> bindings, Set<Long> enabledGroups) {
         Map<Long, String> names = new HashMap<>();
         Map<String, String> parents = new HashMap<>();

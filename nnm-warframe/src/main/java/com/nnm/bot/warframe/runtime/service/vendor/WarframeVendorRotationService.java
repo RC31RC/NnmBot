@@ -1,7 +1,7 @@
 package com.nnm.bot.warframe.runtime.service.vendor;
 
-import java.util.List;
-import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWeeklyRewardsVO.RewardVO;
+import com.nnm.bot.warframe.runtime.pojo.dto.vendor.AcrithisSelectionDTO;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.AcrithisVO;
 import com.nnm.bot.warframe.runtime.pojo.dto.vendor.WarframeVendorObservationDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
 import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO;
@@ -17,8 +17,11 @@ public interface WarframeVendorRotationService {
      */
     WarframeWorldStateCommandVO steelPath(WorldStateDTO state);
 
-    /** 仅返回能与本周上报逐件核对的言录使商品。 */
-    List<RewardVO> acrithis();
+    /** 查询言录使本周商品，人工结果优先。 */
+    AcrithisVO acrithis();
+
+    /** 保存本周商品，空列表恢复自动采集。 */
+    AcrithisVO confirmAcrithis(AcrithisSelectionDTO selection);
 
     /** @return 当前四日轮换预测与本机人工填报 */
     WarframeWeaponVendorVO weapons();

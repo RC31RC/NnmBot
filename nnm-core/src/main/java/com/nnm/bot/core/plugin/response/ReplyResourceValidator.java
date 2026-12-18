@@ -18,13 +18,13 @@ import javax.imageio.stream.ImageInputStream;
 
 /** 每次投递独享校验状态。仅复用同一不可变内存图片的校验，路径资源每次重新检查。 */
 final class ReplyResourceValidator {
-    private final ReplyProperties limits;
+    private final ReplyProperties replyProperties;
     private final boolean commandReply;
     private final Set<CommandAttachment> verified = Collections.newSetFromMap(new IdentityHashMap<>());
 
     /** 本次投递的大小和高宽比约束在模板渲染及渠道规划阶段保持一致。 */
-    ReplyResourceValidator(ReplyProperties limits, boolean commandReply) {
-        this.limits = limits;
+    ReplyResourceValidator(ReplyProperties replyProperties, boolean commandReply) {
+        this.replyProperties = replyProperties;
         this.commandReply = commandReply;
     }
 
@@ -38,7 +38,7 @@ final class ReplyResourceValidator {
         if (image && verified.contains(resource))
             return;
         try {
-            long maximum = image ? limits.getMaxImageBytes() : limits.getMaxFileBytes();
+            long maximum = image ? replyProperties.getMaxImageBytes() : replyProperties.getMaxFileBytes();
             if (resource.toBotFile().size() > maximum)
                 throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Reply resource limit exceeded");
             if (image) {
@@ -73,7 +73,7 @@ final class ReplyResourceValidator {
                 int width = imageReader.getWidth(0);
                 int height = imageReader.getHeight(0);
                 long pixels = (long)width * height;
-                if (pixels <= 0 || pixels > limits.getMaxImagePixels()) {
+                if (pixels <= 0 || pixels > replyProperties.getMaxImagePixels()) {
                     throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID,
                         "Reply image pixel limit exceeded");
                 }

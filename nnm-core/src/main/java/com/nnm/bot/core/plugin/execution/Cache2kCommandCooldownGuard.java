@@ -29,9 +29,9 @@ public class Cache2kCommandCooldownGuard implements CommandCooldownGuard, AutoCl
     private CacheManager cacheManager;
     private Cache<String, Long> executions;
     @Resource
-    private BotGroupCommandContextResolver groupResolver;
+    private BotGroupCommandContextResolver botGroupCommandContextResolver;
     @Resource
-    private BotGroupMemberIdentityResolver memberResolver;
+    private BotGroupMemberIdentityResolver botGroupMemberIdentityResolver;
 
     /** 初始化cache2k命令冷却保护器使用的本地缓存与失效策略。 */
     @PostConstruct
@@ -76,11 +76,11 @@ public class Cache2kCommandCooldownGuard implements CommandCooldownGuard, AutoCl
      * @return 对应的冷却键
      */
     private String cooldownKey(BotMessageContext botMessageContext, CommandDescriptor descriptor) {
-        Optional<BotGroupCommandContext> group =
-            groupResolver == null ? Optional.<BotGroupCommandContext>empty() : groupResolver.resolve(botMessageContext);
+        Optional<BotGroupCommandContext> group = botGroupCommandContextResolver == null
+            ? Optional.<BotGroupCommandContext>empty() : botGroupCommandContextResolver.resolve(botMessageContext);
         if (group.isPresent()) {
-            Optional<BotGroupMember> member = memberResolver == null ? Optional.<BotGroupMember>empty()
-                : memberResolver.findByContext(group.get().group().getId(), botMessageContext);
+            Optional<BotGroupMember> member = botGroupMemberIdentityResolver == null ? Optional.<BotGroupMember>empty()
+                : botGroupMemberIdentityResolver.findByContext(group.get().group().getId(), botMessageContext);
             String identity = member.filter(item -> item.getId() != null).map(item -> "member:" + item.getId())
                 .orElseGet(() -> "native:" + botMessageContext.platform().name() + ":" + botMessageContext.senderId());
             return encodeComponents("group", Long.toString(group.get().group().getId()), identity,

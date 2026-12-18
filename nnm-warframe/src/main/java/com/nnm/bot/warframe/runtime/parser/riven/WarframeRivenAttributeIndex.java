@@ -28,14 +28,10 @@ record WarframeRivenAttributeIndex(Map<Pattern, List<AttributeMapping>> byAlias,
     static WarframeRivenAttributeIndex build(List<WarframeRivenAttributeDTO> definitions,
         List<WarframeCommunityRecordDTO<WarframeCommunityRecordDTO.RivenAliasDTO>> aliases) {
         Map<String, List<AttributeMapping>> result = new LinkedHashMap<>();
-        Map<String, WarframeRivenAttributeDTO> byCode = new LinkedHashMap<>();
+        Map<String, WarframeRivenAttributeDTO> byCode = WarframeRivenAttributeText.indexCardDefinitions(definitions);
         Set<String> prefixes = new LinkedHashSet<>();
         Set<String> suffixes = new LinkedHashSet<>();
-        for (WarframeRivenAttributeDTO details : definitions) {
-            if (!WarframeRivenAttributeText.cardAttribute(details)) {
-                continue;
-            }
-            byCode.putIfAbsent(details.code(), details);
+        for (WarframeRivenAttributeDTO details : byCode.values()) {
             if (CharSequenceUtil.isNotBlank(details.prefix()))
                 prefixes.add(normalize(details.prefix()));
             if (CharSequenceUtil.isNotBlank(details.suffix()))

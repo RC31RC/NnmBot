@@ -5,15 +5,21 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import java.io.IOException;
+import java.util.List;
+import java.util.Locale;
 
 /** QQ API 或签名上传的 HTTP 失败，提供诊断信息但不把上游正文写进异常消息。 */
 public final class QqOfficialHttpException extends RuntimeException {
     private static final ObjectMapper ERROR_MAPPER = new ObjectMapper();
 
+    /** 仅输出预定义关键词，避免上游错误消息回显文件名、签名或用户身份。 */
+    private static final List<String> UPLOAD_HINTS = List.of("文件名", "file_name", "filename", "大小", "容量", "限额",
+        "file_size", "quota", "格式", "类型", "权限", "频率", "审核", "违规", "风控", "禁止", "安全", "超时", "md5", "sha1");
+
     private final int status;
     /** 已受传输层大小限制的正文，用于判断签名过期等特定协议情形。 */
     private final String responseBody;
-    private final Integer qqCode;
+    private final ErrorDTO error;
     private final String traceId;
 
     /**
@@ -28,8 +34,7 @@ public final class QqOfficialHttpException extends RuntimeException {
         super("QQ HTTP " + status, cause);
         this.status = status;
         this.responseBody = responseBody;
-        ErrorDTO error = errorPayload(responseBody);
-        this.qqCode = error == null ? null : error.errCode();
+        this.error = errorPayload(responseBody);
         String trace = headerTraceId != null ? headerTraceId : error == null ? null : error.traceId();
         this.traceId = trace != null && trace.matches("[A-Za-z0-9_-]{1,128}") ? trace : null;
     }
@@ -49,7 +54,16 @@ public final class QqOfficialHttpException extends RuntimeException {
      * @return QQ API 错误码
      */
     public Integer qqCode() {
-        return qqCode;
+        return error == null ? null : error.errCode();
+    }
+
+    /** 只标出平台原文提及的字段，不将关键词推断为失败原因。 */
+    List<String> uploadHints() {
+        if (error == null) {
+            return List.of();
+        }
+        String message = (error.errMsg() + " " + error.message()).toLowerCase(Locale.ROOT);
+        return UPLOAD_HINTS.stream().filter(message::contains).toList();
     }
 
     /**
@@ -91,6 +105,6 @@ public final class QqOfficialHttpException extends RuntimeException {
     /** 平台返回的错误字段。 */
     @JsonIgnoreProperties(ignoreUnknown = true)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    private record ErrorDTO(Integer errCode, String traceId) {
+    private record ErrorDTO(Integer errCode, String traceId, String errMsg, String message) {
     }
 }

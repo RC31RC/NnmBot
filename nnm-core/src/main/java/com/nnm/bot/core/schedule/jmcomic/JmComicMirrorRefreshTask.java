@@ -12,8 +12,8 @@ public class JmComicMirrorRefreshTask {
     @Resource
     private JmComicApiMirrors jmComicApiMirrors;
 
-    /** 按固定间隔检查镜像地址，JM 停用时 Service 跳过探活。 */
-    @Scheduled(scheduler = "refreshScheduler", initialDelayString = "15s", fixedDelayString = "15m")
+    /** 启动后立即在刷新线程探测镜像和登录版本，随后按固定间隔刷新，JM 停用时 Service 跳过探活。 */
+    @Scheduled(scheduler = "refreshScheduler", fixedDelayString = "15m")
     public void refreshJmComicApiMirrors() {
         jmComicApiMirrors.refresh();
     }

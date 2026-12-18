@@ -67,12 +67,12 @@ public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyServic
     @Resource
     private Clock warframeClock;
     @Resource
-    private WarframeItemNameService itemNameService;
+    private WarframeItemNameService warframeItemNameService;
     @Resource
-    private WarframeRivenWeaponService weaponCatalog;
+    private WarframeRivenWeaponService warframeRivenWeaponService;
     /** 提供已核对的官方币种图标引用。 */
     @Resource
-    private WarframeCommunityCatalogService communityCatalog;
+    private WarframeCommunityCatalogService warframeCommunityCatalogService;
 
     /**
      * 按给定业务条件查询周紫卡成交统计。
@@ -106,24 +106,23 @@ public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyServic
     /**
      * 查询已有内存快照；空快照只返回等待状态，不在 HTTP 请求中下载。
      *
-     * @param query 平台、武器、洗练状态和分页条件。
+     * @param warframeRivenWeeklyQuery 平台、武器、洗练状态和分页条件。
      * @return 采集状态及查询分页。
      */
     @Override
-    public WarframeRivenWeeklyManagementVO page(WarframeRivenWeeklyQuery query) {
-        String platform = query.platform() == null ? "pc" : query.platform();
-        int current = query.current() == null ? 1 : query.current();
-        int size = query.size() == null ? DEFAULT_PAGE_SIZE : query.size();
+    public WarframeRivenWeeklyManagementVO page(WarframeRivenWeeklyQuery warframeRivenWeeklyQuery) {
+        String platform = warframeRivenWeeklyQuery.platform() == null ? "pc" : warframeRivenWeeklyQuery.platform();
+        int current = warframeRivenWeeklyQuery.current() == null ? 1 : warframeRivenWeeklyQuery.current();
+        int size = warframeRivenWeeklyQuery.size() == null ? DEFAULT_PAGE_SIZE : warframeRivenWeeklyQuery.size();
         BusinessAssert.isTrue(warframeRivenWeeklyProperties.getSources().containsKey(platform) && current > 0
             && size > 0 && size <= MAX_PAGE_SIZE, WarframeRivenErrorCode.WEEKLY_QUERY_INVALID);
         Snapshot snapshot = currentSnapshot(platform);
-        List<EntryVO> entries = entries(snapshot, query.keyword(), query.rerolled());
-        int start = (int)Math.min((current - 1L) * size, entries.size());
+        List<EntryVO> entries =
+            entries(snapshot, warframeRivenWeeklyQuery.keyword(), warframeRivenWeeklyQuery.rerolled());
         boolean stale = stale(snapshot);
         return new WarframeRivenWeeklyManagementVO(snapshot.fetchedAt() != null, stale,
             warframeRivenWeeklyProperties.getSources().get(platform).getSourceCode(), platform, snapshot.fetchedAt(),
-            PageResult.of(entries.subList(start, Math.min(start + size, entries.size())), current, size,
-                entries.size()),
+            PageResult.slice(entries, current, size),
             snapshot.fetchedAt() == null ? "尚未完成采集，请等待后台任务拉取" : stale ? "当前为最近一次成功快照" : "官方周成交统计，价格单位为白金");
     }
 
@@ -141,10 +140,10 @@ public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyServic
         }
         String keyword = query == null ? "" : CharSequenceUtil.trim(query).toLowerCase(Locale.ROOT);
         Map<String, WarframeReferenceResolutionDTO> names =
-            itemNameService.resolveAll(snapshot.entries().stream().map(RivenWeeklyEntryDTO::compatibility)
+            warframeItemNameService.resolveAll(snapshot.entries().stream().map(RivenWeeklyEntryDTO::compatibility)
                 .filter(Objects::nonNull).map(WarframeTranslationKey::name).distinct().toList());
-        Map<String, WarframeRivenWeaponDTO> weapons = weaponCatalog.index();
-        String platinumIcon = communityCatalog.imageUrl(PLATINUM_CURRENCY_KEY);
+        Map<String, WarframeRivenWeaponDTO> weapons = warframeRivenWeaponService.index();
+        String platinumIcon = warframeCommunityCatalogService.imageUrl(PLATINUM_CURRENCY_KEY);
         List<EntryWithFilter> prepared = snapshot.entries().stream().map(entry -> {
             WarframeReferenceResolutionDTO translated =
                 entry.compatibility() == null ? null : names.get(WarframeTranslationKey.name(entry.compatibility()));

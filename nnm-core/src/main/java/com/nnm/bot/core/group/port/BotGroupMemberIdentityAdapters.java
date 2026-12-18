@@ -1,10 +1,9 @@
 package com.nnm.bot.core.group.port;
 
 import cn.hutool.core.text.CharSequenceUtil;
-
 import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.group.domain.BotGroupMember;
-import com.nnm.bot.core.group.repository.BotGroupMemberRepository;
+import com.nnm.bot.core.group.service.BotGroupMemberService;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -45,15 +44,15 @@ public class BotGroupMemberIdentityAdapters {
     /**
      * 查找机器人业务群成员身份适配器集合。
      *
-     * @param botGroupMemberRepository 机器人业务群成员仓储
+     * @param botGroupMemberService 群成员查询服务
      * @param groupId 群组标识
      * @param platform 平台
      * @param platformUserId 平台用户标识
      * @return 匹配到的结果，找不到时为空
      */
-    public Optional<BotGroupMember> find(BotGroupMemberRepository botGroupMemberRepository, long groupId,
+    public Optional<BotGroupMember> find(BotGroupMemberService botGroupMemberService, long groupId,
         BotPlatform platform, String platformUserId) {
-        return adapter(platform).find(botGroupMemberRepository, groupId, platformUserId);
+        return adapter(platform).find(botGroupMemberService, groupId, platformUserId);
     }
 
     /**

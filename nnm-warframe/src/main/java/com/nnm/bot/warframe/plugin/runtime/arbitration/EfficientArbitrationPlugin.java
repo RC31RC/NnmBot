@@ -17,7 +17,7 @@ public class EfficientArbitrationPlugin extends AbstractArbitrationCommandPlugin
     /** {@inheritDoc} 使用社区效率评级查询未来排期。 */
     @Override
     public CommandResult handle(CommandInvocation invocation, Void parsed) {
-        ArbitrationScheduleDTO schedule = arbitrationService.query(QueryType.COMMAND_TIMELINE);
+        ArbitrationScheduleDTO schedule = warframeArbitrationService.query(QueryType.COMMAND_TIMELINE);
         List<Map<String, Object>> rows = schedule.entries().stream()
             .filter(entry -> entry.activation().isAfter(schedule.evaluatedAt()))
             .filter(EfficientArbitrationPlugin::isEfficient).limit(EFFICIENT_LIMIT)

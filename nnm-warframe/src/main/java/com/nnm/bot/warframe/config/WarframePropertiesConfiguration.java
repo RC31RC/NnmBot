@@ -54,12 +54,12 @@ public class WarframePropertiesConfiguration {
     /**
      * 注册论坛文件存储子配置，与论坛根配置共享同一绑定结果。
      *
-     * @param properties 当前业务配置。
+     * @param forumProperties 当前业务配置。
      * @return 论坛存储配置对象。
      */
     @Bean
-    public ForumStorageProperties warframeForumStorageProperties(ForumProperties properties) {
-        return properties.getStorage();
+    public ForumStorageProperties warframeForumStorageProperties(ForumProperties forumProperties) {
+        return forumProperties.getStorage();
     }
 
     /**

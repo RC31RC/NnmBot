@@ -18,18 +18,18 @@ public interface BotRobotRoleManagementService {
     /**
      * 创建机器人角色。
      *
-     * @param request 角色及关联配置
+     * @param botRobotRoleSaveDTO 角色及关联配置
      * @return 新角色主键
      */
-    long create(BotRobotRoleSaveDTO request);
+    long create(BotRobotRoleSaveDTO botRobotRoleSaveDTO);
 
     /**
      * 更新机器人角色及关联配置。
      *
      * @param id 角色主键
-     * @param request 更新内容
+     * @param botRobotRoleSaveDTO 更新内容
      */
-    void update(long id, BotRobotRoleSaveDTO request);
+    void update(long id, BotRobotRoleSaveDTO botRobotRoleSaveDTO);
 
     /**
      * 原子替换实例拥有的角色集合。

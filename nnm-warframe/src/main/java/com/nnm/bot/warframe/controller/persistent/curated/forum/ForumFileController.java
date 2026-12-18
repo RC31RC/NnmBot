@@ -18,7 +18,7 @@ import org.springframework.web.multipart.MultipartFile;
 public class ForumFileController {
 
     @Resource
-    private ForumFileService fileService;
+    private ForumFileService forumFileService;
 
     /**
      * 接收上传内容并交给对应业务服务处理。
@@ -29,7 +29,7 @@ public class ForumFileController {
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @SaCheckPermission(value = {"warframe:forum:create", "warframe:forum:update"}, mode = SaMode.OR)
     public ApiResponse<ForumFileVO> upload(@RequestPart("file") MultipartFile file) {
-        return ApiResponse.ok(fileService.storeTemporary(file));
+        return ApiResponse.ok(forumFileService.storeTemporary(file));
     }
 
 }

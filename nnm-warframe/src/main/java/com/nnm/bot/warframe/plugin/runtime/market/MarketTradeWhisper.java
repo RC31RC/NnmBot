@@ -14,9 +14,10 @@ final class MarketTradeWhisper {
     }
 
     /** 采用实际挂单等级和变体，并以发出私聊的玩家为主语确定交易方向。 */
-    static String order(String name, WarframeMarketItemSummaryDTO item, WarframeMarketOrderEntryDTO order,
-        OrderFilter contactSide) {
-        String listing = bilingualName(name, item == null ? null : item.nameEn());
+    static String order(String name, WarframeMarketItemSummaryDTO warframeMarketItemSummaryDTO,
+        WarframeMarketOrderEntryDTO order, OrderFilter contactSide) {
+        String listing =
+            bilingualName(name, warframeMarketItemSummaryDTO == null ? null : warframeMarketItemSummaryDTO.nameEn());
         if (CharSequenceUtil.isNotBlank(order.subtype())) {
             listing += " (" + order.subtype() + ")";
         }

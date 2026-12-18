@@ -27,7 +27,7 @@ public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersi
     @Resource
     private OfficialRepositoryRegistry officialRepositoryRegistry;
     @Resource
-    private OfficialTableRelations relations;
+    private OfficialTableRelations officialTableRelations;
 
     /**
      * 取得当前独立数据文件或人工资料类型对应的 Repository。
@@ -118,13 +118,13 @@ public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersi
     /**
      * 读取符合身份和维护状态的待维护记录。
      *
-     * @param query 当前业务的查询条件。
+     * @param officialRecordIdentityQuery 当前业务的查询条件。
      * @return 匹配的业务结果；没有有效数据时为空。
      */
     @Override
-    public Optional<OfficialRecord> findForMaintenance(OfficialRecordIdentityQuery query) {
-        return repository(query.domain()).findByMaintenanceTypeAndBkeyIgnoreCase(query.maintenanceType(), query.bkey())
-            .map(record -> record);
+    public Optional<OfficialRecord> findForMaintenance(OfficialRecordIdentityQuery officialRecordIdentityQuery) {
+        return repository(officialRecordIdentityQuery.domain()).findByMaintenanceTypeAndBkeyIgnoreCase(
+            officialRecordIdentityQuery.maintenanceType(), officialRecordIdentityQuery.bkey()).map(record -> record);
     }
 
     /**
@@ -133,7 +133,7 @@ public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersi
     @Override
     @Transactional
     public void flush() {
-        relations.flush();
+        officialTableRelations.flush();
     }
 
     /**
@@ -143,7 +143,7 @@ public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersi
      */
     @Override
     public void releaseWritten(Collection<? extends OfficialRecord> records) {
-        relations.releaseWritten(records);
+        officialTableRelations.releaseWritten(records);
     }
 
     /**
@@ -158,7 +158,7 @@ public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersi
         findDataByIds(ids).forEach(record -> grouped
             .computeIfAbsent(record.getDomainCode(), ignored -> new ArrayList<>()).add(record.getId()));
         grouped.forEach((domain, selected) -> {
-            relations.deleteChildren(domain, selected);
+            officialTableRelations.deleteChildren(domain, selected);
             repository(domain).deleteAllByIdInBatch(selected);
         });
     }
@@ -176,7 +176,7 @@ public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersi
         Collection<Long> removedIds) {
         if (CollUtil.isNotEmpty(removedIds))
             deleteRecords(removedIds);
-        relations.replace(records, inputs);
+        officialTableRelations.replace(records, inputs);
         // 固定源字段回写主表后显式 save；不依赖 Hibernate 脏检查隐式写入。
         records.forEach(this::save);
     }
@@ -190,7 +190,7 @@ public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersi
      */
     @Override
     public Map<Long, OfficialRecordDTO> loadDetails(String domain, Collection<Long> ids) {
-        return relations.load(domain, ids);
+        return officialTableRelations.load(domain, ids);
     }
 
     /**
@@ -285,7 +285,7 @@ public class OfficialRecordPersistenceServiceImpl implements OfficialRecordPersi
     public void deleteRecords(WarframeOfficialDataDomain domain, Collection<Long> ids) {
         if (ids.isEmpty())
             return;
-        relations.deleteChildren(domain.domainCode(), ids);
+        officialTableRelations.deleteChildren(domain.domainCode(), ids);
         officialRepositoryRegistry.require(domain).deleteAllByIdInBatch(ids);
     }
 }

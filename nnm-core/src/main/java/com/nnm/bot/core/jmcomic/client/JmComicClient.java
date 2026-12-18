@@ -10,21 +10,27 @@ import com.nnm.bot.core.jmcomic.constant.JmComicErrorCode;
 import com.nnm.bot.core.jmcomic.model.JmComicAlbumDTO;
 import com.nnm.bot.core.jmcomic.model.JmComicAlbumDTO.ChapterDTO;
 import com.nnm.bot.core.jmcomic.model.JmComicChapterDTO;
+import com.nnm.bot.core.jmcomic.model.JmComicPageDTO;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import jakarta.annotation.Resource;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import lombok.extern.slf4j.Slf4j;
 import okhttp3.Cookie;
+import okhttp3.CookieJar;
 import okhttp3.FormBody;
 import okhttp3.HttpUrl;
 import okhttp3.MediaType;
@@ -35,8 +41,10 @@ import okhttp3.ResponseBody;
 import org.springframework.stereotype.Component;
 
 /** 每个应用实例共享的 JM 移动端客户端，管理连接、镜像选择和按需登录。 */
+@Slf4j
 @Component
 public class JmComicClient {
+    private static final Pattern PAGE_NAME = Pattern.compile("(?i)[a-z0-9_-]{1,128}[.](?:webp|jpe?g|png|gif|bmp)");
     private static final String SESSION_COOKIE = "AVS";
 
     /** 超时、镜像及可选整包访问账号。 */
@@ -44,10 +52,10 @@ public class JmComicClient {
     private JmComicProperties jmComicProperties;
     /** 应用共享 JSON 解析器。 */
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     /** 可用镜像由后台探测和域名发布源共同维护。 */
     @Resource
-    private JmComicApiMirrors mirrors;
+    private JmComicApiMirrors jmComicApiMirrors;
 
     private JmComicCookieJar cookies;
     private final ConcurrentMap<HttpUrl, Session> sessions = new ConcurrentHashMap<>();
@@ -106,13 +114,50 @@ public class JmComicClient {
      * @return 章节标识、作品归属及上游公布的页数
      */
     public JmComicChapterDTO chapter(String id) {
-        JsonNode result = readObject(url -> url.addPathSegment("chapter").addQueryParameter("id", id), false,
-            JmComicErrorCode.CATALOG_RESPONSE_INVALID);
-        BusinessAssert.isTrue(id.equals(result.path("id").asText()), JmComicErrorCode.CATALOG_RESPONSE_INVALID);
+        JsonNode result = chapterMetadata(id);
         String albumId = result.path("series_id").asText();
         JsonNode images = result.path("images");
         return new JmComicChapterDTO(id, isId(albumId) && !"0".equals(albumId) ? albumId : id,
             result.path("name").asText(), images.isArray() ? images.size() : null);
+    }
+
+    /** 章节目录与逐页下载共用身份校验，只有下载时才展开页面清单。 */
+    private JsonNode chapterMetadata(String id) {
+        JsonNode chapter = readObject(url -> url.addPathSegment("chapter").addQueryParameter("id", id), false,
+            JmComicErrorCode.CATALOG_RESPONSE_INVALID);
+        BusinessAssert.isTrue(id.equals(chapter.path("id").asText()), JmComicErrorCode.CATALOG_RESPONSE_INVALID);
+        return chapter;
+    }
+
+    /** 读取当前章节的阅读清单，按上游顺序生成地址，不接受服务端提供的任意路径。 */
+    public List<JmComicPageDTO> readerPages(String chapterId) {
+        JsonNode images = chapterMetadata(chapterId).path("images");
+        BusinessAssert.isTrue(images.isArray() && !images.isEmpty(), JmComicErrorCode.PAGE_LIST_INVALID);
+        BusinessAssert.isTrue(images.size() <= jmComicProperties.getMaxChapterPages(), JmComicErrorCode.CHAPTER_PAGE_LIMIT);
+        Set<String> names = new HashSet<>();
+        for (JsonNode image : images) {
+            String filename = image.asText("");
+            BusinessAssert.isTrue(PAGE_NAME.matcher(filename).matches() && names.add(filename),
+                JmComicErrorCode.PAGE_LIST_INVALID);
+        }
+        JsonNode settings = readObject(url -> url.addPathSegment("setting"), false, JmComicErrorCode.PAGE_LIST_INVALID);
+        jmComicApiMirrors.observeSettings(settings);
+        HttpUrl origin;
+        try {
+            origin = JmComicHttp.origin(settings.path("img_host").asText("").trim());
+        } catch (IllegalArgumentException failure) {
+            throw new BusinessException(JmComicErrorCode.PAGE_LIST_INVALID, failure);
+        }
+        BusinessAssert.isTrue(origin.isHttps() || candidates().contains(origin), JmComicErrorCode.PAGE_LIST_INVALID);
+        HttpUrl directory = origin.newBuilder().addPathSegments("media/photos").addPathSegment(chapterId).build();
+        long number = Long.parseLong(chapterId);
+        List<JmComicPageDTO> pages = new ArrayList<>(images.size());
+        for (JsonNode image : images) {
+            String filename = image.asText();
+            pages.add(new JmComicPageDTO(directory.newBuilder().addPathSegment(filename).build(),
+                JmComicMobileProtocol.pageSegments(number, filename)));
+        }
+        return List.copyOf(pages);
     }
 
     /**
@@ -148,6 +193,12 @@ public class JmComicClient {
         return http.newBuilder().followRedirects(true).followSslRedirects(false)
             .callTimeout(jmComicProperties.getWholeFileTimeout()).readTimeout(jmComicProperties.getWholeFileTimeout())
             .build();
+    }
+
+    /** 页面图片使用独立时限，复用连接池，不向图片域名发送登录 Cookie。 */
+    OkHttpClient pageHttp() {
+        return http.newBuilder().cookieJar(CookieJar.NO_COOKIES)
+            .callTimeout(jmComicProperties.getPageTimeout()).readTimeout(jmComicProperties.getPageTimeout()).build();
     }
 
     /**
@@ -285,7 +336,7 @@ public class JmComicClient {
      */
     private JsonNode exchange(HttpUrl url, FormBody form, JmComicErrorCode absent) throws IOException {
         String timestamp = JmComicMobileProtocol.timestamp();
-        String version = form == null ? "" : jmComicProperties.getAppVersion();
+        String version = form == null ? "" : jmComicApiMirrors.appVersion();
         Request.Builder builder = JmComicMobileProtocol.request(url, timestamp, version);
         if (form != null) {
             builder.post(form);
@@ -293,6 +344,11 @@ public class JmComicClient {
         try (Response response = http.newCall(builder.build()).execute()) {
             ResponseBody responseBody = response.body();
             MediaType contentType = responseBody == null ? null : responseBody.contentType();
+            if (!response.isSuccessful() && (form != null || absent == JmComicErrorCode.ARCHIVE_UNAVAILABLE)) {
+                log.warn("JM 上游请求失败 阶段={} HTTP={} HTML={} 登录版本={}", form == null ? "地址签发" : "登录",
+                    response.code(), contentType != null && "html".equals(contentType.subtype()),
+                    form == null ? "无" : version);
+            }
             if (!response.isSuccessful() && contentType != null && "html".equals(contentType.subtype())) {
                 // 镜像网关错误页与 JM 的账号及资源状态无关，交给镜像切换。
                 throw new IOException("JM mirror returned an HTML error page, HTTP " + response.code());
@@ -306,7 +362,7 @@ public class JmComicClient {
             if (!response.isSuccessful() || responseBody == null) {
                 throw new IOException("JM metadata HTTP " + response.code());
             }
-            JsonNode envelope = jsonObjectMapper
+            JsonNode envelope = objectMapper
                 .readTree(JmComicHttp.readBytes(responseBody, JmComicMobileProtocol.MAX_METADATA_BYTES));
             if (envelope == null || !envelope.isObject()) {
                 throw new IOException("JM metadata envelope is missing");
@@ -323,7 +379,7 @@ public class JmComicClient {
                 throw new BusinessException(absent);
             }
             JsonNode payload =
-                JmComicMobileProtocol.decodeMetadata(jsonObjectMapper, envelope.path("data").asText(), timestamp);
+                JmComicMobileProtocol.decodeMetadata(objectMapper, envelope.path("data").asText(), timestamp);
             if (requiresLogin(payload.path("msg").asText())) {
                 throw new BusinessException(JmComicErrorCode.AUTHENTICATION_REQUIRED);
             }
@@ -348,7 +404,7 @@ public class JmComicClient {
      * @return 匹配到的HTTP URL列表
      */
     private List<HttpUrl> candidates() {
-        return mirrors.candidates();
+        return jmComicApiMirrors.candidates();
     }
 
     /**

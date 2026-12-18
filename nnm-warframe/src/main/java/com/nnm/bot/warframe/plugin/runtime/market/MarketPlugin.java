@@ -85,18 +85,18 @@ public class MarketPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO>
 
     /** 使用已采纳的市场目录解析商品及别名。 */
     @Resource
-    private WarframeMarketItemMatcher itemMatcher;
+    private WarframeMarketItemMatcher warframeMarketItemMatcher;
 
     @Resource
-    private WarframeMarketService marketService;
+    private WarframeMarketService warframeMarketService;
 
     /** 复用已确认的普通商品标识查询成交走势。 */
     @Resource
-    private WarframeMarketProductTrendService trendService;
+    private WarframeMarketProductTrendService warframeMarketProductTrendService;
 
     /** 从受管图标映射获取市场标题底纹。 */
     @Resource
-    private WarframeWorldStateRecordEnrichmentService recordEnricher;
+    private WarframeWorldStateRecordEnrichmentService warframeWorldStateRecordEnrichmentService;
 
     /**
      * 执行市场插件命令，并组装可供回复层投递的数据。
@@ -110,7 +110,7 @@ public class MarketPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO>
         if (CharSequenceUtil.isBlank(parsed.itemInput())
             || parsed.itemInput().length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH)
             return null;
-        List<WarframeMarketItemMatchDTO> matches = itemMatcher.match(parsed.itemInput());
+        List<WarframeMarketItemMatchDTO> matches = warframeMarketItemMatcher.match(parsed.itemInput());
         if (matches.size() > 1)
             return null;
         String slug;
@@ -136,16 +136,16 @@ public class MarketPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO>
     /** 以解析后的商品标识执行走势或订单查询，附上当前页可用的购买指令和导航。 */
     private CommandResult queryProduct(String commandCode, WarframeMarketCommandDTO parsed, String slug) {
         if (parsed.trend() != null) {
-            WarframeMarketProductTrendVO trend =
-                trendService.find(new WarframeMarketProductTrendQuery(slug, parsed.maxLevel(), parsed.trend()))
-                    .orElseThrow(() -> new BusinessException(MarketErrorCode.STATISTICS_UNAVAILABLE));
+            WarframeMarketProductTrendVO trend = warframeMarketProductTrendService
+                .find(new WarframeMarketProductTrendQuery(slug, parsed.maxLevel(), parsed.trend()))
+                .orElseThrow(() -> new BusinessException(MarketErrorCode.STATISTICS_UNAVAILABLE));
             Duration interval = parsed.trend() == TrendWindow.HOURS_48 ? Duration.ofHours(1) : Duration.ofDays(1);
             return CommandResult.html(ReplyScene.PRODUCT_TREND, null,
                 new ChartedVO<>(trend, WarframePriceTrendChart.dataUri(trend.points(), interval), platinumIcon()));
         }
         WarframeMarketOrderQuery query = new WarframeMarketOrderQuery(parsed.itemInput(), slug, parsed.platform(),
             parsed.filter(), parsed.maxLevel(), parsed.page(), false);
-        Optional<WarframeMarketOrderPageDTO> orders = marketService.queryOrders(query);
+        Optional<WarframeMarketOrderPageDTO> orders = warframeMarketService.queryOrders(query);
         if (orders.isEmpty())
             return CommandResult.rejected("暂时无法获取市场订单，请稍后再试");
         WarframeMarketOrderPageDTO warframeMarketOrderPage = orders.get();
@@ -153,7 +153,7 @@ public class MarketPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO>
             return null;
         WarframeMarketOrderVO display = WarframeMarketOrderVO.from(warframeMarketOrderPage, platinumIcon(),
             warframeMarketOrderPage.exchangeDucats() == null ? null : ducatsIcon(),
-            reputationIcon(), recordEnricher.commandImage(WarframeCommandCodes.MARKET));
+            reputationIcon(), warframeWorldStateRecordEnrichmentService.commandImage(WarframeCommandCodes.MARKET));
         List<ReplyBlock> blocks = new ArrayList<>();
         blocks.add(new ReplyBlock.HtmlData<>(display));
         OrderFilter contactSide = parsed.filter() == OrderFilter.BUY ? OrderFilter.BUY : OrderFilter.SELL;
@@ -170,22 +170,24 @@ public class MarketPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO>
      * 返回符合当前条件的订单{@code Links}集合。
      *
      * @param code 协议或业务定义中的编码
-     * @param query 查询
-     * @param data 业务输入中的Warframe Market订单页面
+     * @param warframeMarketOrderQuery 查询
+     * @param warframeMarketOrderPageDTO 业务输入中的Warframe Market订单页面
      * @return 匹配到的关联命令列表
      */
-    private static List<RelatedCommand> orderLinks(String code, WarframeMarketOrderQuery query,
-        WarframeMarketOrderPageDTO data) {
-        String rank = query.maxLevel() ? " 满级" : "";
-        String platform = CharSequenceUtil.isBlank(query.platform()) ? "" : " " + query.platform();
-        String filter = query.filter() == OrderFilter.ALL ? "" : " " + query.filter().name().toLowerCase(Locale.ROOT);
-        String arguments = query.marketSlug() + platform + filter + rank;
+    private static List<RelatedCommand> orderLinks(String code, WarframeMarketOrderQuery warframeMarketOrderQuery,
+        WarframeMarketOrderPageDTO warframeMarketOrderPageDTO) {
+        String rank = warframeMarketOrderQuery.maxLevel() ? " 满级" : "";
+        String platform = CharSequenceUtil.isBlank(warframeMarketOrderQuery.platform()) ? ""
+            : " " + warframeMarketOrderQuery.platform();
+        String filter = warframeMarketOrderQuery.filter() == OrderFilter.ALL ? ""
+            : " " + warframeMarketOrderQuery.filter().name().toLowerCase(Locale.ROOT);
+        String arguments = warframeMarketOrderQuery.marketSlug() + platform + filter + rank;
         List<RelatedCommand> links = new ArrayList<>();
-        if (data.page() > 1)
-            links.add(relatedQuery(code, "上一页", arguments + " " + (data.page() - 1)));
-        if (data.hasNextPage())
-            links.add(relatedQuery(code, "下一页", arguments + " " + (data.page() + 1)));
-        links.add(relatedQuery(code, "价格走势", "走势 " + query.marketSlug() + rank));
+        if (warframeMarketOrderPageDTO.page() > 1)
+            links.add(relatedQuery(code, "上一页", arguments + " " + (warframeMarketOrderPageDTO.page() - 1)));
+        if (warframeMarketOrderPageDTO.hasNextPage())
+            links.add(relatedQuery(code, "下一页", arguments + " " + (warframeMarketOrderPageDTO.page() + 1)));
+        links.add(relatedQuery(code, "价格走势", "走势 " + warframeMarketOrderQuery.marketSlug() + rank));
         return links;
     }
 

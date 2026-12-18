@@ -34,17 +34,17 @@ import java.time.LocalDateTime;
 public class GroupCommandServiceImpl implements GroupCommandService {
 
     @Resource
-    private BotGroupCommandContextResolver groupContextResolver;
+    private BotGroupCommandContextResolver botGroupCommandContextResolver;
     @Resource
-    private BotGroupMemberRepository memberRepository;
+    private BotGroupMemberRepository botGroupMemberRepository;
     @Resource
-    private BotGroupMemberIdentityResolver memberIdentityResolver;
+    private BotGroupMemberIdentityResolver botGroupMemberIdentityResolver;
     @Resource
-    private BotGroupMemberIdentityAdapters identityAdapters = BotGroupMemberIdentityAdapters.defaults();
+    private BotGroupMemberIdentityAdapters botGroupMemberIdentityAdapters = BotGroupMemberIdentityAdapters.defaults();
     @Resource
     private PointAccountService pointAccountService;
     @Resource
-    private BotGroupMemberMergeService memberMergeService;
+    private BotGroupMemberMergeService botGroupMemberMergeService;
 
     /**
      * 签名在集合中。
@@ -59,7 +59,7 @@ public class GroupCommandServiceImpl implements GroupCommandService {
         if (ObjUtil.isNull(groupContext)) {
             return GroupCommandOutcomeDTO.rejected("签到只能在已配置的群组中使用");
         }
-        BotGroupMember member = memberIdentityResolver.requireMember(groupContext.group().getId(), context);
+        BotGroupMember member = botGroupMemberIdentityResolver.requireMember(groupContext.group().getId(), context);
 
         PointBalanceDTO balance = pointAccountService.balance(groupContext.group().getId(), member.getId())
             .orElseThrow(() -> new SystemException(PointErrorCode.LEDGER_INCONSISTENT, "成员存在但积分账户不存在"));
@@ -79,7 +79,7 @@ public class GroupCommandServiceImpl implements GroupCommandService {
         if (ObjUtil.isNull(groupContext)) {
             return GroupCommandOutcomeDTO.rejected("积分查询只能在已配置的群组中使用");
         }
-        BotGroupMember member = memberIdentityResolver.requireMember(groupContext.group().getId(), context);
+        BotGroupMember member = botGroupMemberIdentityResolver.requireMember(groupContext.group().getId(), context);
         PointBalanceDTO balance = pointAccountService.balance(groupContext.group().getId(), member.getId())
             .orElseThrow(() -> new SystemException(PointErrorCode.LEDGER_INCONSISTENT, "成员存在但积分账户不存在"));
         return GroupCommandOutcomeDTO.withBalance("当前积分：" + balance.points(), balance);
@@ -107,13 +107,13 @@ public class GroupCommandServiceImpl implements GroupCommandService {
         }
         long groupId = groupContext.group().getId();
         // 同一行锁串行化解绑与成员登记，防止旧消息恢复已清理的 AppID 身份。
-        BotGroup lockedGroup = memberIdentityResolver.lockForIdentityWrite(groupId);
+        BotGroup lockedGroup = botGroupMemberIdentityResolver.lockForIdentityWrite(groupId);
         if (!lockedGroup.isEnabled() || !ObjUtil.equal(lockedGroup.getQqOfficialGroupOpenid(), context.conversationId())
             || !ObjUtil.equal(lockedGroup.getQqOfficialBotInstanceId(), groupContext.binding().getBotInstanceId())) {
             return GroupCommandOutcomeDTO.rejected("当前群聊尚未绑定逻辑群组");
         }
         BotGroupMember byOpenid =
-            memberRepository.findByGroupIdAndMemberOpenid(groupId, context.senderId()).orElse(null);
+            botGroupMemberRepository.findByGroupIdAndMemberOpenid(groupId, context.senderId()).orElse(null);
         if (byOpenid != null && !byOpenid.isEnabled()) {
             throw new BusinessException(BotGroupErrorCode.MEMBER_DISABLED);
         }
@@ -123,7 +123,7 @@ public class GroupCommandServiceImpl implements GroupCommandService {
             }
             throw new BusinessException(BotGroupErrorCode.PLATFORM_ID_ALREADY_BOUND);
         }
-        BotGroupMember byQq = memberRepository.findByGroupIdAndQqId(groupId, qqUserId).orElse(null);
+        BotGroupMember byQq = botGroupMemberRepository.findByGroupIdAndQqId(groupId, qqUserId).orElse(null);
         if (byQq != null && !byQq.isEnabled()) {
             throw new BusinessException(BotGroupErrorCode.MEMBER_DISABLED);
         }
@@ -134,7 +134,7 @@ public class GroupCommandServiceImpl implements GroupCommandService {
         // 关联到已有 QQ 记录时沿用积分和订阅；两边已经建档时在同一事务合并。
         BotGroupMember member = byQq == null ? byOpenid : byQq;
         if (byQq != null && byOpenid != null && !byQq.getId().equals(byOpenid.getId())) {
-            member = memberMergeService.merge(groupId, byQq, byOpenid);
+            member = botGroupMemberMergeService.merge(groupId, byQq, byOpenid);
         }
         if (member == null) {
             member = newMember(groupContext.group(), context);
@@ -142,7 +142,7 @@ public class GroupCommandServiceImpl implements GroupCommandService {
         member.setQqId(qqUserId);
         member.setMemberOpenid(context.senderId());
         member.setQqBoundAt(LocalDateTime.now());
-        memberRepository.save(member);
+        botGroupMemberRepository.save(member);
         return GroupCommandOutcomeDTO.accepted("QQ 号已绑定");
     }
 
@@ -153,7 +153,7 @@ public class GroupCommandServiceImpl implements GroupCommandService {
      * @return 机器人业务群命令上下文
      */
     private BotGroupCommandContext resolveGroup(BotMessageContext botMessageContext) {
-        return groupContextResolver.resolve(botMessageContext).orElse(null);
+        return botGroupCommandContextResolver.resolve(botMessageContext).orElse(null);
     }
 
     /**
@@ -166,7 +166,7 @@ public class GroupCommandServiceImpl implements GroupCommandService {
     private BotGroupMember newMember(BotGroup group, BotMessageContext context) {
         BotGroupMember member = new BotGroupMember();
         member.setGroupId(group.getId());
-        identityAdapters.assign(context.platform(), member, context.senderId());
+        botGroupMemberIdentityAdapters.assign(context.platform(), member, context.senderId());
         return member;
     }
 }

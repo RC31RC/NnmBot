@@ -1,76 +1,79 @@
 package com.nnm.bot.warframe.persistent.curated.service.reference.impl;
 
-import cn.hutool.core.util.BooleanUtil;
-import cn.hutool.core.text.CharSequenceUtil;
-
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.text.CharSequenceUtil;
+import cn.hutool.core.util.BooleanUtil;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.response.PageResult;
 import com.nnm.bot.common.validation.BusinessAssert;
 import com.nnm.bot.warframe.constant.WarframeManagementErrorCode;
 import com.nnm.bot.warframe.persistent.curated.config.reference.WarframeCommunityProperties;
-import com.nnm.bot.warframe.persistent.curated.constant.WarframeArbitrationEfficiencyGrade;
 import com.nnm.bot.warframe.persistent.curated.constant.CommunityInputErrorCode;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeArbitrationEfficiencyGrade;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityDataset;
-import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityMappingScope;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityErrorCode;
-import com.nnm.bot.warframe.persistent.curated.event.WarframeCommunityDataChangePublisher;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityMappingScope;
 import com.nnm.bot.warframe.persistent.curated.parser.reference.WarframeCommunityImportParser;
-import com.nnm.bot.warframe.persistent.curated.pojo.entity.reference.WarframeCommunityRivenSplice;
-import com.nnm.bot.warframe.persistent.curated.pojo.entity.reference.WarframeCommunityReferenceMapping;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRivenSpliceDTO;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityReferenceMappingDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.*;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityAliasDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityApplyDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityArbitrationEssenceDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityFieldChangeDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityImportDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityInputDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityOperationDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityPendingPreviewDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityPreviewDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityPreviewPageDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO.DescendiaRewardDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO.RivenAliasDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityReferenceMappingDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRivenAliasDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRivenSpliceDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRowDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityTermDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.worldstate.DescendiaRewardRowDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.entity.reference.*;
 import com.nnm.bot.warframe.persistent.curated.pojo.entity.reference.WarframeCommunityAlias;
 import com.nnm.bot.warframe.persistent.curated.pojo.entity.reference.WarframeCommunityApplyReceipt;
 import com.nnm.bot.warframe.persistent.curated.pojo.entity.reference.WarframeCommunityArbitrationEssence;
+import com.nnm.bot.warframe.persistent.curated.pojo.entity.reference.WarframeCommunityReferenceMapping;
 import com.nnm.bot.warframe.persistent.curated.pojo.entity.reference.WarframeCommunityRivenAlias;
+import com.nnm.bot.warframe.persistent.curated.pojo.entity.reference.WarframeCommunityRivenSplice;
 import com.nnm.bot.warframe.persistent.curated.pojo.entity.reference.WarframeCommunityRow;
 import com.nnm.bot.warframe.persistent.curated.pojo.entity.reference.WarframeCommunityTerm;
+import com.nnm.bot.warframe.persistent.curated.pojo.entity.worldstate.WarframeCommunityDescendiaReward;
 import com.nnm.bot.warframe.persistent.curated.pojo.query.reference.WarframeCommunityQuery;
 import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeCommunityApplyVO;
-import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeCommunityDatasetVO;
-import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeCommunityRecordVO;
-import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeCommunityRivenSpliceRepository;
-import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeCommunityReferenceMappingRepository;
-import com.nnm.bot.warframe.persistent.curated.repository.worldstate.WarframeCommunityDescendiaRewardRepository;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.worldstate.DescendiaRewardRowDTO;
-import com.nnm.bot.warframe.persistent.curated.pojo.entity.worldstate.WarframeCommunityDescendiaReward;
-import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeCommunityRivenAttributeVO;
 import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeCommunityArbitrationGradeVO;
 import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeCommunityArbitrationNodeVO;
+import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeCommunityDatasetVO;
+import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeCommunityRecordVO;
+import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeCommunityRivenAttributeVO;
 import com.nnm.bot.warframe.persistent.curated.repository.reference.*;
 import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeCommunityAliasRepository;
 import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeCommunityApplyReceiptRepository;
 import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeCommunityArbitrationEssenceRepository;
 import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeCommunityDatasetLockRepository;
+import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeCommunityReferenceMappingRepository;
 import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeCommunityRivenAliasRepository;
+import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeCommunityRivenSpliceRepository;
 import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeCommunityTermRepository;
+import com.nnm.bot.warframe.persistent.curated.repository.worldstate.WarframeCommunityDescendiaRewardRepository;
+import com.nnm.bot.warframe.persistent.curated.service.dataset.WarframeCommunityRevisionService;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityDataService;
-import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.world.WarframeOfficialRegionDTO;
-import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialRecordReadService;
+import com.nnm.bot.warframe.persistent.official.service.reference.WarframeOfficialReferenceReviewService;
 import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenAttributeService;
 import io.github.rdt.state.SharedStateStore;
 import jakarta.annotation.Resource;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -82,11 +85,12 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialDropTableDTO;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map.Entry;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -101,13 +105,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityImportDTO;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO.DescendiaRewardDTO;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO.RivenAliasDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
-import java.io.InputStream;
-import java.util.Map.Entry;
-import java.util.Optional;
 
 @Service
 public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataService {
@@ -115,42 +112,42 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
     private static final Set<String> ARBITRATION_NODE_PREFIXES = Set.of("SolNode", "ClanNode", "SettlementNode");
 
     @Resource
-    private WarframeCommunityImportParser importParser;
+    private WarframeCommunityImportParser warframeCommunityImportParser;
     @Resource
-    private WarframeRivenAttributeService officialRivenAttributes;
+    private WarframeRivenAttributeService warframeRivenAttributeService;
     @Resource
-    private WarframeOfficialRecordReadService officialRecordReadService;
+    private WarframeOfficialReferenceReviewService warframeOfficialReferenceReviewService;
 
     @Resource
-    private WarframeCommunityAliasRepository aliases;
+    private WarframeCommunityAliasRepository warframeCommunityAliasRepository;
     @Resource
-    private WarframeCommunityTermRepository terms;
+    private WarframeCommunityTermRepository warframeCommunityTermRepository;
     @Resource
-    private WarframeCommunityArbitrationEssenceRepository essence;
+    private WarframeCommunityArbitrationEssenceRepository warframeCommunityArbitrationEssenceRepository;
     @Resource
-    private WarframeCommunityRivenAliasRepository rivenAliases;
+    private WarframeCommunityRivenAliasRepository warframeCommunityRivenAliasRepository;
     /** 楼层奖池和轮换配置只在页面提取展示字段。 */
     @Resource
-    private WarframeCommunityDescendiaRewardRepository descendiaRewards;
+    private WarframeCommunityDescendiaRewardRepository warframeCommunityDescendiaRewardRepository;
     @Resource
-    private WarframeCommunityReferenceMappingRepository mappings;
+    private WarframeCommunityReferenceMappingRepository warframeCommunityReferenceMappingRepository;
     /** 融合配方沿用社区审核与缓存失效流程。 */
     @Resource
-    private WarframeCommunityRivenSpliceRepository splices;
+    private WarframeCommunityRivenSpliceRepository warframeCommunityRivenSpliceRepository;
     @Resource
-    private WarframeCommunityDatasetLockRepository locks;
+    private WarframeCommunityDatasetLockRepository warframeCommunityDatasetLockRepository;
     @Resource
-    private WarframeCommunityApplyReceiptRepository receipts;
+    private WarframeCommunityApplyReceiptRepository warframeCommunityApplyReceiptRepository;
     @Resource
     private WarframeCommunityProperties warframeCommunityProperties;
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     @Resource
-    private SharedStateStore state;
+    private SharedStateStore sharedStateStore;
     @Resource
-    private WarframeCommunityDataChangePublisher invalidator;
+    private WarframeCommunityRevisionService warframeCommunityRevisionService;
     @Resource
-    private PlatformTransactionManager transactionManager;
+    private PlatformTransactionManager platformTransactionManager;
 
     /**
      * 从官方定义生成属性选择项，与命令查询共同排除搜索占位属性。
@@ -159,7 +156,7 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
      */
     @Override
     public List<WarframeCommunityRivenAttributeVO> rivenAttributes() {
-        return officialRivenAttributes.definitions().stream()
+        return warframeRivenAttributeService.definitions().stream()
             .filter(attribute -> CharSequenceUtil.isNotBlank(attribute.code())
                 && !BooleanUtil.isTrue(attribute.searchOnly()) && !Set.of("has", "none").contains(attribute.code()))
             .map(attribute -> new WarframeCommunityRivenAttributeVO(attribute.code(),
@@ -217,14 +214,10 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
             records.stream().map(WarframeCommunityRecordDTO.DescendiaRewardDTO.class::cast).toList();
         List<String> keys =
             mappings.stream().map(mapping -> mapping.officialPoolKey().toLowerCase(Locale.ROOT)).distinct().toList();
-        List<WarframeOfficialRecordReadDTO> adopted =
-            officialRecordReadService.recordsByKeys(WarframeOfficialDataDomain.DROP_TABLE, keys);
+        Map<String, String> adopted = warframeOfficialReferenceReviewService.rewardPoolNames(keys);
         for (DescendiaRewardDTO mapping : mappings) {
-            BusinessAssert.isTrue(adopted.stream()
-                .anyMatch(row -> row.bkey().equalsIgnoreCase(mapping.officialPoolKey())
-                    && row.data() instanceof OfficialDropTableDTO pool
-                    && mapping.expectedPoolName().equals(pool.getSourceName()) && pool.getRewards() != null
-                    && !pool.getRewards().isEmpty()),
+            String key = mapping.officialPoolKey().toLowerCase(Locale.ROOT);
+            BusinessAssert.isTrue(mapping.expectedPoolName().equals(adopted.get(key)),
                 WarframeCommunityErrorCode.DESCENDIA_POOL_NOT_FOUND);
         }
     }
@@ -268,13 +261,14 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
                     || CharSequenceUtil.containsIgnoreCase(node.systemName(), keyword)))
             .map(WarframeCommunityArbitrationNodeVO::nodeKey).collect(Collectors.toSet());
         Page<? extends WarframeCommunityRowDTO> result = switch (dataset) {
-            case ALIAS -> aliases.query(keyword, pageable);
-            case TERM -> terms.query(keyword, pageable);
-            case ARBITRATION_ESSENCE -> essence.query(keyword, localizedNodeKeys, pageable);
-            case RIVEN_ALIAS -> rivenAliases.query(keyword, pageable);
-            case REFERENCE_MAPPING -> mappings.query(keyword, pageable);
-            case RIVEN_SPLICE -> splices.query(keyword, pageable);
-            case DESCENDIA_REWARD -> descendiaRewards.query(keyword, pageable);
+            case ALIAS -> warframeCommunityAliasRepository.query(keyword, pageable);
+            case TERM -> warframeCommunityTermRepository.query(keyword, pageable);
+            case ARBITRATION_ESSENCE ->
+                warframeCommunityArbitrationEssenceRepository.query(keyword, localizedNodeKeys, pageable);
+            case RIVEN_ALIAS -> warframeCommunityRivenAliasRepository.query(keyword, pageable);
+            case REFERENCE_MAPPING -> warframeCommunityReferenceMappingRepository.query(keyword, pageable);
+            case RIVEN_SPLICE -> warframeCommunityRivenSpliceRepository.query(keyword, pageable);
+            case DESCENDIA_REWARD -> warframeCommunityDescendiaRewardRepository.query(keyword, pageable);
         };
         return PageResult.of(result.<WarframeCommunityRecordVO<?>>map(row -> readRow(row, nodeOptions)).getContent(),
             page, size, result.getTotalElements());
@@ -310,7 +304,7 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
      * @return 按稳定星图键组织的仲裁节点名称。
      */
     private Map<String, WarframeCommunityArbitrationNodeVO> arbitrationNodeIndex() {
-        return officialRecordReadService.regions().stream()
+        return warframeOfficialReferenceReviewService.regions().stream()
             .filter(region -> isArbitrationNodeKey(region.record().bkey()))
             .map(WarframeCommunityDataServiceImpl::arbitrationNode)
             .collect(Collectors.toMap(WarframeCommunityArbitrationNodeVO::nodeKey, node -> node,
@@ -355,7 +349,7 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
         BusinessAssert.isTrue(
             json != null && json.getBytes(StandardCharsets.UTF_8).length <= warframeCommunityProperties.getMaxBytes(),
             WarframeManagementErrorCode.IMPORT_FILE_TOO_LARGE);
-        WarframeCommunityImportDTO parsed = importParser.parse(dataset, json);
+        WarframeCommunityImportDTO parsed = warframeCommunityImportParser.parse(dataset, json);
         Map<String, WarframeCommunityInputDTO> incoming = normalizeArbitrationNodes(dataset, parsed.records());
         validateRivenAttributes(dataset, incoming.values());
         validateDescendiaPools(dataset, incoming.values());
@@ -396,12 +390,14 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
         // 预览按 ID 隔离：新的上传不得覆盖仍待审核的任务结果。
         // 同一数据集的索引读写通过数据库行锁串行化；预览正文仍独立按 ID 过期。
         // uploadPreview 在同一 Bean 内调用 preview，显式事务保证锁跨入口生效。
-        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+        new TransactionTemplate(platformTransactionManager).executeWithoutResult(status -> {
             lock(dataset);
-            state.put(previewKey(dataset, preview.id()), encode(preview), warframeCommunityProperties.getPreviewTtl());
+            sharedStateStore.put(previewKey(dataset, preview.id()), encode(preview),
+                warframeCommunityProperties.getPreviewTtl());
             List<WarframeCommunityPendingPreviewDTO> pending = new ArrayList<>(pendingIndex(dataset));
             pending.add(WarframeCommunityPendingPreviewDTO.from(preview));
-            state.put(pendingKey(dataset), encodePending(pending), warframeCommunityProperties.getPreviewTtl());
+            sharedStateStore.put(pendingKey(dataset), encodePending(pending),
+                warframeCommunityProperties.getPreviewTtl());
         });
         return preview;
     }
@@ -452,17 +448,17 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
      * @return 当前仍可审核的轻量索引。
      */
     private List<WarframeCommunityPendingPreviewDTO> pendingIndex(WarframeCommunityDataset dataset) {
-        String json = state.<String>get(pendingKey(dataset), String.class).orElse(null);
+        String json = sharedStateStore.<String>get(pendingKey(dataset), String.class).orElse(null);
         if (json == null)
             return List.of();
         try {
-            List<WarframeCommunityPendingPreviewDTO> entries = jsonObjectMapper.readValue(json, jsonObjectMapper
+            List<WarframeCommunityPendingPreviewDTO> entries = objectMapper.readValue(json, objectMapper
                 .getTypeFactory().constructCollectionType(List.class, WarframeCommunityPendingPreviewDTO.class));
             Instant now = Instant.now();
             return entries.stream()
                 .filter(entry -> entry.dataset().equals(dataset.code()) && entry.expiresAt().isAfter(now)
-                    && !receipts.existsById(entry.id())
-                    && state.get(previewKey(dataset, entry.id()), String.class).isPresent())
+                    && !warframeCommunityApplyReceiptRepository.existsById(entry.id())
+                    && sharedStateStore.get(previewKey(dataset, entry.id()), String.class).isPresent())
                 .toList();
         } catch (IOException exception) {
             throw new BusinessException(WarframeCommunityErrorCode.PREVIEW_INDEX_READ_FAILED, exception);
@@ -477,7 +473,7 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
      */
     private String encodePending(List<WarframeCommunityPendingPreviewDTO> pending) {
         try {
-            return jsonObjectMapper.writeValueAsString(pending);
+            return objectMapper.writeValueAsString(pending);
         } catch (IOException exception) {
             throw new BusinessException(WarframeCommunityErrorCode.PREVIEW_INDEX_SAVE_FAILED, exception);
         }
@@ -528,12 +524,10 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
         WarframeCommunityPreviewDTO preview = requirePreview(WarframeCommunityDataset.parse(code), id);
         int page = Math.max(1, current);
         int limit = Math.max(1, Math.min(100, size));
-        int start = (int)Math.min((page - 1L) * limit, preview.operations().size());
         return new WarframeCommunityPreviewPageDTO(id, code, preview.createdAt(), preview.expiresAt(),
             preview.inputCount(), preview.addedCount(), preview.changedCount(), preview.invalidCount(),
             preview.issues(),
-            PageResult.of(preview.operations().subList(start, Math.min(start + limit, preview.operations().size())),
-                page, limit, preview.operations().size()));
+            PageResult.slice(preview.operations(), page, limit));
     }
 
     /**
@@ -561,7 +555,7 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
         WarframeCommunityDataset dataset = WarframeCommunityDataset.parse(code);
         lock(dataset);
         requirePreview(dataset, id);
-        state.evict(previewKey(dataset, id));
+        sharedStateStore.evict(previewKey(dataset, id));
     }
 
     /**
@@ -583,7 +577,8 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
         lock(dataset);
         String selectionHash =
             digest(warframeCommunityApply.selectedOperationIds().stream().sorted().collect(Collectors.joining("\n")));
-        Optional<WarframeCommunityApplyReceipt> receipt = receipts.findById(warframeCommunityApply.previewId());
+        Optional<WarframeCommunityApplyReceipt> receipt =
+            warframeCommunityApplyReceiptRepository.findById(warframeCommunityApply.previewId());
         if (receipt.isPresent()) {
             BusinessAssert.isTrue(
                 receipt.get().getDataset().equals(code) && receipt.get().getSelectionHash().equals(selectionHash),
@@ -637,8 +632,8 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
         saved.setSelectionHash(selectionHash);
         saved.setAppliedCount(selected.size());
         saved.setAppliedAt(Instant.now());
-        receipts.save(saved);
-        invalidator.invalidateAfterCommit(dataset);
+        warframeCommunityApplyReceiptRepository.save(saved);
+        warframeCommunityRevisionService.invalidateAfterCommit(dataset);
         return new WarframeCommunityApplyVO(warframeCommunityApply.previewId(), selected.size());
     }
 
@@ -655,7 +650,7 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
         lock(dataset);
         BusinessAssert.isTrue(repository(dataset).existsById(id), WarframeManagementErrorCode.ITEM_NOT_FOUND);
         repository(dataset).deleteById(id);
-        invalidator.invalidateAfterCommit(dataset);
+        warframeCommunityRevisionService.invalidateAfterCommit(dataset);
     }
 
     /**
@@ -664,7 +659,8 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
      * @param dataset 本次操作所属的数据文件或社区资料类型。
      */
     private void lock(WarframeCommunityDataset dataset) {
-        locks.findByDataset(dataset.code()).orElseThrow(() -> new IllegalStateException("白名单锁行未初始化，请更新 init.sql"));
+        warframeCommunityDatasetLockRepository.findByDataset(dataset.code())
+            .orElseThrow(() -> new IllegalStateException("白名单锁行未初始化，请更新 init.sql"));
     }
 
     /**
@@ -677,10 +673,11 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
     private WarframeCommunityPreviewDTO requirePreview(WarframeCommunityDataset dataset, String id) {
         BusinessAssert.isTrue(id != null && id.matches("[a-f0-9-]{36}"),
             WarframeManagementErrorCode.COMMUNITY_PREVIEW_NOT_FOUND);
-        Object stored = state.get(previewKey(dataset, id), String.class).orElse(null);
+        Object stored = sharedStateStore.get(previewKey(dataset, id), String.class).orElse(null);
         String encoded = stored instanceof String value ? value : null;
         BusinessAssert.notNull(encoded, WarframeManagementErrorCode.COMMUNITY_PREVIEW_NOT_FOUND);
-        BusinessAssert.isTrue(!receipts.existsById(id), WarframeManagementErrorCode.COMMUNITY_PREVIEW_NOT_FOUND);
+        BusinessAssert.isTrue(!warframeCommunityApplyReceiptRepository.existsById(id),
+            WarframeManagementErrorCode.COMMUNITY_PREVIEW_NOT_FOUND);
         WarframeCommunityPreviewDTO preview = decode(encoded);
         BusinessAssert.isTrue(preview.id().equals(id) && preview.dataset().equals(dataset.code())
             && preview.expiresAt().isAfter(Instant.now()), WarframeManagementErrorCode.COMMUNITY_PREVIEW_NOT_FOUND);
@@ -696,7 +693,7 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
     private String encode(WarframeCommunityPreviewDTO warframeCommunityPreview) {
         try (ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
             try (GZIPOutputStream gzip = new GZIPOutputStream(bytes)) {
-                jsonObjectMapper.writeValue(gzip, warframeCommunityPreview);
+                objectMapper.writeValue(gzip, warframeCommunityPreview);
             }
             return Base64.getEncoder().encodeToString(bytes.toByteArray());
         } catch (IOException exception) {
@@ -715,7 +712,7 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
             byte[] bytes = gzip.readNBytes(warframeCommunityProperties.getMaxBytes() * 8 + 1);
             BusinessAssert.isTrue(bytes.length <= warframeCommunityProperties.getMaxBytes() * 8,
                 WarframeManagementErrorCode.IMPORT_FILE_TOO_LARGE);
-            return jsonObjectMapper.readValue(bytes, WarframeCommunityPreviewDTO.class);
+            return objectMapper.readValue(bytes, WarframeCommunityPreviewDTO.class);
         } catch (IOException | IllegalArgumentException exception) {
             throw new BusinessException(WarframeCommunityErrorCode.PREVIEW_CONTENT_READ_FAILED, exception);
         }
@@ -755,13 +752,13 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
     @SuppressWarnings("unchecked")
     private JpaRepository<WarframeCommunityRow, Long> repository(WarframeCommunityDataset dataset) {
         Object repository = switch (dataset) {
-            case ALIAS -> aliases;
-            case TERM -> terms;
-            case ARBITRATION_ESSENCE -> essence;
-            case RIVEN_ALIAS -> rivenAliases;
-            case REFERENCE_MAPPING -> mappings;
-            case RIVEN_SPLICE -> splices;
-            case DESCENDIA_REWARD -> descendiaRewards;
+            case ALIAS -> warframeCommunityAliasRepository;
+            case TERM -> warframeCommunityTermRepository;
+            case ARBITRATION_ESSENCE -> warframeCommunityArbitrationEssenceRepository;
+            case RIVEN_ALIAS -> warframeCommunityRivenAliasRepository;
+            case REFERENCE_MAPPING -> warframeCommunityReferenceMappingRepository;
+            case RIVEN_SPLICE -> warframeCommunityRivenSpliceRepository;
+            case DESCENDIA_REWARD -> warframeCommunityDescendiaRewardRepository;
         };
         return (JpaRepository<WarframeCommunityRow, Long>)repository;
     }
@@ -775,13 +772,13 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
      */
     private Map<String, WarframeCommunityRow> byKey(WarframeCommunityDataset dataset, Collection<String> keys) {
         List<? extends WarframeCommunityRow> rows = switch (dataset) {
-            case ALIAS -> aliases.findAllByRecordKeyIn(keys);
-            case TERM -> terms.findAllByRecordKeyIn(keys);
-            case ARBITRATION_ESSENCE -> essence.findAllByRecordKeyIn(keys);
-            case RIVEN_ALIAS -> rivenAliases.findAllByRecordKeyIn(keys);
-            case REFERENCE_MAPPING -> mappings.findAllByRecordKeyIn(keys);
-            case RIVEN_SPLICE -> splices.findAllByRecordKeyIn(keys);
-            case DESCENDIA_REWARD -> descendiaRewards.findAllByRecordKeyIn(keys);
+            case ALIAS -> warframeCommunityAliasRepository.findAllByRecordKeyIn(keys);
+            case TERM -> warframeCommunityTermRepository.findAllByRecordKeyIn(keys);
+            case ARBITRATION_ESSENCE -> warframeCommunityArbitrationEssenceRepository.findAllByRecordKeyIn(keys);
+            case RIVEN_ALIAS -> warframeCommunityRivenAliasRepository.findAllByRecordKeyIn(keys);
+            case REFERENCE_MAPPING -> warframeCommunityReferenceMappingRepository.findAllByRecordKeyIn(keys);
+            case RIVEN_SPLICE -> warframeCommunityRivenSpliceRepository.findAllByRecordKeyIn(keys);
+            case DESCENDIA_REWARD -> warframeCommunityDescendiaRewardRepository.findAllByRecordKeyIn(keys);
         };
         return rows.stream().collect(Collectors.toMap(WarframeCommunityRow::getRecordKey, row -> row));
     }
@@ -795,13 +792,14 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
      */
     private Map<String, WarframeCommunityRowDTO> readByKey(WarframeCommunityDataset dataset, Collection<String> keys) {
         List<? extends WarframeCommunityRowDTO> rows = switch (dataset) {
-            case ALIAS -> aliases.findAllProjectedByRecordKeyIn(keys);
-            case TERM -> terms.findAllProjectedByRecordKeyIn(keys);
-            case ARBITRATION_ESSENCE -> essence.findAllProjectedByRecordKeyIn(keys);
-            case RIVEN_ALIAS -> rivenAliases.findAllProjectedByRecordKeyIn(keys);
-            case REFERENCE_MAPPING -> mappings.findAllProjectedByRecordKeyIn(keys);
-            case RIVEN_SPLICE -> splices.findAllProjectedByRecordKeyIn(keys);
-            case DESCENDIA_REWARD -> descendiaRewards.findAllProjectedByRecordKeyIn(keys);
+            case ALIAS -> warframeCommunityAliasRepository.findAllProjectedByRecordKeyIn(keys);
+            case TERM -> warframeCommunityTermRepository.findAllProjectedByRecordKeyIn(keys);
+            case ARBITRATION_ESSENCE ->
+                warframeCommunityArbitrationEssenceRepository.findAllProjectedByRecordKeyIn(keys);
+            case RIVEN_ALIAS -> warframeCommunityRivenAliasRepository.findAllProjectedByRecordKeyIn(keys);
+            case REFERENCE_MAPPING -> warframeCommunityReferenceMappingRepository.findAllProjectedByRecordKeyIn(keys);
+            case RIVEN_SPLICE -> warframeCommunityRivenSpliceRepository.findAllProjectedByRecordKeyIn(keys);
+            case DESCENDIA_REWARD -> warframeCommunityDescendiaRewardRepository.findAllProjectedByRecordKeyIn(keys);
         };
         return rows.stream().collect(Collectors.toMap(WarframeCommunityRowDTO::getRecordKey, row -> row));
     }
@@ -899,14 +897,14 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
     /**
      * 审核表按登记的字段生成文字差异，不将业务对象转成 JSON 树。
      *
-     * @param value 待处理的字段值。
+     * @param warframeCommunityInputDTO 待处理的字段值。
      * @param field 已经声明的字段或字段标识。
      * @return 字段值对应的文本。
      */
-    private static String fieldValue(WarframeCommunityInputDTO value, String field) {
-        if (value == null)
+    private static String fieldValue(WarframeCommunityInputDTO warframeCommunityInputDTO, String field) {
+        if (warframeCommunityInputDTO == null)
             return null;
-        return switch (value) {
+        return switch (warframeCommunityInputDTO) {
             case WarframeCommunityRecordDTO.AliasDTO item -> switch (field) {
                 case "aliasName" -> item.aliasName();
                 case "targetName" -> item.targetName();
@@ -978,10 +976,10 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
      * 显式读取业务 DTO 的具体字段，再通过所属 Repository 保存实体。
      *
      * @param row 当前数据行。
-     * @param value 待处理的字段值。
+     * @param warframeCommunityInputDTO 待处理的字段值。
      */
-    private static void assign(WarframeCommunityRow row, WarframeCommunityInputDTO value) {
-        switch (value) {
+    private static void assign(WarframeCommunityRow row, WarframeCommunityInputDTO warframeCommunityInputDTO) {
+        switch (warframeCommunityInputDTO) {
             case WarframeCommunityRecordDTO.AliasDTO input -> {
                 WarframeCommunityAlias warframeCommunityAlias = (WarframeCommunityAlias)row;
                 warframeCommunityAlias.setAliasName(input.aliasName());

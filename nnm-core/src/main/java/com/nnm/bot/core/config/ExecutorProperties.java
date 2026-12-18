@@ -172,8 +172,8 @@ public class ExecutorProperties {
         private Duration keepAlive = Duration.ofSeconds(60);
 
         /** 并行卡片数量同时受平台线程和本机 Chromium 进程预算限制。 */
-        public int renderWorkers(RenderProperties render) {
-            return Math.min(maxSize, render.getPlaywright().getWorkers());
+        public int renderWorkers(RenderProperties renderProperties) {
+            return Math.min(maxSize, renderProperties.getPlaywright().getWorkers());
         }
 
         /** 渲染运行与等待共享的总许可，底层队列不额外增加业务容量。 */

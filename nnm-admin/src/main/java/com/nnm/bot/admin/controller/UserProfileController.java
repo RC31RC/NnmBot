@@ -22,25 +22,25 @@ import org.springframework.web.bind.annotation.RestController;
 public class UserProfileController {
 
     @Resource
-    private UserProfileService profileService;
+    private UserProfileService userProfileService;
 
     /** @return 当前登录用户的个人资料。 */
     @PostMapping("/profile/query")
     public ApiResponse<UserProfileVO> profile() {
-        return ApiResponse.ok(toView(profileService.profile(StpUtil.getLoginIdAsLong())));
+        return ApiResponse.ok(toView(userProfileService.profile(StpUtil.getLoginIdAsLong())));
     }
 
     /** @param request 本人可编辑的资料；@return 保存后的资料。 */
     @PostMapping("/profile/update")
     public ApiResponse<UserProfileVO> updateProfile(@Valid @RequestBody UserProfileDTO request) {
-        return ApiResponse.ok(toView(profileService.updateProfile(StpUtil.getLoginIdAsLong(), request)));
+        return ApiResponse.ok(toView(userProfileService.updateProfile(StpUtil.getLoginIdAsLong(), request)));
     }
 
     /** @param request 密码变更请求；@return 提交成功后注销该账号的登录会话。 */
     @PostMapping("/password/update")
     public ApiResponse<Void> updatePassword(@Valid @RequestBody UserPasswordDTO request) {
         long userId = StpUtil.getLoginIdAsLong();
-        profileService.updatePassword(userId, request);
+        userProfileService.updatePassword(userId, request);
         StpUtil.getStpLogic().logout(userId);
         return ApiResponse.ok();
     }

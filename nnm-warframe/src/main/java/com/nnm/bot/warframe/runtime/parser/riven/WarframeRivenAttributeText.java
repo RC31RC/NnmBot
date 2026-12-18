@@ -4,6 +4,9 @@ import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.core.util.BooleanUtil;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenAttributeDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenAttributeDTO.ParameterDTO;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -22,6 +25,16 @@ public final class WarframeRivenAttributeText {
     public static boolean cardAttribute(WarframeRivenAttributeDTO details) {
         return CharSequenceUtil.isNotBlank(details.code()) && !BooleanUtil.isTrue(details.searchOnly())
             && !SEARCH_PLACEHOLDERS.contains(details.code());
+    }
+
+    /** 截图、挂牌和融合共用卡面定义。排除检索占位，同一编码按采纳顺序取第一项。 */
+    public static Map<String, WarframeRivenAttributeDTO> indexCardDefinitions(List<WarframeRivenAttributeDTO> definitions) {
+        Map<String, WarframeRivenAttributeDTO> byCode = new LinkedHashMap<>();
+        for (WarframeRivenAttributeDTO definition : definitions) {
+            if (cardAttribute(definition))
+                byCode.putIfAbsent(definition.code(), definition);
+        }
+        return byCode;
     }
 
     /** 提取官方伤害或速度模板中的名称，去掉百分比值插槽。 */

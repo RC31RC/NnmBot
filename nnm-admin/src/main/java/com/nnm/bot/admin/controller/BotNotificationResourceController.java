@@ -28,7 +28,7 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/admin/bot-notification-resources")
 public class BotNotificationResourceController {
     @Resource
-    private NotificationResourceStorage resources;
+    private NotificationResourceStorage notificationResourceStorage;
 
     /**
      * 返回上传。
@@ -42,7 +42,7 @@ public class BotNotificationResourceController {
     public ApiResponse<BotNotificationResourceVO> upload(@RequestPart("file") MultipartFile file) throws IOException {
         try (InputStream inputStream = file.getInputStream()) {
             NotificationResource notificationResource =
-                resources.upload(StpUtil.getLoginIdAsLong(), inputStream, file.getSize());
+                notificationResourceStorage.upload(StpUtil.getLoginIdAsLong(), inputStream, file.getSize());
             return ApiResponse
                 .ok(AdminBotNotificationViewAssembler.toBotNotificationResourceVO(new BotNotificationResourceDTO(
                     notificationResource.id(), notificationResource.contentType(), notificationResource.size(),
@@ -61,10 +61,11 @@ public class BotNotificationResourceController {
     @SaCheckPermission("bot:notification:preview")
     public ResponseEntity<InputStreamResource> image(@PathVariable UUID id) throws IOException {
         long owner = StpUtil.getLoginIdAsLong();
-        NotificationResource resource = resources.owned(owner, id);
+        NotificationResource resource = notificationResourceStorage.owned(owner, id);
         return ResponseEntity.ok().contentType(MediaType.parseMediaType(resource.contentType()))
             .contentLength(resource.size()).cacheControl(CacheControl.noStore())
-            .header("X-Content-Type-Options", "nosniff").body(new InputStreamResource(resources.openOwned(owner, id)));
+            .header("X-Content-Type-Options", "nosniff")
+            .body(new InputStreamResource(notificationResourceStorage.openOwned(owner, id)));
     }
 
     /**
@@ -76,7 +77,7 @@ public class BotNotificationResourceController {
     @PostMapping("/{id}/delete")
     @SaCheckPermission("bot:notification:upload")
     public ApiResponse<Void> delete(@PathVariable UUID id) {
-        resources.deleteOwned(StpUtil.getLoginIdAsLong(), id);
+        notificationResourceStorage.deleteOwned(StpUtil.getLoginIdAsLong(), id);
         return ApiResponse.ok();
     }
 }

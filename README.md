@@ -77,8 +77,6 @@ RDT 执行策略和 Warframe 拉取周期分别放在对应配置文件。
 | `nnm.bot.channels.qq.media-upload` | 4 个工作线程，队列 8 | QQ SDK 的平台线程分片池，由应用创建并按进程共享。 |
 | `nnm.bot.channels.onebot.shiro.task-pool` | 核心/最大线程 2/4，队列 100 | SDK 自建 Spring 线程池，随全局虚拟线程开关选择线程工厂。 |
 
-模板查询按主题或群组、命令及场景缓存 30 秒，配置见 `nnm.template-cache`。保存后本节点切换版本，其他节点通过拓扑广播失效。
-成图缓存默认 32 条、32 MiB 权重预算、写入后 26 小时过期，配置见 `warframe.cache`。模板和展示数据共同决定缓存键。
 `CallerRuns` 在池/队列饱和时让提交者执行任务，因此池线程数不是严格的全局业务并发上限；
 需要严格限制某项业务资源时，在完整资源生命周期设置独立许可。
 修改容量时还应评估虚拟任务持有的对象、JM 图片解码和 Chromium 内存，而不只计算线程栈。
@@ -186,6 +184,30 @@ Java `ServiceLoader`. External JAR discovery is disabled by default; see
 `docs/项目架构与开发约定.md` for the plugin contract and security boundary.
 
 默认主题的 Material Design 3 模板使用浏览器 Grid/Flexbox，由内置 Playwright Chromium 按 DPR 2 输出 PNG。运行环境需提前安装与 Maven Playwright 版本对应的 Chromium 和系统运行依赖。Noto Sans SC Variable 来自 Fontsource 5.3.1 并随应用 JAR 发放，许可证位于 `nnm-core/src/main/resources/render/fonts`。超过单图像素上限的命令结果优先在卡片行间分页，最多 8 页，并受累计字节限制。
+
+### 调度和缓存
+
+固定刷新周期随任务代码维护。每个节点启动时加载全部启用模板，保存模板后立即刷新并广播，每 20 分钟整体重载一次，失败时保留上次快照。性能快照上报和官方审批轮询分别由各自的调度器每 5 秒触发。
+
+WM 普通订单和拍卖各缓存最多 32 份分页前的快照，默认分别保留 30 秒和 60 秒，可通过 `NNM_MARKET_ORDERS_TTL` 和 `NNM_MARKET_AUCTIONS_TTL` 调整。先查询数据，再按命令、模板及完整展示数据的摘要查找成图。
+
+| 命令 | 成图默认保留上限 |
+|---|---|
+| WM、批量查价 | 跟随普通订单，默认 30 秒 |
+| 紫卡、玄骸拍卖 | 跟随拍卖，默认 60 秒 |
+| 大学习、仲裁、日历、回廊、氏族、沉沦之地、武器商人、排行榜、紫卡走势、Wiki、帮助 | 1 小时 |
+| 其他命令 | 2 分钟 |
+
+秒级或分钟级倒计时进一步缩短保留时间。所有命令共享 32 条、32 MiB 的成图预算，`NNM_IMAGE_CACHE_TTL` 控制全局上限，默认 1 小时。通过 `nnm.image.requests` 的 `command` 和 `event` 标签区分命中、重新渲染及并发合并。
+
+Playwright 的公共图片缓存由工作实例共享，默认使用 16 MiB 内存和 128 MiB 本地磁盘，重启后按需读回。最多保留 7 天，来源剩余有效期更短时提前失效。每个实例使用独立的 `data/render-assets` 目录。可通过 `NNM_RENDER_ASSET_CACHE_DIR`、`NNM_RENDER_ASSET_CACHE_TTL` 和 `NNM_RENDER_ASSET_DISK_BYTES` 调整目录、期限和磁盘预算，磁盘预算为 0 时仅保留内存缓存。渲染日志分别记录浏览器初始化、素材加载与截图耗时。
+WM 的 MOD 和赋能优先使用已采纳交易目录的完整图。若本机访问图片受限，可用 `nnm.system.render.playwright.chromium-args` 配置 Chromium 的网络代理，保留当前需要的启动参数。该配置只影响浏览器，地址按实际环境设置。
+
+### 截图与轮换数据
+
+截图通过 Playwright Java 无头启动完整 Chromium。使用对应版本的 Playwright Java CLI 执行 `install --no-shell chromium`，安装和运行使用同一用户或相同的 `PLAYWRIGHT_BROWSERS_PATH`。Linux 需安装 Chromium 系统依赖。
+
+[Wiki 轮换仓库](https://github.com/RC31RC/warframe-wiki-rotation-nnm) 独立采集玩家上报。机器人启动 30 秒后首次拉取，此后每小时检查标签，仅在版本改变时下载 JSON。设置 `NNM_WARFRAME_ROTATION_WIKI_ENABLED=false` 只用人工确认。
 
 For the current backend module and responsibility map, see
 `docs/项目架构与开发约定.md`.

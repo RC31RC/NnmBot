@@ -1,7 +1,7 @@
 package com.nnm.bot.admin.controller;
 
 import com.nnm.bot.admin.service.bot.command.BotTemplateAssetService;
-import com.nnm.bot.core.plugin.constant.CommandTemplateConstants;
+import com.nnm.bot.core.resource.constant.TemplateAssetConstants;
 import jakarta.annotation.Resource;
 import java.io.IOException;
 import java.time.Duration;
@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 /** 以稳定资源地址提供已发布的模板图片，供 Chromium 和管理端预览读取。 */
 @Controller
-@RequestMapping(CommandTemplateConstants.PUBLIC_ASSET_PATH)
+@RequestMapping(TemplateAssetConstants.PUBLIC_ASSET_PATH)
 public class BotTemplateAssetController {
     /** 按不可变资源标识读取已发布的位图。 */
     @Resource

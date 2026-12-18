@@ -29,44 +29,48 @@ import org.springframework.stereotype.Service;
 public class WarframeMarketProductTrendServiceImpl implements WarframeMarketProductTrendService {
     /** 复用市场元数据及成交统计缓存。 */
     @Resource
-    private WarframeMarketService marketService;
+    private WarframeMarketService warframeMarketService;
 
     /**
      * 查找Warframe Market商品趋势。
      *
-     * @param query 查询
+     * @param warframeMarketProductTrendQuery 查询
      * @return 匹配到的结果，找不到时为空
      */
     @Override
-    public Optional<WarframeMarketProductTrendVO> find(WarframeMarketProductTrendQuery query) {
-        Optional<WarframeMarketStatisticsDTO> snapshot = marketService.fetchStatistics(query.slug());
+    public Optional<WarframeMarketProductTrendVO>
+        find(WarframeMarketProductTrendQuery warframeMarketProductTrendQuery) {
+        Optional<WarframeMarketStatisticsDTO> snapshot =
+            warframeMarketService.fetchStatistics(warframeMarketProductTrendQuery.slug());
         if (snapshot.isEmpty())
             return Optional.empty();
         WarframeMarketStatisticsDTO warframeMarketStatistics = snapshot.get();
-        WarframeMarketItemDTO warframeMarketItem = marketService.itemDetails(query.slug()).orElse(null);
+        WarframeMarketItemDTO warframeMarketItem =
+            warframeMarketService.itemDetails(warframeMarketProductTrendQuery.slug()).orElse(null);
         Integer maxRank = warframeMarketItem == null ? null : warframeMarketItem.maxRank();
         boolean ranked = (maxRank != null && maxRank > 0)
             || warframeMarketStatistics.days90().stream().anyMatch(row -> row.modRank() != null)
             || warframeMarketStatistics.hours48().stream().anyMatch(row -> row.modRank() != null);
         Integer rank = ranked ? 0 : null;
-        if (ranked && query.maxRank()) {
+        if (ranked && warframeMarketProductTrendQuery.maxRank()) {
             if (maxRank == null)
                 return Optional.empty();
             rank = maxRank;
         }
         List<MarketStatisticDTO> hours = eligible(warframeMarketStatistics.hours48(), rank);
         List<MarketStatisticDTO> days = eligible(warframeMarketStatistics.days90(), rank);
-        List<WarframePricePointVO> points = (query.window() == TrendWindow.HOURS_48 ? hours : days).stream()
-            .map(WarframeMarketProductTrendServiceImpl::point).filter(Objects::nonNull)
-            .sorted(Comparator.comparing(WarframePricePointVO::time)).distinct().toList();
-        WarframeMarketItemSummaryDTO item = warframeMarketItem == null ? null
-            : WarframeMarketItemSummaryDTO.from(warframeMarketItem,
-                WarframeMarketItemMapper.localizedDescription(warframeMarketItem));
-        String name = item == null ? query.slug() : CharSequenceUtil.blankToDefault(item.name(), query.slug());
+        List<WarframePricePointVO> points =
+            (warframeMarketProductTrendQuery.window() == TrendWindow.HOURS_48 ? hours : days).stream()
+                .map(WarframeMarketProductTrendServiceImpl::point).filter(Objects::nonNull)
+                .sorted(Comparator.comparing(WarframePricePointVO::time)).distinct().toList();
+        WarframeMarketItemSummaryDTO item = warframeMarketItem == null ? null : WarframeMarketItemSummaryDTO
+            .from(warframeMarketItem, WarframeMarketItemMapper.localizedDescription(warframeMarketItem));
+        String name = item == null ? warframeMarketProductTrendQuery.slug()
+            : CharSequenceUtil.blankToDefault(item.name(), warframeMarketProductTrendQuery.slug());
         String description = item == null ? null : item.description();
         String icon = item == null ? null : item.icon();
         return Optional.of(new WarframeMarketProductTrendVO(name, description, icon, warframeMarketStatistics.platform(),
-            rank, query.window(), summary(hours), summary(days), points));
+            rank, warframeMarketProductTrendQuery.window(), summary(hours), summary(days), points));
     }
 
     /**

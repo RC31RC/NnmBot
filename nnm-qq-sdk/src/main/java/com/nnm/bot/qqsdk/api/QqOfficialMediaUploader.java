@@ -12,6 +12,7 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -41,9 +42,9 @@ public final class QqOfficialMediaUploader {
     private static final String EXPIRED_UPLOAD_MESSAGE = "<Message>Request has expired</Message>";
 
     /** 向签名地址上传分片，避免将机器人令牌发给素材存储。 */
-    private final QqOfficialTransport httpClient;
+    private final QqOfficialTransport qqOfficialTransport;
     /** 用当前账号授权调用申请、分片确认和合并接口。 */
-    private final QqOfficialEndpointClient api;
+    private final QqOfficialEndpointClient qqOfficialEndpointClient;
     /** 在分片工作线程和 API 提交前核对连接所有权。 */
     private final BooleanSupplier ownership;
     /** 进程内共享的有界网络工作池。 */
@@ -59,20 +60,21 @@ public final class QqOfficialMediaUploader {
     /**
      * 创建单账号上传器。
      *
-     * @param httpClient 用于签名 PUT 的无授权传输
-     * @param api 当前账号的授权客户端
+     * @param qqOfficialTransport 用于签名 PUT 的无授权传输
+     * @param qqOfficialEndpointClient 当前账号的授权客户端
      * @param ownership 外部连接有效性检查
      * @param partExecutor 调用方管理的有界执行器
      * @param partWorkers 分片批次的最大并行数
      * @param throttleWait 等待限流许可后的耗时回调，单位为纳秒
      */
-    public QqOfficialMediaUploader(QqOfficialTransport httpClient, QqOfficialEndpointClient api,
-        BooleanSupplier ownership, Executor partExecutor, int partWorkers, LongConsumer throttleWait) {
+    public QqOfficialMediaUploader(QqOfficialTransport qqOfficialTransport,
+        QqOfficialEndpointClient qqOfficialEndpointClient, BooleanSupplier ownership, Executor partExecutor,
+        int partWorkers, LongConsumer throttleWait) {
         if (partWorkers < 1) {
             throw new IllegalArgumentException("QQ 分片并行数必须为正数");
         }
-        this.httpClient = Objects.requireNonNull(httpClient);
-        this.api = Objects.requireNonNull(api);
+        this.qqOfficialTransport = Objects.requireNonNull(qqOfficialTransport);
+        this.qqOfficialEndpointClient = Objects.requireNonNull(qqOfficialEndpointClient);
         this.ownership = Objects.requireNonNull(ownership);
         this.partExecutor = Objects.requireNonNull(partExecutor);
         this.partWorkers = partWorkers;
@@ -231,7 +233,7 @@ public final class QqOfficialMediaUploader {
         requireOwnership();
         MessageDigest md5 = newDigest("MD5");
         try {
-            httpClient.upload(URI.create(part.url()), "application/octet-stream", part.length(),
+            qqOfficialTransport.upload(URI.create(part.url()), "application/octet-stream", part.length(),
                 () -> openPart(file, part, md5));
         } catch (QqOfficialHttpException failure) {
             QqOfficialErrorCode code = failure.status() == 403 && failure.responseBody() != null
@@ -416,9 +418,24 @@ public final class QqOfficialMediaUploader {
      */
     private <T> T post(QqOfficialApiEndpoint endpoint, Map<String, ?> target, Object body, Class<T> responseType) {
         requireOwnership();
-        Supplier<T> request = api.prepare(endpoint, target, Map.of(), body, responseType);
+        Supplier<T> request = qqOfficialEndpointClient.prepare(endpoint, target, Map.of(), body, responseType);
         requireOwnership();
-        return request.get();
+        try {
+            return request.get();
+        } catch (QqOfficialHttpException failure) {
+            String context = switch (body) {
+                case QqOfficialApiRequestDTO.FilePrepareDTO prepare -> "类型=" + prepare.fileType()
+                    + " 文件字节=" + prepare.fileSize() + " 文件名字节="
+                    + Objects.toString(prepare.fileName(), "").getBytes(StandardCharsets.UTF_8).length;
+                case QqOfficialApiRequestDTO.FilePartFinishDTO part -> "分片=" + part.partIndex()
+                    + " 分片字节=" + part.blockSize();
+                case QqOfficialApiRequestDTO.FileUploadDTO upload -> "类型=" + upload.fileType();
+                default -> "";
+            };
+            log.warn("QQ 富媒体请求失败 接口={} {} HTTP={} QQ错误码={} 平台提示关键词={} trace={}", endpoint, context,
+                failure.status(), failure.qqCode(), failure.uploadHints(), failure.traceId());
+            throw failure;
+        }
     }
 
     /** 检查当前调用者仍持有上传操作权限。 */

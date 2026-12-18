@@ -36,10 +36,10 @@ public class RenderEngineConfig {
     private RenderProperties renderProperties;
     /** 外部插件发现开关与目录。 */
     @Resource
-    private RenderPluginProperties pluginProperties;
+    private RenderPluginProperties renderPluginProperties;
     /** 负责发现、排序并管理提供者类加载器。 */
     @Resource
-    private RenderEngineProviderLoader providerLoader;
+    private RenderEngineProviderLoader renderEngineProviderLoader;
     /** 初始化后可用的内置和外部引擎。 */
     private List<RenderEngineProvider> providers = List.of();
     /** 可选的显式引擎覆盖值。 */
@@ -49,8 +49,8 @@ public class RenderEngineConfig {
     @PostConstruct
     void initialize() {
         renderProperties.validate();
-        this.providers = providerLoader.load(pluginProperties);
-        this.configuredProvider = pluginProperties.getProvider();
+        this.providers = renderEngineProviderLoader.load(renderPluginProperties);
+        this.configuredProvider = renderPluginProperties.getProvider();
     }
 
     /** 创建按当前配置选定的渲染引擎。 */
@@ -105,13 +105,13 @@ public class RenderEngineConfig {
     /**
      * 返回{@code instantiate}。
      *
-     * @param provider 提供器
+     * @param renderEngineProvider 提供器
      * @param context 当前操作使用的渲染引擎提供器上下文
      * @return 渲染引擎
      */
-    private RenderEngine instantiate(RenderEngineProvider provider, RenderEngineProviderContext context) {
-        return Objects.requireNonNull(provider.create(context),
-            () -> "Render provider returned null: " + provider.id());
+    private RenderEngine instantiate(RenderEngineProvider renderEngineProvider, RenderEngineProviderContext context) {
+        return Objects.requireNonNull(renderEngineProvider.create(context),
+            () -> "Render provider returned null: " + renderEngineProvider.id());
     }
 
     /**

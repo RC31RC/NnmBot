@@ -45,7 +45,7 @@ public final class WarframeRankingPlugin extends AbstractMarketPlugin<WarframeRa
 
     /** 已发布的排行榜查询。 */
     @Resource
-    private WarframeRankingService rankingService;
+    private WarframeRankingService warframeRankingService;
 
     /** {@inheritDoc} 回复中的例子与当前榜单使用相同的分类和参数。 */
     @Override
@@ -148,38 +148,41 @@ public final class WarframeRankingPlugin extends AbstractMarketPlugin<WarframeRa
 
     /** {@inheritDoc} 展示目标榜单并提供同类榜单的快捷入口。 */
     @Override
-    public CommandResult handle(CommandInvocation invocation, WarframeRankingQuery query) {
-        if (query == null)
+    public CommandResult handle(CommandInvocation invocation, WarframeRankingQuery warframeRankingQuery) {
+        if (warframeRankingQuery == null)
             return null;
-        WarframeRankingVO ranking = rankingService.ranking(query);
-        if (query.page() > ranking.totalPages())
+        WarframeRankingVO ranking = warframeRankingService.ranking(warframeRankingQuery);
+        if (warframeRankingQuery.page() > ranking.totalPages())
             return null;
         return CommandResult.of(List.of(new ReplyBlock.HtmlData<>(ranking),
-            navigation(categoryLinks(invocation.commandCode(), query))));
+            navigation(categoryLinks(invocation.commandCode(), warframeRankingQuery))));
     }
 
     /** 当前分类以外的入口沿用排序、强化等级和方向，从该分类第一名开始显示。 */
-    private static List<RelatedCommand> categoryLinks(String code, WarframeRankingQuery query) {
-        Stream<WarframeRankingCategory> categories = query.category().riven()
+    private static List<RelatedCommand> categoryLinks(String code, WarframeRankingQuery warframeRankingQuery) {
+        Stream<WarframeRankingCategory> categories = warframeRankingQuery.category().riven()
             ? Stream.concat(Stream.of(WarframeRankingCategory.WARFRAME, WarframeRankingCategory.ARCANE,
                 WarframeRankingCategory.MOD, WarframeRankingCategory.OVERVIEW),
                 Arrays.stream(WarframeRankingCategory.values()).filter(WarframeRankingCategory::riven))
             : Stream.concat(Stream.concat(Stream.of(WarframeRankingCategory.OVERVIEW),
                 WarframeRankingCategory.OVERVIEW_GROUPS.stream()), Stream.of(WarframeRankingCategory.RIVEN));
         return categories
-            .filter(category -> category != query.category() || query.all() && category == WarframeRankingCategory.OVERVIEW)
-            .map(category -> relatedQuery(code, category.label(), category.label() + categoryArguments(query, category)))
+            .filter(category -> category != warframeRankingQuery.category()
+                || warframeRankingQuery.all() && category == WarframeRankingCategory.OVERVIEW)
+            .map(category -> relatedQuery(code, category.label(),
+                category.label() + categoryArguments(warframeRankingQuery, category)))
             .toList();
     }
 
     /** 同类型的榜单沿用筛选，切换到其他统计类型时使用该榜单的默认口径。 */
-    private static String categoryArguments(WarframeRankingQuery query, WarframeRankingCategory targetCategory) {
-        if (query.category().riven() != targetCategory.riven())
+    private static String categoryArguments(WarframeRankingQuery warframeRankingQuery,
+        WarframeRankingCategory targetCategory) {
+        if (warframeRankingQuery.category().riven() != targetCategory.riven())
             return "";
-        String args = " " + query.period().label() + " " + query.metric().label();
-        if (!query.category().riven())
-            args += " " + query.rank().label();
-        if (query.ascending())
+        String args = " " + warframeRankingQuery.period().label() + " " + warframeRankingQuery.metric().label();
+        if (!warframeRankingQuery.category().riven())
+            args += " " + warframeRankingQuery.rank().label();
+        if (warframeRankingQuery.ascending())
             args += " " + ASCENDING;
         return args;
     }

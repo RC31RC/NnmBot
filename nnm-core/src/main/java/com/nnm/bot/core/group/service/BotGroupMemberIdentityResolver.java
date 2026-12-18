@@ -1,13 +1,12 @@
 package com.nnm.bot.core.group.service;
 
-import com.nnm.bot.core.group.port.BotGroupMemberIdentityAdapters;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.error.SystemException;
-import com.nnm.bot.core.group.constant.BotGroupErrorCode;
 import com.nnm.bot.core.channel.constant.BotPlatform;
+import com.nnm.bot.core.group.constant.BotGroupErrorCode;
 import com.nnm.bot.core.group.domain.BotGroup;
 import com.nnm.bot.core.group.domain.BotGroupMember;
-import com.nnm.bot.core.group.repository.BotGroupMemberRepository;
+import com.nnm.bot.core.group.port.BotGroupMemberIdentityAdapters;
 import com.nnm.bot.core.group.repository.BotGroupRepository;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import jakarta.annotation.Resource;
@@ -22,14 +21,14 @@ public class BotGroupMemberIdentityResolver {
 
     /** 存储渠道身份和对应逻辑成员。 */
     @Resource
-    private BotGroupMemberRepository memberRepository;
+    private BotGroupMemberService botGroupMemberService;
     /** 序列化同群中可能创建或变更渠道身份的事务。 */
     @Resource
-    private BotGroupRepository groupRepository;
+    private BotGroupRepository botGroupRepository;
     @Resource
-    private BotGroupMemberIdentityAdapters identityAdapters = BotGroupMemberIdentityAdapters.defaults();
+    private BotGroupMemberIdentityAdapters botGroupMemberIdentityAdapters = BotGroupMemberIdentityAdapters.defaults();
     @Resource
-    private CanonicalMemberResolver canonicalMembers;
+    private CanonicalMemberResolver canonicalMemberResolver;
 
     /**
      * 按上下文查找机器人业务群成员身份解析器。
@@ -55,7 +54,7 @@ public class BotGroupMemberIdentityResolver {
      * @return 已登记的成员记录，业务调用方按需检查启用与绑定状态
      */
     public Optional<BotGroupMember> findByPlatformIdentity(Long groupId, BotPlatform platform, String identity) {
-        return identityAdapters.find(memberRepository, groupId, platform, identity)
+        return botGroupMemberIdentityAdapters.find(botGroupMemberService, groupId, platform, identity)
             .map(member -> resolveCanonical(groupId, member));
     }
 
@@ -68,7 +67,7 @@ public class BotGroupMemberIdentityResolver {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public BotGroup lockForIdentityWrite(long groupId) {
-        return groupRepository.lockMemberIdentities(groupId)
+        return botGroupRepository.lockMemberIdentities(groupId)
             .orElseThrow(() -> new BusinessException(BotGroupErrorCode.MEMBER_GROUP_NOT_FOUND));
     }
 
@@ -105,7 +104,7 @@ public class BotGroupMemberIdentityResolver {
      * @return 规范群成员标识
      */
     public long canonicalMemberId(long groupId, long memberId) {
-        return canonicalMembers.resolve(groupId, memberId);
+        return canonicalMemberResolver.resolve(groupId, memberId);
     }
 
     /**
@@ -123,7 +122,7 @@ public class BotGroupMemberIdentityResolver {
         if (canonicalId == member.getId()) {
             return member;
         }
-        return memberRepository.findById(canonicalId).filter(target -> target.getGroupId().equals(groupId))
+        return botGroupMemberService.findMember(canonicalId).filter(target -> target.getGroupId().equals(groupId))
             .orElseThrow(() -> new SystemException(BotGroupErrorCode.MEMBER_MERGE_INCONSISTENT, "成员合并目标不存在或不属于当前群组"));
     }
 }

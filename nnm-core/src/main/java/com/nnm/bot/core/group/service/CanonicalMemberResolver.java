@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 public class CanonicalMemberResolver {
     public static final int MAX_RESOLUTION_DEPTH = 16;
     @Resource
-    private BotGroupMemberMergeRepository merges;
+    private BotGroupMemberMergeRepository botGroupMemberMergeRepository;
 
     /**
      * 解析规范成员解析器。
@@ -23,8 +23,8 @@ public class CanonicalMemberResolver {
     public long resolve(long groupId, long memberId) {
         long current = memberId;
         for (int depth = 0; depth < MAX_RESOLUTION_DEPTH; depth++) {
-            long next = merges.findByGroupIdAndSourceMemberId(groupId, current).map(alias -> alias.getTargetMemberId())
-                .orElse(current);
+            long next = botGroupMemberMergeRepository.findByGroupIdAndSourceMemberId(groupId, current)
+                .map(alias -> alias.getTargetMemberId()).orElse(current);
             if (next == current)
                 return current;
             current = next;

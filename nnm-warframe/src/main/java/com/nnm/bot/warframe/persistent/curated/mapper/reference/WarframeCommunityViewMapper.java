@@ -11,7 +11,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeCommunityImportIssueVO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityOperationDTO;
-import java.util.List;
 
 /** 冻结的社区预览快照只作为 DTO 流转，前端只接收分页 VO。 */
 public final class WarframeCommunityViewMapper {
@@ -43,13 +42,13 @@ public final class WarframeCommunityViewMapper {
      */
     public static WarframeCommunityPreviewPageVO preview(WarframeCommunityPreviewPageDTO warframeCommunityPreviewPage) {
         PageResult<WarframeCommunityOperationDTO> operations = warframeCommunityPreviewPage.operations();
-        List<WarframeCommunityOperationVO> records = operations.records().stream().map(operation -> {
+        PageResult<WarframeCommunityOperationVO> records = operations.mapRecords(operation -> {
             Map<String, WarframeCommunityFieldChangeVO> fields = new LinkedHashMap<>();
             operation.fields().forEach(
                 (key, field) -> fields.put(key, new WarframeCommunityFieldChangeVO(field.before(), field.after())));
             return new WarframeCommunityOperationVO(operation.id(), operation.key(), operation.type(),
                 operation.value(), operation.baselineId(), operation.baselineVersion(), fields);
-        }).toList();
+        });
         return new WarframeCommunityPreviewPageVO(warframeCommunityPreviewPage.id(),
             warframeCommunityPreviewPage.dataset(), warframeCommunityPreviewPage.createdAt(),
             warframeCommunityPreviewPage.expiresAt(), warframeCommunityPreviewPage.inputCount(),
@@ -59,6 +58,6 @@ public final class WarframeCommunityViewMapper {
                 .map(issue -> new WarframeCommunityImportIssueVO(issue.recordNumber(), issue.key(), issue.field(),
                     issue.message()))
                 .toList(),
-            PageResult.of(records, operations.current(), operations.size(), operations.total()));
+            records);
     }
 }

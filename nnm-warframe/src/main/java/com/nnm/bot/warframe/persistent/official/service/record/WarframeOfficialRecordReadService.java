@@ -3,7 +3,6 @@ package com.nnm.bot.warframe.persistent.official.service.record;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.world.WarframeOfficialRegionDTO;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -62,11 +61,4 @@ public interface WarframeOfficialRecordReadService {
      * @return 当前独立官方记录的摘要及类型化详情；没有匹配数据时返回空结果。
      */
     Optional<WarframeOfficialRecordReadDTO> record(WarframeOfficialDataDomain domain, String bkey);
-
-    /**
-     * 读取已采纳的星系和节点资料，供引用解析与展示使用。
-     *
-     * @return 按当前条件筛选或转换后的数据集合。
-     */
-    List<WarframeOfficialRegionDTO> regions();
 }

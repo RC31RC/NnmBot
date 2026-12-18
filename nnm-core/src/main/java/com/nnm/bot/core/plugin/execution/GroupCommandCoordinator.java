@@ -22,11 +22,11 @@ import org.springframework.stereotype.Component;
 public class GroupCommandCoordinator {
 
     @Resource
-    private BotGroupCommandContextResolver groups;
+    private BotGroupCommandContextResolver botGroupCommandContextResolver;
     @Resource
     private BotGroupMemberIdentityResolver botGroupMemberIdentityResolver;
     @Resource
-    private CommandReceiptRegistry receipts;
+    private CommandReceiptRegistry commandReceiptRegistry;
 
     /**
      * 获取当前群组和成员视图，作为随后身份判断与同群回执关联的依据。
@@ -38,11 +38,11 @@ public class GroupCommandCoordinator {
         BotMessageContext botMessageContext = match.invocation().context();
         if (botMessageContext.execution() != null)
             return isSourceAllowed(botMessageContext) ? Optional.of(match) : Optional.empty();
-        CommandExecutionContext groupView = groups.executionView(botMessageContext);
+        CommandExecutionContext groupView = botGroupCommandContextResolver.executionView(botMessageContext);
         if (botMessageContext.isGroupMessage() && groupView.groupView() == null)
             return Optional.empty();
-        CommandExecutionContext view =
-            groupView.groupView() == null || groups.connectedPlatforms(groupView.groupView().id()).size() < 2
+        CommandExecutionContext view = groupView.groupView() == null
+            || botGroupCommandContextResolver.connectedPlatforms(groupView.groupView().id()).size() < 2
                 ? groupView
                 : new CommandExecutionContext(groupView.groupView(), groupView.bindingView(), groupView.bindings(),
                     CommandExecutionContext.Member.of(botGroupMemberIdentityResolver
@@ -56,7 +56,7 @@ public class GroupCommandCoordinator {
 
     /** @param context 原入站消息；@return 是否仍符合最新的群组准入条件。 */
     public boolean isSourceAllowed(BotMessageContext context) {
-        return groups.isSourceAllowed(context);
+        return botGroupCommandContextResolver.isSourceAllowed(context);
     }
 
     /**
@@ -94,9 +94,8 @@ public class GroupCommandCoordinator {
         if (context.channelOnly() || context.platform() != BotPlatform.QQ_OFFICIAL || !context.isGroupMessage()) {
             return false;
         }
-        return groups.resolve(context)
-            .filter(group -> groups.connectedPlatforms(group.group().getId()).contains(BotPlatform.ONEBOT))
-            .map(group -> {
+        return botGroupCommandContextResolver.resolve(context).filter(group -> botGroupCommandContextResolver
+            .connectedPlatforms(group.group().getId()).contains(BotPlatform.ONEBOT)).map(group -> {
                 long groupId = group.group().getId();
                 return (fresh ? botGroupMemberIdentityResolver.findEligibleMember(groupId, context)
                     : botGroupMemberIdentityResolver.findByContext(groupId, context).filter(BotGroupMember::isEnabled)
@@ -115,14 +114,14 @@ public class GroupCommandCoordinator {
         BotMessageContext context = match.invocation().context();
         if (context.channelOnly())
             return match;
-        BotGroupCommandContext group = groups.resolve(context).orElse(null);
-        if (group == null || groups.connectedPlatforms(group.group().getId()).size() < 2) {
+        BotGroupCommandContext group = botGroupCommandContextResolver.resolve(context).orElse(null);
+        if (group == null || botGroupCommandContextResolver.connectedPlatforms(group.group().getId()).size() < 2) {
             return match;
         }
         String fingerprint = correlationFingerprint(group, match);
-        String id = receipts.observeLocal(fingerprint, context);
+        String id = commandReceiptRegistry.observeLocal(fingerprint, context);
         BotMessageContext correlated = context.withDispatchId(id);
-        receipts.register(id, correlated);
+        commandReceiptRegistry.register(id, correlated);
         return new CommandMatch(match.command(), new CommandInvocation(correlated, match.invocation().commandCode(),
             match.invocation().matchedAlias(), match.invocation().arguments()));
     }
@@ -135,7 +134,7 @@ public class GroupCommandCoordinator {
      */
     public boolean claim(BotMessageContext context) {
         // 分组单 owner 保证这些线程同处一个 JVM；不再把轮次或原生消息 ID 写入 Redis。
-        return receipts.claimLocal(context);
+        return commandReceiptRegistry.claimLocal(context);
     }
 
     /**
@@ -145,7 +144,7 @@ public class GroupCommandCoordinator {
      * @return 重放是否成立
      */
     public boolean isReplay(BotMessageContext context) {
-        return receipts.isReplay(context);
+        return commandReceiptRegistry.isReplay(context);
     }
 
     /**

@@ -50,12 +50,12 @@ public record WarframeMarketItemDTO(String id, String slug, String gameRef, List
      * @param rawFields 原始字段。
      */
     public WarframeMarketItemDTO {
-        id = trim(id);
-        slug = trim(slug);
-        gameRef = trim(gameRef);
+        id = CharSequenceUtil.trimToEmpty(id);
+        slug = CharSequenceUtil.trimToEmpty(slug);
+        gameRef = CharSequenceUtil.trimToEmpty(gameRef);
         tags = immutable(tags);
         setParts = immutable(setParts);
-        rarity = trim(rarity);
+        rarity = CharSequenceUtil.trimToEmpty(rarity);
         subtypes = immutable(subtypes);
         i18n = CollUtil.isEmpty(i18n) ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(i18n));
         rawFields =
@@ -103,12 +103,12 @@ public record WarframeMarketItemDTO(String id, String slug, String gameRef, List
          * @param subIcon 附属图标。
          */
         public WarframeMarketItemI18nDTO {
-            name = trim(name);
-            description = trim(description);
-            wikiLink = trim(wikiLink);
-            icon = trim(icon);
-            thumb = trim(thumb);
-            subIcon = trim(subIcon);
+            name = CharSequenceUtil.trimToEmpty(name);
+            description = CharSequenceUtil.trimToEmpty(description);
+            wikiLink = CharSequenceUtil.trimToEmpty(wikiLink);
+            icon = CharSequenceUtil.trimToEmpty(icon);
+            thumb = CharSequenceUtil.trimToEmpty(thumb);
+            subIcon = CharSequenceUtil.trimToEmpty(subIcon);
         }
     }
 
@@ -120,15 +120,5 @@ public record WarframeMarketItemDTO(String id, String slug, String gameRef, List
      */
     private static <T> List<T> immutable(List<T> values) {
         return CollUtil.isEmpty(values) ? List.of() : List.copyOf(values);
-    }
-
-    /**
-     * 裁剪首尾空白并统一缺省文本。
-     *
-     * @param value 待校验或规范化的文本。
-     * @return 去除首尾空白的文本；输入缺省时返回空文本。
-     */
-    private static String trim(String value) {
-        return CharSequenceUtil.trim(CharSequenceUtil.emptyIfNull(value));
     }
 }

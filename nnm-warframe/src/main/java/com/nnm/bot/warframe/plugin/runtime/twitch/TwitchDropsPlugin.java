@@ -30,7 +30,7 @@ public final class TwitchDropsPlugin extends BotPlugin<Void> {
 
     /** 按需查询公开掉宝目录并复用共享快照。 */
     @Resource
-    private WarframeTwitchDropsService twitchDrops;
+    private WarframeTwitchDropsService warframeTwitchDropsService;
     /** 命令执行时准确区分活动待开始、进行中及已结束。 */
     @Resource
     private Clock warframeClock;
@@ -38,8 +38,9 @@ public final class TwitchDropsPlugin extends BotPlugin<Void> {
     /** 组装一张活动卡片和 Twitch 入口，渠道按能力编排成一条回复。 */
     @Override
     public CommandResult handle(CommandInvocation invocation, Void parsed) {
-        WarframeTwitchDropsVO view = twitchDrops.query().map(snapshot -> view(snapshot, warframeClock.instant()))
-            .orElseGet(() -> new WarframeTwitchDropsVO(List.of(), null, "掉宝目录暂不可用，请稍后重试"));
+        WarframeTwitchDropsVO view =
+            warframeTwitchDropsService.query().map(snapshot -> view(snapshot, warframeClock.instant()))
+                .orElseGet(() -> new WarframeTwitchDropsVO(List.of(), null, "掉宝目录暂不可用，请稍后重试"));
         return CommandResult.of(List.of(new ReplyBlock.HtmlData<>(view),
             new ReplyBlock.Actions(List.of(
                 new ReplyAction.Link("掉宝活动", WarframeTwitchDropsConstants.CAMPAIGN_PAGE, false),

@@ -40,7 +40,7 @@ public class OneBotAccountProbe {
     @Resource
     private OneBotProperties oneBotProperties;
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     @Resource(name = "webSocketConnectExecutor")
     private AsyncTaskExecutor taskExecutor;
 
@@ -101,7 +101,7 @@ public class OneBotAccountProbe {
      * @throws IOException 发生读取、写入或传输错误
      */
     String accountId(String payload, String expectedEcho) throws IOException {
-        OneBotLoginProbeDTO oneBotLoginProbe = this.jsonObjectMapper.readValue(payload, OneBotLoginProbeDTO.class);
+        OneBotLoginProbeDTO oneBotLoginProbe = this.objectMapper.readValue(payload, OneBotLoginProbeDTO.class);
         if (!expectedEcho.equals(oneBotLoginProbe.echo())) {
             return null;
         }
@@ -153,7 +153,7 @@ public class OneBotAccountProbe {
             OneBotLoginProbeRequestDTO oneBotLoginProbeRequest = new OneBotLoginProbeRequestDTO(
                 OneBotProtocolConstants.ACTION_GET_LOGIN_INFO, new OneBotLoginProbeRequestDTO.EmptyParamsDTO(), echo);
             webSocketSession.sendMessage(
-                new TextMessage(OneBotAccountProbe.this.jsonObjectMapper.writeValueAsString(oneBotLoginProbeRequest)));
+                new TextMessage(OneBotAccountProbe.this.objectMapper.writeValueAsString(oneBotLoginProbeRequest)));
         }
 
         /**

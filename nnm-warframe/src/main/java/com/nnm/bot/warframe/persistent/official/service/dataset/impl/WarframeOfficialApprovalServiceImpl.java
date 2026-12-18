@@ -1,6 +1,7 @@
 package com.nnm.bot.warframe.persistent.official.service.dataset.impl;
 
 import static com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.RECORD_BATCH_SIZE;
+
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -16,7 +17,6 @@ import com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.C
 import com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.ImportStatus;
 import com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.MaintenanceType;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
-import com.nnm.bot.warframe.persistent.official.event.WarframeOfficialDataChangePublisher;
 import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialRecordSource;
 import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialSnapshotParser;
 import com.nnm.bot.warframe.persistent.official.parser.input.OfficialObjectFields;
@@ -25,12 +25,13 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.OfficialFileDi
 import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.OfficialFilteredChangesDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.OfficialImportRecordDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.WarframeOfficialFieldChangeDTO;
-import java.lang.reflect.Field;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.WarframeOfficialRecordChangeDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.WarframeOfficialVersionDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.support.OfficialObjectDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.support.OfficialRecordDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialRivenWeaponDTO.MarketListingsDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialRivenWeaponDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.entity.snapshot.WarframeOfficialApplyFile;
 import com.nnm.bot.warframe.persistent.official.pojo.entity.snapshot.WarframeOfficialFile;
 import com.nnm.bot.warframe.persistent.official.pojo.entity.snapshot.WarframeOfficialImportBatch;
 import com.nnm.bot.warframe.persistent.official.pojo.entity.support.OfficialRecord;
@@ -40,10 +41,12 @@ import com.nnm.bot.warframe.persistent.official.repository.snapshot.WarframeOffi
 import com.nnm.bot.warframe.persistent.official.repository.snapshot.WarframeOfficialImportBatchRepository;
 import com.nnm.bot.warframe.persistent.official.repository.support.OfficialRepositoryRegistry;
 import com.nnm.bot.warframe.persistent.official.service.dataset.WarframeOfficialApprovalService;
+import com.nnm.bot.warframe.persistent.official.service.dataset.WarframeOfficialRevisionService;
 import com.nnm.bot.warframe.persistent.official.service.record.OfficialRecordPersistenceService;
 import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialDetailService;
 import jakarta.annotation.Resource;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -61,34 +64,32 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.OfficialRivenWeaponDTO.MarketListingsDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.entity.snapshot.WarframeOfficialApplyFile;
 
 /** 审批事务独立于网络与对象存储；行锁一直持有到事务最终提交。 */
 @Service
 public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialApprovalService {
     @Resource
-    private WarframeOfficialImportBatchRepository batches;
+    private WarframeOfficialImportBatchRepository warframeOfficialImportBatchRepository;
     @Resource
-    private OfficialRecordPersistenceService records;
+    private OfficialRecordPersistenceService officialRecordPersistenceService;
     @Resource
     private OfficialRepositoryRegistry officialRepositoryRegistry;
     @Resource
-    private WarframeOfficialFileRepository datasetFiles;
+    private WarframeOfficialFileRepository warframeOfficialFileRepository;
     @Resource
-    private WarframeOfficialApplyFileRepository applyFiles;
+    private WarframeOfficialApplyFileRepository warframeOfficialApplyFileRepository;
     @Resource
-    private WarframeOfficialRebuildMarkerRepository rebuildMarkers;
+    private WarframeOfficialRebuildMarkerRepository warframeOfficialRebuildMarkerRepository;
     @Resource
-    private WarframeOfficialDetailService details;
+    private WarframeOfficialDetailService warframeOfficialDetailService;
     @Resource
-    private WarframeOfficialDataChangePublisher dataChanges;
+    private WarframeOfficialRevisionService warframeOfficialRevisionService;
     @Resource
-    private WarframeOfficialSnapshotParser snapshotParser;
+    private WarframeOfficialSnapshotParser warframeOfficialSnapshotParser;
     @Resource
-    private WarframeOfficialSourceClient sourceClient;
+    private WarframeOfficialSourceClient warframeOfficialSourceClient;
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
 
     /**
      * 选择本次需要与数据库逐记录比对的官方文件；相同文件摘要也不能跳过本地变更。
@@ -114,8 +115,8 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
     public void stageCandidates(String sourceRef, String commitSha, String buildId, List<OfficialFileDigestDTO> files) {
         Instant checkedAt = Instant.now();
         Map<String, WarframeOfficialFile> existing =
-            datasetFiles.findAllById(files.stream().map(OfficialFileDigestDTO::path).toList()).stream()
-                .collect(Collectors.toMap(WarframeOfficialFile::getProductPath, file -> file));
+            warframeOfficialFileRepository.findAllById(files.stream().map(OfficialFileDigestDTO::path).toList())
+                .stream().collect(Collectors.toMap(WarframeOfficialFile::getProductPath, file -> file));
         List<WarframeOfficialFile> states = files.stream().map(item -> {
             BusinessAssert.notNull(WarframeOfficialDataDomain.fromPath(item.path()),
                 OfficialApprovalErrorCode.FILE_PATH_UNKNOWN);
@@ -127,13 +128,13 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
             state.setCandidateSourceRef(sourceRef);
             state.setCandidateCommitSha(commitSha);
             state.setCandidateBuildId(buildId);
-            state.setCandidateSourceUrl(
-                sourceClient.rawFileUrl(new WarframeOfficialVersionDTO(sourceRef, commitSha), item.path()));
+            state.setCandidateSourceUrl(warframeOfficialSourceClient
+                .rawFileUrl(new WarframeOfficialVersionDTO(sourceRef, commitSha), item.path()));
             state.setCandidateParserContractVersion(WarframeOfficialSnapshotParser.CONTRACT_VERSION);
             state.setCheckedAt(checkedAt);
             return state;
         }).toList();
-        datasetFiles.saveAll(states);
+        warframeOfficialFileRepository.saveAll(states);
     }
 
     /**
@@ -148,7 +149,7 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public void changes(WarframeOfficialRecordSource incoming, Set<String> paths,
         Consumer<WarframeOfficialRecordChangeDTO> consumer) throws IOException {
-        Map<String, Long> previous = records.officialIdentities(paths);
+        Map<String, Long> previous = officialRecordPersistenceService.officialIdentities(paths);
         readBatches(incoming, batch -> {
             Map<Long, OfficialRecord> oldRows = loadRows(batch, previous);
             Map<Long, OfficialRecordDTO> stored = new LinkedHashMap<>();
@@ -160,7 +161,8 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
                         .add(old.getId());
                 }
             }
-            groups.forEach((domain, ids) -> stored.putAll(records.loadDetails(domain.domainCode(), ids)));
+            groups.forEach(
+                (domain, ids) -> stored.putAll(officialRecordPersistenceService.loadDetails(domain.domainCode(), ids)));
             for (OfficialImportRecordDTO item : batch) {
                 OfficialRecordDTO after = validate(item);
                 OfficialRecord old = oldRows.get(previous.remove(item.identity()));
@@ -177,7 +179,7 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
                     consumer.accept(new WarframeOfficialRecordChangeDTO(item.path(), item.recordKey(),
                         item.localizedName(), ChangeType.CHANGED.name(), List.copyOf(fields)));
             }
-            records.releaseWritten(oldRows.values());
+            officialRecordPersistenceService.releaseWritten(oldRows.values());
         });
         Map<WarframeOfficialDataDomain, List<Long>> removedByDomain = new LinkedHashMap<>();
         previous.forEach((identity, id) -> {
@@ -190,7 +192,7 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
                 if (old.isEnabled())
                     consumer.accept(new WarframeOfficialRecordChangeDTO(domain.productPath(), old.getBkey(),
                         old.getLocalizedName(), ChangeType.REMOVED.name(), List.of()));
-                records.releaseWritten(List.of(old));
+                officialRecordPersistenceService.releaseWritten(List.of(old));
             }
         }));
     }
@@ -209,7 +211,7 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
         if (approvedKeys.isEmpty())
             return;
         Set<String> paths = Set.of(path);
-        Map<String, Long> previous = records.officialIdentities(paths);
+        Map<String, Long> previous = officialRecordPersistenceService.officialIdentities(paths);
         Set<String> matched = new HashSet<>();
         readBatches(incoming, rows -> {
             BusinessAssert.isTrue(rows.stream().allMatch(item -> path.equals(item.path())),
@@ -230,7 +232,7 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
                 OfficialRecordDTO officialRecord = validate(item);
                 OfficialRecord record = oldRows.get(previous.get(item.identity()));
                 if (record == null)
-                    record = records.newRecord(item.domain().domainCode());
+                    record = officialRecordPersistenceService.newRecord(item.domain().domainCode());
                 record.setBkey(item.recordKey());
                 record.setMaintenanceType(MaintenanceType.OFFICIAL);
                 record.setOfficialName(item.officialName());
@@ -239,24 +241,24 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
                 record.setProductCategory(item.productCategory());
                 record.setDescription(item.description());
                 record.setEnabled(true);
-                record = records.save(record);
+                record = officialRecordPersistenceService.save(record);
                 imported.add(record);
                 inputs.put(record.getId(), officialRecord);
             }
             if (!imported.isEmpty()) {
-                records.flush();
-                details.synchronize(imported, inputs, List.of());
+                officialRecordPersistenceService.flush();
+                warframeOfficialDetailService.synchronize(imported, inputs, List.of());
             }
-            records.releaseWritten(imported);
-            records.releaseWritten(oldRows.values());
+            officialRecordPersistenceService.releaseWritten(imported);
+            officialRecordPersistenceService.releaseWritten(oldRows.values());
         });
         if (category == ChangeType.REMOVED) {
             WarframeOfficialDataDomain domain = WarframeOfficialDataDomain.fromPath(path);
             List<Long> ids = approvedKeys.stream().map(key -> previous.get(domain.domainCode() + ":" + key))
                 .filter(Objects::nonNull).toList();
             forIdBatches(ids, batch -> {
-                records.deleteRecords(domain, batch);
-                records.flush();
+                officialRecordPersistenceService.deleteRecords(domain, batch);
+                officialRecordPersistenceService.flush();
             });
         } else {
             BusinessAssert.equals(matched, approvedKeys, OfficialApprovalErrorCode.APPROVED_KEY_MISSING);
@@ -270,15 +272,17 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
         OfficialFileDigestDTO file, OfficialFilteredChangesDTO plan, Map<ChangeType, Set<String>> approvedKeys)
         throws IOException {
         // 文件行先于工作项行：所有官方及人工写入遵守相同的锁顺序。
-        datasetFiles.findFirstByProductPath(file.path()).orElseThrow(
+        warframeOfficialFileRepository.findFirstByProductPath(file.path()).orElseThrow(
             () -> new SystemException(OfficialApprovalErrorCode.APPLY_STATE_INCONSISTENT, "官方文件行不存在：" + file.path()));
-        WarframeOfficialApplyFile warframeOfficialApplyFile = applyFiles.lockById(jobId).orElseThrow();
+        WarframeOfficialApplyFile warframeOfficialApplyFile =
+            warframeOfficialApplyFileRepository.lockById(jobId).orElseThrow();
         BusinessAssert.isTrue(
             warframeOfficialApplyFile.getProductPath().equals(file.path())
                 && ApplyFileStatus.RUNNING.name().equals(warframeOfficialApplyFile.getStatus())
                 && ownerToken.equals(warframeOfficialApplyFile.getOwnerToken()),
             OfficialApprovalErrorCode.FILE_OWNER_EXPIRED);
-        WarframeOfficialImportBatch batch = batches.findById(warframeOfficialApplyFile.getBatchId()).orElseThrow();
+        WarframeOfficialImportBatch batch =
+            warframeOfficialImportBatchRepository.findById(warframeOfficialApplyFile.getBatchId()).orElseThrow();
         BusinessAssert.isTrue(
             ImportStatus.APPLYING.name().equals(batch.getStatus())
                 && batch.getParserContractVersion() == WarframeOfficialSnapshotParser.CONTRACT_VERSION,
@@ -289,7 +293,7 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
                     : !warframeOfficialApplyFile.isChangedDone() ? ChangeType.CHANGED : ChangeType.REMOVED;
         if (category != null) {
             applyRecords(incoming, category, Objects.requireNonNull(approvedKeys.get(category)), file.path());
-            records.flush();
+            officialRecordPersistenceService.flush();
             switch (category) {
                 case ADDED -> warframeOfficialApplyFile.setAddedDone(true);
                 case CHANGED -> warframeOfficialApplyFile.setChangedDone(true);
@@ -303,15 +307,15 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
         if (completed) {
             if (!plan.remainingPaths().contains(file.path())) {
                 synchronizeFiles(batch, List.of(file));
-                rebuildMarkers.deleteAllByProductPathIn(Set.of(file.path()));
+                warframeOfficialRebuildMarkerRepository.deleteAllByProductPathIn(Set.of(file.path()));
             }
             warframeOfficialApplyFile.setStatus(ApplyFileStatus.DONE.name());
             warframeOfficialApplyFile.setOwnerToken(null);
             warframeOfficialApplyFile.setLeaseUntil(null);
         }
         warframeOfficialApplyFile.setUpdatedAt(Instant.now());
-        applyFiles.save(warframeOfficialApplyFile);
-        dataChanges.publishAfterCommit(WarframeOfficialDataDomain.fromPath(file.path()));
+        warframeOfficialApplyFileRepository.save(warframeOfficialApplyFile);
+        warframeOfficialRevisionService.publishAfterCommit(WarframeOfficialDataDomain.fromPath(file.path()));
         return completed;
     }
 
@@ -325,8 +329,8 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
         Instant adoptedAt = Instant.now();
         List<WarframeOfficialFile> adopted = new ArrayList<>(incoming.size());
         Map<String, WarframeOfficialFile> previousFiles =
-            datasetFiles.findAllById(incoming.stream().map(OfficialFileDigestDTO::path).toList()).stream()
-                .collect(Collectors.toMap(WarframeOfficialFile::getProductPath, file -> file));
+            warframeOfficialFileRepository.findAllById(incoming.stream().map(OfficialFileDigestDTO::path).toList())
+                .stream().collect(Collectors.toMap(WarframeOfficialFile::getProductPath, file -> file));
         for (OfficialFileDigestDTO officialFileDigest : incoming) {
             WarframeOfficialDataDomain type = WarframeOfficialDataDomain.fromPath(officialFileDigest.path());
             BusinessAssert.notNull(type, OfficialApprovalErrorCode.FILE_CONTRACT_MISSING);
@@ -341,7 +345,7 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
             file.setSourceRef(batch.getSourceRef());
             file.setCommitSha(batch.getCommitSha());
             file.setBuildId(batch.getBuildId());
-            file.setSourceUrl(sourceClient.rawFileUrl(
+            file.setSourceUrl(warframeOfficialSourceClient.rawFileUrl(
                 new WarframeOfficialVersionDTO(batch.getSourceRef(), batch.getCommitSha()), officialFileDigest.path()));
             file.setCandidateSourceRef(batch.getSourceRef());
             file.setCandidateCommitSha(batch.getCommitSha());
@@ -353,18 +357,18 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
             file.setCheckedAt(adoptedAt);
             adopted.add(file);
         }
-        datasetFiles.saveAll(adopted);
-        datasetFiles.flush();
+        warframeOfficialFileRepository.saveAll(adopted);
+        warframeOfficialFileRepository.flush();
     }
 
     /**
      * 每条记录由所属 JSON 的具体类型校验，保留字段路径错误。
      *
-     * @param item 当前物品或集合成员。
+     * @param officialImportRecordDTO 当前物品或集合成员。
      */
-    private OfficialRecordDTO validate(OfficialImportRecordDTO item) {
-        OfficialRecordDTO input =
-            WarframeOfficialInputParser.parseCompleteJson(jsonObjectMapper, item.domain(), item.rawJson());
+    private OfficialRecordDTO validate(OfficialImportRecordDTO officialImportRecordDTO) {
+        OfficialRecordDTO input = WarframeOfficialInputParser.parseCompleteJson(objectMapper,
+            officialImportRecordDTO.domain(), officialImportRecordDTO.rawJson());
         // 审核入口也会接收已解析记录，不能只依赖文件适配器检查商品身份。
         if (input instanceof OfficialRivenWeaponDTO weapon && weapon.isPresent("marketListings")) {
             BusinessAssert.isTrue(weapon.getMarketListings() != null, OfficialApprovalErrorCode.RIVEN_LISTINGS_MISSING);
@@ -420,7 +424,7 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
      * @return 按当前字段合同转换的值，保留允许的缺省状态。
      */
     private Object parseJson(WarframeOfficialDataDomain domain, String json) {
-        return json == null ? null : WarframeOfficialInputParser.parseCompleteJson(jsonObjectMapper, domain, json);
+        return json == null ? null : WarframeOfficialInputParser.parseCompleteJson(objectMapper, domain, json);
     }
 
     /**
@@ -500,7 +504,7 @@ public class WarframeOfficialApprovalServiceImpl implements WarframeOfficialAppr
         if (value == null)
             return "null";
         try {
-            return jsonObjectMapper.writeValueAsString(value);
+            return objectMapper.writeValueAsString(value);
         } catch (JsonProcessingException exception) {
             throw new SystemException(OfficialApprovalErrorCode.FIELD_DIFF_SERIALIZATION_FAILED, "字段差异无法序列化",
                 exception);

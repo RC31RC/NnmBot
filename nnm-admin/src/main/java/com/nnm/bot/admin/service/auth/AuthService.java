@@ -11,18 +11,18 @@ public interface AuthService {
     /**
      * 校验凭据并创建登录会话。
      *
-     * @param request 登录凭据
+     * @param loginDTO 登录凭据
      * @return 新建会话的令牌信息
      */
-    LoginTokenDTO login(LoginDTO request);
+    LoginTokenDTO login(LoginDTO loginDTO);
 
     /**
      * 使用仍有效的访问令牌重新设置会话有效期。
      *
-     * @param request 当前访问令牌
+     * @param refreshTokenDTO 当前访问令牌
      * @return 更新后的令牌信息
      */
-    LoginTokenDTO refresh(RefreshTokenDTO request);
+    LoginTokenDTO refresh(RefreshTokenDTO refreshTokenDTO);
 
     /** 注销当前会话。 */
     void logout();

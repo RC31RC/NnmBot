@@ -61,9 +61,9 @@ public class CommandRegistry {
     @Resource
     private List<BotPlugin<?>> botPlugins;
     @Resource
-    private List<CommandCatalog> catalogs;
+    private List<CommandCatalog> commandCatalogs;
     @Resource
-    private ObjectProvider<CommandConfigurationProvider> configurationProvider;
+    private ObjectProvider<CommandConfigurationProvider> commandConfigurationProviderLookup;
 
     /**
      * 匹配线程始终读取完整的不可变快照，刷新失败或刷新进行中都不会暴露半成品索引。
@@ -234,7 +234,7 @@ public class CommandRegistry {
      */
     private Optional<CommandCatalog> catalog(String code) {
         CommandCatalog owner = null;
-        for (CommandCatalog commandCatalog : catalogs) {
+        for (CommandCatalog commandCatalog : commandCatalogs) {
             if (!commandCatalog.entries().containsKey(code))
                 continue;
             if (owner != null)
@@ -313,7 +313,8 @@ public class CommandRegistry {
             .forEach(plugin -> registerPlugin(pluginsByCode, plugin));
         log.debug("Discovered {} BotPlugin implementations: {}", pluginsByCode.size(), pluginsByCode.keySet());
 
-        CommandConfigurationProvider commandConfigurationProvider = this.configurationProvider.getIfAvailable();
+        CommandConfigurationProvider commandConfigurationProvider =
+            this.commandConfigurationProviderLookup.getIfAvailable();
         Map<String, CommandDefinitionDTO> definitions = ObjUtil.isNull(commandConfigurationProvider) ? Map.of()
             : Objects.requireNonNullElse(commandConfigurationProvider.loadAll(), Map.of());
         Map<String, CommandDefinitionDTO> definitionsByCode = new HashMap<>();

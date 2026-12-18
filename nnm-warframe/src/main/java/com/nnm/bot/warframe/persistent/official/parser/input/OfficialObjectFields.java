@@ -82,14 +82,14 @@ public final class OfficialObjectFields {
     /**
      * 将已校验的列值填入具体 DTO，并记录字段出现状态。
      *
-     * @param value 待处理的字段值。
+     * @param officialObjectDTO 待处理的字段值。
      * @param key 当前记录或字段的查找键。
      * @param item 当前物品或集合成员。
      */
-    public static void set(OfficialObjectDTO value, String key, Object item) {
+    public static void set(OfficialObjectDTO officialObjectDTO, String key, Object item) {
         try {
-            field(value.getClass(), key).set(value, item);
-            value.markPresent(key);
+            field(officialObjectDTO.getClass(), key).set(officialObjectDTO, item);
+            officialObjectDTO.markPresent(key);
         } catch (IllegalAccessException exception) {
             throw new IllegalStateException("无法写入已建模字段：" + key, exception);
         }
@@ -100,15 +100,15 @@ public final class OfficialObjectFields {
      *
      * @param jsonObjectMapper 组件已经配置的 Jackson 映射器。
      * @param jsonParser 已定位到当前输入值的流式解析器。
-     * @param value 待处理的字段值。
+     * @param officialObjectDTO 待处理的字段值。
      * @param key 当前记录或字段的查找键。
      * @throws IOException 读取输入、绑定字段或写入输出失败时抛出；由调用边界处理。
      */
-    public static void read(ObjectMapper jsonObjectMapper, JsonParser jsonParser, OfficialObjectDTO value, String key)
-        throws IOException {
-        Field field = field(value.getClass(), key);
+    public static void read(ObjectMapper jsonObjectMapper, JsonParser jsonParser, OfficialObjectDTO officialObjectDTO,
+        String key) throws IOException {
+        Field field = field(officialObjectDTO.getClass(), key);
         Object item =
             jsonObjectMapper.readerFor(jsonObjectMapper.constructType(field.getGenericType())).readValue(jsonParser);
-        set(value, key, item);
+        set(officialObjectDTO, key, item);
     }
 }

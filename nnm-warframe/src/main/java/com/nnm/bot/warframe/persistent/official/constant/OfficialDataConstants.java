@@ -6,6 +6,8 @@ import java.util.Set;
 
 /** 同一业务域的稳定枚举；持久化值与 API 枚举字符串保持不变。 */
 public final class OfficialDataConstants {
+    /** 审批工作项轮询、等待和失败退避共用的秒数。 */
+    public static final long APPLY_POLL_SECONDS = 5;
     public static final int IMPORT_HEAD_ID = 1;
     public static final int RECORD_BATCH_SIZE = 250;
     public static final int BOUNTY_PAGE_SIZE = 4;

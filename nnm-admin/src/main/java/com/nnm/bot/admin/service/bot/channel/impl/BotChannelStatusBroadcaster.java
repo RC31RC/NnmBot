@@ -25,7 +25,7 @@ public class BotChannelStatusBroadcaster {
 
     /** 读取属于各节点的运行状态和数据库中的机器人配置。 */
     @Resource
-    private BotChannelStatusService statusService;
+    private BotChannelStatusService botChannelStatusService;
     /** 有界 SSE 发送执行器，隔离慢连接与采集调度。 */
     @Resource(name = "botStatusSseExecutor")
     private TaskExecutor deliveries;
@@ -43,7 +43,7 @@ public class BotChannelStatusBroadcaster {
         refreshLock.lock();
         try {
             if (listeners.isEmpty() || latest == null) {
-                latest = List.copyOf(statusService.snapshots());
+                latest = List.copyOf(botChannelStatusService.snapshots());
             }
             Listener listener = new Listener(updates, keepAlive, errors);
             listeners.add(listener);
@@ -64,7 +64,7 @@ public class BotChannelStatusBroadcaster {
             }
             List<BotChannelSnapshot> collected;
             try {
-                collected = List.copyOf(statusService.snapshots());
+                collected = List.copyOf(botChannelStatusService.snapshots());
             } catch (RuntimeException failure) {
                 // 数据源短暂不可用时保留当前展示，下一轮重试。
                 log.warn("机器人共享状态采集失败", failure);

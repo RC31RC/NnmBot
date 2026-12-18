@@ -21,7 +21,8 @@ public record WarframeRelicDetailsDTO(RelicDTO relic, List<RewardDTO> rewards, L
         String iconUrl, String sourceCode) {
     }
 
-    public record RewardDTO(String rewardName, String rarity, BigDecimal chance) {
+    public record RewardDTO(String rewardName, String rarity, BigDecimal chance, BigDecimal quantity,
+        String iconUrl, String marketSlug, String itemKey) {
     }
 
     public record DropDTO(String locationText, String rarity, BigDecimal chance) {

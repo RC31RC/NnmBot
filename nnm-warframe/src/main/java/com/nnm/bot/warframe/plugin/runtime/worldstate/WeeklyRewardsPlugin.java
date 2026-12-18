@@ -13,11 +13,11 @@ import jakarta.annotation.Resource;
 public final class WeeklyRewardsPlugin extends BotPlugin<Void> {
     /** 按当前轮次收集奖励。 */
     @Resource
-    private WarframeWeeklyRewardsService rewards;
+    private WarframeWeeklyRewardsService warframeWeeklyRewardsService;
 
     /** 仅提供奖励卡片，不包含任务目标。 */
     @Override
     public CommandResult handle(CommandInvocation invocation, Void parsed) {
-        return CommandResult.html(rewards.current());
+        return CommandResult.html(warframeWeeklyRewardsService.current());
     }
 }

@@ -2,7 +2,7 @@ package com.nnm.bot.core.group.port;
 
 import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.group.domain.BotGroupMember;
-import com.nnm.bot.core.group.repository.BotGroupMemberRepository;
+import com.nnm.bot.core.group.service.BotGroupMemberService;
 import java.util.Optional;
 
 /** 将一个平台身份映射到逻辑群组的成员记录。 */
@@ -18,12 +18,13 @@ public interface BotGroupMemberIdentityAdapter {
     /**
      * 查找机器人业务群成员身份适配器。
      *
-     * @param repository 仓储
+     * @param botGroupMemberService 群成员查询服务
      * @param groupId 群组标识
      * @param platformUserId 平台用户标识
      * @return 匹配到的结果，找不到时为空
      */
-    Optional<BotGroupMember> find(BotGroupMemberRepository repository, long groupId, String platformUserId);
+    Optional<BotGroupMember> find(BotGroupMemberService botGroupMemberService, long groupId,
+        String platformUserId);
 
     /**
      * 提供用于识别同一对象的业务身份。

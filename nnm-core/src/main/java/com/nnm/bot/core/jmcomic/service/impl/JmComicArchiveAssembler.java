@@ -7,8 +7,10 @@ import com.nnm.bot.core.jmcomic.constant.JmComicErrorCode;
 import com.nnm.bot.core.jmcomic.constant.JmComicFormat;
 import com.nnm.bot.core.jmcomic.model.JmComicDocument;
 import com.nnm.bot.core.jmcomic.model.JmComicDownloadTarget;
+import com.nnm.bot.core.jmcomic.model.JmComicPageFileDTO;
 import com.nnm.bot.core.jmcomic.service.JmComicPdfService;
 import jakarta.annotation.Resource;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -25,6 +27,7 @@ import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
+import javax.imageio.ImageIO;
 import org.apache.pdfbox.io.MemoryUsageSetting;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.springframework.stereotype.Component;
@@ -40,7 +43,7 @@ class JmComicArchiveAssembler {
     private JmComicProperties jmComicProperties;
     /** 将 ZIP 图片逐页写入 PDF。 */
     @Resource
-    private JmComicPdfService pdfService;
+    private JmComicPdfService jmComicPdfService;
 
     /**
      * 返回{@code assemble}。
@@ -63,14 +66,7 @@ class JmComicArchiveAssembler {
             } else {
                 assembleZip(chapterIds, files, target, limits);
             }
-            long maxBytes = format == JmComicFormat.PDF ? jmComicProperties.getMaxPdfBytes()
-                : jmComicProperties.getMaxDownloadBytes();
-            long size = Files.size(target);
-            if (size > maxBytes) {
-                JmComicErrorCode error = format == JmComicFormat.PDF ? JmComicErrorCode.PDF_OUTPUT_TOO_LARGE
-                    : JmComicErrorCode.DOWNLOAD_TOO_LARGE;
-                throw new BusinessException(error, error.getMessage().formatted(size, maxBytes));
-            }
+            validateOutput(target, format);
             for (Path file : files) {
                 Files.deleteIfExists(file);
             }
@@ -78,6 +74,67 @@ class JmComicArchiveAssembler {
             throw new BusinessException(JmComicErrorCode.ARCHIVE_INVALID, failure);
         }
         return new JmComicDocument(downloadTarget.albumId(), title, limits.pages, format, target, workspace);
+    }
+
+    /** 单章 PDF 和单章 ZIP 都要求阅读页齐全，成品仍按原命令类型校验和缓存。 */
+    JmComicDocument assembleReaderPages(JmComicDownloadTarget downloadTarget, String title, String chapter,
+        List<JmComicPageFileDTO> pages, Path workspace) {
+        JmComicFormat format = downloadTarget.format();
+        Path target = workspace.resolve(fileName(title, downloadTarget.artifactId(), format));
+        Limits limits = new Limits(jmComicProperties.getMaxChapterPages(), jmComicProperties.getMaxDownloadBytes());
+        limits.addChapterPages(pages.size());
+        try {
+            if (format == JmComicFormat.ZIP) {
+                writeReaderZip(target, chapter, pages, limits);
+            } else {
+                try (PDDocument document = new PDDocument(pdfScratch(workspace))) {
+                    jmComicPdfService.appendPages(document, pages);
+                    document.save(target.toFile());
+                }
+            }
+            validateOutput(target, format);
+            for (JmComicPageFileDTO page : pages) {
+                Files.delete(page.path());
+            }
+        } catch (IOException failure) {
+            throw new BusinessException(JmComicErrorCode.IMAGE_READ_FAILED, failure);
+        }
+        return new JmComicDocument(downloadTarget.albumId(), title, limits.pages, format, target, workspace);
+    }
+
+    /** 按整部归档的章节目录逐页写入原尺寸 PNG，避免二次有损压缩。 */
+    private void writeReaderZip(Path target, String chapter, List<JmComicPageFileDTO> pages, Limits limits)
+        throws IOException {
+        try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(target))) {
+            out.setLevel(Deflater.NO_COMPRESSION);
+            for (int index = 0; index < pages.size(); index++) {
+                BufferedImage image = JmComicPageImages.read(pages.get(index), jmComicProperties.getMaxImagePixels(),
+                    Integer.MAX_VALUE);
+                try {
+                    ZipEntry entry = new ZipEntry(String.format(Locale.ROOT, "001-jm-%s/%04d.png", chapter, index + 1));
+                    out.putNextEntry(entry);
+                    if (!ImageIO.write(image, "png", out)) {
+                        throw new BusinessException(JmComicErrorCode.IMAGE_FORMAT_INVALID);
+                    }
+                    out.closeEntry();
+                    limits.consumeBytes(entry.getSize());
+                } finally {
+                    image.flush();
+                }
+            }
+        }
+    }
+
+    /** 发布或缓存前统一检查成品大小。 */
+    private void validateOutput(Path target, JmComicFormat format) throws IOException {
+        long maxBytes = format == JmComicFormat.PDF ? jmComicProperties.getMaxPdfBytes()
+            : jmComicProperties.getMaxDownloadBytes();
+        long size = Files.size(target);
+        if (size > maxBytes) {
+            JmComicErrorCode error = format == JmComicFormat.PDF ? JmComicErrorCode.PDF_OUTPUT_TOO_LARGE
+                : JmComicErrorCode.DOWNLOAD_TOO_LARGE;
+            throw new BusinessException(error, error.getMessage().formatted(size, maxBytes));
+        }
     }
 
     /**
@@ -114,7 +171,7 @@ class JmComicArchiveAssembler {
             limits.addChapterPages(chapter.getNumberOfPages());
             if (chapter.getNumberOfPages() > 1) {
                 try (PDDocument pdDocument = new PDDocument(pdfScratch(workspace))) {
-                    pdfService.appendChapter(pdDocument, chapter);
+                    jmComicPdfService.appendChapter(pdDocument, chapter);
                     pdDocument.save(target.toFile());
                     return;
                 }
@@ -136,17 +193,17 @@ class JmComicArchiveAssembler {
         try (ZipFile zip = new ZipFile(file.toFile())) {
             List<? extends ZipEntry> images = images(zip, limits);
             Path directory = Files.createTempDirectory(workspace, "pages-");
-            List<Path> paths = new ArrayList<>(images.size());
+            List<JmComicPageFileDTO> paths = new ArrayList<>(images.size());
             for (ZipEntry entry : images) {
                 Path image = directory.resolve(paths.size() + extension(entry.getName()));
                 try (OutputStream out = Files.newOutputStream(image)) {
                     copyZipEntry(zip, entry, out, limits);
                 }
-                paths.add(image);
+                paths.add(new JmComicPageFileDTO(image, 0));
             }
-            pdfService.appendPages(document, paths);
-            for (Path image : paths) {
-                Files.delete(image);
+            jmComicPdfService.appendPages(document, paths);
+            for (JmComicPageFileDTO image : paths) {
+                Files.delete(image.path());
             }
             Files.delete(directory);
         }

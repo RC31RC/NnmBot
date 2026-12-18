@@ -48,10 +48,10 @@ public interface WarframeCommunityDataService {
      * 按查询条件筛选社区人工资料并返回分页结果。
      *
      * @param dataset 本次操作所属的数据文件或社区资料类型。
-     * @param query 当前业务的查询条件。
+     * @param warframeCommunityQuery 当前业务的查询条件。
      * @return 包含当前页记录及总数的分页结果。
      */
-    PageResult<WarframeCommunityRecordVO<?>> query(String dataset, WarframeCommunityQuery query);
+    PageResult<WarframeCommunityRecordVO<?>> query(String dataset, WarframeCommunityQuery warframeCommunityQuery);
 
     /**
      * 生成变更预览，供后续确认采纳。
@@ -110,10 +110,10 @@ public interface WarframeCommunityDataService {
      * 采纳已经确认的业务变更。
      *
      * @param dataset 本次操作所属的数据文件或社区资料类型。
-     * @param request 本次新增、修改或执行操作使用的已接收参数。
+     * @param warframeCommunityApplyDTO 本次新增、修改或执行操作使用的已接收参数。
      * @return 本次社区资料采纳结果及变更数量。
      */
-    WarframeCommunityApplyVO apply(String dataset, WarframeCommunityApplyDTO request);
+    WarframeCommunityApplyVO apply(String dataset, WarframeCommunityApplyDTO warframeCommunityApplyDTO);
 
     /**
      * 校验权限后删除社区人工资料，并维护关联资源。

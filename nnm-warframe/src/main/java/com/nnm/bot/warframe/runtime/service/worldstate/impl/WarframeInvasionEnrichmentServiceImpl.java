@@ -38,18 +38,18 @@ public class WarframeInvasionEnrichmentServiceImpl implements WarframeInvasionEn
     @Resource
     private WarframeInvasionClient warframeInvasionClient;
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     @Resource
     private WarframeInvasionProperties warframeInvasionProperties;
     /** Oracle 简称和官方任务代码的受管对应关系。 */
     @Resource
-    private WarframeCommunityCatalogService communityCatalog;
+    private WarframeCommunityCatalogService warframeCommunityCatalogService;
     private ObjectReader inputReader;
 
     /** 在启动时创建严格协议读入器。 */
     @PostConstruct
     void initialize() {
-        inputReader = WarframeInputBinding.strictMapper(jsonObjectMapper).readerFor(OracleInvasionsRawData.class);
+        inputReader = WarframeInputBinding.strictMapper(objectMapper).readerFor(OracleInvasionsRawData.class);
     }
 
     /** @param official 官方入侵快照；@return 补充源失败时仍返回完整官方数据。 */
@@ -90,7 +90,7 @@ public class WarframeInvasionEnrichmentServiceImpl implements WarframeInvasionEn
      */
     private Map<WarframeCommunityMappingScope, Map<String, List<String>>> missionMappings() {
         try {
-            return communityCatalog.mappingTargets();
+            return warframeCommunityCatalogService.mappingTargets();
         } catch (RuntimeException exception) {
             log.warn("Invasion mission mappings unavailable; retaining the matched source codes", exception);
             return Map.of();

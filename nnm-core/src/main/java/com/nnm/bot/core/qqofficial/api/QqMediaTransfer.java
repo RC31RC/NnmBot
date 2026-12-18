@@ -27,7 +27,7 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 final class QqMediaTransfer {
     private final QqOfficialConnection connection;
     private final BooleanSupplier ownership;
-    private final MeterRegistry metrics;
+    private final MeterRegistry meterRegistry;
     /** 已上传 QQ 素材引用的短期缓存。 */
     private final QqOfficialMediaCache mediaCache;
     /** 文件分片上传器。 */
@@ -36,16 +36,16 @@ final class QqMediaTransfer {
     private final QqOfficialMarkdownImages markdownImages;
 
     /** 上传和消息创建共用当前连接的令牌及所有权守卫。 */
-    QqMediaTransfer(QqOfficialTransport transport, QqOfficialEndpointClient endpoints,
+    QqMediaTransfer(QqOfficialTransport qqOfficialTransport, QqOfficialEndpointClient qqOfficialEndpointClient,
         QqOfficialConnection connection, BooleanSupplier ownership, QqOfficialMediaCache mediaCache,
-        Executor partExecutor, int partWorkers, MeterRegistry metrics) {
+        Executor partExecutor, int partWorkers, MeterRegistry meterRegistry) {
         this.connection = connection;
         this.ownership = ownership;
-        this.metrics = metrics;
+        this.meterRegistry = meterRegistry;
         this.mediaCache = mediaCache;
-        this.uploader = new QqOfficialMediaUploader(transport, endpoints, ownership, partExecutor, partWorkers,
-            nanos -> BotMetrics.duration(metrics, "qqUploadThrottle", nanos));
-        this.markdownImages = new QqOfficialMarkdownImages(transport, endpoints, ownership);
+        this.uploader = new QqOfficialMediaUploader(qqOfficialTransport, qqOfficialEndpointClient, ownership,
+            partExecutor, partWorkers, nanos -> BotMetrics.duration(meterRegistry, "qqUploadThrottle", nanos));
+        this.markdownImages = new QqOfficialMarkdownImages(qqOfficialTransport, qqOfficialEndpointClient, ownership);
     }
 
     /** 普通素材按机器人、会话和实际文件摘要共享平台引用。 */
@@ -80,7 +80,7 @@ final class QqMediaTransfer {
             try {
                 uploaded = markdownImages.upload(image.contentType(), bytes);
             } finally {
-                BotMetrics.duration(metrics, "qqMarkdownUpload", System.nanoTime() - started);
+                BotMetrics.duration(meterRegistry, "qqMarkdownUpload", System.nanoTime() - started);
             }
             return new MarkdownImage(uploaded.imageId(), uploaded.url(), label);
         } catch (IOException failure) {

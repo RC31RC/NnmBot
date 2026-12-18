@@ -25,7 +25,7 @@ public class WarframeRuntimeDataClient {
     @Resource
     private HttpClient httpClient;
     @Resource
-    private NnmRestClientFactory restClientFactory;
+    private NnmRestClientFactory nnmRestClientFactory;
 
     /**
      * 读取文本。
@@ -36,7 +36,7 @@ public class WarframeRuntimeDataClient {
      */
     public TextResult getText(URI url, Map<String, String> headers) {
         WarframeRuntimeDataHttpExchange exchange =
-            restClientFactory.createClient(url, WarframeRuntimeDataHttpExchange.class);
+            nnmRestClientFactory.createClient(url, WarframeRuntimeDataHttpExchange.class);
         HttpResult httpResult = httpClient.executeGetOrThrow(url.toString(), () -> exchange.fetch(headers));
         String body = httpResult.body() == null ? null : decodeUtf8(httpResult.body());
         long bytes = body == null ? 0 : body.getBytes(StandardCharsets.UTF_8).length;

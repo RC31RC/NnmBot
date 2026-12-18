@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component;
 public class OneBotGroupMemberEventHandler {
 
     @Resource
-    private BotGroupMemberEventHandler memberEvents;
+    private BotGroupMemberEventHandler botGroupMemberEventHandler;
 
     /**
      * 处理 OneBot 入群事件，同步对应业务群的成员身份。
@@ -37,7 +37,7 @@ public class OneBotGroupMemberEventHandler {
             return;
         }
         try {
-            memberEvents.handleMemberJoined(BotPlatform.ONEBOT, String.valueOf(bot.getSelfId()),
+            botGroupMemberEventHandler.handleMemberJoined(BotPlatform.ONEBOT, String.valueOf(bot.getSelfId()),
                 String.valueOf(event.getGroupId()),
                 new BotDiscoveredMember(String.valueOf(event.getUserId()), null, null));
         } catch (RuntimeException exception) {
@@ -60,7 +60,7 @@ public class OneBotGroupMemberEventHandler {
             return;
         }
         try {
-            memberEvents.handleMemberLeft(BotPlatform.ONEBOT, String.valueOf(bot.getSelfId()),
+            botGroupMemberEventHandler.handleMemberLeft(BotPlatform.ONEBOT, String.valueOf(bot.getSelfId()),
                 String.valueOf(event.getGroupId()), String.valueOf(event.getUserId()));
         } catch (RuntimeException exception) {
             log.warn("OneBot 退群成员同步失败: groupId={}, userId={}", event.getGroupId(), event.getUserId(), exception);

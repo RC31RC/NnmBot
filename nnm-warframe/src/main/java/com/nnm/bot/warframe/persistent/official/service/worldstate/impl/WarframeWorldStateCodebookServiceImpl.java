@@ -22,7 +22,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class WarframeWorldStateCodebookServiceImpl implements WarframeWorldStateCodebookService {
     @Resource
-    private WarframeOfficialWorldStateIndex officialIndex;
+    private WarframeOfficialWorldStateIndex warframeOfficialWorldStateIndex;
 
     /**
      * 从一个独立代码表读取引用。
@@ -51,7 +51,7 @@ public class WarframeWorldStateCodebookServiceImpl implements WarframeWorldState
             return Map.of();
         if (type == WarframeReferenceType.LANGUAGE_STRING)
             return findLanguages(references);
-        Map<String, WarframeWorldStateCodebookEntryDTO> entries = officialIndex.codebook(type);
+        Map<String, WarframeWorldStateCodebookEntryDTO> entries = warframeOfficialWorldStateIndex.codebook(type);
         Map<String, WarframeWorldStateCodebookEntryDTO> result = new LinkedHashMap<>();
         Map<String, String> languageKeys = new LinkedHashMap<>();
         for (String reference : references) {
@@ -102,7 +102,7 @@ public class WarframeWorldStateCodebookServiceImpl implements WarframeWorldState
     public Map<String, WarframeWorldStateCodebookEntryDTO> findLanguages(Collection<String> references) {
         if (references.isEmpty())
             return Map.of();
-        Map<String, String> values = officialIndex.language(references);
+        Map<String, String> values = warframeOfficialWorldStateIndex.language(references);
         Map<String, WarframeWorldStateCodebookEntryDTO> result = new LinkedHashMap<>();
         for (String key : references) {
             if (CharSequenceUtil.isBlank(key))

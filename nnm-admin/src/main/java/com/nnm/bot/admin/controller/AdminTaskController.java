@@ -46,7 +46,7 @@ import java.util.concurrent.locks.ReentrantLock;
 public class AdminTaskController {
 
     @Resource
-    private AdminTaskService taskService;
+    private AdminTaskService adminTaskService;
     @Resource(name = "taskScheduler")
     private ThreadPoolTaskScheduler taskScheduler;
     /** 保活消息与进度事件共享写入上限。 */
@@ -70,7 +70,7 @@ public class AdminTaskController {
     @PostMapping("/{taskId}/cancel")
     public ApiResponse<Void> cancel(@PathVariable UUID taskId) {
         findAuthorized(taskId);
-        taskService.cancel(taskId);
+        adminTaskService.cancel(taskId);
         return ApiResponse.ok();
     }
 
@@ -107,7 +107,7 @@ public class AdminTaskController {
                 cleanup.run();
 
             // 终态由订阅回调先写入再关闭，避免二次查询抢先关闭连接。
-            TaskSubscription registered = taskService.subscribe(taskId, event -> {
+            TaskSubscription registered = adminTaskService.subscribe(taskId, event -> {
                 boolean sent = send(emitter, taskId, sendLock, SseEmitter.event().id(String.valueOf(event.sequence()))
                     .name(event.status().name().toLowerCase()).data(toVO(event)), cleanup, "事件发送失败");
                 if (sent && isTerminal(event)) {
@@ -178,8 +178,8 @@ public class AdminTaskController {
      */
     private AdminTaskDTO findAuthorized(UUID taskId) {
         AdminTaskDTO event =
-            taskService.find(taskId).orElseThrow(() -> new BusinessException(AdminTaskErrorCode.NOT_FOUND));
-        StpUtil.checkPermission(taskService.requiredPermission(taskId)
+            adminTaskService.find(taskId).orElseThrow(() -> new BusinessException(AdminTaskErrorCode.NOT_FOUND));
+        StpUtil.checkPermission(adminTaskService.requiredPermission(taskId)
             .orElseThrow(() -> new BusinessException(AdminTaskErrorCode.NOT_FOUND)));
         return event;
     }

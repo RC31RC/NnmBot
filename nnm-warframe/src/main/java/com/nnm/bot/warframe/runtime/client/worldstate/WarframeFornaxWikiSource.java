@@ -11,6 +11,7 @@ import com.nnm.bot.common.http.HttpClient.HttpResult;
 import com.nnm.bot.warframe.runtime.client.worldstate.exchange.WarframeFornaxWikiHttpExchange;
 import com.nnm.bot.warframe.runtime.config.jackson.WarframeInputBinding;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeBountyCycleProperties;
+import com.nnm.bot.warframe.runtime.pojo.query.worldstate.WarframeFornaxRoundQuery;
 import com.nnm.bot.warframe.runtime.rawdata.bounty.FornaxWorldStatePageRawData;
 import com.nnm.bot.warframe.runtime.rawdata.bounty.FornaxWorldStatePageRawData.Group;
 import com.nnm.bot.warframe.runtime.rawdata.bounty.FornaxWorldStatePageRawData.Job;
@@ -20,7 +21,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
@@ -32,7 +33,6 @@ import org.springframework.stereotype.Component;
 @Component
 public class WarframeFornaxWikiSource {
     private static final String INITIAL_DATA = "initialData";
-    private static final List<String> SITES = List.of("TauFornaxDocks", "TauFornaxJunkyard", "TauFornaxCasino");
     private static final int JOBS_PER_SITE = 4;
     private static final int CLOCK_TOLERANCE_SECONDS = 30;
 
@@ -41,13 +41,13 @@ public class WarframeFornaxWikiSource {
     private HttpClient httpClient;
     /** 赏金补充接口的 HTTP 声明。 */
     @Resource
-    private WarframeFornaxWikiHttpExchange httpExchange;
+    private WarframeFornaxWikiHttpExchange warframeFornaxWikiHttpExchange;
     /** 熔城补充开关和来源地址。 */
     @Resource
     private WarframeBountyCycleProperties warframeBountyCycleProperties;
     /** 用于读取页面结构和保留类型校验的 Jackson 配置。 */
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     private ObjectReader inputReader;
     private volatile Round currentRound;
 
@@ -55,18 +55,21 @@ public class WarframeFornaxWikiSource {
     @PostConstruct
     void initialize() {
         // initialData 是页面帧的子对象，绑定完成后仍需继续读取该帧。
-        inputReader = WarframeInputBinding.strictMapper(jsonObjectMapper).readerFor(FornaxWorldStatePageRawData.class)
+        inputReader = WarframeInputBinding.strictMapper(objectMapper).readerFor(FornaxWorldStatePageRawData.class)
             .without(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     }
 
-    /** 只在当前官方轮次内读取任务。缓存同一轮的已校验结果，失败时交给下次世界状态刷新重试。 */
-    public List<Group> find(Instant activation, Instant expiry, Instant now) {
+    /** 仅在官方轮次和已采纳据点均未变化时复用任务，失败时交给下次世界状态刷新重试。 */
+    public List<Group> find(WarframeFornaxRoundQuery warframeFornaxRoundQuery, Instant now) {
+        Instant activation = warframeFornaxRoundQuery.activation();
+        Instant expiry = warframeFornaxRoundQuery.expiry();
         if (!warframeBountyCycleProperties.isEnabled() || !warframeBountyCycleProperties.isFornaxWikiEnabled()
-            || activation == null || expiry == null || activation.isAfter(now) || !expiry.isAfter(now)) {
+            || warframeFornaxRoundQuery.siteTags().isEmpty() || activation == null || expiry == null
+            || activation.isAfter(now) || !expiry.isAfter(now)) {
             return List.of();
         }
         Round cached = currentRound;
-        if (cached != null && cached.activation().equals(activation) && cached.expiry().equals(expiry)) {
+        if (cached != null && cached.query().equals(warframeFornaxRoundQuery)) {
             return cached.groups();
         }
         URI source = warframeBountyCycleProperties.getFornaxWikiUrl();
@@ -76,9 +79,9 @@ public class WarframeFornaxWikiSource {
                 log.warn("熔城补充任务请求失败，保留官方轮换 HTTP状态={}", response.statusCode());
                 return List.of();
             }
-            List<Group> groups = readRound(response.body(), activation, expiry, now);
+            List<Group> groups = readRound(response.body(), warframeFornaxRoundQuery, now);
             if (!groups.isEmpty()) {
-                currentRound = new Round(activation, expiry, groups);
+                currentRound = new Round(warframeFornaxRoundQuery, groups);
             }
             return groups;
         } catch (IOException | RuntimeException failure) {
@@ -89,7 +92,7 @@ public class WarframeFornaxWikiSource {
 
     /** 页面响应没有声明字符集，按 RSC 的 UTF-8 字节解码中文任务名。 */
     private ResponseEntity<String> fetchUtf8() {
-        ResponseEntity<byte[]> response = httpExchange.fetch("1");
+        ResponseEntity<byte[]> response = warframeFornaxWikiHttpExchange.fetch("1");
         byte[] bytes = response.getBody();
         return new ResponseEntity<>(bytes == null ? "" : new String(bytes, StandardCharsets.UTF_8),
             response.getHeaders(), response.getStatusCode());
@@ -118,8 +121,10 @@ public class WarframeFornaxWikiSource {
         return snapshot;
     }
 
-    /** 从页面的数据帧中绑定快照并核对国际服、语言、毫秒轮次和三个据点。 */
-    List<Group> readRound(String body, Instant activation, Instant expiry, Instant now) throws IOException {
+    /** 从页面的数据帧中绑定快照并核对国际服、语言、毫秒轮次及奖池所列的全部据点。 */
+    List<Group> readRound(String body, WarframeFornaxRoundQuery warframeFornaxRoundQuery, Instant now) throws IOException {
+        Instant activation = warframeFornaxRoundQuery.activation();
+        Instant expiry = warframeFornaxRoundQuery.expiry();
         if (StrUtil.isBlank(body)) {
             return List.of();
         }
@@ -132,9 +137,9 @@ public class WarframeFornaxWikiSource {
             || snapshot.bounties().expiry() != expiry.toEpochMilli() || snapshot.bounties().groups() == null) {
             return List.of();
         }
-        Map<String, Group> groups = new HashMap<>();
+        Map<String, Group> groups = new LinkedHashMap<>();
         for (Group group : snapshot.bounties().groups()) {
-            if (group == null || group.tag() == null || !SITES.contains(group.tag())) {
+            if (group == null || group.tag() == null || !warframeFornaxRoundQuery.siteTags().contains(group.tag())) {
                 continue;
             }
             if (StrUtil.isBlank(group.name()) || group.jobs() == null || group.jobs().size() != JOBS_PER_SITE
@@ -143,7 +148,8 @@ public class WarframeFornaxWikiSource {
                 return List.of();
             }
         }
-        return groups.size() == SITES.size() ? SITES.stream().map(groups::get).toList() : List.of();
+        // 同页还包含其他集团的任务，只保留奖池确认的据点，并沿用页面顺序。
+        return groups.keySet().equals(warframeFornaxRoundQuery.siteTags()) ? List.copyOf(groups.values()) : List.of();
     }
 
     /** 确认单条赏金具有可展示的任务和附加条件。 */
@@ -152,6 +158,6 @@ public class WarframeFornaxWikiSource {
     }
 
     /** 单个有效轮次的本地快照，不跨官方轮换保留数据。 */
-    private record Round(Instant activation, Instant expiry, List<Group> groups) {
+    private record Round(WarframeFornaxRoundQuery query, List<Group> groups) {
     }
 }

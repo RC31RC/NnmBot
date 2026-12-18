@@ -42,14 +42,14 @@ public class ClusterConfiguration {
     /**
      * 初始化集群配置持有的状态与依赖。
      *
-     * @param properties 配置项
-     * @param instance 实例
+     * @param rdtProperties 配置项
+     * @param rdtInstanceProperties 实例
      */
-    public ClusterConfiguration(RdtProperties properties, RdtInstanceProperties instance) {
-        if (instance.id() == null || CharSequenceUtil.isBlank(instance.id())) {
+    public ClusterConfiguration(RdtProperties rdtProperties, RdtInstanceProperties rdtInstanceProperties) {
+        if (rdtInstanceProperties.id() == null || CharSequenceUtil.isBlank(rdtInstanceProperties.id())) {
             throw new IllegalArgumentException("rdt.instance.id is required for reliable broadcast recovery");
         }
-        if (!properties.enabled() || !properties.queue().enabled() || !properties.schedule().enabled()) {
+        if (!rdtProperties.enabled() || !rdtProperties.queue().enabled() || !rdtProperties.schedule().enabled()) {
             throw new IllegalArgumentException(
                 "NnmBot requires Redis-backed RDT queue and schedule, including single-instance deployments");
         }

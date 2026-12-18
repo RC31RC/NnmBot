@@ -27,7 +27,7 @@ public class WarframeMarketWeaponMatcherImpl implements WarframeMarketWeaponMatc
 
     /** 用已采纳的名称、译名与物品别名扩展输入。 */
     @Resource
-    private WarframeItemResolverService itemResolver;
+    private WarframeItemResolverService warframeItemResolverService;
 
     /**
      * 返回符合当前条件的匹配结果集合。
@@ -47,8 +47,8 @@ public class WarframeMarketWeaponMatcherImpl implements WarframeMarketWeaponMatc
         if (!exact.isEmpty())
             return exact;
 
-        Set<String> terms = itemResolver.auctionWeaponSearchTerms(input).stream().map(WarframeNameNormalizer::item)
-            .filter(CharSequenceUtil::isNotBlank).collect(Collectors.toSet());
+        Set<String> terms = warframeItemResolverService.auctionWeaponSearchTerms(input).stream()
+            .map(WarframeNameNormalizer::item).filter(CharSequenceUtil::isNotBlank).collect(Collectors.toSet());
         terms.add(name);
         exact = matching(weapons, terms::contains);
         if (mode == WeaponNameMatch.EXACT || !exact.isEmpty())

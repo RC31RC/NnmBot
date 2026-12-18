@@ -1,11 +1,10 @@
 package com.nnm.bot.core.group.repository;
 
 import com.nnm.bot.core.group.domain.BotGroupBot;
-import org.springframework.data.jpa.repository.JpaRepository;
-
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
 
 /** 查询和维护逻辑群组到机器人实例的绑定。 */
 public interface BotGroupBotRepository extends JpaRepository<BotGroupBot, Long> {
@@ -58,4 +57,7 @@ public interface BotGroupBotRepository extends JpaRepository<BotGroupBot, Long> 
      * @param groupId 群组标识
      */
     void deleteAllByGroup_Id(Long groupId);
+
+    /** 群管理列表一次读取所有绑定，保持平台和绑定标识排序。 */
+    List<BotGroupBot> findAllByOrderByPlatformAscIdAsc();
 }

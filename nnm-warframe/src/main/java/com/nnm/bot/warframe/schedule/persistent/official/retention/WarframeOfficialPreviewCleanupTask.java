@@ -1,14 +1,7 @@
 package com.nnm.bot.warframe.schedule.persistent.official.retention;
 
-import com.nnm.bot.warframe.persistent.official.service.dataset.WarframeOfficialRetentionService;
 import com.nnm.bot.warframe.persistent.official.service.dataset.WarframeOfficialApprovalRecoveryService;
-import com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.ImportStatus;
-import com.nnm.bot.warframe.persistent.official.config.WarframeOfficialImportProperties;
-import com.nnm.bot.warframe.persistent.official.repository.snapshot.WarframeOfficialImportBatchRepository;
-import com.nnm.bot.warframe.persistent.official.repository.snapshot.WarframeOfficialRefreshStagingRepository;
-import com.nnm.bot.warframe.persistent.official.pojo.entity.snapshot.WarframeOfficialRefreshStaging;
-import java.time.Instant;
-import lombok.extern.slf4j.Slf4j;
+import com.nnm.bot.warframe.persistent.official.service.dataset.WarframeOfficialRetentionService;
 import io.github.rdt.schedule.RdtScheduledTask;
 import io.github.rdt.schedule.ScheduleDefinitionChangePolicy;
 import io.github.rdt.schedule.ScheduleMisfirePolicy;
@@ -17,21 +10,16 @@ import io.github.rdt.schedule.TaskDescriptor;
 import io.github.rdt.schedule.TaskFailureException;
 import io.github.rdt.spring.annotation.RdtScheduled;
 import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
 
 /** 集群级回收已过期的官方预览及不再引用的快照对象。 */
 @RdtScheduled(id = "warframe-official-preview-cleanup", cron = "0 */5 * * * *", zone = "Asia/Shanghai")
 @Slf4j
 public class WarframeOfficialPreviewCleanupTask implements RdtScheduledTask {
     @Resource
-    private WarframeOfficialRetentionService retention;
+    private WarframeOfficialRetentionService warframeOfficialRetentionService;
     @Resource
-    private WarframeOfficialApprovalRecoveryService recovery;
-    @Resource
-    private WarframeOfficialImportBatchRepository batches;
-    @Resource
-    private WarframeOfficialRefreshStagingRepository staging;
-    @Resource
-    private WarframeOfficialImportProperties warframeOfficialImportProperties;
+    private WarframeOfficialApprovalRecoveryService warframeOfficialApprovalRecoveryService;
 
     /**
      * 声明官方预览对象的集群级回收周期。
@@ -78,16 +66,15 @@ public class WarframeOfficialPreviewCleanupTask implements RdtScheduledTask {
     @Override
     public void execute() {
         int failed = 0;
-        Instant cutoff = Instant.now().minus(warframeOfficialImportProperties.getStaleStagingTtl());
-        for (WarframeOfficialRefreshStaging work : staging.findAllByCreatedAtBefore(cutoff)) {
+        for (String stagingId : warframeOfficialRetentionService.staleStagingIds()) {
             try {
-                recovery.recoverStaging(work.getId());
+                warframeOfficialApprovalRecoveryService.recoverStaging(stagingId);
             } catch (RuntimeException exception) {
                 failed++;
-                log.warn("官方上传账本 {} 清理待重试", work.getId(), exception);
+                log.warn("官方上传账本 {} 清理待重试", stagingId, exception);
             }
         }
-        retention.cleanupExpired();
+        warframeOfficialRetentionService.cleanupExpired();
         if (failed > 0)
             throw TaskFailureException.permanent("有 %d 项官方上传账本待清理".formatted(failed));
     }

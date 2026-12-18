@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
 public class GroupNotificationResultStore {
     /** 保存可跨节点读取的通知终态。 */
     @Resource
-    private SharedStateStore states;
+    private SharedStateStore sharedStateStore;
     /** 提供通知结果保留时长。 */
     @Resource
     private BotNotificationProperties botNotificationProperties;
@@ -30,7 +30,7 @@ public class GroupNotificationResultStore {
      * @return 已保存结果；不存在或仍在执行时为空
      */
     public Optional<GroupNotificationResult> find(UUID id) {
-        return states.get(key(id), GroupNotificationResult.class);
+        return sharedStateStore.get(key(id), GroupNotificationResult.class);
     }
 
     /**
@@ -41,7 +41,7 @@ public class GroupNotificationResultStore {
      */
     public Map<UUID, GroupNotificationResult> findAll(Collection<UUID> ids) {
         Map<String, GroupNotificationResult> values =
-            states.getAll(ids.stream().map(this::key).toList(), GroupNotificationResult.class);
+            sharedStateStore.getAll(ids.stream().map(this::key).toList(), GroupNotificationResult.class);
         return ids.stream().filter(id -> values.containsKey(key(id)))
             .filter(id -> values.get(key(id)).status() != GroupResultStatus.IN_PROGRESS)
             .collect(Collectors.toMap(id -> id, id -> values.get(key(id))));
@@ -54,7 +54,7 @@ public class GroupNotificationResultStore {
      * @param groupNotificationResult 通知结果快照
      */
     public void save(UUID id, GroupNotificationResult groupNotificationResult) {
-        states.put(key(id), groupNotificationResult, botNotificationProperties.retention());
+        sharedStateStore.put(key(id), groupNotificationResult, botNotificationProperties.retention());
     }
 
     /**

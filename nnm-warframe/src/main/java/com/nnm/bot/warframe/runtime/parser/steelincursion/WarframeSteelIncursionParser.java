@@ -25,7 +25,7 @@ public class WarframeSteelIncursionParser {
     @Resource
     private WarframeSteelIncursionProperties warframeSteelIncursionProperties;
     @Resource
-    private WarframeWorldStateCodebookService codebook;
+    private WarframeWorldStateCodebookService warframeWorldStateCodebookService;
     @Resource
     private Clock warframeClock;
 
@@ -75,12 +75,13 @@ public class WarframeSteelIncursionParser {
 
     /** @param activation 当日开始时间。 @param nodeReference 官方节点引用。 @return 解析后的节点任务。 */
     private SteelIncursionEntryDTO resolve(Instant activation, String nodeReference) {
-        WarframeWorldStateCodebookEntryDTO node = codebook.findNode(nodeReference).orElse(null);
+        WarframeWorldStateCodebookEntryDTO node =
+            warframeWorldStateCodebookService.findNode(nodeReference).orElse(null);
         String nodeName = node == null ? nodeReference : node.displayName();
-        String missionType = node == null ? ""
-            : codebook.findMissionType(node.relatedReference()).map(entry -> entry.displayName()).orElse("");
-        String enemy = node == null ? ""
-            : codebook.findFaction(node.factionReference()).map(entry -> entry.displayName()).orElse("");
+        String missionType = node == null ? "" : warframeWorldStateCodebookService
+            .findMissionType(node.relatedReference()).map(entry -> entry.displayName()).orElse("");
+        String enemy = node == null ? "" : warframeWorldStateCodebookService.findFaction(node.factionReference())
+            .map(entry -> entry.displayName()).orElse("");
         String planet = node == null ? "" : extractPlanet(nodeName);
         return new SteelIncursionEntryDTO("sp-incursions:" + activation.getEpochSecond() + ":" + nodeReference,
             activation, activation.plus(Duration.ofDays(1)), nodeName, nodeReference, planet, missionType, enemy);

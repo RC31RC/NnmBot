@@ -25,7 +25,7 @@ public class BotGroupCommandContextResolver {
     @Resource
     private BotTopologyStore botTopologyStore;
     @Resource
-    private BotChannelRegistry channels;
+    private BotChannelRegistry botChannelRegistry;
 
     /**
      * 解析机器人业务群命令上下文解析器。
@@ -119,7 +119,7 @@ public class BotGroupCommandContextResolver {
         return snapshot.bindings().getOrDefault(groupId, List.of()).stream().filter(Binding::enabled)
             .map(binding -> snapshot.metadata().get(binding.botInstanceId()))
             .filter(instance -> instance != null && instance.enabled())
-            .filter(instance -> channels.find(new BotChannelKey(instance.platform(), instance.botAccountId()))
+            .filter(instance -> botChannelRegistry.find(new BotChannelKey(instance.platform(), instance.botAccountId()))
                 .filter(channel -> channel.status() == BotChannelStatus.CONNECTED).isPresent())
             .map(instance -> instance.platform()).toList();
     }

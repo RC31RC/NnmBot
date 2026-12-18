@@ -61,13 +61,13 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
 
     /** 已采纳的官方静态目录。 */
     @Resource
-    private WarframeOfficialLookupService officialLookup;
+    private WarframeOfficialLookupService warframeOfficialLookupService;
     /** 已采纳的人工别名与术语白名单。 */
     @Resource
-    private WarframeCommunityCatalogService communityCatalogService;
+    private WarframeCommunityCatalogService warframeCommunityCatalogService;
     /** 缓存社区目录对应的已编译替换规则。 */
     @Resource
-    private WarframeDatasetCache datasetCache;
+    private WarframeDatasetCache warframeDatasetCache;
 
     /**
      * 通用物品搜索允许中文简称和高置信纠错；不代表 OCR 已确认原文身份。
@@ -146,7 +146,7 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
 
         Set<WarframeMarketSearchTermDTO> terms = new LinkedHashSet<>();
         terms.add(new WarframeMarketSearchTermDTO(raw, WarframeItemMatchSource.INPUT));
-        Map<String, List<String>> aliases = communityCatalogService.aliasTargets();
+        Map<String, List<String>> aliases = warframeCommunityCatalogService.aliasTargets();
         aliases.getOrDefault(WarframeNameNormalizer.item(raw), List.of())
             .forEach(aliasTarget -> addMarketTerm(terms, aliasTarget, WarframeItemMatchSource.ALIAS));
         List<AliasReplacement> replacements = aliasReplacements();
@@ -279,9 +279,9 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
      */
     private SearchIndex searchIndex() {
         List<WarframeOfficialNameIndexDTO> official = Arrays.stream(WarframeOfficialDataDomain.values())
-            .filter(WarframeOfficialDataDomain::itemIndex).map(officialLookup::nameIndex).toList();
+            .filter(WarframeOfficialDataDomain::itemIndex).map(warframeOfficialLookupService::nameIndex).toList();
         WarframeOfficialNameIndexDTO localizations =
-            officialLookup.nameIndex(WarframeOfficialDataDomain.ITEM_LOCALIZATION);
+            warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.ITEM_LOCALIZATION);
         Map<String, WarframeOfficialNameDTO> items =
             view(() -> official.stream().flatMap(index -> index.items().keySet().stream()),
                 key -> official.stream().map(index -> index.items().get(key)).filter(Objects::nonNull)
@@ -294,7 +294,7 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
                     .concat(official.stream().flatMap(index -> index.names().getOrDefault(key, List.of()).stream()),
                         localizedKeys(official, localizations, key))
                     .distinct().toList());
-        Map<String, List<String>> aliasTargets = communityCatalogService.aliasTargets();
+        Map<String, List<String>> aliasTargets = warframeCommunityCatalogService.aliasTargets();
         Map<String, List<String>> aliases = targets(aliasTargets, names);
         return new SearchIndex(items, names, aliases);
     }
@@ -409,10 +409,10 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
      * @return 当前社区快照对应的预编译规则。
      */
     private List<AliasReplacement> aliasReplacements() {
-        List<WarframeCommunityRecordDTO<AliasDTO>> source = communityCatalogService.aliases();
+        List<WarframeCommunityRecordDTO<AliasDTO>> source = warframeCommunityCatalogService.aliases();
         if (source.isEmpty())
             return List.of();
-        return datasetCache.project(WarframeDatasetCacheNames.community(WarframeCommunityDataset.ALIAS),
+        return warframeDatasetCache.project(WarframeDatasetCacheNames.community(WarframeCommunityDataset.ALIAS),
             ALIAS_REPLACEMENT_VIEW, source, () -> compileAliases(source));
     }
 

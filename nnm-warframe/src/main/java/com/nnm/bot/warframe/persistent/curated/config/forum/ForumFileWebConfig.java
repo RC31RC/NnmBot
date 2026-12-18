@@ -16,22 +16,22 @@ public class ForumFileWebConfig implements WebMvcConfigurer {
     @Resource
     private ForumStorageProperties forumStorageProperties;
     @Resource
-    private ForumFileService fileService;
+    private ForumFileService forumFileService;
 
     /**
      * 注册永久附件和临时附件的读取规则，沿用文件服务的路径校验与存储边界。
      *
-     * @param registry Spring MVC 静态资源注册器。
+     * @param resourceHandlerRegistry Spring MVC 静态资源注册器。
      */
     @Override
-    public void addResourceHandlers(ResourceHandlerRegistry registry) {
+    public void addResourceHandlers(ResourceHandlerRegistry resourceHandlerRegistry) {
         // 临时附件不能缓存解析结果，否则删除或转正后仍可能通过旧引用读取。
-        registry.addResourceHandler(forumStorageProperties.getPublicPath() + "/**")
+        resourceHandlerRegistry.addResourceHandler(forumStorageProperties.getPublicPath() + "/**")
             .setCacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable())
             .setUseLastModified(false).resourceChain(false)
-            .addResolver(new ForumFileResourceResolver(fileService, false));
-        registry.addResourceHandler(forumStorageProperties.getTemporaryPublicPath() + "/**")
+            .addResolver(new ForumFileResourceResolver(forumFileService, false));
+        resourceHandlerRegistry.addResourceHandler(forumStorageProperties.getTemporaryPublicPath() + "/**")
             .setCacheControl(CacheControl.noStore()).setUseLastModified(false).resourceChain(false)
-            .addResolver(new ForumFileResourceResolver(fileService, true));
+            .addResolver(new ForumFileResourceResolver(forumFileService, true));
     }
 }

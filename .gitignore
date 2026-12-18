@@ -16,28 +16,46 @@ Thumbs.db
 
 # Runtime data
 /data/
+/nnm-app/data/
 /nnm-warframe/data/
 /logs/
+/nnm-app/logs/
+*.log
+*.hprof
+*.jfr
 
 # Local configuration (may contain secrets)
+application-local.yml
 application-local.yaml
-src/main/resources/application-local.yaml
+application-local.properties
+/config/application.yml
+/config/application.yaml
+/config/application.properties
+/nnm-app/config/application.yml
+/nnm-app/config/application.yaml
+/nnm-app/config/application.properties
 
 # Environment
 .env
+.env.*.local
 *.env.local
 
 # Local agent and coding-tool metadata
 /.agents/
 /.claude/
+/.workbuddy/
 /claude/
 
 # Local docs and scratch workspace
 /docs/
 /tmp/
 /scripts/
+/tools/rotation-wiki/
 /sql/templates/
 /sql/wiki/
 
 # Test classes stay local; src/test/resources fixtures remain versioned.
-**/src/test/java/
+**/src/test/java/**
+# Keep the cross-module architecture contract available in fresh checkouts.
+!/nnm-app/src/test/java/**/
+!/nnm-app/src/test/java/com/nnm/bot/architecture/*Test.java

@@ -55,10 +55,10 @@ public interface OfficialRecordPersistenceService {
     /**
      * 读取符合身份和维护状态的待维护记录。
      *
-     * @param query 当前业务的查询条件。
+     * @param officialRecordIdentityQuery 当前业务的查询条件。
      * @return 匹配的业务结果；没有有效数据时为空。
      */
-    Optional<OfficialRecord> findForMaintenance(OfficialRecordIdentityQuery query);
+    Optional<OfficialRecord> findForMaintenance(OfficialRecordIdentityQuery officialRecordIdentityQuery);
 
     /**
      * 将已保存的实体变更同步到数据库。

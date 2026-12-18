@@ -2,8 +2,11 @@ package com.nnm.bot.admin.repository.system;
 
 import com.nnm.bot.admin.pojo.entity.system.AdminNotice;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 /** 查询管理端站内通知及其可见时间范围。 */
 public interface AdminNoticeRepository extends JpaRepository<AdminNotice, String> {
@@ -59,11 +62,7 @@ public interface AdminNoticeRepository extends JpaRepository<AdminNotice, String
      */
     long deleteByExpiresAtBefore(Instant now);
 
-    /**
-     * 按来源键检查是否存在后台通知。
-     *
-     * @param sourceKey 来源键
-     * @return 检查通过时返回 true
-     */
-    boolean existsBySourceKey(String sourceKey);
+    /** 一次检查本次任务所有接收人的投递来源，避免按人查重。 */
+    @Query("select n.sourceKey from AdminNotice n where n.sourceKey in :sourceKeys")
+    Set<String> findDeliveredSourceKeys(Collection<String> sourceKeys);
 }

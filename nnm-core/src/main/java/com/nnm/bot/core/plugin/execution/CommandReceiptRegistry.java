@@ -28,7 +28,7 @@ public class CommandReceiptRegistry implements AutoCloseable {
     @Resource
     private CommandRoutingProperties commandRoutingProperties;
     @Resource
-    private BotCacheProperties cacheProperties;
+    private BotCacheProperties botCacheProperties;
     private CacheManager manager;
     private Cache<String, List<String>> windows;
     private Cache<String, Batch> batches;
@@ -46,8 +46,8 @@ public class CommandReceiptRegistry implements AutoCloseable {
             .entryCapacity(commandRoutingProperties.maxPendingCommands()).strictEviction(true)
             .expireAfterWrite(commandRoutingProperties.receiptRetention()).sharpExpiry(true).build();
         nativeClaims = Cache2kBuilder.of(String.class, Boolean.class).manager(manager).name("native-claims")
-            .entryCapacity(cacheProperties.replayCapacity()).strictEviction(true)
-            .expireAfterWrite(cacheProperties.replayRetention()).sharpExpiry(true).build();
+            .entryCapacity(botCacheProperties.replayCapacity()).strictEviction(true)
+            .expireAfterWrite(botCacheProperties.replayRetention()).sharpExpiry(true).build();
         roundClaims = Cache2kBuilder.of(String.class, Boolean.class).manager(manager).name("round-claims")
             .entryCapacity(commandRoutingProperties.maxPendingCommands()).strictEviction(true)
             .expireAfterWrite(commandRoutingProperties.receiptRetention()).sharpExpiry(true).build();

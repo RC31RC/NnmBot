@@ -96,25 +96,25 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
 
     /** 提供最近一次可用的运行时世界状态快照。 */
     @Resource
-    private WarframeWorldStateService worldStateService;
+    private WarframeWorldStateService warframeWorldStateService;
     /** 用同一份协议快照为字段视图计算当前周期。 */
     @Resource
-    private WarframeCycleService cycleService;
+    private WarframeCycleService warframeCycleService;
     /** 为管理端状态分区补齐受管名称、图标及字段解析状态。 */
     @Resource
-    private WarframeReferenceProjectionEnrichmentService projectionEnricher;
+    private WarframeReferenceProjectionEnrichmentService warframeReferenceProjectionEnrichmentService;
     /** 将运行时投影转换为管理接口的结构化展示对象。 */
     @Resource
-    private ObjectMapper jsonObjectMapper;
+    private ObjectMapper objectMapper;
     /** 读取当前沉沦之地挑战的确认信息与受管候选。 */
     @Resource
-    private WarframeDescendiaService descendiaService;
+    private WarframeDescendiaService warframeDescendiaService;
     /** 统一提供钢铁商人本周商品及玄骸武器轮换。 */
     @Resource
-    private WarframeVendorRotationService vendorRotation;
+    private WarframeVendorRotationService warframeVendorRotationService;
     /** 官方未提供下周时，对齐社区回廊轮换。 */
     @Resource
-    private WarframeCircuitRotationService circuitRotation;
+    private WarframeCircuitRotationService warframeCircuitRotationService;
 
     /**
      * 组装当前世界状态管理视图。
@@ -123,7 +123,7 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
      */
     @Override
     public WarframeWorldStateManagementVO current() {
-        WorldStateDTO state = worldStateService.getCurrentState();
+        WorldStateDTO state = warframeWorldStateService.getCurrentState();
         if (ObjUtil.isNull(state)) {
             return new WarframeWorldStateManagementVO(false, null, null, null, false, null, Instant.now().toString(),
                 List.of());
@@ -139,10 +139,11 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
      */
     private WarframeWorldStateManagementVO currentView(WorldStateDTO state) {
         Map<String, Object> modeledFields =
-            jsonObjectMapper.convertValue(state, new TypeReference<LinkedHashMap<String, Object>>() {});
+            objectMapper.convertValue(state, new TypeReference<LinkedHashMap<String, Object>>() {});
         List<SectionProjection> projections = orderedProjections(projections(state), modeledFields);
         List<WarframeWorldStateCommandVO> originals = projections.stream().map(SectionProjection::output).toList();
-        List<WarframeWorldStateCommandVO> outputs = projectionEnricher.enrichForDisplay(originals);
+        List<WarframeWorldStateCommandVO> outputs =
+            warframeReferenceProjectionEnrichmentService.enrichForDisplay(originals);
         List<WarframeWorldStateSectionVO> sections = new ArrayList<>(outputs.size());
         for (int index = 0; index < outputs.size(); index++) {
             add(sections, projections.get(index).key(), outputs.get(index));
@@ -158,16 +159,16 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
      */
     @Override
     public WarframeWorldStateFieldInspectionVO fields() {
-        WorldStateRuntimeSnapshot worldStateRuntimeSnapshot = worldStateService.getCurrentSnapshot();
+        WorldStateRuntimeSnapshot worldStateRuntimeSnapshot = warframeWorldStateService.getCurrentSnapshot();
         if (worldStateRuntimeSnapshot == null || worldStateRuntimeSnapshot.state() == null) {
             return new WarframeWorldStateFieldInspectionVO(false, false, null, null, null, List.of());
         }
 
-        WorldStateDTO state = cycleService.resolve(worldStateRuntimeSnapshot.state());
-        Map<String, Object> protocolModel = worldStateRuntimeSnapshot.rawData() == null ? Map.of() : jsonObjectMapper
+        WorldStateDTO state = warframeCycleService.resolve(worldStateRuntimeSnapshot.state());
+        Map<String, Object> protocolModel = worldStateRuntimeSnapshot.rawData() == null ? Map.of() : objectMapper
             .convertValue(worldStateRuntimeSnapshot.rawData(), new TypeReference<LinkedHashMap<String, Object>>() {});
         Map<String, Object> parsedModel =
-            jsonObjectMapper.convertValue(state, new TypeReference<LinkedHashMap<String, Object>>() {});
+            objectMapper.convertValue(state, new TypeReference<LinkedHashMap<String, Object>>() {});
         List<WarframeWorldStateFieldSectionVO> sections = currentView(state).sections().stream().map(section -> {
             FieldBinding binding = fieldBinding(section.key());
             Map<String, Object> protocolFields = selectFields(protocolModel, binding.protocolFields());
@@ -313,7 +314,7 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
      */
     private SectionProjection modeledProjection(String key, String title, Object values) {
         List<Map<String, Object>> rows = values == null ? List.of()
-            : jsonObjectMapper.convertValue(values, new TypeReference<List<Map<String, Object>>>() {});
+            : objectMapper.convertValue(values, new TypeReference<List<Map<String, Object>>>() {});
         return new SectionProjection(key,
             new WarframeWorldStateCommandVO(title, Map.of("title", title, "items", rows)));
     }
@@ -465,7 +466,7 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
                 WarframeWorldStateProjector.fissures(state, mission -> mission.hard() && !mission.voidStorm(), "钢铁裂隙")),
             new SectionProjection("void-storms",
                 WarframeWorldStateProjector.fissures(state, WorldStateDTO.ActiveMissionDTO::voidStorm, "九重天裂隙")),
-            new SectionProjection("steel-path", vendorRotation.steelPath(state)),
+            new SectionProjection("steel-path", warframeVendorRotationService.steelPath(state)),
             new SectionProjection("cycles", WarframeWorldStateProjector.cycles(state)),
             new SectionProjection("nightwave", WarframeWorldStateProjector.nightwave(state))));
         sections.addAll(bountyProjections(state));
@@ -473,16 +474,16 @@ public class WarframeWorldStateManagementServiceImpl implements WarframeWorldSta
             // 官方快照 Conquests；科研条件保留原始值，术语由代码簿/补充数据解析。
             researchProjection(state, WarframeCommandCodes.DEEP_ARCHIMEDEAS, "深层科研"),
             researchProjection(state, WarframeCommandCodes.HEX_ARCHIMEDEAS, "时光科研"),
-            new SectionProjection("descents", descendiaService.project(state)),
+            new SectionProjection("descents", warframeDescendiaService.project(state)),
             new SectionProjection("events", WarframeWorldStateProjector.events(state)),
             new SectionProjection("news", WarframeWorldStateProjector.news(state)),
             new SectionProjection("construction-progress", WarframeWorldStateProjector.constructionProgress(state)),
             new SectionProjection("sentient-outposts", WarframeWorldStateProjector.sentientOutposts(state)),
             new SectionProjection("clan-initiative", WarframeWorldStateProjector.clanInitiatives(state)),
             new SectionProjection("circuit-normal", WarframeWorldStateProjector.circuit(state,
-                WarframeCircuitRotationTrack.NORMAL, circuitRotation::nextItems)),
+                WarframeCircuitRotationTrack.NORMAL, warframeCircuitRotationService::nextItems)),
             new SectionProjection("circuit-hard", WarframeWorldStateProjector.circuit(state,
-                WarframeCircuitRotationTrack.HARD, circuitRotation::nextItems)),
+                WarframeCircuitRotationTrack.HARD, warframeCircuitRotationService::nextItems)),
             new SectionProjection("calendar", WarframeWorldStateProjector.calendar(state)),
             new SectionProjection("vault-trader", WarframeWorldStateProjector.vaultTrader(state)),
             new SectionProjection(WarframeCommandCodes.SYNDICATE_MISSIONS,

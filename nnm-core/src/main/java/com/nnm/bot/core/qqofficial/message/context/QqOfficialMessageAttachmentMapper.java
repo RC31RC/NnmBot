@@ -43,11 +43,11 @@ public final class QqOfficialMessageAttachmentMapper {
         for (AttachmentDTO node : nodes) {
             if (node == null)
                 continue;
-            String contentType = firstText(node.contentType(), node.mimeType(), node.mime());
-            String fileName = firstText(node.filename(), node.fileName(), node.name());
-            String url = firstText(node.url(), node.downloadUrl());
-            String fileId = firstText(node.id(), node.fileId());
-            String type = firstText(node.type(), node.contentType());
+            String contentType = CharSequenceUtil.firstNonBlank(node.contentType(), node.mimeType(), node.mime());
+            String fileName = CharSequenceUtil.firstNonBlank(node.filename(), node.fileName(), node.name());
+            String url = CharSequenceUtil.firstNonBlank(node.url(), node.downloadUrl());
+            String fileId = CharSequenceUtil.firstNonBlank(node.id(), node.fileId());
+            String type = CharSequenceUtil.firstNonBlank(node.type(), node.contentType());
             BotIncomingAttachmentType attachmentType =
                 isImage(type, contentType, fileName) ? BotIncomingAttachmentType.IMAGE : BotIncomingAttachmentType.FILE;
             attachments.add(new BotIncomingAttachment(attachmentType, fileName, contentType, url, fileId,
@@ -119,20 +119,6 @@ public final class QqOfficialMessageAttachmentMapper {
             return "image/webp";
         if (lower.endsWith(".gif"))
             return "image/gif";
-        return null;
-    }
-
-    /**
-     * 返回第一项文本。
-     *
-     * @param values 值集合
-     * @return 第一项文本文本
-     */
-    private static String firstText(String... values) {
-        for (String value : values) {
-            if (value != null && !CharSequenceUtil.isBlank(value))
-                return value;
-        }
         return null;
     }
 }

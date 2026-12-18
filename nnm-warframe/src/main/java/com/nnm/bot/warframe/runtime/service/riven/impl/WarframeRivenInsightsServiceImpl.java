@@ -13,25 +13,25 @@ import org.springframework.stereotype.Service;
 public class WarframeRivenInsightsServiceImpl implements WarframeRivenInsightsService {
     /** WM 高价挂牌计算结果。 */
     @Resource
-    private WarframeRivenMarketGuidance marketGuidance;
+    private WarframeRivenMarketGuidance warframeRivenMarketGuidance;
     /** WFSim 代表变体的第一名。 */
     @Resource
-    private WarframeRivenDpsGuidance dpsGuidance;
+    private WarframeRivenDpsGuidance warframeRivenDpsGuidance;
 
     /**
      * 返回{@code references}。
      *
-     * @param query 查询
+     * @param warframeRivenInsightsQuery 查询
      * @param dpsRepresentativeName 同一武器族共用的 WFSim 武器名称
      * @param names 名称集合
      * @return Warframe紫卡{@code References}
      */
     @Override
-    public WarframeRivenReferencesVO references(WarframeRivenInsightsQuery query, String dpsRepresentativeName,
-        Map<String, String> names) {
-        if (CharSequenceUtil.isBlank(query.weaponEnglishName()))
+    public WarframeRivenReferencesVO references(WarframeRivenInsightsQuery warframeRivenInsightsQuery,
+        String dpsRepresentativeName, Map<String, String> names) {
+        if (CharSequenceUtil.isBlank(warframeRivenInsightsQuery.weaponEnglishName()))
             return new WarframeRivenReferencesVO(null, null);
-        return new WarframeRivenReferencesVO(marketGuidance.guidance(query, names),
-            dpsGuidance.dps(dpsRepresentativeName, names));
+        return new WarframeRivenReferencesVO(warframeRivenMarketGuidance.guidance(warframeRivenInsightsQuery, names),
+            warframeRivenDpsGuidance.dps(dpsRepresentativeName, names));
     }
 }

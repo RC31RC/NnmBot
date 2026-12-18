@@ -31,7 +31,7 @@ public class WarframeRivenPriceHistoryServiceImpl implements WarframeRivenPriceH
 
     /** 仅在后台读取公开一口价挂牌。 */
     @Resource
-    private WarframeMarketService marketService;
+    private WarframeMarketService warframeMarketService;
     /** 多实例共享的每日价格样本。 */
     @Resource
     private WarframeRivenSharedCache warframeRivenSharedCache;
@@ -45,7 +45,7 @@ public class WarframeRivenPriceHistoryServiceImpl implements WarframeRivenPriceH
     @Override
     public HistoryVO find(String slug) {
         LocalDate today = warframeRivenSharedCache.refreshDate();
-        String platform = marketService.platform();
+        String platform = warframeMarketService.platform();
         WarframeRivenPriceHistoryDTO published = warframeRivenSharedCache.priceHistory(priceKey(platform, slug));
         Map<LocalDate, WarframeRivenPriceDayDTO> history = published.samples();
         LocalDate lastSample = history.keySet().stream().max(LocalDate::compareTo).orElse(today);
@@ -74,7 +74,8 @@ public class WarframeRivenPriceHistoryServiceImpl implements WarframeRivenPriceH
      */
     @Override
     public Optional<WarframeRivenPriceDayDTO> capture(String slug, LocalDate day) {
-        return marketService.rivenPriceSample(slug).filter(sample -> day.equals(refreshDate(sample.observedAt())))
+        return warframeMarketService.rivenPriceSample(slug)
+            .filter(sample -> day.equals(refreshDate(sample.observedAt())))
             .map(WarframeRivenPriceHistoryServiceImpl::median);
     }
 

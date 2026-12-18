@@ -1,20 +1,20 @@
 package com.nnm.bot.core.channel.runtime;
 
-import com.nnm.bot.common.validation.BusinessAssert;
 import com.nnm.bot.common.error.BusinessException;
+import com.nnm.bot.common.validation.BusinessAssert;
+import com.nnm.bot.core.channel.constant.BotChannelErrorCode;
 import com.nnm.bot.core.channel.model.BotChannelInstanceRecord;
 import com.nnm.bot.core.channel.port.BotChannelInstanceProvider;
 import com.nnm.bot.core.channel.topology.BotTopologyLoader;
 import com.nnm.bot.core.channel.topology.BotTopologySnapshot;
 import com.nnm.bot.core.config.ClusterProperties;
-import com.nnm.bot.core.channel.constant.BotChannelErrorCode;
 import com.nnm.bot.core.group.domain.BotGroup;
 import com.nnm.bot.core.group.domain.BotGroupBot;
-import com.nnm.bot.core.group.repository.BotGroupBotRepository;
-import com.nnm.bot.core.group.repository.BotGroupRepository;
-import io.github.rdt.state.SharedStateStore;
+import com.nnm.bot.core.group.service.BotGroupBindingService;
+import com.nnm.bot.core.group.service.BotGroupService;
 import io.github.rdt.redisson.lease.RedisOwnerLeaseService.Lease;
 import io.github.rdt.redisson.lease.RedisOwnerLeaseService;
+import io.github.rdt.state.SharedStateStore;
 import jakarta.annotation.Resource;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -34,31 +34,29 @@ import org.springframework.stereotype.Component;
 @Component
 public class BotConnectionPlacementCoordinator {
     @Resource
-    private BotChannelInstanceProvider instances;
+    private BotChannelInstanceProvider botChannelInstanceProvider;
     @Resource
-    private BotGroupBotRepository bindings;
+    private BotGroupBindingService botGroupBindingService;
     @Resource
-    private BotGroupRepository groups;
+    private BotGroupService botGroupService;
     @Resource
-    private BotConnectionAffinityResolver botConnectionAffinityResolver;
+    private RedisOwnerLeaseService redisOwnerLeaseService;
     @Resource
-    private RedisOwnerLeaseService leases;
-    @Resource
-    private SharedStateStore stateStore;
+    private SharedStateStore sharedStateStore;
     @Resource
     private ClusterProperties clusterProperties;
     @Resource
-    private BotTopologyLoader topologyLoader;
+    private BotTopologyLoader botTopologyLoader;
 
     /**
-     * 预览方案。
+     * 预览绑定变更涉及的连接迁移。
      *
      * @param candidate 候选
      * @return 方案
      */
     public Plan preview(BotGroupBot candidate) {
         // 预检查和提交校验直接读取一致的数据库快照，不使用可能尚未刷新的 JVM 配置。
-        BotTopologySnapshot current = topologyLoader.load();
+        BotTopologySnapshot current = botTopologyLoader.load();
         List<BotGroupBot> existing =
             current.bindings().values().stream().flatMap(List::stream).map(binding -> binding.entity()).toList();
         List<BotGroupBot> proposed = new ArrayList<>(existing.stream()
@@ -66,65 +64,53 @@ public class BotConnectionPlacementCoordinator {
         proposed.add(candidate);
         Set<Long> enabled = current.groups().values().stream().filter(group -> group.enabled()).map(group -> group.id())
             .collect(Collectors.toSet());
-        Map<String, String> placement = botConnectionAffinityResolver.resolve(current.instances(), proposed, enabled);
-        Map<String, String> previous = botConnectionAffinityResolver.resolve(current.instances(), existing, enabled);
+        Map<String, String> placement =
+            BotTopologySnapshot.computeConnectionGroups(current.instances(), proposed, enabled);
         String revision = candidate.getGroupId() + ":" + candidate.getId() + ":" + candidate.getBotInstanceId() + ":"
             + candidate.getPlatform() + ":" + candidate.getScopeKey() + ":" + candidate.isEnabled();
         BotChannelInstanceRecord instance = current.instances().get(candidate.getBotInstanceId());
         List<String> touched = candidate.isEnabled() && enabled.contains(candidate.getGroupId()) && instance != null
             ? Stream.of(placement.get(instance.instanceId())).filter(Objects::nonNull).toList() : List.of();
-        return preview(revision, List.copyOf(current.instances().values()), placement, previous, touched);
+        return planTopologyChange(revision, current, placement, touched);
     }
 
     /**
-     * 预览组。
+     * 预览启停群组涉及的连接迁移。
      *
      * @param groupId 群组标识
      * @param enabled 启用
      * @return 方案
      */
     public Plan previewGroup(long groupId, boolean enabled) {
-        BotTopologySnapshot current = topologyLoader.load();
+        BotTopologySnapshot current = botTopologyLoader.load();
         Set<Long> enabledGroups = current.groups().values().stream().filter(group -> group.enabled())
             .map(group -> group.id()).collect(Collectors.toCollection(HashSet::new));
         List<BotGroupBot> bindings =
             current.bindings().values().stream().flatMap(List::stream).map(binding -> binding.entity()).toList();
-        Map<String, String> previous =
-            botConnectionAffinityResolver.resolve(current.instances(), bindings, enabledGroups);
         if (enabled)
             enabledGroups.add(groupId);
         else
             enabledGroups.remove(groupId);
         Map<String, String> placement =
-            botConnectionAffinityResolver.resolve(current.instances(), bindings, enabledGroups);
-        List<
-            String> touched =
-                enabled
-                    ? current.bindings().getOrDefault(groupId, List.of()).stream().filter(binding -> binding.enabled())
-                        .map(binding -> current.instances().get(binding.botInstanceId())).filter(Objects::nonNull)
-                        .map(record -> placement.get(record.instanceId())).filter(Objects::nonNull).toList()
-                    : List.of();
-        return preview("group:" + groupId + ":" + enabled, List.copyOf(current.instances().values()), placement,
-            previous, touched);
+            BotTopologySnapshot.computeConnectionGroups(current.instances(), bindings, enabledGroups);
+        List<String> touched = enabled
+            ? current.bindings().getOrDefault(groupId, List.of()).stream().filter(binding -> binding.enabled())
+                .map(binding -> current.instances().get(binding.botInstanceId())).filter(Objects::nonNull)
+                .map(record -> placement.get(record.instanceId())).filter(Objects::nonNull).toList()
+            : List.of();
+        return planTopologyChange("group:" + groupId + ":" + enabled, current, placement, touched);
     }
 
-    /**
-     * 预览方案。
-     *
-     * @param revision {@code revision}
-     * @param records 记录集合
-     * @param placement 放置
-     * @param previous 上一
-     * @param touched {@code touched}
-     * @return 方案
-     */
-    private Plan preview(String revision, List<BotChannelInstanceRecord> records, Map<String, String> placement,
-        Map<String, String> previous, List<String> touched) {
+    /** 用同一份变更前快照比较连接分组，批量查询归属并为受影响的分组规划迁移。 */
+    private Plan planTopologyChange(String revision, BotTopologySnapshot current, Map<String, String> placement,
+        List<String> touched) {
+        Map<String, String> previous = current.connectionGroups();
+        List<BotChannelInstanceRecord> records = List.copyOf(current.instances().values());
         List<String> affected = Stream.concat(touched.stream(), placement.entrySet().stream()
             .filter(entry -> !Objects.equals(entry.getValue(), previous.get(entry.getKey()))).map(Map.Entry::getValue))
             .distinct().sorted().toList();
         Map<String, Lease> owners =
-            leases.findAll(records.stream().map(BotConnectionPlacementCoordinator::leaseName).toList());
+            redisOwnerLeaseService.findAll(records.stream().map(BotConnectionPlacementCoordinator::leaseName).toList());
         List<Transfer> transfers = affected.stream().map(component -> plan(component, placement, records, owners))
             .filter(transfer -> !transfer.moves().isEmpty()).toList();
         String token = UUID.nameUUIDFromBytes((revision + ":" + transfers).getBytes(StandardCharsets.UTF_8)).toString();
@@ -152,7 +138,7 @@ public class BotConnectionPlacementCoordinator {
         }
         String target = owners.stream().filter(owner -> component.equals(owner.instanceId())).findFirst()
             .orElse(owners.getFirst()).lease().owner();
-        Lease targetIdentity = leases.find("node:" + target)
+        Lease targetIdentity = redisOwnerLeaseService.find("node:" + target)
             .orElseThrow(() -> new BusinessException(BotChannelErrorCode.CONNECTION_TARGET_LEASE_EXPIRED));
         List<Move> moves = owners.stream().filter(owner -> !target.equals(owner.lease().owner()))
             .map(owner -> new Move(owner.instanceId(), owner.lease().owner(), target)).toList();
@@ -225,12 +211,12 @@ public class BotConnectionPlacementCoordinator {
     private void approve(Plan plan, Long bindingId, Long groupId) {
         BusinessAssert.isTrue(
             plan.transfers().stream()
-                .allMatch(transfer -> leases.isHeld(transfer.targetIdentity())
-                    && transfer.owners().stream().allMatch(owner -> leases.isHeld(owner.lease()))),
+                .allMatch(transfer -> redisOwnerLeaseService.isHeld(transfer.targetIdentity())
+                    && transfer.owners().stream().allMatch(owner -> redisOwnerLeaseService.isHeld(owner.lease()))),
             BotChannelErrorCode.CONNECTION_OWNER_CHANGED_DURING_SAVE);
         for (Transfer transfer : plan.transfers()) {
             // 触发变更及目标连通分量在提交后可见之前，迁移意图不生效。
-            stateStore.put(planKey(transfer.component()),
+            sharedStateStore.put(planKey(transfer.component()),
                 new Approval(bindingId, groupId, transfer.members(), transfer.targetIdentity(), transfer.owners()),
                 clusterProperties.taskRetention());
         }
@@ -244,15 +230,16 @@ public class BotConnectionPlacementCoordinator {
      * @return 匹配到的结果，找不到时为空
      */
     public Optional<String> approvedTarget(String component, List<String> members) {
-        Optional<Approval> entry = stateStore.get(planKey(component), Approval.class);
+        Optional<Approval> entry = sharedStateStore.get(planKey(component), Approval.class);
         if (entry.isPresent()) {
             Approval approval = entry.get();
-            if (approval.members().equals(members) && committed(approval) && leases.isHeld(approval.targetIdentity())) {
+            if (approval.members().equals(members) && committed(approval)
+                && redisOwnerLeaseService.isHeld(approval.targetIdentity())) {
                 String target = approval.targetIdentity().owner();
-                List<String> names =
-                    instances.findAll().stream().filter(record -> members.contains(record.instanceId()))
-                        .map(BotConnectionPlacementCoordinator::leaseName).toList();
-                List<Lease> current = List.copyOf(leases.findAll(names).values());
+                List<String> names = botChannelInstanceProvider.findAll().stream()
+                    .filter(record -> members.contains(record.instanceId()))
+                    .map(BotConnectionPlacementCoordinator::leaseName).toList();
+                List<Lease> current = List.copyOf(redisOwnerLeaseService.findAll(names).values());
                 boolean unchanged = current.stream().allMatch(lease -> target.equals(lease.owner())
                     || approval.owners().stream().anyMatch(owner -> owner.lease().equals(lease)));
                 if (!unchanged)
@@ -273,8 +260,8 @@ public class BotConnectionPlacementCoordinator {
      * @return 检查通过时返回 true
      */
     private boolean committed(Approval approval) {
-        return approval.bindingId() != null ? bindings.existsById(approval.bindingId())
-            : groups.findById(approval.groupId()).map(BotGroup::isEnabled).orElse(false);
+        return approval.bindingId() != null ? botGroupBindingService.bindingExists(approval.bindingId())
+            : botGroupService.findGroup(approval.groupId()).map(BotGroup::isEnabled).orElse(false);
     }
 
     /**
@@ -283,7 +270,7 @@ public class BotConnectionPlacementCoordinator {
      * @param component 组件
      */
     public void clearApproval(String component) {
-        stateStore.evict(planKey(component));
+        sharedStateStore.evict(planKey(component));
     }
 
     /**

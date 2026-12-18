@@ -47,29 +47,29 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
         List.of(JobStatus.SCHEDULED, JobStatus.SUBMITTING, JobStatus.RUNNING, JobStatus.CANCEL_REQUESTED);
     /** 分布式调度未启用时不创建额外的本地派发器。 */
     @Resource
-    private ObjectProvider<ScheduledTaskTemplate> schedulers;
+    private ObjectProvider<ScheduledTaskTemplate> scheduledTaskTemplateProvider;
     @Resource
     private BotNotificationJobRepository botNotificationJobRepository;
     @Resource
     private BotNotificationStateService botNotificationStateService;
     @Resource
-    private BotGroupNotificationService notifications;
+    private BotGroupNotificationService botGroupNotificationService;
     @Resource
-    private NotificationResourceStorage resources;
+    private NotificationResourceStorage notificationResourceStorage;
     @Resource
-    private NotificationCancellationStore cancellations;
+    private NotificationCancellationStore notificationCancellationStore;
     @Resource
-    private AdminTaskService tasks;
+    private AdminTaskService adminTaskService;
     @Resource
-    private AdminTaskCoordination coordination;
+    private AdminTaskCoordination adminTaskCoordination;
     @Resource
     private NotificationJobProperties notificationJobProperties;
     @Resource
-    private BotNotificationProperties notificationProperties;
+    private BotNotificationProperties botNotificationProperties;
     @Resource
-    private SysUserRepository users;
+    private SysUserRepository sysUserRepository;
     @Resource
-    private OperationAuditService audit;
+    private OperationAuditService operationAuditService;
 
     /**
      * 提交机器人预约通知作业。
@@ -83,7 +83,7 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
         BusinessAssert.notNull(botGroupNotification.submissionId(), BotManagementErrorCode.SUBMISSION_ID_REQUIRED);
         UUID id = UUID
             .nameUUIDFromBytes((ownerId + ":" + botGroupNotification.submissionId()).getBytes(StandardCharsets.UTF_8));
-        BotNotificationJob botNotificationJob = coordination.reserve("notification-owner:" + ownerId, () -> {
+        BotNotificationJob botNotificationJob = adminTaskCoordination.reserve("notification-owner:" + ownerId, () -> {
             BotNotificationJob existing = botNotificationJobRepository.findById(id).orElse(null);
             if (existing != null) {
                 BusinessAssert.isTrue(
@@ -95,14 +95,14 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
             Instant due = botGroupNotification.scheduledAt() == null ? now : botGroupNotification.scheduledAt();
             BusinessAssert.isTrue(botGroupNotification.scheduledAt() == null || due.isAfter(now),
                 BotManagementErrorCode.SCHEDULE_IN_PAST);
-            BusinessAssert.isTrue(!due.isAfter(now.plus(notificationProperties.maxScheduleDelay())),
+            BusinessAssert.isTrue(!due.isAfter(now.plus(botNotificationProperties.maxScheduleDelay())),
                 BotManagementErrorCode.SCHEDULE_OUT_OF_RANGE);
             BusinessAssert.isTrue(botNotificationJobRepository.countByOwnerIdAndStatusIn(ownerId,
                 ACTIVE) < notificationJobProperties.getMaxPendingPerUser(),
                 BotManagementErrorCode.NOTIFICATION_CAPACITY_REACHED);
-            notifications.preview(ownerId, botGroupNotification);
-            NotificationResourceManifest manifest = resources.retain(ownerId, id,
-                botGroupNotification.content().resourceIds(), due.plus(notificationProperties.resourceRetention()));
+            botGroupNotificationService.preview(ownerId, botGroupNotification);
+            NotificationResourceManifest manifest = notificationResourceStorage.retain(ownerId, id,
+                botGroupNotification.content().resourceIds(), due.plus(botNotificationProperties.resourceRetention()));
             BotNotificationJob created = new BotNotificationJob();
             created.setId(id);
             created.setOwnerId(ownerId);
@@ -158,7 +158,7 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
             if (job.getStatus().terminal())
                 return;
             // 先发布取消，再提交 DB；任一节点读取失败会阻止新的平台发送。
-            cancellations.cancel(job.getId(), job.getResources().expiresAt());
+            notificationCancellationStore.cancel(job.getId(), job.getResources().expiresAt());
             job.setStatus(job.getStatus() == JobStatus.SCHEDULED ? JobStatus.CANCELLED : JobStatus.CANCEL_REQUESTED);
         });
         auditSafely(ownerId, "BOT_NOTIFICATION_CANCEL", result.getId(),
@@ -184,7 +184,7 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
     /** 唤醒只提前检查，实际投递以数据库状态和行锁为准。 */
     private void wake(Instant scheduledAt) {
         try {
-            ScheduledTaskTemplate scheduler = schedulers.getIfAvailable();
+            ScheduledTaskTemplate scheduler = scheduledTaskTemplateProvider.getIfAvailable();
             if (scheduler != null && !scheduler.wakeAt(BotNotificationConstants.DISPATCH_TASK, scheduledAt))
                 log.warn("预约通知唤醒未生效，等待周期补偿");
         } catch (RuntimeException failure) {
@@ -195,7 +195,7 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
     /** 重启后从数据库恢复最近的预约时间，各实例的提示由 RDT 合并。 */
     @EventListener(ApplicationReadyEvent.class)
     public void restoreSchedule() {
-        if (schedulers.getIfAvailable() != null)
+        if (scheduledTaskTemplateProvider.getIfAvailable() != null)
             botNotificationJobRepository.earliestScheduledAt(JobStatus.SCHEDULED).ifPresent(this::wake);
     }
 
@@ -256,7 +256,7 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
                 current.setError("已超过定时发送允许的补发窗口，未自动补发");
                 return;
             }
-            if (!users.existsByIdAndEnabledTrue(current.getOwnerId())
+            if (!sysUserRepository.existsByIdAndEnabledTrue(current.getOwnerId())
                 || !StpUtil.hasPermission(current.getOwnerId(), "bot:notification:send")) {
                 current.setStatus(JobStatus.FAILED);
                 current.setError("发起人已停用或发送权限已撤销");
@@ -269,10 +269,10 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
             return;
         try {
             AdminTaskSubmissionDTO task =
-                tasks.submit("BOT_GROUP_NOTIFICATION:" + id, "bot:notification:send", reporter -> {
+                adminTaskService.submit("BOT_GROUP_NOTIFICATION:" + id, "bot:notification:send", reporter -> {
                     try {
                         BotGroupNotificationReportDTO report =
-                            notifications.send(job.getRequest(), job.getResources(), reporter);
+                            botGroupNotificationService.send(job.getRequest(), job.getResources(), reporter);
                         botNotificationStateService.update(id, current -> {
                             current.setReport(report);
                             boolean unknown = report.deliveries().stream()
@@ -344,13 +344,16 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
     /**
      * 提取供管理端展示的通知内容摘要。
      *
-     * @param request 业务输入中的机器人业务群通知
+     * @param botGroupNotificationDTO 业务输入中的机器人业务群通知
      * @return 内容摘要文本
      */
-    private String contentSummary(BotGroupNotificationDTO request) {
-        int blocks = request.content().messages().stream().mapToInt(message -> message.blocks().size()).sum();
-        int actions = request.content().messages().stream().mapToInt(message -> message.actions().size()).sum();
-        return "messages=" + request.content().messages().size() + " blocks=" + blocks + " actions=" + actions;
+    private String contentSummary(BotGroupNotificationDTO botGroupNotificationDTO) {
+        int blocks =
+            botGroupNotificationDTO.content().messages().stream().mapToInt(message -> message.blocks().size()).sum();
+        int actions =
+            botGroupNotificationDTO.content().messages().stream().mapToInt(message -> message.actions().size()).sum();
+        return "messages=" + botGroupNotificationDTO.content().messages().size() + " blocks=" + blocks + " actions="
+            + actions;
     }
 
     /**
@@ -363,7 +366,7 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
      */
     private void auditSafely(long ownerId, String action, UUID id, String detail) {
         try {
-            audit.recordForOperator(ownerId, action, "BOT_NOTIFICATION_JOB", id, detail);
+            operationAuditService.recordForOperator(ownerId, action, "BOT_NOTIFICATION_JOB", id, detail);
         } catch (RuntimeException failure) {
             log.warn("Notification audit record failed id={} action={}", id, action, failure);
         }
