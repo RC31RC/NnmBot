@@ -50,14 +50,15 @@ public class ReplyPlanner {
         CommandExecutionConfigurationDTO configuration, CommandResult commandResult) {
         ReplyTarget replyTarget = target(botMessageContext, configuration.mentionInvoker());
         PresentationPolicy presentation = PresentationPolicy.defaults();
-        List<ReplyBlock> blocks = commandResult.blocks().stream()
-            .filter(block -> !(block instanceof ReplyBlock.Actions)).toList();
-        List<ReplyAction> actions = commandResult.blocks().stream().filter(ReplyBlock.Actions.class::isInstance)
-            .map(ReplyBlock.Actions.class::cast).flatMap(block -> block.items().stream()).toList();
+        List<ReplyBlock> blocks =
+            commandResult.blocks().stream().filter(block -> !(block instanceof ReplyBlock.Actions)).toList();
+        List<ReplyBlock.Actions> actionGroups = commandResult.blocks().stream()
+            .filter(ReplyBlock.Actions.class::isInstance).map(ReplyBlock.Actions.class::cast).toList();
         // 在渠道降级前校验正文按钮和关联操作的总量。
         int buttonCount = blocks.stream().filter(Markdown.class::isInstance).map(Markdown.class::cast)
             .mapToInt(block -> block.message().buttons().size()).sum();
-        if (buttonCount + actions.size() > replyProperties.getMaxActions())
+        if (buttonCount + actionGroups.stream().mapToInt(group -> group.items().size()).sum() > replyProperties
+            .getMaxActions())
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Reply action limit exceeded");
         if (blocks.stream().anyMatch(ReplyBlock.HtmlData.class::isInstance))
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID,
@@ -70,13 +71,15 @@ public class ReplyPlanner {
         boolean literalContent = botMessageContext.platform() == BotPlatform.QQ_OFFICIAL
             && blocks.stream().anyMatch(block -> block instanceof Text text && text.copyable());
         // 纯文本回复的导航使用独立键盘，正文内已有的 Markdown 按钮转成命令文字。
-        InteractionPolicy markdownInteraction = literalContent ? InteractionPolicy.COMMAND_TEXT : presentation.interaction();
+        InteractionPolicy markdownInteraction =
+            literalContent ? InteractionPolicy.COMMAND_TEXT : presentation.interaction();
         List<ReplyBlock> adaptedBlocks = adaptMarkdownButtons(replyTarget, blocks, markdownInteraction);
         if (literalContent) {
-            adaptedBlocks = adaptedBlocks.stream().map(block -> block instanceof Markdown markdown
-                ? new Text(markdown.plainTextContent()) : block).toList();
+            adaptedBlocks = adaptedBlocks.stream()
+                .map(block -> block instanceof Markdown markdown ? new Text(markdown.plainTextContent()) : block)
+                .toList();
         }
-        ReplyMessage reply = new ReplyMessage(adaptedBlocks, actions, CompositionPolicy.REQUIRE_SINGLE);
+        ReplyMessage reply = new ReplyMessage(adaptedBlocks, actionGroups, CompositionPolicy.REQUIRE_SINGLE);
         return candidates(replyTarget, presentation, reply, 0).stream().findFirst().map(candidate -> {
             List<ResponsePlan> plans = List.of(candidate.plan());
             validateText(plans);
@@ -98,7 +101,7 @@ public class ReplyPlanner {
             || replies.stream().mapToInt(reply -> reply.blocks().size()).sum() > replyProperties.getMaxBlocks()) {
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Reply message/block limit exceeded");
         }
-        if (replies.stream().mapToInt(reply -> reply.actions().size()).sum() > replyProperties.getMaxActions()) {
+        if (replies.stream().mapToInt(ReplyMessage::actionCount).sum() > replyProperties.getMaxActions()) {
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Reply action limit exceeded");
         }
         List<List<Candidate>> choices = new ArrayList<>();
@@ -145,22 +148,22 @@ public class ReplyPlanner {
      */
     private List<Candidate> candidates(ReplyTarget target, PresentationPolicy presentation, ReplyMessage reply,
         int index) {
-        if (reply.actions().size() > replyProperties.getMaxActions())
+        if (reply.actionCount() > replyProperties.getMaxActions())
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Reply action limit exceeded");
         int markdownButtons = reply.blocks().stream().filter(Markdown.class::isInstance).map(Markdown.class::cast)
             .mapToInt(block -> block.message().buttons().size()).sum();
         if (markdownButtons > replyProperties.getMaxActions())
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Markdown action limit exceeded");
         InteractionPolicy interaction = presentation.interaction();
-        if (interaction == InteractionPolicy.DISABLED && reply.actions().stream().anyMatch(ReplyAction::required))
+        if (interaction == InteractionPolicy.DISABLED
+            && reply.actionGroups().stream().flatMap(group -> group.items().stream()).anyMatch(ReplyAction::required))
             return List.of();
         CompositionPolicy composition =
             reply.composition() == null ? CompositionPolicy.REQUIRE_SINGLE : reply.composition();
         List<Candidate> candidates = new ArrayList<>();
         boolean hasMarkdown = reply.blocks().stream().anyMatch(Markdown.class::isInstance);
         for (boolean plainMarkdown : hasMarkdown ? List.of(false, true) : List.of(false)) {
-            for (List<PlannedReplyAction> actions : actionChoices(target, reply.actions(), interaction, reply.blocks(),
-                plainMarkdown)) {
+            for (List<PlannedReplyAction> actions : actionChoices(target, reply, interaction, plainMarkdown)) {
                 List<ReplyBlock> blocks = blocks(reply, actions, plainMarkdown);
                 List<PartKind> kinds = kinds(target, blocks, actions, plainMarkdown);
                 if (!kinds.stream().allMatch(kind -> supported(target, kind))
@@ -391,46 +394,53 @@ public class ReplyPlanner {
                 count += markdown.message().buttons().size();
             }
         }
-        int nativeActions =
-            (int)actions.stream().filter(action -> action.presentation() == Presentation.NATIVE).count();
-        return rows + (nativeActions + 1) / 2 <= 5 && count + nativeActions <= 25;
+        for (PlannedReplyAction action : actions) {
+            if (action.presentation() != Presentation.NATIVE)
+                continue;
+            count++;
+            if (rows + action.row() >= 5)
+                return false;
+        }
+        return rows <= 5 && count <= 25;
     }
 
-    /**
-     * 返回符合当前条件的交互{@code Choices}集合。
-     *
-     * @param target 当前操作使用的回复目标
-     * @param actions 交互集合
-     * @param interaction 交互
-     * @param blocks 内容块
-     * @param plainMarkdown 纯文本Markdown
-     * @return 匹配到的列表列表
-     */
-    private List<List<PlannedReplyAction>> actionChoices(ReplyTarget target, List<ReplyAction> actions,
-        InteractionPolicy interaction, List<ReplyBlock> blocks, boolean plainMarkdown) {
+    /** 先选渠道呈现方式，再按命令声明的列数规划按钮。可选操作不影响正文投递。 */
+    private List<List<PlannedReplyAction>> actionChoices(ReplyTarget target, ReplyMessage reply,
+        InteractionPolicy interaction, boolean plainMarkdown) {
         Presentation preferred = switch (interaction) {
             case DISABLED -> Presentation.OMITTED_DISABLED;
             case COMMAND_TEXT -> Presentation.COMMAND_TEXT;
             case PREFER_NATIVE -> target.supports(BotChannelCapability.NATIVE_KEYBOARD)
-                && actions.size() <= replyProperties.getMaxActions()
-                && target.supportsComposition(withKeyboard(kinds(target, blocks, List.of(), plainMarkdown)))
+                && target.supportsComposition(withKeyboard(kinds(target, reply.blocks(), List.of(), plainMarkdown)))
                     ? Presentation.NATIVE : Presentation.TEXT_FALLBACK;
         };
-        List<PlannedReplyAction> complete =
-            actions.stream().map(action -> new PlannedReplyAction(action, preferred)).toList();
-        if (interaction == InteractionPolicy.DISABLED || actions.stream().allMatch(ReplyAction::required)) {
-            return preferred == Presentation.NATIVE
-                ? List.of(complete,
-                    actions.stream().map(action -> new PlannedReplyAction(action, Presentation.TEXT_FALLBACK)).toList())
-                : List.of(complete);
+        List<List<PlannedReplyAction>> choices = new ArrayList<>();
+        choices.add(planActionRows(reply.actionGroups(), preferred, false));
+        if (preferred == Presentation.NATIVE)
+            choices.add(planActionRows(reply.actionGroups(), Presentation.TEXT_FALLBACK, false));
+        if (interaction != InteractionPolicy.DISABLED && reply.actionGroups().stream()
+            .flatMap(group -> group.items().stream()).anyMatch(action -> !action.required()))
+            choices.add(planActionRows(reply.actionGroups(), preferred, true));
+        return choices;
+    }
+
+    /** 每个关联组另起一行。省略的可选按钮不占位置，容量检查和渠道输出共用计算结果。 */
+    private List<PlannedReplyAction> planActionRows(List<ReplyBlock.Actions> groups, Presentation presentation,
+        boolean requiredOnly) {
+        List<PlannedReplyAction> planned = new ArrayList<>();
+        int firstRow = 0;
+        for (ReplyBlock.Actions group : groups) {
+            int buttons = 0;
+            for (ReplyAction action : group.items()) {
+                Presentation mode = requiredOnly && !action.required() ? Presentation.OMITTED_INFEASIBLE : presentation;
+                int row = firstRow + buttons / group.columns();
+                if (mode == Presentation.NATIVE)
+                    buttons++;
+                planned.add(new PlannedReplyAction(action, mode, mode == Presentation.NATIVE ? row : 0));
+            }
+            firstRow += Math.ceilDiv(buttons, group.columns());
         }
-        // 可选导航不能排除正文可发的实例，或耗尽正文需要的被动回复额度。
-        List<PlannedReplyAction> requiredOnly = actions.stream().map(
-            action -> new PlannedReplyAction(action, action.required() ? preferred : Presentation.OMITTED_INFEASIBLE))
-            .toList();
-        return preferred == Presentation.NATIVE ? List.of(complete,
-            actions.stream().map(action -> new PlannedReplyAction(action, Presentation.TEXT_FALLBACK)).toList(),
-            requiredOnly) : List.of(complete, requiredOnly);
+        return List.copyOf(planned);
     }
 
     /**

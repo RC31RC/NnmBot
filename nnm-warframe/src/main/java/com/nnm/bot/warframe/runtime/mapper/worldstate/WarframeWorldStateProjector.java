@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.runtime.mapper.worldstate;
 
+import static com.nnm.bot.warframe.runtime.mapper.WarframeTimeDisplay.commandCountdown;
 import static com.nnm.bot.warframe.runtime.mapper.WarframeTimeDisplay.format;
 
 import cn.hutool.core.text.CharSequenceUtil;
@@ -52,10 +53,6 @@ import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.WorldState
  * WorldStateDTO 内部业务投影，供引用解析、管理端和订阅匹配使用。 命令展示字段由 WarframeWorldStateDisplayMapper 在引用解析之后选择。
  */
 public final class WarframeWorldStateProjector {
-
-    private static final long SECONDS_PER_MINUTE = 60;
-    private static final long SECONDS_PER_HOUR = 60 * SECONDS_PER_MINUTE;
-    private static final long SECONDS_PER_DAY = 24 * SECONDS_PER_HOUR;
 
     /**
      * 禁止实例化，仅通过本类的静态方法使用此能力。
@@ -191,10 +188,10 @@ public final class WarframeWorldStateProjector {
             .sorted(Comparator.comparing(ActiveMissionDTO::tier, Comparator.nullsLast(Comparator.naturalOrder()))
                 .thenComparing(ActiveMissionDTO::expiry, Comparator.nullsLast(Comparator.naturalOrder())))
             .map(mission -> item("id", mission.id(), "node", mission.node(), "missionType", mission.missionType(),
-                "tier", mission.tier(), "tierKey", mission.tier(), "hard", mission.hard(), "voidStorm", mission.voidStorm(),
-                "endingSoon", mission.expiry() != null && mission.expiry().isAfter(now)
-                    && !mission.expiry().isAfter(endingSoonAt), "activation", format(mission.activation()),
-                "activationInstant",
+                "tier", mission.tier(), "tierKey", mission.tier(), "hard", mission.hard(), "voidStorm",
+                mission.voidStorm(), "endingSoon",
+                mission.expiry() != null && mission.expiry().isAfter(now) && !mission.expiry().isAfter(endingSoonAt),
+                "activation", format(mission.activation()), "activationInstant",
                 mission.activation() == null ? "" : mission.activation().toString(), "expiry", format(mission.expiry()),
                 "expiryInstant", mission.expiry() == null ? "" : mission.expiry().toString(), "remaining",
                 remaining(mission.expiry())))
@@ -366,20 +363,25 @@ public final class WarframeWorldStateProjector {
         List<BountyStaticPoolDTO> pools = mission.staticRewardPools().stream()
             .sorted(Comparator.comparing(BountyStaticPoolDTO::minLevel, Comparator.nullsLast(Integer::compareTo)))
             .toList();
-        boolean matchByTier = !jobs.isEmpty() && jobs.size() == pools.size()
-            && pools.stream().allMatch(pool -> pool.minLevel() != null)
-            && pools.stream().map(BountyStaticPoolDTO::minLevel).distinct().count() == pools.size()
-            && jobs.stream().filter(job -> job.tier() >= 1 && job.tier() <= pools.size()).map(job -> job.tier())
-                .distinct().count() == jobs.size();
+        boolean matchByTier =
+            !jobs.isEmpty() && jobs.size() == pools.size() && pools.stream().allMatch(pool -> pool.minLevel() != null)
+                && pools.stream().map(BountyStaticPoolDTO::minLevel).distinct().count() == pools.size()
+                && jobs.stream().filter(job -> job.tier() >= 1 && job.tier() <= pools.size()).map(job -> job.tier())
+                    .distinct().count() == jobs.size();
         boolean pairRewards = matchByTier && pools.stream().noneMatch(pool -> pool.rewards().isEmpty());
         return item("id", mission.id(), "syndicateKey", mission.syndicate(), "syndicate", mission.syndicate(), "nodes",
             mission.nodes(), "remaining", remaining(mission.expiry()), "jobs", bountyJobs(mission), "supplementStatus",
             mission.supplementStatus().code(), "expiry", format(mission.expiry()), "expiryInstant",
             mission.expiry() == null ? "" : mission.expiry().toString(), "supplementalJobs",
-            jobs.stream().map(job -> bountyCycleJob(job, pairRewards ? pools.get(job.tier() - 1) : null,
-                matchByTier ? pools.get(job.tier() - 1) : null)).toList(),
-            "siteBounties", mission.siteBounties().stream().map(site -> item("key", site.key(), "name", site.name(),
-                "jobs", site.jobs().stream().map(WarframeWorldStateProjector::bountySiteJob).toList())).toList(),
+            jobs.stream()
+                .map(job -> bountyCycleJob(job, pairRewards ? pools.get(job.tier() - 1) : null,
+                    matchByTier ? pools.get(job.tier() - 1) : null))
+                .toList(),
+            "siteBounties",
+            mission.siteBounties().stream()
+                .map(site -> item("key", site.key(), "name", site.name(), "jobs",
+                    site.jobs().stream().map(WarframeWorldStateProjector::bountySiteJob).toList()))
+                .toList(),
             "staticRewardPools",
             pairRewards ? List.of() : pools.stream().map(WarframeWorldStateProjector::bountyPool).toList());
     }
@@ -400,17 +402,17 @@ public final class WarframeWorldStateProjector {
         return item("tier", job.tier(), "node", job.node(), "nodeName", job.nodeName(), "systemName", job.systemName(),
             "missionType", job.missionType(), "missionTypeKey", job.missionTypeKey(), "challenge", job.challenge(),
             "challengeName", job.challengeName(), "challengeDescription", job.challengeDescription(), "ally",
-            job.ally(), "allyName", job.allyName(), "resolutionStatus", job.resolutionStatus().code(),
-            "normal", bountyDifficulty(normal), "steelPath",
-            bountyDifficulty(levelPool == null ? null : levelPool.steelPath()), "candidateRewardPool",
-            rewardPool == null ? null : bountyPool(rewardPool));
+            job.ally(), "allyName", job.allyName(), "resolutionStatus", job.resolutionStatus().code(), "normal",
+            bountyDifficulty(normal), "steelPath", bountyDifficulty(levelPool == null ? null : levelPool.steelPath()),
+            "candidateRewardPool", rewardPool == null ? null : bountyPool(rewardPool));
     }
 
     /** 据点补充源提供经轮次核对的可读名称，原始代码仍交给正常的引用解析。 */
     private static Map<String, Object> bountySiteJob(BountySiteJobDTO job) {
-        Map<String, Object> result = item("tier", job.tier(), "node", job.node(), "missionType", job.missionType(),
-            "challengeDescription", job.challengeDescription(), "normal", bountyDifficulty(job.normal()),
-            "steelPath", bountyDifficulty(job.steelPath()));
+        Map<String,
+            Object> result = item("tier", job.tier(), "node", job.node(), "missionType", job.missionType(),
+                "challengeDescription", job.challengeDescription(), "normal", bountyDifficulty(job.normal()),
+                "steelPath", bountyDifficulty(job.steelPath()));
         if (CharSequenceUtil.isNotBlank(job.node()) && !WarframeWorldStateResolutionMapper.isProtocolLabel(job.node()))
             result.put("nodeResolutionStatus", WarframeWorldStateResolutionStatus.DIRECT.code());
         if (CharSequenceUtil.isNotBlank(job.missionType())
@@ -685,8 +687,8 @@ public final class WarframeWorldStateProjector {
         List<Map<String, Object>> items =
             state.events().stream()
                 .map(event -> item("id", event.id(), "title", event.title(), "description", event.description(),
-                    "category", event.category(), "node", value(event.victimNode(), event.node()),
-                    "eventNodeKey", event.victimNode() == null ? null : event.node(), "progress", event.progress(), "goal",
+                    "category", event.category(), "node", value(event.victimNode(), event.node()), "eventNodeKey",
+                    event.victimNode() == null ? null : event.node(), "progress", event.progress(), "goal",
                     event.goal(), "activation", format(event.activation()), "activationInstant",
                     event.activation() == null ? "" : event.activation().toString(), "expiry", format(event.expiry()),
                     "expiryInstant", event.expiry() == null ? "" : event.expiry().toString(), "remaining",
@@ -797,6 +799,7 @@ public final class WarframeWorldStateProjector {
 
     /**
      * 保留本周官方候选。下周优先使用与本周截止衔接的官方期次，缺失时才查询已对齐的社区循环。
+     *
      * @param state 本次展示使用的官方快照。
      * @param track 普通或钢铁之路轨道。
      * @param predictNext 缺少下周官方候选时，按当前轮次查询社区数据。
@@ -804,8 +807,8 @@ public final class WarframeWorldStateProjector {
      */
     public static WarframeWorldStateCommandVO circuit(WorldStateDTO state, WarframeCircuitRotationTrack track,
         BiFunction<WarframeCircuitRotationTrack, CircuitChoiceDTO, List<String>> predictNext) {
-        return output(state, track == WarframeCircuitRotationTrack.HARD ? "灵化轮换" : "普通回廊",
-            "回廊每周奖励", circuitRoute(state, track, predictNext), "items", "itemCount");
+        return output(state, track == WarframeCircuitRotationTrack.HARD ? "灵化轮换" : "普通回廊", "回廊每周奖励",
+            circuitRoute(state, track, predictNext), "items", "itemCount");
     }
 
     /** 命令和管理端共用单条路线的时间窗判断，缺少本周数据时不推断下一轮。 */
@@ -831,10 +834,8 @@ public final class WarframeWorldStateProjector {
         BiFunction<WarframeCircuitRotationTrack, CircuitChoiceDTO, List<String>> predictNext) {
         if (active.expiry() == null)
             return List.of();
-        List<CircuitChoiceDTO> next = schedules.stream()
-            .filter(choice -> active.expiry().equals(choice.activation()) && choice.expiry() != null
-                && choice.expiry().isAfter(choice.activation()))
-            .distinct().limit(2).toList();
+        List<CircuitChoiceDTO> next = schedules.stream().filter(choice -> active.expiry().equals(choice.activation())
+            && choice.expiry() != null && choice.expiry().isAfter(choice.activation())).distinct().limit(2).toList();
         if (next.size() == 1) {
             CircuitChoiceDTO following = next.getFirst();
             return circuitRewards(following.choices(), following.activation(), following.expiry(), true, false);
@@ -847,10 +848,12 @@ public final class WarframeWorldStateProjector {
     /** 标注期次和预计来源，保留原始物品路径供已采纳资料解析。 */
     private static List<Map<String, Object>> circuitRewards(List<String> choices, Instant activation, Instant expiry,
         boolean next, boolean estimated) {
-        return choices.stream().map(name -> item("item", name.startsWith("/") ? name
-                : name.replaceAll("([a-z0-9])([A-Z])", "$1 $2").replace(" And ", " & "),
-            "next", next, "estimated", estimated, "activation", format(activation),
-            "expiry", format(expiry), "expiryInstant", expiry == null ? "" : expiry.toString())).toList();
+        return choices.stream()
+            .map(name -> item("item",
+                name.startsWith("/") ? name : name.replaceAll("([a-z0-9])([A-Z])", "$1 $2").replace(" And ", " & "),
+                "next", next, "estimated", estimated, "activation", format(activation), "expiry", format(expiry),
+                "expiryInstant", expiry == null ? "" : expiry.toString()))
+            .toList();
     }
 
     /**
@@ -877,8 +880,8 @@ public final class WarframeWorldStateProjector {
                 }
                 if (challenges.isEmpty() && rewards.isEmpty())
                     continue;
-                Map<String, Object> entry = item("date", day.date(), "season", season.season(),
-                    "expiryInstant", season.expiry() == null ? "" : season.expiry().toString());
+                Map<String, Object> entry = item("date", day.date(), "season", season.season(), "expiryInstant",
+                    season.expiry() == null ? "" : season.expiry().toString());
                 entry.put("challenges", challenges);
                 entry.put("rewards", rewards);
                 days.add(entry);
@@ -1020,24 +1023,7 @@ public final class WarframeWorldStateProjector {
      * @return 截止时间相对于当前时刻的剩余时长文本。
      */
     private static String remaining(Instant expiry) {
-        if (ObjUtil.isNull(expiry)) {
-            return "";
-        }
-        Duration duration = Duration.between(Instant.now(), expiry);
-        if (duration.isNegative() || duration.isZero()) {
-            return "已结束";
-        }
-        long seconds = Math.max(1, duration.toSeconds());
-        if (seconds < SECONDS_PER_MINUTE) {
-            return "%d秒".formatted(seconds);
-        }
-        if (seconds < SECONDS_PER_HOUR) {
-            return "%d分%02d秒".formatted(seconds / SECONDS_PER_MINUTE, seconds % SECONDS_PER_MINUTE);
-        }
-        if (seconds >= SECONDS_PER_DAY) {
-            return "%d天%02d小时%02d分".formatted(duration.toDays(), duration.toHoursPart(), duration.toMinutesPart());
-        }
-        return "%d小时%02d分%02d秒".formatted(duration.toHours(), duration.toMinutesPart(), duration.toSecondsPart());
+        return expiry == null ? "" : commandCountdown(Instant.now(), expiry);
     }
 
     /**

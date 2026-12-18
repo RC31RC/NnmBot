@@ -78,7 +78,8 @@ final class ReplyResourceValidator {
                         "Reply image pixel limit exceeded");
                 }
                 if (commandReply && RenderedCommandImage.exceedsReplyAspectRatio(width, height))
-                    throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Command image aspect ratio limit exceeded");
+                    throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID,
+                        "Command image aspect ratio limit exceeded");
             } finally {
                 imageReader.dispose();
             }

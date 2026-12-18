@@ -32,9 +32,8 @@ public class WarframeSteelIncursionProperties {
         URI endpoint = requestUrl();
         if (endpoint.getHost() == null || !"https".equalsIgnoreCase(endpoint.getScheme()))
             throw new IllegalArgumentException("Invalid warframe.pull.steel-incursions.url");
-        if (invalid(dataWindow)
-            || dataWindow.toSeconds() % Duration.ofDays(1).toSeconds() != 0 || dataWindow.toDays() > 30
-            || maxResponseBytes < 1 || maxResponseBytes >= Integer.MAX_VALUE)
+        if (invalid(dataWindow) || dataWindow.toSeconds() % Duration.ofDays(1).toSeconds() != 0
+            || dataWindow.toDays() > 30 || maxResponseBytes < 1 || maxResponseBytes >= Integer.MAX_VALUE)
             throw new IllegalArgumentException("Invalid warframe.pull.steel-incursions configuration");
     }
 

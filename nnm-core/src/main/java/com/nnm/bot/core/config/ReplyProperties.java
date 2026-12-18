@@ -17,7 +17,7 @@ public class ReplyProperties {
     /** 所有文本块的字符总量上限。 */
     private int maxTextCharacters = 32768;
     /** 单条回复允许的交互动作数。 */
-    private int maxActions = 10;
+    private int maxActions = 25;
     /** 按平台能力拆分后的消息数上限。 */
     private int maxPlatformMessages = 16;
     /** 单张图片最大编码字节数。 */

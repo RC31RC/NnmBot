@@ -526,8 +526,7 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
         int limit = Math.max(1, Math.min(100, size));
         return new WarframeCommunityPreviewPageDTO(id, code, preview.createdAt(), preview.expiresAt(),
             preview.inputCount(), preview.addedCount(), preview.changedCount(), preview.invalidCount(),
-            preview.issues(),
-            PageResult.slice(preview.operations(), page, limit));
+            preview.issues(), PageResult.slice(preview.operations(), page, limit));
     }
 
     /**

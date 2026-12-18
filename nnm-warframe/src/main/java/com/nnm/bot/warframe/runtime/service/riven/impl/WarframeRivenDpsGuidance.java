@@ -45,9 +45,8 @@ class WarframeRivenDpsGuidance {
     private static final int STAT_DISPLAY_LIMIT = 4;
     private static final String RETIRED_BASE_BOARD = "recommendation-v1:";
     private static final String NO_MALUS = "none";
-    private static final Map<String, String> MODE_NAMES =
-        Map.of("base", "基础形态", "incarnon", "灵化形态", "cycle", "灵化循环", "incarnon_cycle", "灵化循环", "alternate", "副模式",
-            "alternate_cycle", "副模式循环");
+    private static final Map<String, String> MODE_NAMES = Map.of("base", "基础形态", "incarnon", "灵化形态", "cycle", "灵化循环",
+        "incarnon_cycle", "灵化循环", "alternate", "副模式", "alternate_cycle", "副模式循环");
 
     /** 请求 WFSim 已发布的排名。 */
     @Resource
@@ -78,14 +77,13 @@ class WarframeRivenDpsGuidance {
                     winner.score(), winner.bonuses().stream().map(code -> names.getOrDefault(code, code)).toList(),
                     winner.malus() == null ? null : names.getOrDefault(winner.malus(), winner.malus()), winner.url(),
                     snapshot.sampleCount(), display(snapshot.positive(), names), display(snapshot.negative(), names));
-            })
-            .orElse(null);
+            }).orElse(null);
     }
 
     /** 将榜单中的官方词条编码解析为当前语言的名称。 */
     private static List<DpsStatVO> display(List<StatDTO> stats, Map<String, String> names) {
-        return stats.stream().map(stat -> new DpsStatVO(names.getOrDefault(stat.code(), stat.code()), stat.appearances()))
-            .toList();
+        return stats.stream()
+            .map(stat -> new DpsStatVO(names.getOrDefault(stat.code(), stat.code()), stat.appearances())).toList();
     }
 
     /** @return 武器身份查找的日内缓存键。 */
@@ -121,8 +119,8 @@ class WarframeRivenDpsGuidance {
         return warframeRivenDpsClient.read(WEAPON_SEARCH_TOOL, Map.of("query", name, "limit", 5))
             .filter(found -> Boolean.TRUE.equals(found.ok()) && found.rows() != null).map(found -> {
                 List<String> exact = found.rows().stream().filter(Objects::nonNull)
-                    .filter(row -> normalizedName.equals(WarframeNameNormalizer.phrase(row.name())))
-                    .map(RowRawData::id).filter(CharSequenceUtil::isNotBlank).distinct().toList();
+                    .filter(row -> normalizedName.equals(WarframeNameNormalizer.phrase(row.name()))).map(RowRawData::id)
+                    .filter(CharSequenceUtil::isNotBlank).distinct().toList();
                 return new WeaponDTO(exact.size() == 1 ? exact.getFirst() : "");
             });
     }
@@ -153,13 +151,15 @@ class WarframeRivenDpsGuidance {
                 List<WinnerDTO> distinct = rows.stream().map(row -> build(row, codes))
                     .collect(Collectors.toMap(
                         build -> List.of(String.join(",", build.bonuses().stream().sorted().toList()),
-                            Objects.toString(build.malus(), "")), build -> build,
-                        (earlier, ignored) -> earlier, LinkedHashMap::new)).values().stream().toList();
+                            Objects.toString(build.malus(), "")),
+                        build -> build, (earlier, ignored) -> earlier, LinkedHashMap::new))
+                    .values().stream().toList();
                 List<StatDTO> positive = distinct.size() < 2 ? List.of()
                     : rank(distinct.stream().flatMap(build -> build.bonuses().stream().distinct()));
                 List<StatDTO> negative = distinct.size() < 2 ? List.of()
                     : rank(distinct.stream().map(WinnerDTO::malus).filter(Objects::nonNull));
-                return Optional.of(new WarframeRivenDpsSnapshotDTO(distinct.getFirst(), distinct.size(), positive, negative));
+                return Optional
+                    .of(new WarframeRivenDpsSnapshotDTO(distinct.getFirst(), distinct.size(), positive, negative));
             });
     }
 
@@ -178,8 +178,8 @@ class WarframeRivenDpsGuidance {
         Map<String, String> canonical = new HashMap<>();
         warframeRivenAttributeService.definitions().stream().filter(WarframeRivenAttributeText::cardAttribute)
             .map(WarframeRivenAttributeDTO::code).sorted().forEach(code -> {
-                String upstream = scope.target(mappings, family + ":" + code).or(() -> scope.target(mappings, code))
-                    .orElse(code);
+                String upstream =
+                    scope.target(mappings, family + ":" + code).or(() -> scope.target(mappings, code)).orElse(code);
                 canonical.putIfAbsent(upstream, code);
             });
         return canonical;

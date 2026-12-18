@@ -84,8 +84,9 @@ public class CommandReplyRouter {
             throw new BusinessException(CommandErrorCode.SOURCE_GROUP_UNAVAILABLE);
         BotChannelKey key = new BotChannelKey(botMessageContext.platform(), botMessageContext.botAccountId());
         Optional<BotGroupCommandContext> group = botGroupCommandContextResolver.resolve(botMessageContext);
-        boolean available = botMessageContext.isGroupMessage() ? group.filter(value -> botChannelTargetSelector
-            .isGroupTargetAvailable(value.group().getId(), key, botMessageContext.conversationId())).isPresent()
+        boolean available = botMessageContext.isGroupMessage()
+            ? group.filter(value -> botChannelTargetSelector.isGroupTargetAvailable(value.group().getId(), key,
+                botMessageContext.conversationId())).isPresent()
             : clusterBotRuntimeProvider.getObject().isLocalOwner(key);
         if (!available) {
             throw new BusinessException(BotChannelErrorCode.REPLY_INSTANCE_UNAVAILABLE);

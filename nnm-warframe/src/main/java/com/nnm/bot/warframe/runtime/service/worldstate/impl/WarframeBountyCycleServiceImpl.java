@@ -60,7 +60,8 @@ import org.springframework.stereotype.Service;
 @Slf4j
 @Service
 public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleService {
-    private static final WarframeBountySnapshotDTO EMPTY_REFERENCES = new WarframeBountySnapshotDTO(Map.of(), Map.of(), Map.of());
+    private static final WarframeBountySnapshotDTO EMPTY_REFERENCES =
+        new WarframeBountySnapshotDTO(Map.of(), Map.of(), Map.of());
     private static final String ALLY_PLACEHOLDER = "|ALLY|";
     private static final String HEX_BOUNTY_DESCRIPTION_PREFIX = "的赏金任务";
     private static final String BOUNTY_POOL_KEY_PREFIX = "rewardPools/";
@@ -97,8 +98,7 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
     private WarframeBountyDefinitionService warframeBountyDefinitionService;
 
     private static final List<String> CETUS_CAMPS = List.of("TentA", "TentB", "TentC");
-    private static final Pattern CETUS_JOB_PATH =
-        Pattern.compile("/Lotus/Types/Gameplay/Eidolon/Jobs/[A-Za-z0-9_]+");
+    private static final Pattern CETUS_JOB_PATH = Pattern.compile("/Lotus/Types/Gameplay/Eidolon/Jobs/[A-Za-z0-9_]+");
 
     /** 启动时创建严格绑定器，避免每次刷新复制 Jackson 配置。 */
     @PostConstruct
@@ -152,16 +152,15 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
         Map<String, String> fornaxSites = fornaxSiteNames(index, mappings);
         List<SyndicateMissionDTO> missions = new ArrayList<>();
         for (SyndicateMissionDTO mission : state.syndicateMissions()) {
-            missions.add(
-                Syndicate.supports(mission.syndicate()) ? merge(mission, cycle, status, index, allyNames, fornaxSites,
-                    mappings)
-                    : mission);
+            missions.add(Syndicate.supports(mission.syndicate())
+                ? merge(mission, cycle, status, index, allyNames, fornaxSites, mappings) : mission);
         }
         return state.withSyndicateMissions(missions);
     }
 
     /**
      * 一次读取熔城官方掉落表标题所引用的据点名称，供同一个快照内的候选池共用。
+     *
      * @param index 当前采用的候选池
      * @param mappings 据点原值到官方语言键的受管映射
      * @return 据点代码和可展示的名称
@@ -170,10 +169,9 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
         Map<String, String> languageKeys = new LinkedHashMap<>();
         index.pools().getOrDefault(Syndicate.FORNAX.code(), List.of()).stream()
-            .map(pool -> fornaxSite(pool.sourceName())).filter(Objects::nonNull).distinct()
-            .forEach(site -> WarframeCommunityMappingScope.BOUNTY_POOL
-                .target(mappings, Syndicate.FORNAX.code() + "/" + site)
-                .filter(key -> key.startsWith("/Lotus/Language/")).ifPresent(key -> languageKeys.put(site, key)));
+            .map(pool -> fornaxSite(pool.sourceName())).filter(Objects::nonNull).distinct().forEach(
+                site -> WarframeCommunityMappingScope.BOUNTY_POOL.target(mappings, Syndicate.FORNAX.code() + "/" + site)
+                    .filter(key -> key.startsWith("/Lotus/Language/")).ifPresent(key -> languageKeys.put(site, key)));
         if (languageKeys.isEmpty())
             return Map.of();
         try {
@@ -207,9 +205,8 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
     private static BountyStaticPoolDTO pool(BountyPoolDTO pool, Map<String, String> sites, String syndicate,
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
         String site = fornaxSite(pool.sourceName());
-        BountyDifficultyDTO steelPath = pool.minLevel() != null && pool.maxLevel() != null
-            ? difficulty(mappings, syndicate + "/" + pool.minLevel() + "-" + pool.maxLevel() + "/" + STEEL_PATH_DIFFICULTY)
-            : null;
+        BountyDifficultyDTO steelPath = pool.minLevel() != null && pool.maxLevel() != null ? difficulty(mappings,
+            syndicate + "/" + pool.minLevel() + "-" + pool.maxLevel() + "/" + STEEL_PATH_DIFFICULTY) : null;
         return new BountyStaticPoolDTO(pool.id(), pool.name(), site == null ? null : FORNAX_SITE_TAG_PREFIX + site,
             site == null ? null : sites.getOrDefault(site, site), pool.minLevel(), pool.maxLevel(), steelPath,
             pool.rewards());
@@ -254,11 +251,11 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
                 .filter(camp -> !camp.missions().isEmpty()).toList();
             if (camps.isEmpty())
                 return state;
-            return state.withSyndicateMissions(state.syndicateMissions().stream().map(mission ->
-                mission == selected ? new SyndicateMissionDTO(selected.id(), selected.syndicate(), selected.node(),
-                    selected.activation(), selected.expiry(), selected.jobs(), selected.nodes(), selected.supplementalJobs(),
-                    selected.staticRewardPools(), selected.supplementStatus(), camps, selected.siteBounties()) : mission)
-                .toList());
+            return state.withSyndicateMissions(state.syndicateMissions().stream().map(mission -> mission == selected
+                ? new SyndicateMissionDTO(selected.id(), selected.syndicate(), selected.node(), selected.activation(),
+                    selected.expiry(), selected.jobs(), selected.nodes(), selected.supplementalJobs(),
+                    selected.staticRewardPools(), selected.supplementStatus(), camps, selected.siteBounties())
+                : mission).toList());
         } catch (ExternalHttpException unavailable) {
             log.warn("希图斯营地赏金补充失败，保留官方赏金 status={}", unavailable.getStatusCode());
             return state;
@@ -275,8 +272,8 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
      */
     private static Stream<String> campJobs(CetusCampBountiesRawData source, String camp) {
         List<String> tasks = source.camps().get(camp);
-        return tasks == null ? Stream.empty() : tasks.stream().filter(Objects::nonNull)
-            .filter(path -> CETUS_JOB_PATH.matcher(path).matches());
+        return tasks == null ? Stream.empty()
+            : tasks.stream().filter(Objects::nonNull).filter(path -> CETUS_JOB_PATH.matcher(path).matches());
     }
 
     /**
@@ -328,7 +325,8 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
                 continue;
             WarframeCommunityMappingScope.BOUNTY_POOL.target(mappings, group)
                 .filter(key -> StrUtil.startWith(key, BOUNTY_POOL_KEY_PREFIX)).ifPresent(key -> pools.put(group, key));
-            if (!Syndicate.supportsOracleJobs(group) || CollUtil.isNotEmpty(mission.jobs()) || !matchesRound(mission, cycle))
+            if (!Syndicate.supportsOracleJobs(group) || CollUtil.isNotEmpty(mission.jobs())
+                || !matchesRound(mission, cycle))
                 continue;
             List<JobRawData> rows = rowsFor(group, cycle);
             if (CollUtil.isNotEmpty(rows) && rows.stream().allMatch(WarframeBountyCycleServiceImpl::validJob)) {
@@ -408,8 +406,9 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
      * @return 保留官方任务并携带本轮补充任务、静态奖池和状态的非受管 DTO。
      */
     private WorldStateDTO.SyndicateMissionDTO merge(SyndicateMissionDTO official, BountyCycleRawData cycle,
-        WarframeBountySupplementStatus fallbackStatus, WarframeBountySnapshotDTO index, Map<String, List<String>> allyNames,
-        Map<String, String> fornaxSites, Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
+        WarframeBountySupplementStatus fallbackStatus, WarframeBountySnapshotDTO index,
+        Map<String, List<String>> allyNames, Map<String, String> fornaxSites,
+        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
         List<BountyStaticPoolDTO> pools = index.pools().getOrDefault(official.syndicate(), List.of()).stream()
             .map(pool -> pool(pool, fornaxSites, official.syndicate(), mappings)).toList();
         List<BountyCycleJobDTO> jobs = new ArrayList<>();
@@ -490,8 +489,8 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
     }
 
     /** 将已审核的等级区间及可选声望转换为难度配置，缺项时保留已证实的任务。 */
-    private static BountyDifficultyDTO difficulty(Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings,
-        String key) {
+    private static BountyDifficultyDTO
+        difficulty(Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings, String key) {
         WarframeCommunityMappingScope scope = WarframeCommunityMappingScope.BOUNTY_DIFFICULTY;
         return scope.target(mappings, key).filter(scope::acceptsTarget).map(value -> {
             String[] values = value.split("[-/]");

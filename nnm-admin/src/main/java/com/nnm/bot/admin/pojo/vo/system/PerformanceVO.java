@@ -10,11 +10,14 @@ public record PerformanceVO(Instant sampledAt, long uptimeMs, String instance, B
     List<HostVO> hosts) {
 
     /** 累计均值与近期分位值；没有窗口样本时分位值为空。 */
-    public record StageVO(String stage, long count, double mean, Double p50, Double p95, Double p99) {}
+    public record StageVO(String stage, long count, double mean, Double p50, Double p95, Double p99) {
+    }
 
     /** 有界平台线程池的实时占用。 */
-    public record PoolVO(String name, int active, int workers, int queued, int capacity) {}
+    public record PoolVO(String name, int active, int workers, int queued, int capacity) {
+    }
 
     /** 只按主机聚合，不暴露 URL、查询参数及响应内容。 */
-    public record HostVO(String host, long count, long failed, long throttled, double mean) {}
+    public record HostVO(String host, long count, long failed, long throttled, double mean) {
+    }
 }

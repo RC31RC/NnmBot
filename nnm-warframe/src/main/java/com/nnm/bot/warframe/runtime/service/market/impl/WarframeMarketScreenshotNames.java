@@ -17,8 +17,8 @@ final class WarframeMarketScreenshotNames {
     /** 游戏物品格按等宽列排列，估算只覆盖可辨认的常见列数。 */
     private static final int MAX_GRID_COLUMNS = 12;
     /** 尾字可以参与同格拼接，但单独出现时不能作为可查询名称。 */
-    private static final Pattern PART_FRAGMENT = Pattern.compile(
-        "(?i)^(?:prime|rime|p|蓝|图|蓝图|系|统|系统(?:蓝图)?|头|部|头部(?:神经光元)?(?:蓝图)?|"
+    private static final Pattern PART_FRAGMENT =
+        Pattern.compile("(?i)^(?:prime|rime|p|蓝|图|蓝图|系|统|系统(?:蓝图)?|头|部|头部(?:神经光元)?(?:蓝图)?|"
             + "部神经光元(?:蓝图)?|神经光元(?:蓝图)?|机|体|机体(?:蓝图)?|枪|枪管|枪托|握柄|连接器)$");
     private static final Pattern LETTER = Pattern.compile("\\p{L}");
     private static final Pattern REPEATED_PRIME = Pattern.compile("(?i)prime.*prime");
@@ -51,7 +51,7 @@ final class WarframeMarketScreenshotNames {
         int right = regions.stream().mapToInt(TextRegion::right).max().orElseThrow();
         // 同分时保留可补读的网格位置，纯文本方案没有位置信息。
         int bestScore = score(best, knownName) - 1;
-        for (int margin : new int[]{lineHeight / 2, lineHeight, 0}) {
+        for (int margin : new int[] {lineHeight / 2, lineHeight, 0}) {
             for (int columns = 1; columns <= Math.min(MAX_GRID_COLUMNS, regions.size()); columns++) {
                 List<Cell> candidate = grid(rows, columns, left - margin, right + margin, lineHeight);
                 int candidateScore = score(candidate, knownName);
@@ -94,8 +94,8 @@ final class WarframeMarketScreenshotNames {
                 maxColumn = columns - 1;
             }
             int top = row.getFirst().top() - lineHeight / 4;
-            int bottom = Math.max(row.stream().mapToInt(TextRegion::bottom).max().orElseThrow(),
-                top + lineHeight * 2) + lineHeight / 5;
+            int bottom = Math.max(row.stream().mapToInt(TextRegion::bottom).max().orElseThrow(), top + lineHeight * 2)
+                + lineHeight / 5;
             for (int column = minColumn; column <= maxColumn; column++) {
                 LabelBounds bounds = new LabelBounds((int)Math.round(left + width * column), top,
                     (int)Math.round(left + width * (column + 1)), bottom);
@@ -185,8 +185,10 @@ final class WarframeMarketScreenshotNames {
     }
 
     /** 单格摘录及原图上的标签区域。 */
-    record Cell(String label, LabelBounds bounds, int alignment) {}
+    record Cell(String label, LabelBounds bounds, int alignment) {
+    }
 
     /** 用于局部补读的原图坐标。 */
-    record LabelBounds(int left, int top, int right, int bottom) {}
+    record LabelBounds(int left, int top, int right, int bottom) {
+    }
 }

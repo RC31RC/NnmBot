@@ -67,8 +67,10 @@ public final class WarframeOfficialImportViewMapper {
      * @return 包含当前页记录及总数的分页结果。
      */
     public static PageResult<WarframeOfficialRecordChangeVO> changes(PageResult<WarframeOfficialRecordChangeDTO> page) {
-        return page.mapRecords(value -> new WarframeOfficialRecordChangeVO(value.path(), value.recordKey(), value.displayName(),
-                    value.fieldChanges().stream().map(field -> new WarframeOfficialFieldChangeVO(field.pointer(),
-                        field.previousJson(), field.incomingJson())).toList()));
+        return page.mapRecords(value -> new WarframeOfficialRecordChangeVO(value.path(), value.recordKey(),
+            value.displayName(),
+            value.fieldChanges().stream().map(
+                field -> new WarframeOfficialFieldChangeVO(field.pointer(), field.previousJson(), field.incomingJson()))
+                .toList()));
     }
 }

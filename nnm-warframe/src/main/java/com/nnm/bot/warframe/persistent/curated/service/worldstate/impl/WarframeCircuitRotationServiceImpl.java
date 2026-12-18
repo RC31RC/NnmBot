@@ -72,7 +72,8 @@ public class WarframeCircuitRotationServiceImpl implements WarframeCircuitRotati
         Instant now = warframeClock.instant();
         List<WarframeCircuitWeekVO> timeline = new ArrayList<>();
         for (WarframeCircuitRotationTrack track : WarframeCircuitRotationTrack.values()) {
-            List<WarframeCommunityCircuitWeek> trackWeeks = weeks.stream().filter(week -> week.getTrack() == track).toList();
+            List<WarframeCommunityCircuitWeek> trackWeeks =
+                weeks.stream().filter(week -> week.getTrack() == track).toList();
             if (trackWeeks.isEmpty())
                 continue;
             WarframeOfficialNameIndexDTO names = warframeOfficialLookupService.nameIndex(track.getItemDomain());
@@ -86,11 +87,13 @@ public class WarframeCircuitRotationServiceImpl implements WarframeCircuitRotati
             for (WarframeCommunityCircuitWeek week : trackWeeks) {
                 boolean current = week.getWeekNumber() == currentWeek;
                 int offset = Math.floorMod(week.getWeekNumber() - currentWeek, trackWeeks.size());
-                Instant expectedStart = current ? active.activation() : hasSchedule
-                    ? active.expiry().plus((long)(offset - 1) * DAYS_PER_WEEK, ChronoUnit.DAYS) : null;
+                Instant expectedStart = current ? active.activation()
+                    : hasSchedule ? active.expiry().plus((long)(offset - 1) * DAYS_PER_WEEK, ChronoUnit.DAYS) : null;
                 timeline.add(new WarframeCircuitWeekVO(track, week.getWeekNumber(), week.getVersion(),
-                    week.getItemKeys().stream().map(key -> choice(key, findItem(track, names, key),
-                        details.get(key.toLowerCase(Locale.ROOT)))).toList(), current, expectedStart));
+                    week.getItemKeys().stream()
+                        .map(key -> choice(key, findItem(track, names, key), details.get(key.toLowerCase(Locale.ROOT))))
+                        .toList(),
+                    current, expectedStart));
             }
         }
         return List.copyOf(timeline);
@@ -99,7 +102,8 @@ public class WarframeCircuitRotationServiceImpl implements WarframeCircuitRotati
     /** {@inheritDoc} */
     @Override
     public List<String> nextItems(WarframeCircuitRotationTrack track, CircuitChoiceDTO current) {
-        if (current == null || !track.acceptsCategory(current.category()) || !isActive(current, warframeClock.instant()))
+        if (current == null || !track.acceptsCategory(current.category())
+            || !isActive(current, warframeClock.instant()))
             return List.of();
         List<WarframeCommunityCircuitWeek> weeks =
             warframeCommunityCircuitWeekRepository.findAllByTrackOrderByWeekNumberAsc(track);
@@ -118,8 +122,8 @@ public class WarframeCircuitRotationServiceImpl implements WarframeCircuitRotati
             .filter(item -> WarframeNameNormalizer.item(item.localizedName()).contains(search)
                 || WarframeNameNormalizer.item(item.officialName()).contains(search))
             .map(item -> choice(item.bkey(), item, null))
-            .sorted(Comparator.comparing(ChoiceVO::name).thenComparing(ChoiceVO::key))
-            .limit(CHOICE_RESULT_LIMIT).toList();
+            .sorted(Comparator.comparing(ChoiceVO::name).thenComparing(ChoiceVO::key)).limit(CHOICE_RESULT_LIMIT)
+            .toList();
     }
 
     /** {@inheritDoc} */
@@ -133,11 +137,10 @@ public class WarframeCircuitRotationServiceImpl implements WarframeCircuitRotati
             && itemKeys.stream().allMatch(StrUtil::isNotBlank), WarframeCommunityErrorCode.CIRCUIT_CHOICES_INVALID);
         WarframeCircuitRotationTrack track = warframeCircuitWeekDTO.track();
         WarframeOfficialNameIndexDTO names = warframeOfficialLookupService.nameIndex(track.getItemDomain());
-        List<String> identities = itemKeys.stream().map(key -> findItem(track, names, key))
-            .map(item -> {
-                BusinessAssert.notNull(item, WarframeCommunityErrorCode.CIRCUIT_CHOICES_INVALID);
-                return item.bkey();
-            }).toList();
+        List<String> identities = itemKeys.stream().map(key -> findItem(track, names, key)).map(item -> {
+            BusinessAssert.notNull(item, WarframeCommunityErrorCode.CIRCUIT_CHOICES_INVALID);
+            return item.bkey();
+        }).toList();
         BusinessAssert.isTrue(new HashSet<>(identities).size() == identities.size(),
             WarframeCommunityErrorCode.CIRCUIT_CHOICES_INVALID);
 
@@ -169,17 +172,19 @@ public class WarframeCircuitRotationServiceImpl implements WarframeCircuitRotati
     }
 
     /** 仅使用有效期内的官方轮次。 */
-    private static CircuitChoiceDTO currentChoice(WorldStateDTO state, WarframeCircuitRotationTrack track, Instant now) {
+    private static CircuitChoiceDTO currentChoice(WorldStateDTO state, WarframeCircuitRotationTrack track,
+        Instant now) {
         if (state == null)
             return null;
-        return state.circuitChoices().stream().filter(choice -> track.acceptsCategory(choice.category()) && isActive(choice, now))
+        return state.circuitChoices().stream()
+            .filter(choice -> track.acceptsCategory(choice.category()) && isActive(choice, now))
             .max(Comparator.comparing(CircuitChoiceDTO::activation)).orElse(null);
     }
 
     /** 回廊生效区间为左闭右开，跨周后旧快照不能继续作为预测锚点。 */
     private static boolean isActive(CircuitChoiceDTO choice, Instant now) {
-        return choice.activation() != null && !now.isBefore(choice.activation())
-            && choice.expiry() != null && now.isBefore(choice.expiry());
+        return choice.activation() != null && !now.isBefore(choice.activation()) && choice.expiry() != null
+            && now.isBefore(choice.expiry());
     }
 
     /** 只有一个完整配置与官方当前候选吻合时才建立周次锚点。 */
@@ -187,8 +192,8 @@ public class WarframeCircuitRotationServiceImpl implements WarframeCircuitRotati
         CircuitChoiceDTO active) {
         if (active == null || active.choices().isEmpty())
             return 0;
-        List<WarframeCommunityCircuitWeek> matches = weeks.stream()
-            .filter(week -> matchesChoice(week, names, active)).limit(2).toList();
+        List<WarframeCommunityCircuitWeek> matches =
+            weeks.stream().filter(week -> matchesChoice(week, names, active)).limit(2).toList();
         return matches.size() == 1 ? matches.getFirst().getWeekNumber() : 0;
     }
 
@@ -222,8 +227,8 @@ public class WarframeCircuitRotationServiceImpl implements WarframeCircuitRotati
     }
 
     /** 查询当前轨道允许使用的官方稳定身份。 */
-    private static WarframeOfficialNameDTO findItem(WarframeCircuitRotationTrack track, WarframeOfficialNameIndexDTO names,
-        String key) {
+    private static WarframeOfficialNameDTO findItem(WarframeCircuitRotationTrack track,
+        WarframeOfficialNameIndexDTO names, String key) {
         return names.items().get(WarframeOfficialNameIndexDTO.identity(track.getItemDomain().domainCode(), key));
     }
 

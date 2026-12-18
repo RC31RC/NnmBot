@@ -424,16 +424,16 @@ public final class QqOfficialMediaUploader {
             return request.get();
         } catch (QqOfficialHttpException failure) {
             String context = switch (body) {
-                case QqOfficialApiRequestDTO.FilePrepareDTO prepare -> "类型=" + prepare.fileType()
-                    + " 文件字节=" + prepare.fileSize() + " 文件名字节="
-                    + Objects.toString(prepare.fileName(), "").getBytes(StandardCharsets.UTF_8).length;
-                case QqOfficialApiRequestDTO.FilePartFinishDTO part -> "分片=" + part.partIndex()
-                    + " 分片字节=" + part.blockSize();
+                case QqOfficialApiRequestDTO.FilePrepareDTO prepare ->
+                    "类型=" + prepare.fileType() + " 文件字节=" + prepare.fileSize() + " 文件名字节="
+                        + Objects.toString(prepare.fileName(), "").getBytes(StandardCharsets.UTF_8).length;
+                case QqOfficialApiRequestDTO.FilePartFinishDTO part ->
+                    "分片=" + part.partIndex() + " 分片字节=" + part.blockSize();
                 case QqOfficialApiRequestDTO.FileUploadDTO upload -> "类型=" + upload.fileType();
                 default -> "";
             };
-            log.warn("QQ 富媒体请求失败 接口={} {} HTTP={} QQ错误码={} 平台提示关键词={} trace={}", endpoint, context,
-                failure.status(), failure.qqCode(), failure.uploadHints(), failure.traceId());
+            log.warn("QQ 富媒体请求失败 接口={} {} HTTP={} QQ错误码={} 平台提示关键词={} trace={}", endpoint, context, failure.status(),
+                failure.qqCode(), failure.uploadHints(), failure.traceId());
             throw failure;
         }
     }

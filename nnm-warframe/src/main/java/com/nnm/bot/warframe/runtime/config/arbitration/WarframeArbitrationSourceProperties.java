@@ -36,9 +36,8 @@ public class WarframeArbitrationSourceProperties {
         URI endpoint = requestUrl();
         if (endpoint.getScheme() == null || !List.of("http", "https").contains(endpoint.getScheme())
             || endpoint.getHost() == null || endpoint.getUserInfo() != null || endpoint.getFragment() != null
-            || invalid(dataWindow) || dataWindow.compareTo(Duration.ofDays(60)) > 0
-            || maxRecords < 1 || maxRecords > 100_000 || maxResponseBytes < 1
-            || maxResponseBytes >= Integer.MAX_VALUE) {
+            || invalid(dataWindow) || dataWindow.compareTo(Duration.ofDays(60)) > 0 || maxRecords < 1
+            || maxRecords > 100_000 || maxResponseBytes < 1 || maxResponseBytes >= Integer.MAX_VALUE) {
             throw new IllegalArgumentException("Invalid warframe.pull.arbitration configuration");
         }
     }

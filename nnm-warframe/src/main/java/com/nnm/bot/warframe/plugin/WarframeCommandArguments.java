@@ -12,8 +12,8 @@ public final class WarframeCommandArguments {
 
     /** 提取页码。名称和数字可能混淆时，按命令规定的位置读取数字。 */
     public static PagedInput page(String input, BareNumber bareNumber) {
-        List<String> words = new ArrayList<>(SEPARATOR.splitAsStream(input == null ? "" : input)
-            .filter(word -> !word.isBlank()).toList());
+        List<String> words = new ArrayList<>(
+            SEPARATOR.splitAsStream(input == null ? "" : input).filter(word -> !word.isBlank()).toList());
         String page = null;
         boolean hasPagePosition = words.size() > 1 || (!words.isEmpty() && bareNumber == BareNumber.SUFFIX_OR_SINGLE);
         if (bareNumber != BareNumber.NONE && hasPagePosition && NUMBER_TOKEN.matcher(words.getLast()).matches()) {
@@ -36,6 +36,7 @@ public final class WarframeCommandArguments {
             return String.join(" ", words);
         }
     }
+
     /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeCommandArguments() {}
 

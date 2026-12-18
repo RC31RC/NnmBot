@@ -123,7 +123,8 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
             return resolveKeys(index, index.names().getOrDefault(normalized, List.of()).stream()
                 .filter(key -> raw.equals(index.items().get(key).bkey())).toList(), WarframeItemMatchSource.INPUT);
         }
-        WarframeItemResolutionDTO aliases = resolveKeys(index, index.aliases().get(normalized), WarframeItemMatchSource.ALIAS);
+        WarframeItemResolutionDTO aliases =
+            resolveKeys(index, index.aliases().get(normalized), WarframeItemMatchSource.ALIAS);
         if (aliases.found() || aliases.ambiguous())
             return aliases;
         return resolveKeys(index, index.names().get(normalized), WarframeItemMatchSource.INPUT);
@@ -186,13 +187,13 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
     private void addResolvedMarketTerms(Set<WarframeMarketSearchTermDTO> terms, String input,
         List<AliasReplacement> replacements) {
         String expanded = replaceAliases(input, replacements);
-        WarframeItemMatchSource expansionSource = input.equals(expanded) ? WarframeItemMatchSource.INPUT
-            : WarframeItemMatchSource.ALIAS;
+        WarframeItemMatchSource expansionSource =
+            input.equals(expanded) ? WarframeItemMatchSource.INPUT : WarframeItemMatchSource.ALIAS;
         addMarketTerm(terms, expanded, expansionSource);
         WarframeItemResolutionDTO resolution = resolve(expanded);
         if (resolution.found()) {
-            WarframeItemMatchSource source = resolution.source() == WarframeItemMatchSource.INPUT ? expansionSource
-                : resolution.source();
+            WarframeItemMatchSource source =
+                resolution.source() == WarframeItemMatchSource.INPUT ? expansionSource : resolution.source();
             addMarketTerm(terms, resolution.item().getOfficialName(), source);
             addMarketTerm(terms, resolution.item().getLocalizedName(), source);
         }
@@ -205,7 +206,8 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
      * @param text 候选名称
      * @param source 命中来源
      */
-    private static void addMarketTerm(Set<WarframeMarketSearchTermDTO> terms, String text, WarframeItemMatchSource source) {
+    private static void addMarketTerm(Set<WarframeMarketSearchTermDTO> terms, String text,
+        WarframeItemMatchSource source) {
         if (CharSequenceUtil.isNotBlank(text))
             terms.add(new WarframeMarketSearchTermDTO(text.trim(), source));
     }
@@ -246,13 +248,13 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
         List<AliasReplacement> replacements, SearchIndex index) {
         addMarketTerm(terms, input, WarframeItemMatchSource.INPUT);
         String expanded = replaceAliases(input, replacements);
-        addMarketTerm(terms, expanded, input.equals(expanded) ? WarframeItemMatchSource.INPUT
-            : WarframeItemMatchSource.ALIAS);
+        addMarketTerm(terms, expanded,
+            input.equals(expanded) ? WarframeItemMatchSource.INPUT : WarframeItemMatchSource.ALIAS);
         String normalizedInput = WarframeNameNormalizer.item(input);
         for (String name : Stream.of(input, expanded).map(WarframeNameNormalizer::item).distinct().toList()) {
             Map<String, WarframeItemMatchSource> keysBySource = new LinkedHashMap<>();
-            WarframeItemMatchSource inputSource = normalizedInput.equals(name) ? WarframeItemMatchSource.INPUT
-                : WarframeItemMatchSource.ALIAS;
+            WarframeItemMatchSource inputSource =
+                normalizedInput.equals(name) ? WarframeItemMatchSource.INPUT : WarframeItemMatchSource.ALIAS;
             index.names().getOrDefault(name, List.of()).forEach(key -> keysBySource.putIfAbsent(key, inputSource));
             index.aliases().getOrDefault(name, List.of())
                 .forEach(key -> keysBySource.putIfAbsent(key, WarframeItemMatchSource.ALIAS));

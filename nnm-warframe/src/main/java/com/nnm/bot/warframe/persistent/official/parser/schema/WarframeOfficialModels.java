@@ -73,8 +73,7 @@ public class WarframeOfficialModels {
      * @param json 待绑定的 JSON 文本。
      */
     public void validate(String domain, String json) {
-        WarframeOfficialInputParser.parseCompleteJson(objectMapper, WarframeOfficialDataDomain.fromCode(domain),
-            json);
+        WarframeOfficialInputParser.parseCompleteJson(objectMapper, WarframeOfficialDataDomain.fromCode(domain), json);
     }
 
     /**

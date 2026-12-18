@@ -64,9 +64,9 @@ public class WarframeWikiSearchServiceImpl implements WarframeWikiSearchService 
      */
     private Map<String, List<String>> resolveCommunityAliases(Map<String, List<String>> wikiTitlesBySearchName) {
         Map<String, List<String>> wikiTitlesByCanonicalName = new HashMap<>();
-        wikiTitlesBySearchName.values().stream().flatMap(List::stream).distinct().forEach(pageTitle ->
-            wikiTitlesByCanonicalName.computeIfAbsent(WarframeNameNormalizer.item(pageTitle), ignored -> new ArrayList<>())
-                .add(pageTitle));
+        wikiTitlesBySearchName.values().stream().flatMap(List::stream).distinct()
+            .forEach(pageTitle -> wikiTitlesByCanonicalName
+                .computeIfAbsent(WarframeNameNormalizer.item(pageTitle), ignored -> new ArrayList<>()).add(pageTitle));
 
         Map<String, List<String>> wikiTitlesByAlias = new HashMap<>();
         warframeCommunityCatalogService.aliasTargets().forEach((alias, targetNames) -> {
@@ -96,8 +96,8 @@ public class WarframeWikiSearchServiceImpl implements WarframeWikiSearchService 
                     || NON_ARTICLE_TARGET.matcher(pageTitle.strip()).find())
                     continue;
                 String confirmedTitle = pageTitle.strip();
-                double pageScore = Math.max(aliasScore,
-                    nameScoring.applyAsDouble(WarframeNameNormalizer.item(confirmedTitle)));
+                double pageScore =
+                    Math.max(aliasScore, nameScoring.applyAsDouble(WarframeNameNormalizer.item(confirmedTitle)));
                 if (pageScore > 0)
                     matchesByPageTitle.merge(normalizedPageTitle(confirmedTitle), new Match(confirmedTitle, pageScore),
                         (left, right) -> MATCH_ORDER.compare(left, right) <= 0 ? left : right);

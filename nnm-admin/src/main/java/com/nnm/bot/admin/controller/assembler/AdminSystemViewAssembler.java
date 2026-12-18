@@ -48,8 +48,8 @@ public final class AdminSystemViewAssembler {
         if (menuDTO == null)
             return null;
         return new MenuVO(menuDTO.id(), menuDTO.parentId(), menuDTO.path(), menuDTO.name(), menuDTO.component(),
-            AdminSystemViewAssembler.toMenuMetaVO(menuDTO.meta()), menuDTO.children() == null ? null
-                : toMenuTree(menuDTO.children()));
+            AdminSystemViewAssembler.toMenuMetaVO(menuDTO.meta()),
+            menuDTO.children() == null ? null : toMenuTree(menuDTO.children()));
     }
 
     /**
@@ -134,9 +134,7 @@ public final class AdminSystemViewAssembler {
     public static RoleGrantVO toRoleGrantVO(RoleGrantDTO roleGrant) {
         if (roleGrant == null)
             return null;
-        return new RoleGrantVO(
-            roleGrant.menuTree() == null ? null
-                : toMenuTree(roleGrant.menuTree()),
+        return new RoleGrantVO(roleGrant.menuTree() == null ? null : toMenuTree(roleGrant.menuTree()),
             roleGrant.menuIds(), roleGrant.permissionIds());
     }
 

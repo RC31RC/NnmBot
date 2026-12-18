@@ -40,6 +40,7 @@ public class DatabaseBotTopologyLoader implements BotTopologyLoader {
             BotChannelInstanceRecord> records = botChannelInstanceRepository.findAllByOrderByPlatformAscInstanceIdAsc()
                 .stream().collect(Collectors.toMap(instance -> instance.getId(),
                     instance -> DatabaseBotChannelInstanceProvider.toRecord(instance, botCredentialCipher)));
-        return BotTopologySnapshot.of(records, botGroupService.topologyGroups(), botGroupBindingService.topologyBindings());
+        return BotTopologySnapshot.of(records, botGroupService.topologyGroups(),
+            botGroupBindingService.topologyBindings());
     }
 }

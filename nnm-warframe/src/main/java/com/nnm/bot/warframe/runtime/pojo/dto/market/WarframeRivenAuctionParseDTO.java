@@ -17,8 +17,8 @@ public sealed interface WarframeRivenAuctionParseDTO {
      * @param attributeDefinitions 同时供展示阶段使用的词条定义快照
      */
     record ResolvedDTO(WarframeMarketAuctionWeaponDTO weapon, List<String> positiveStats, List<String> negativeStats,
-        boolean requireNegative, List<WarframeRivenAttributeDTO> attributeDefinitions)
-        implements WarframeRivenAuctionParseDTO {
+        boolean requireNegative,
+        List<WarframeRivenAttributeDTO> attributeDefinitions) implements WarframeRivenAuctionParseDTO {
 
         /** 固定词条顺序和定义快照，供查询与导航共用。 */
         public ResolvedDTO {

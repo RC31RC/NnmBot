@@ -8,7 +8,7 @@ warframe:
       expire-after-write: ${NNM_MARKET_ORDERS_TTL:30s}
     market-auctions:
       expire-after-write: ${NNM_MARKET_AUCTIONS_TTL:60s}
-    # 成图共用容量和字节预算。实际期限取命令策略、倒计时精度和全局上限的最小值。
+    # 仅静态命令复用成图，按写入时间过期。行情、倒计时等动态内容每次渲染。
     world-state-images:
       capacity: ${NNM_IMAGE_CACHE_ENTRIES:32}
       expire-after-write: ${NNM_IMAGE_CACHE_TTL:1h}

@@ -108,9 +108,9 @@ final class WarframeRivenMarketFusionEvidence {
      * @param reference RivenLens 变体分档
      * @return 至多补入一个强力融合的前五名单
      */
-    static List<StatScore> admitSupportedStrongFusion(WarframeRivenStatType type, List<StatScore> ranked, List<StatScore> leading,
-        List<RivenSpliceDTO> recipes, List<WarframeRivenMarketListingDTO> focused, Set<String> saleHints,
-        Evidence reference) {
+    static List<StatScore> admitSupportedStrongFusion(WarframeRivenStatType type, List<StatScore> ranked,
+        List<StatScore> leading, List<RivenSpliceDTO> recipes, List<WarframeRivenMarketListingDTO> focused,
+        Set<String> saleHints, Evidence reference) {
         WarframeRivenSpliceFamily family = WarframeRivenCardRules.spliceFamily(type);
         if (family == null || focused.isEmpty() || leading.size() <= FIRST_TAIL_INDEX)
             return leading;

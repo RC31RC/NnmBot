@@ -11,13 +11,14 @@ import java.util.Optional;
 
 /** 解析使用的字段作用域，按调用入口限定原值及目标的含义。 */
 public enum WarframeCommunityMappingScope {
-    TWITCH_DROP("twitch-drop", true), MISSION_TYPE("mission-type", false), CIRCUIT("circuit", false), BOUNTY_POOL("bounty-pool", false),
-    BOUNTY_DIFFICULTY("bounty-difficulty", false),
+    TWITCH_DROP("twitch-drop", true), MISSION_TYPE("mission-type", false), CIRCUIT("circuit", false),
+    BOUNTY_POOL("bounty-pool", false), BOUNTY_DIFFICULTY("bounty-difficulty", false),
     WORLD_STATE_IMAGE("worldstate-image", false), ITEM_ICON("item-icon", false),
     REWARD_IDENTITY("worldstate-reward", false), ISOLATION_VAULT_REWARD("vault-clear-pool", false),
     ARCHIMEDEA("archimedea", true), BOUNTY_STAGE("bounty_stage", true), BOUNTY_ALLY("bounty_ally", true),
     SORTIE_MODIFIER("sortie_modifier", true), ISOLATION_VAULT_PHASE("isolation_vault_phase", true),
-    RIVEN_STAT_TYPE("riven-stat-type", true), RIVEN_WFSIM("riven-wfsim", true), RIVEN_ATTRIBUTE_TAG("riven-attribute-tag", true);
+    RIVEN_STAT_TYPE("riven-stat-type", true), RIVEN_WFSIM("riven-wfsim", true),
+    RIVEN_ATTRIBUTE_TAG("riven-attribute-tag", true);
 
     private final String code;
     private final boolean displayText;
@@ -75,7 +76,8 @@ public enum WarframeCommunityMappingScope {
             case CIRCUIT -> target.startsWith("/Lotus/Weapons/");
             case BOUNTY_POOL -> target.startsWith("rewardPools/") || target.startsWith("/Lotus/");
             case BOUNTY_DIFFICULTY -> target.matches("[1-9][0-9]{0,2}-[1-9][0-9]{0,2}(?:/[1-9][0-9]{0,4})?");
-            case WORLD_STATE_IMAGE -> isAssetPath(target) || TemplateAssetConstants.BUILT_IN_ASSET_URI.matcher(target).matches();
+            case WORLD_STATE_IMAGE ->
+                isAssetPath(target) || TemplateAssetConstants.BUILT_IN_ASSET_URI.matcher(target).matches();
             case ITEM_ICON, REWARD_IDENTITY -> isAssetPath(target);
             case ISOLATION_VAULT_REWARD -> target.matches("[0-9]{1,9}");
             case RIVEN_STAT_TYPE -> target.matches("rifle|shotgun|pistol|melee|archgun|kitgun|zaw");

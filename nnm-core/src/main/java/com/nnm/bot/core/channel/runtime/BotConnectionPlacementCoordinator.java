@@ -93,11 +93,13 @@ public class BotConnectionPlacementCoordinator {
             enabledGroups.remove(groupId);
         Map<String, String> placement =
             BotTopologySnapshot.computeConnectionGroups(current.instances(), bindings, enabledGroups);
-        List<String> touched = enabled
-            ? current.bindings().getOrDefault(groupId, List.of()).stream().filter(binding -> binding.enabled())
-                .map(binding -> current.instances().get(binding.botInstanceId())).filter(Objects::nonNull)
-                .map(record -> placement.get(record.instanceId())).filter(Objects::nonNull).toList()
-            : List.of();
+        List<
+            String> touched =
+                enabled
+                    ? current.bindings().getOrDefault(groupId, List.of()).stream().filter(binding -> binding.enabled())
+                        .map(binding -> current.instances().get(binding.botInstanceId())).filter(Objects::nonNull)
+                        .map(record -> placement.get(record.instanceId())).filter(Objects::nonNull).toList()
+                    : List.of();
         return planTopologyChange("group:" + groupId + ":" + enabled, current, placement, touched);
     }
 

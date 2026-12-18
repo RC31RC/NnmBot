@@ -53,8 +53,8 @@ class QueryReuseTest {
         OfficialMarketItemDTO item = new OfficialMarketItemDTO();
         item.setId("id");
         item.setSlug("part");
-        WarframeOfficialRecordReadDTO row = new WarframeOfficialRecordReadDTO(1L, domain, "part", null, null,
-            "Part", "部件", null, null, null, null, null, null, item);
+        WarframeOfficialRecordReadDTO row = new WarframeOfficialRecordReadDTO(1L, domain, "part", null, null, "Part",
+            "部件", null, null, null, null, null, null, item);
         when(reader.records(domain)).thenReturn(List.of(row)).thenReturn(List.of());
         WarframeMarketCatalogDTO original = catalog.current();
         assertThat(original.products()).hasSize(1);
@@ -76,15 +76,15 @@ class QueryReuseTest {
         WarframeOfficialSelectionServiceImpl selection = new WarframeOfficialSelectionServiceImpl();
         ReflectionTestUtils.setField(selection, "warframeOfficialLookupService", lookup);
         ReflectionTestUtils.setField(selection, "warframeOfficialRecordReadService", reader);
-        when(reader.names(domain)).thenReturn(List.of(
-            new WarframeOfficialNameDTO(1L, "/Z", "weapon", "One", "冰松", null, null, null, null),
-            new WarframeOfficialNameDTO(2L, "/B", "weapon", "Two", "伯斯顿", null, null, null, null),
-            new WarframeOfficialNameDTO(3L, "/A", "weapon", "Three", "冰松 Prime", null, null, null, null)));
+        when(reader.names(domain))
+            .thenReturn(List.of(new WarframeOfficialNameDTO(1L, "/Z", "weapon", "One", "冰松", null, null, null, null),
+                new WarframeOfficialNameDTO(2L, "/B", "weapon", "Two", "伯斯顿", null, null, null, null),
+                new WarframeOfficialNameDTO(3L, "/A", "weapon", "Three", "冰松 Prime", null, null, null, null)));
         when(reader.recordsByIds(domain, List.of(1L, 3L))).thenReturn(List.of(
-            new WarframeOfficialRecordReadDTO(1L, domain, "/Z", null, null, "One", "冰松", null, null, null,
-                null, null, null, null),
-            new WarframeOfficialRecordReadDTO(3L, domain, "/A", null, null, "Three", "冰松 Prime", null, null, null,
-                null, null, null, null)));
+            new WarframeOfficialRecordReadDTO(1L, domain, "/Z", null, null, "One", "冰松", null, null, null, null, null,
+                null, null),
+            new WarframeOfficialRecordReadDTO(3L, domain, "/A", null, null, "Three", "冰松 Prime", null, null, null, null,
+                null, null, null)));
         assertThat(selection.find(Category.WEAPON, " 冰松 ")).extracting(WarframeOfficialRecordReadDTO::databaseId)
             .containsExactly(3L, 1L);
         assertThat(selection.find(Category.WEAPON, "one")).hasSize(1);
@@ -105,8 +105,8 @@ class QueryReuseTest {
         recipe.setResultItemNameZh("冰松");
         recipe.setRecipeKind("standard");
         WarframeOfficialDataDomain domain = WarframeOfficialDataDomain.RECIPE;
-        when(reader.records(domain)).thenReturn(List.of(new WarframeOfficialRecordReadDTO(1L, domain, "/recipe",
-            null, null, "Blueprint", "蓝图", null, null, null, null, null, null, recipe)));
+        when(reader.records(domain)).thenReturn(List.of(new WarframeOfficialRecordReadDTO(1L, domain, "/recipe", null,
+            null, "Blueprint", "蓝图", null, null, null, null, null, null, recipe)));
         assertThat(recipes.find("冰松", "standard")).hasSize(1);
         assertThat(recipes.find("蓝图", null)).hasSize(1);
         assertThat(recipes.find("冰松", "dojo")).isEmpty();

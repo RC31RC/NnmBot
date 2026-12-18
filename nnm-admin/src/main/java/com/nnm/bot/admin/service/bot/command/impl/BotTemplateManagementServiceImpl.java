@@ -96,8 +96,8 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
         BotTemplateTheme firstTheme = requireTheme(Math.min(id, replacementThemeId));
         BotTemplateTheme secondTheme = requireTheme(Math.max(id, replacementThemeId));
         BotTemplateTheme sourceTheme = id < replacementThemeId ? firstTheme : secondTheme;
-        List<BotGroup> affectedGroups = botGroupService.lockTopology().stream()
-            .filter(group -> group.getTemplateThemeId() == id).toList();
+        List<BotGroup> affectedGroups =
+            botGroupService.lockTopology().stream().filter(group -> group.getTemplateThemeId() == id).toList();
         if (!affectedGroups.isEmpty()) {
             BusinessAssert.isFalse(botCommandTemplateRepository.hasUncoveredActiveScenes(id, replacementThemeId),
                 BotManagementErrorCode.TEMPLATE_THEME_REPLACEMENT_INCOMPLETE);
@@ -180,8 +180,8 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
         BotCommandTemplate template = template(id);
         if (replacementTemplateId == null) {
             BusinessAssert.isFalse(
-                template.isEnabled() && (themeId == CommandTemplateConstants.DEFAULT_THEME_ID
-                    || botGroupService.usesTheme(themeId)),
+                template.isEnabled()
+                    && (themeId == CommandTemplateConstants.DEFAULT_THEME_ID || botGroupService.usesTheme(themeId)),
                 BotManagementErrorCode.TEMPLATE_REPLACEMENT_REQUIRED);
         } else {
             replaceScene(template, replacementTemplateId);

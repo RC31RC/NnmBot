@@ -10,8 +10,7 @@ import java.math.BigDecimal;
 @JsonInclude(JsonInclude.Include.NON_EMPTY)
 public record WarframeWorldPriceVO(@CommandTextHidden String currencyKey, @CommandTextHidden BigDecimal amount,
     @CommandTextHidden String iconUrl, @JsonPropertyDescription("报价") String displayText,
-    @CommandTextHidden
-    String qualifier) {
+    @CommandTextHidden String qualifier) {
 
     /**
      * 组装原币金额、图标和可直接展示的文字。

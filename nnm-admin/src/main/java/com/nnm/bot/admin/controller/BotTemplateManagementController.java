@@ -46,11 +46,8 @@ public class BotTemplateManagementController {
     /** 将小型位图发布于指定主题，返回可粘贴到 HTML 的相对 URI。 */
     @PostMapping(path = "/themes/{themeId}/assets", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @SaCheckPermission("bot:command:update")
-    public ApiResponse<BotTemplateAssetVO> uploadAsset(
-        @PathVariable
-        long themeId,
-        @RequestPart("file")
-        MultipartFile file) throws IOException {
+    public ApiResponse<BotTemplateAssetVO> uploadAsset(@PathVariable long themeId,
+        @RequestPart("file") MultipartFile file) throws IOException {
         try (InputStream input = file.getInputStream()) {
             return ApiResponse.ok(assetView(botTemplateAssetService.publish(themeId, input, file.getSize())));
         }
@@ -59,20 +56,14 @@ public class BotTemplateManagementController {
     /** 列出主题素材库供预览和复制引用。 */
     @PostMapping("/themes/{themeId}/assets/query")
     @SaCheckPermission("bot:command:view")
-    public ApiResponse<List<BotTemplateAssetVO>> assets(
-        @PathVariable
-        long themeId) {
+    public ApiResponse<List<BotTemplateAssetVO>> assets(@PathVariable long themeId) {
         return ApiResponse.ok(botTemplateAssetService.list(themeId).stream().map(this::assetView).toList());
     }
 
     /** 从当前主题的素材库移除指定图片。 */
     @PostMapping("/themes/{themeId}/assets/{assetId}/delete")
     @SaCheckPermission("bot:command:update")
-    public ApiResponse<Void> deleteAsset(
-        @PathVariable
-        long themeId,
-        @PathVariable
-        UUID assetId) {
+    public ApiResponse<Void> deleteAsset(@PathVariable long themeId, @PathVariable UUID assetId) {
         botTemplateAssetService.delete(themeId, assetId);
         return ApiResponse.ok();
     }
@@ -107,12 +98,7 @@ public class BotTemplateManagementController {
     /** 将使用该主题的群组迁到指定主题，随后删除原主题及其模板。 */
     @PostMapping("/themes/{id}/delete")
     @SaCheckPermission("bot:command:update")
-    public ApiResponse<Void> deleteTheme(
-        @PathVariable
-        long id,
-        @Valid
-        @RequestBody
-        BotTemplateThemeDeleteDTO request) {
+    public ApiResponse<Void> deleteTheme(@PathVariable long id, @Valid @RequestBody BotTemplateThemeDeleteDTO request) {
         botTemplateManagementService.deleteTheme(id, request.replacementThemeId());
         return ApiResponse.ok();
     }
@@ -173,12 +159,8 @@ public class BotTemplateManagementController {
      */
     @PostMapping("/{id}/delete")
     @SaCheckPermission("bot:command:update")
-    public ApiResponse<Void> delete(
-        @PathVariable
-        long id,
-        @Valid
-        @RequestBody(required = false)
-        BotTemplateDeleteDTO request) {
+    public ApiResponse<Void> delete(@PathVariable long id,
+        @Valid @RequestBody(required = false) BotTemplateDeleteDTO request) {
         botTemplateManagementService.delete(id, request == null ? null : request.replacementTemplateId());
         return ApiResponse.ok();
     }

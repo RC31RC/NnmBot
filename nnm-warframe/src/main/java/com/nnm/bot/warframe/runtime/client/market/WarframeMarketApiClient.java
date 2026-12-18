@@ -147,8 +147,7 @@ public class WarframeMarketApiClient {
      * @return HTTP结果对象。
      */
     public HttpClient.HttpResult fetchMarketStatisticsResult(String slug) {
-        return executeV1("/items/" + slug + "/statistics", "statistics " + slug,
-            () -> requestStatistics(slug));
+        return executeV1("/items/" + slug + "/statistics", "statistics " + slug, () -> requestStatistics(slug));
     }
 
     /** 使用当前平台及语言提交指定商品的统计请求。 */
@@ -169,8 +168,8 @@ public class WarframeMarketApiClient {
     public HttpClient.HttpResult fetchAuctionSearchResult(String type, String weaponUrlName, List<String> positiveStats,
         List<String> negativeStats) {
         // 仅前台首批查询允许再试一次。后台采样与补查窗口仍各消耗一次市场配额。
-        HttpResult first = searchAuctions(type, weaponUrlName, positiveStats, negativeStats,
-            AuctionPriceSort.LOWEST_FIRST, null);
+        HttpResult first =
+            searchAuctions(type, weaponUrlName, positiveStats, negativeStats, AuctionPriceSort.LOWEST_FIRST, null);
         if (!first.isTimeout() || Thread.currentThread().isInterrupted())
             return first;
         log.info("WM 拍卖首查超时，按原条件重试一次");
@@ -180,7 +179,8 @@ public class WarframeMarketApiClient {
     /** 首批低价挂牌全部离线时，在同平台按段位补查，保留原词条约束。 */
     public HttpResult fetchRivenSearchWindow(String slug, List<String> positive, List<String> negative,
         RivenMasteryWindow window) {
-        return searchAuctions(AuctionType.RIVEN.getCode(), slug, positive, negative, AuctionPriceSort.LOWEST_FIRST, window);
+        return searchAuctions(AuctionType.RIVEN.getCode(), slug, positive, negative, AuctionPriceSort.LOWEST_FIRST,
+            window);
     }
 
     /**

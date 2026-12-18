@@ -128,15 +128,15 @@ public class WarframeRivenWeaponServiceImpl implements WarframeRivenWeaponServic
 
     /** 匹配有界的汉字识别误差，要求同音替换只发生在一个位置。 */
     private static boolean correctedTitle(String observed, String name) {
-        return missingInnerCharacter(observed, name)
-            || (observed.length() == name.length() && !observed.equals(name) && differsByAtMostOne(observed, name)
-                && WarframeNameSimilarity.sameChinesePinyin(observed, name));
+        return missingInnerCharacter(observed, name) || (observed.length() == name.length() && !observed.equals(name)
+            && differsByAtMostOne(observed, name) && WarframeNameSimilarity.sameChinesePinyin(observed, name));
     }
 
     /** 确认已采纳名称和 OCR 证据之间仅有一个中间汉字缺失。 */
     private static boolean missingInnerCharacter(String observed, String name) {
         return name.length() == observed.length() + 1 && HAN_NAME.matcher(name).matches()
-            && name.charAt(0) == observed.charAt(0) && name.charAt(name.length() - 1) == observed.charAt(observed.length() - 1)
+            && name.charAt(0) == observed.charAt(0)
+            && name.charAt(name.length() - 1) == observed.charAt(observed.length() - 1)
             && differsByAtMostOne(observed, name);
     }
 
@@ -203,18 +203,16 @@ public class WarframeRivenWeaponServiceImpl implements WarframeRivenWeaponServic
     private FamilyIndex familyIndex() {
         List<WarframeOfficialRecordReadDTO> weapons = warframeRivenCatalogService.weapons();
         return warframeDatasetCache.project(FAMILY_DATASET, FAMILIES, weapons, () -> {
-            Map<String, WarframeOfficialRecordReadDTO> records =
-                weapons.stream()
-                    .collect(Collectors.toMap(record -> record.bkey().toLowerCase(Locale.ROOT), Function.identity()));
+            Map<String, WarframeOfficialRecordReadDTO> records = weapons.stream()
+                .collect(Collectors.toMap(record -> record.bkey().toLowerCase(Locale.ROOT), Function.identity()));
             Map<String, WarframeOfficialNameDTO> names =
                 warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.WEAPON).items();
             List<WarframeRivenFamilyDTO> families = records.values().stream()
                 .collect(Collectors.groupingBy(record -> familyRoot(record.bkey(), records, names))).values().stream()
                 .flatMap(group -> projectFamilies(group).stream())
                 .sorted(Comparator.comparing(row -> row.selected().uniqueName())).toList();
-            return new FamilyIndex(families, families.stream()
-                .collect(Collectors.toUnmodifiableMap(row -> row.selected().uniqueName().toLowerCase(Locale.ROOT),
-                    Function.identity())));
+            return new FamilyIndex(families, families.stream().collect(Collectors
+                .toUnmodifiableMap(row -> row.selected().uniqueName().toLowerCase(Locale.ROOT), Function.identity())));
         });
     }
 
@@ -230,23 +228,22 @@ public class WarframeRivenWeaponServiceImpl implements WarframeRivenWeaponServic
      */
     private List<WarframeRivenFamilyDTO> projectFamilies(List<WarframeOfficialRecordReadDTO> group) {
         // 部分组合近战的挂牌挂在非可选变体上。仅沿官方父子关系读取族身份，不能把变体列为可选装备。
-        List<WarframeOfficialRecordReadDTO> members = group.stream()
-            .filter(record -> isPlayableWeapon(record.bkey()))
+        List<WarframeOfficialRecordReadDTO> members = group.stream().filter(record -> isPlayableWeapon(record.bkey()))
             .sorted(Comparator
                 .comparing(WarframeOfficialRecordReadDTO::officialName, Comparator.nullsLast(String::compareTo))
                 .thenComparing(WarframeOfficialRecordReadDTO::bkey))
             .toList();
         if (members.isEmpty())
             return List.of();
-        List<MarketIdentity> identities = group.stream().flatMap(WarframeRivenWeaponServiceImpl::marketIdentities)
-            .distinct().toList();
+        List<MarketIdentity> identities =
+            group.stream().flatMap(WarframeRivenWeaponServiceImpl::marketIdentities).distinct().toList();
         // 同一父路径仍可能挂接到多种市场身份，冲突时保留确定的装备范围和所选武器。
         MarketIdentity identity = identities.size() == 1 ? identities.getFirst() : new MarketIdentity("", "", "");
         List<WarframeRivenWeaponDTO> compatible = members.stream().map(WarframeRivenWeaponServiceImpl::weapon).toList();
         return IntStream.range(0, members.size()).mapToObj(index -> {
             OfficialRivenWeaponDTO officialRivenWeapon = (OfficialRivenWeaponDTO)members.get(index).data();
-            return new WarframeRivenFamilyDTO(compatible.get(index), compatible, identity.slug(), identity.type(), identity.group(),
-                officialRivenWeapon == null ? null : decimal(officialRivenWeapon.getDisposition()));
+            return new WarframeRivenFamilyDTO(compatible.get(index), compatible, identity.slug(), identity.type(),
+                identity.group(), officialRivenWeapon == null ? null : decimal(officialRivenWeapon.getDisposition()));
         }).toList();
     }
 
@@ -303,12 +300,12 @@ public class WarframeRivenWeaponServiceImpl implements WarframeRivenWeaponServic
      */
     private static Optional<WarframeRivenWeaponDTO> recommendationVariant(WarframeRivenFamilyDTO family,
         Map<String, WarframeOfficialRecordReadDTO> equipment, boolean preferSelected) {
-        Comparator<VariantPick> selectionOrder = preferSelected ? Comparator.comparing(
-            (VariantPick candidate) -> candidate.weapon().uniqueName().equals(family.selected().uniqueName()))
+        Comparator<VariantPick> selectionOrder = preferSelected ? Comparator
+            .comparing(
+                (VariantPick candidate) -> candidate.weapon().uniqueName().equals(family.selected().uniqueName()))
             .thenComparing(DEFAULT_VARIANT) : DEFAULT_VARIANT;
         return family.compatible().stream().filter(weapon -> CharSequenceUtil.isNotBlank(weapon.nameEn()))
-            .map(weapon -> variant(weapon, equipment)).flatMap(Optional::stream)
-            .max(selectionOrder)
+            .map(weapon -> variant(weapon, equipment)).flatMap(Optional::stream).max(selectionOrder)
             .map(VariantPick::weapon);
     }
 
@@ -396,8 +393,7 @@ public class WarframeRivenWeaponServiceImpl implements WarframeRivenWeaponServic
             add(candidates, record.localizedName(), weapon);
         }
         // 根目录已按维护类别择优；子表只加载这些根，避免官方别名泄漏到自维护树。
-        List<WarframeOfficialRecordReadDTO> rivenRecords =
-            warframeRivenCatalogService.weapons();
+        List<WarframeOfficialRecordReadDTO> rivenRecords = warframeRivenCatalogService.weapons();
         for (WarframeOfficialRecordReadDTO record : rivenRecords) {
             OfficialRivenWeaponDTO value = (OfficialRivenWeaponDTO)record.data();
             WarframeRivenWeaponDTO weapon = new WarframeRivenWeaponDTO(record.bkey(), record.localizedName(),
@@ -414,8 +410,8 @@ public class WarframeRivenWeaponServiceImpl implements WarframeRivenWeaponServic
         }
         Map<String, WarframeRivenWeaponDTO> index = new HashMap<>();
         candidates.forEach((name, options) -> {
-            List<WarframeRivenWeaponDTO> ordinary = options.stream()
-                .filter(weapon -> isPlayableWeapon(weapon.uniqueName())).toList();
+            List<WarframeRivenWeaponDTO> ordinary =
+                options.stream().filter(weapon -> isPlayableWeapon(weapon.uniqueName())).toList();
             Set<String> identities = new LinkedHashSet<>();
             for (WarframeRivenWeaponDTO weapon : ordinary)
                 identities.add(weapon.uniqueName());

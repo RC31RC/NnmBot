@@ -53,10 +53,10 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
 
     /** 按当前官方快照隔离解析结果，展示时间由调用方实时换算。 */
     @Override
-    public WarframeWorldStateCommandVO enrichCommand(WorldStateDTO state, WarframeWorldStateCommandVO raw, String code) {
+    public WarframeWorldStateCommandVO enrichCommand(WorldStateDTO state, WarframeWorldStateCommandVO raw,
+        String code) {
         return worldStateProjectionCache.resolve(code, state, raw, () -> enrich(raw, code));
     }
-
 
     private static final Set<String> REFERENCE_KEYS = Set.of("item", "reward", "rewarditems", "attackerreward",
         "defenderreward", "attackerrewards", "defenderrewards", "node", "nodes", "location", "boss", "type", "mission",
@@ -634,7 +634,8 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
                 return value;
             }
             if (resolution.resolved()) {
-                unresolved.removeIf(previous -> path.equals(previous.fieldPath()) && reference.equals(previous.reference()));
+                unresolved
+                    .removeIf(previous -> path.equals(previous.fieldPath()) && reference.equals(previous.reference()));
                 return resolution.displayName();
             }
             unresolved.add(new WarframeWorldStateUnresolvedReferenceDTO(commandCode, path, reference,
@@ -721,7 +722,8 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
      */
     private static WarframeReferenceType typeHint(String fieldName, String reference) {
         String normalized = CharSequenceUtil.emptyIfNull(fieldName).toLowerCase(Locale.ROOT);
-        if ("faction".equals(normalized) || "attackerfaction".equals(normalized) || "defenderfaction".equals(normalized))
+        if ("faction".equals(normalized) || "attackerfaction".equals(normalized)
+            || "defenderfaction".equals(normalized))
             return WarframeReferenceType.FACTION;
         if (StrUtil.startWithIgnoreCase(reference, LANGUAGE_KEY_PREFIX))
             return WarframeReferenceType.LANGUAGE_STRING;

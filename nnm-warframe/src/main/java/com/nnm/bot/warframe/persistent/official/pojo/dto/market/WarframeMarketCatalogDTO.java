@@ -9,5 +9,6 @@ import java.util.Set;
 public record WarframeMarketCatalogDTO(List<ProductDTO> products, Map<String, ProductDTO> byId) {
     /** 保留分类和展示必需的字段，不持有商品子表或原始 JSON。 */
     public record ProductDTO(String slug, String name, String englishName, String iconUrl, Set<String> tags,
-        List<String> subtypes, BigDecimal maxRank) {}
+        List<String> subtypes, BigDecimal maxRank) {
+    }
 }

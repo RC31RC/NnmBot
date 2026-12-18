@@ -66,9 +66,9 @@ public class WarframeRelicServiceImpl implements WarframeRelicService {
                     rewards.add(new RewardDTO(
                         first(reward.getItemNameZh(), reward.getItemNameEn(), reward.getItemName(),
                             reward.getRewardName()),
-                        first(reward.getRarity()),
-                        probability(reward.getDropChancePercent(), reward.getProbability()), reward.getItemCount(),
-                        reward.getItemIconUrl(), reward.getItemMarketSlug(), reward.getItemUniqueName()));
+                        first(reward.getRarity()), probability(reward.getDropChancePercent(), reward.getProbability()),
+                        reward.getItemCount(), reward.getItemIconUrl(), reward.getItemMarketSlug(),
+                        reward.getItemUniqueName()));
                 }
                 for (LocationsDTO drop : values(officialRelic.getLocations())) {
                     drops.add(new DropDTO(first(drop.getSourceZh(), drop.getSource()), first(drop.getRarity()),

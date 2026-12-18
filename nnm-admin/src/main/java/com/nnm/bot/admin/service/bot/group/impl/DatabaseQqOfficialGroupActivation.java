@@ -56,8 +56,8 @@ public class DatabaseQqOfficialGroupActivation implements QqOfficialGroupActivat
         if (groupOpenid.equals(group.conversationKey(BotPlatform.QQ_OFFICIAL, instance.getId()))) {
             return "当前群组已激活";
         }
-        if (StrUtil.isNotBlank(group.getQqOfficialGroupOpenid()) || botGroupService
-            .findOfficialGroup(instance.getId(), groupOpenid).isPresent()) {
+        if (StrUtil.isNotBlank(group.getQqOfficialGroupOpenid())
+            || botGroupService.findOfficialGroup(instance.getId(), groupOpenid).isPresent()) {
             return BotManagementErrorCode.GROUP_SCOPE_ALREADY_BOUND.getMessage();
         }
         group.setQqOfficialBotInstanceId(instance.getId());

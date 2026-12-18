@@ -33,20 +33,15 @@ public class WarframeCircuitRotationController {
     /** @return 用于编辑候选的官方名称选项。 */
     @PostMapping("/choices")
     @SaCheckPermission("warframe:community:view")
-    public ApiResponse<List<ChoiceVO>> choices(
-        @RequestParam
-        WarframeCircuitRotationTrack track,
-        @RequestParam(defaultValue = "")
-        String keyword) {
+    public ApiResponse<List<ChoiceVO>> choices(@RequestParam WarframeCircuitRotationTrack track,
+        @RequestParam(defaultValue = "") String keyword) {
         return ApiResponse.ok(warframeCircuitRotationService.choices(track, keyword));
     }
 
     /** 保存一周的候选和顺序。 */
     @PostMapping("/weeks")
     @SaCheckPermission("warframe:community:update")
-    public ApiResponse<Void> save(
-        @RequestBody
-        WarframeCircuitWeekDTO input) {
+    public ApiResponse<Void> save(@RequestBody WarframeCircuitWeekDTO input) {
         warframeCircuitRotationService.save(input);
         return ApiResponse.ok();
     }

@@ -59,8 +59,8 @@ public class WarframeTwitchDropsServiceImpl implements WarframeTwitchDropsServic
         Instant now = warframeClock.instant();
         Instant oldestAccepted = now.minus(warframeTwitchDropsProperties.getMaximumSnapshotAge());
         return warframeTwitchDropsCache.latest().filter(snapshot -> !snapshot.refreshedAt().isBefore(oldestAccepted))
-            .map(snapshot -> new WarframeTwitchDropsSnapshotDTO(snapshot.refreshedAt(), snapshot.campaigns().stream()
-                .filter(campaign -> campaign.endsAt().isAfter(now)).toList()));
+            .map(snapshot -> new WarframeTwitchDropsSnapshotDTO(snapshot.refreshedAt(),
+                snapshot.campaigns().stream().filter(campaign -> campaign.endsAt().isAfter(now)).toList()));
     }
 
     /** 请求名额已认领。仅在目录通过校验且扫描时间未回退时更新共享快照。 */
@@ -89,12 +89,13 @@ public class WarframeTwitchDropsServiceImpl implements WarframeTwitchDropsServic
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings =
             warframeCommunityCatalogService.mappingTargets();
         Map<String, String> localizedNames = new HashMap<>();
-        List<CampaignDTO> campaigns = snapshot.campaigns().stream().map(campaign -> new CampaignDTO(
-            campaign.id(), WarframeCommunityMappingScope.TWITCH_DROP.target(mappings, campaign.name())
-                .orElse(campaign.name()), campaign.categoryName(), campaign.startsAt(), campaign.endsAt(),
-            campaign.imageUrl(), campaign.channelRestricted(), campaign.channels(), campaign.liveChannels(),
-            campaign.rewards().stream()
-                .map(reward -> localized(reward, localizedNames, mappings)).toList())).toList();
+        List<CampaignDTO> campaigns = snapshot.campaigns().stream()
+            .map(campaign -> new CampaignDTO(campaign.id(),
+                WarframeCommunityMappingScope.TWITCH_DROP.target(mappings, campaign.name()).orElse(campaign.name()),
+                campaign.categoryName(), campaign.startsAt(), campaign.endsAt(), campaign.imageUrl(),
+                campaign.channelRestricted(), campaign.channels(), campaign.liveChannels(),
+                campaign.rewards().stream().map(reward -> localized(reward, localizedNames, mappings)).toList()))
+            .toList();
         return new WarframeTwitchDropsSnapshotDTO(snapshot.refreshedAt(), campaigns);
     }
 

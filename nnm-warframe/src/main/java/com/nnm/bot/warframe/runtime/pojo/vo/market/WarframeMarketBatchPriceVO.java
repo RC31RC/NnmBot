@@ -30,14 +30,12 @@ public record WarframeMarketBatchPriceVO(List<QuoteVO> items, String ducatsIcon,
     }
 
     /** 两种货币按各自可确认的截图格数累计，缺失报价时可以独立展示小计。 */
-    public record TotalsVO(int screenshotCount, BigDecimal platinum, Integer ducats, int pricedCount,
-        int ducatCount) {
+    public record TotalsVO(int screenshotCount, BigDecimal platinum, Integer ducats, int pricedCount, int ducatCount) {
         /** @return 含分别覆盖格数的文本汇总 */
         private String summary() {
             String platinumText = platinum == null ? "—" : platinum.stripTrailingZeros().toPlainString();
-            return "截图 %d 格 · 白金折算 %s（%d/%d 格） · 杜卡德 %s（%d/%d 格）"
-                .formatted(screenshotCount, platinumText, pricedCount, screenshotCount,
-                    ducats == null ? "—" : ducats.toString(), ducatCount, screenshotCount);
+            return "截图 %d 格 · 白金折算 %s（%d/%d 格） · 杜卡德 %s（%d/%d 格）".formatted(screenshotCount, platinumText, pricedCount,
+                screenshotCount, ducats == null ? "—" : ducats.toString(), ducatCount, screenshotCount);
         }
     }
 }

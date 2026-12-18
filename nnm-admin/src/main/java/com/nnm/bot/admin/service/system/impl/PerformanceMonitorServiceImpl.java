@@ -70,10 +70,9 @@ public class PerformanceMonitorServiceImpl implements PerformanceMonitorService 
 
     private static final List<String> GAUGES = List.of("nnm.command.ingress.queued", "nnm.command.ingress.running",
         "nnm.command.ingress.dispatching", "nnm.command.ingress.pending.bytes", "nnm.render.active",
-        "nnm.render.workers", "nnm.image.weight", "nnm.image.budget", PROCESS_CPU,
-        "hikaricp.connections.active", "hikaricp.connections.idle", "hikaricp.connections.pending",
-        DB_MAX, "rdt.queue.handlers.active", "rdt.queue.buffer.size",
-        "rdt.schedule.reservation", "rdt.schedule.lease.remaining.ms");
+        "nnm.render.workers", "nnm.image.weight", "nnm.image.budget", PROCESS_CPU, "hikaricp.connections.active",
+        "hikaricp.connections.idle", "hikaricp.connections.pending", DB_MAX, "rdt.queue.handlers.active",
+        "rdt.queue.buffer.size", "rdt.schedule.reservation", "rdt.schedule.lease.remaining.ms");
     /** 本机 Actuator 仪表。 */
     @Resource
     private MeterRegistry meterRegistry;
@@ -115,8 +114,8 @@ public class PerformanceMonitorServiceImpl implements PerformanceMonitorService 
         try {
             RdtClientRouter router = rdtClientRouterProvider.getIfAvailable();
             if (router != null) {
-                Map<String, String> encoded = read(router).get(performanceProperties.getReadTimeout().toMillis(),
-                    TimeUnit.MILLISECONDS);
+                Map<String, String> encoded =
+                    read(router).get(performanceProperties.getReadTimeout().toMillis(), TimeUnit.MILLISECONDS);
                 Instant cutoff = Instant.now().minus(performanceProperties.getTtl());
                 shared = !writeFailed;
                 for (Map.Entry<String, String> entry : encoded.entrySet()) {
@@ -158,8 +157,7 @@ public class PerformanceMonitorServiceImpl implements PerformanceMonitorService 
         }
         if (planned > budget) {
             if (budgetExceeded.compareAndSet(false, true))
-                log.warn("已观测节点的数据库连接池上限合计超过集群预算 nodes={} maximum={} budget={}",
-                    nodes.size(), planned, budget);
+                log.warn("已观测节点的数据库连接池上限合计超过集群预算 nodes={} maximum={} budget={}", nodes.size(), planned, budget);
         } else if (complete) {
             budgetExceeded.set(false);
         }
@@ -211,10 +209,10 @@ public class PerformanceMonitorServiceImpl implements PerformanceMonitorService 
         if (acquire != null && acquire.count() > 0)
             resources.put("db.acquire", acquire.mean(TimeUnit.MILLISECONDS));
         Map<String, Long> events = new TreeMap<>();
-        meterRegistry.find(BotMetrics.EVENT).counters().forEach(counter ->
-            events.merge(counter.getId().getTag("event"), (long)counter.count(), Long::sum));
-        meterRegistry.find("nnm.command.ingress.events").counters().forEach(counter ->
-            events.merge("ingress." + counter.getId().getTag("outcome"), (long)counter.count(), Long::sum));
+        meterRegistry.find(BotMetrics.EVENT).counters()
+            .forEach(counter -> events.merge(counter.getId().getTag("event"), (long)counter.count(), Long::sum));
+        meterRegistry.find("nnm.command.ingress.events").counters().forEach(
+            counter -> events.merge("ingress." + counter.getId().getTag("outcome"), (long)counter.count(), Long::sum));
         List<StageVO> stages = meterRegistry.find(BotMetrics.STAGE).timers().stream().map(this::stage)
             .sorted(Comparator.comparingDouble(StageVO::mean).reversed()).toList();
         List<PoolVO> pools = taskExecutorsByName.entrySet().stream().sorted(Map.Entry.comparingByKey())

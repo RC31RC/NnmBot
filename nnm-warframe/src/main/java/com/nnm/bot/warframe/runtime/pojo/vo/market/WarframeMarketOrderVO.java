@@ -25,20 +25,10 @@ public record WarframeMarketOrderVO(@JsonPropertyDescription("物品") String it
     @JsonPropertyDescription("条件") String filter, @JsonPropertyDescription("分页") String pagination,
     @JsonPropertyDescription("最低售价") String lowestSellPrice, @JsonPropertyDescription("最高收购价") String highestBuyPrice,
     @JsonPropertyDescription("订单") List<OrderVO> orders, @JsonPropertyDescription("提示") String notice,
-    @CommandTextHidden
-    String platinumIcon,
-    @JsonPropertyDescription("杜卡德金币")
-    Integer ducats,
-    @CommandTextHidden
-    String ducatsIcon,
-    @CommandTextHidden
-    String ducatsLabel,
-    @CommandTextHidden
-    String reputationIcon,
-    @CommandTextHidden
-    String itemDescription,
-    @CommandTextHidden
-    String headerImageUrl) {
+    @CommandTextHidden String platinumIcon, @JsonPropertyDescription("杜卡德金币") Integer ducats,
+    @CommandTextHidden String ducatsIcon, @CommandTextHidden String ducatsLabel,
+    @CommandTextHidden String reputationIcon, @CommandTextHidden String itemDescription,
+    @CommandTextHidden String headerImageUrl) {
 
     /**
      * 命令边界选择展示字段，不改变 Service 的过滤、排序和分页结果。
@@ -59,7 +49,8 @@ public record WarframeMarketOrderVO(@JsonPropertyDescription("物品") String it
         };
         String filter = direction + (warframeMarketOrderPage.maxRankRequested() ? "，满级" : "");
         String icon = warframeMarketOrderPage.item() == null ? null : warframeMarketOrderPage.item().icon();
-        String description = warframeMarketOrderPage.item() == null ? null : warframeMarketOrderPage.item().description();
+        String description =
+            warframeMarketOrderPage.item() == null ? null : warframeMarketOrderPage.item().description();
         Integer ducats = warframeMarketOrderPage.exchangeDucats();
         String label = null;
         if (ducats != null)

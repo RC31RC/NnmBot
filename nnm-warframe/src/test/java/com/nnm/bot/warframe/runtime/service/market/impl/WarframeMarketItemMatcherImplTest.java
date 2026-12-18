@@ -1,6 +1,5 @@
 package com.nnm.bot.warframe.runtime.service.market.impl;
 
-
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemResolutionDTO;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeItemMatchSource;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
@@ -42,9 +41,9 @@ class WarframeMarketItemMatcherImplTest {
         WarframeOfficialNameDTO legendaryCore = item("legendary_fusion_core", "Legendary Fusion Core", null);
         WarframeOfficialNameDTO ancientCore = item("ancient_fusion_core", "Ancient Fusion Core", "远古融合核心");
         when(officialLookup.nameIndex(any())).thenReturn(new WarframeOfficialNameIndexDTO(Map.of(), Map.of()));
-        when(officialLookup.nameIndex(WarframeOfficialDataDomain.MARKET_ITEM)).thenReturn(
-            new WarframeOfficialNameIndexDTO(Map.of(legendaryCore.bkey(), legendaryCore, ancientCore.bkey(), ancientCore),
-                Map.of()));
+        when(officialLookup.nameIndex(WarframeOfficialDataDomain.MARKET_ITEM))
+            .thenReturn(new WarframeOfficialNameIndexDTO(
+                Map.of(legendaryCore.bkey(), legendaryCore, ancientCore.bkey(), ancientCore), Map.of()));
 
         assertThat(itemMatcher.match("传说核心")).isEmpty();
 
@@ -109,7 +108,8 @@ class WarframeMarketItemMatcherImplTest {
         assertThat(matcher.match("关")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(guandao);
         assertThat(matcher.match("goth")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(sevagoth);
         assertThat(matcher.match("svgt")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(sevagoth);
-        assertThat(matcher.match("Sevagoth Prime 蓝图")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(blueprint);
+        assertThat(matcher.match("Sevagoth Prime 蓝图")).extracting(WarframeMarketItemMatchDTO::item)
+            .containsExactly(blueprint);
         assertThat(matcher.match("chassis")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(frost);
         assertThat(matcher.match("Synth Chassis")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(normal);
         assertThat(matcher.match("ga")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(gara, gauss);

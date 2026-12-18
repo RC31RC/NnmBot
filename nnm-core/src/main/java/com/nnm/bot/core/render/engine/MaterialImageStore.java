@@ -59,8 +59,7 @@ final class MaterialImageStore {
         Files.createDirectories(directory);
         try (Stream<Path> files = Files.list(directory)) {
             List<Entry> saved = files.filter(path -> FILE.matcher(path.getFileName().toString()).matches())
-                .map(this::metadata).filter(Objects::nonNull)
-                .sorted(Comparator.comparingLong(Entry::created)).toList();
+                .map(this::metadata).filter(Objects::nonNull).sorted(Comparator.comparingLong(Entry::created)).toList();
             for (Entry entry : saved) {
                 if (entry.expires() <= clock.millis() || entry.weight() > budget) {
                     Files.deleteIfExists(entry.path());
@@ -76,7 +75,8 @@ final class MaterialImageStore {
     private Entry metadata(Path path) {
         try {
             Matcher name = FILE.matcher(path.getFileName().toString());
-            BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            BasicFileAttributes attributes =
+                Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
             if (!name.matches() || !attributes.isRegularFile())
                 return null;
             long created = attributes.lastModifiedTime().toMillis();
@@ -115,8 +115,10 @@ final class MaterialImageStore {
             Entry entry = entries.get(key);
             if (entry == null)
                 return null;
-            if (entry.expires() > clock.millis() && entry.weight() <= MaterialImageCache.MAX_ENTRY_BYTES + MAX_METADATA) {
-                try (DataInputStream input = new DataInputStream(Files.newInputStream(entry.path(), LinkOption.NOFOLLOW_LINKS))) {
+            if (entry.expires() > clock.millis()
+                && entry.weight() <= MaterialImageCache.MAX_ENTRY_BYTES + MAX_METADATA) {
+                try (DataInputStream input =
+                    new DataInputStream(Files.newInputStream(entry.path(), LinkOption.NOFOLLOW_LINKS))) {
                     String type = input.readUTF();
                     boolean cors = input.readBoolean();
                     byte[] checksum = input.readNBytes(32);
@@ -146,7 +148,8 @@ final class MaterialImageStore {
             Path temporary = Files.createTempFile(directory, ".asset-", ".tmp");
             try {
                 try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE);
-                     DataOutputStream output = new DataOutputStream(new BufferedOutputStream(Channels.newOutputStream(channel)))) {
+                    DataOutputStream output =
+                        new DataOutputStream(new BufferedOutputStream(Channels.newOutputStream(channel)))) {
                     output.writeUTF(image.contentType());
                     output.writeBoolean(image.publicCors());
                     output.write(sha256(image.body()));
@@ -189,5 +192,6 @@ final class MaterialImageStore {
     }
 
     /** 文件的有效期、路径和预算占用。 */
-    private record Entry(String key, Path path, long created, long expires, long weight) {}
+    private record Entry(String key, Path path, long created, long expires, long weight) {
+    }
 }

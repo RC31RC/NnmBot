@@ -102,7 +102,8 @@ public class WarframeOfficialWorldStateIndex implements WarframeBountyReferenceS
                     CharSequenceUtil.firstNonBlank(value.getNameEn(), value.getName()), description, null, null, null);
             });
 
-        return new WarframeBountySnapshotDTO(nodes, challengeReferences, readPools(warframeBountyReferenceQuery.poolsBySyndicate()));
+        return new WarframeBountySnapshotDTO(nodes, challengeReferences,
+            readPools(warframeBountyReferenceQuery.poolsBySyndicate()));
     }
 
     /**
@@ -211,13 +212,14 @@ public class WarframeOfficialWorldStateIndex implements WarframeBountyReferenceS
             }
         }
         Map<String, String> result = new LinkedHashMap<>();
-        warframeOfficialLookupService.records(WarframeOfficialDataDomain.LANGUAGE_STRING, lookupKeys).forEach((key, row) -> {
-            OfficialLanguageStringDTO officialLanguageString = (OfficialLanguageStringDTO)row.data();
-            String text = english() ? officialLanguageString.getText()
-                : CharSequenceUtil.firstNonBlank(officialLanguageString.getZhText(), officialLanguageString.getText());
-            if (CharSequenceUtil.isNotBlank(text))
-                result.put(key, text);
-        });
+        warframeOfficialLookupService.records(WarframeOfficialDataDomain.LANGUAGE_STRING, lookupKeys)
+            .forEach((key, row) -> {
+                OfficialLanguageStringDTO officialLanguageString = (OfficialLanguageStringDTO)row.data();
+                String text = english() ? officialLanguageString.getText() : CharSequenceUtil
+                    .firstNonBlank(officialLanguageString.getZhText(), officialLanguageString.getText());
+                if (CharSequenceUtil.isNotBlank(text))
+                    result.put(key, text);
+            });
         // 同一阵营的语言定义移至 Factions 目录，保留 Game 原引用，优先使用精确可读译名。
         factionKeys.forEach((source, target) -> {
             String translation = result.get(target);

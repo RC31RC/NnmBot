@@ -2860,14 +2860,14 @@ WHERE code IN ('sign-in', 'subscribe', 'unsubscribe', 'watch-list');
 INSERT INTO nnmbot.bot_command_alias (id, command_id, alias_name, boundary_policy) VALUES
 ('4', '7', 'market', 'CJK_OR_WHITESPACE'),
 ('6', '8', '高价值', 'NONE'),
-('8', '28', '/wr', 'WHITESPACE_REQUIRED'),
+('8', '28', '/wr', 'CJK_OR_WHITESPACE'),
 ('9', '9', '警报', 'NONE'),
 ('10', '36', '分析紫卡', 'NONE'),
 ('11', '20', '福尔图娜', 'NONE'),
 ('12', '18', '钢铁裂缝', 'NONE'),
 ('14', '2', 'help', 'WHITESPACE_REQUIRED'),
 ('15', '2', 'HELP', 'WHITESPACE_REQUIRED'),
-('18', '28', 'wr', 'WHITESPACE_REQUIRED'),
+('18', '28', 'wr', 'CJK_OR_WHITESPACE'),
 ('19', '8', 'arbitration', 'WHITESPACE_REQUIRED'),
 ('21', '22', '火卫二赏金', 'NONE'),
 ('22', '21', '地球赏金', 'NONE'),
@@ -3515,23 +3515,31 @@ th{background:#edf5f2;color:#174d48;font-size:12px}
 .example{width:37%;color:#923464}
 .note{color:#526762;font-size:12px}
 footer{padding:8px 22px 13px;color:#526762;font-size:12px}
+
+/* 订阅说明、回执和取消菜单均允许长条件自然换行。 */
+.hero .heading h1, .subscription-examples .record-row, .subscription-examples .chip, .example {
+    white-space:normal; overflow-wrap:anywhere; min-width:0; max-width:100%;
+}
+.subscription-examples .record-row { border-inline-start:3px solid var(--primary, #87684a); padding:8px 12px; }
+.subscription-examples .record-row h2 { font-weight:700; color:var(--primary, #573852); }
+.subscription-examples .record-row .chip { display:inline-block; font-weight:600; }
 </style>
 </head>
 <body>
 <main>
 <header><h1 th:text="${title}">Warframe 订阅说明</h1><p th:text="${usage}"></p></header>
 <section>
-<h2>群聊命令示例</h2>
+<h2 th:text="${sectionTitle}">订阅选项</h2>
 <table>
-<thead><tr><th class="topic">主题</th><th class="example">命令示例</th><th>提醒条件</th></tr></thead>
+<thead><tr><th class="topic">主题</th><th class="example">命令示例</th><th>提醒说明</th></tr></thead>
 <tbody><tr th:each="row : ${chatExamples}"><td class="topic" th:text="${row.label}"></td><td class="example" th:text="${row.example}"></td><td class="note" th:text="${row.description}"></td></tr></tbody>
 </table>
 </section>
-<section>
+<section th:if="${webExamples != null and !webExamples.isEmpty()}">
 <h2>管理端专属主题</h2>
 <p class="note">在群组管理的成员订阅中选择主题并填写任务筛选词。</p>
 <table>
-<thead><tr><th class="topic">主题</th><th class="example">筛选示例</th><th>提醒条件</th></tr></thead>
+<thead><tr><th class="topic">主题</th><th class="example">筛选示例</th><th>提醒说明</th></tr></thead>
 <tbody><tr th:each="row : ${webExamples}"><td class="topic" th:text="${row.label}"></td><td class="example" th:text="${row.example}"></td><td class="note" th:text="${row.description}"></td></tr></tbody>
 </table>
 </section>
@@ -24087,11 +24095,11 @@ CREATE TABLE nnmbot.wf_community_reference_mapping (
     CONSTRAINT ck_wf_community_mapping_scope CHECK (mapping_scope IN (
         'mission-type', 'circuit', 'bounty-pool', 'bounty-difficulty', 'worldstate-image', 'item-icon',
         'worldstate-reward', 'vault-clear-pool', 'archimedea', 'bounty_stage', 'bounty_ally', 'sortie_modifier',
-        'isolation_vault_phase', 'riven-wfsim', 'riven-attribute-tag', 'riven-stat-type')),
+        'isolation_vault_phase', 'riven-wfsim', 'riven-attribute-tag', 'riven-stat-type', 'twitch-drop')),
     CONSTRAINT ck_wf_community_mapping_keys CHECK (btrim(source_key) <> '' AND btrim(target_key) <> '')
 );
 COMMENT ON CONSTRAINT ck_wf_community_mapping_scope ON nnmbot.wf_community_reference_mapping IS
-    '限制映射只能用于已登记的解析、赏金配置、紫卡类别与系数或 WFSim 作用域';
+    '限制映射只能用于已登记的解析、赏金配置、紫卡、WFSim 或 Twitch 掉宝作用域';
 COMMENT ON TABLE nnmbot.wf_community_reference_mapping IS '社区审核的解析映射，按作用域由后端关联官方资料或已核实的显示补充';
 COMMENT ON COLUMN nnmbot.wf_community_reference_mapping.id IS '本地业务行 ID';
 COMMENT ON COLUMN nnmbot.wf_community_reference_mapping.record_key IS '预览、修改和重试使用的稳定业务键';
@@ -24232,7 +24240,7 @@ COMMENT ON COLUMN nnmbot.wf_community_dataset_lock.data_revision IS '社区数�
 COMMENT ON TABLE nnmbot.wf_community_dataset_lock IS '纯自维护数据集的审核及手工修改串行化锁';
 COMMENT ON COLUMN nnmbot.wf_community_dataset_lock.dataset IS '白名单数据集代码；锁行不承载业务内容';
 INSERT INTO nnmbot.wf_community_dataset_lock(dataset) VALUES ('alias');
-INSERT INTO nnmbot.wf_community_dataset_lock(dataset) VALUES ('term');
+INSERT INTO nnmbot.wf_community_dataset_lock(dataset, data_revision) VALUES ('term', 1);
 INSERT INTO nnmbot.wf_community_dataset_lock(dataset) VALUES ('reference_mapping');
 INSERT INTO nnmbot.wf_community_dataset_lock(dataset) VALUES ('arbitration_essence');
 INSERT INTO nnmbot.wf_community_dataset_lock(dataset) VALUES ('riven_alias');
@@ -29692,6 +29700,11 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
   color: var(--command-accent);
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/fissures.webp?v=050cdb76ad71"); }
+
+/* 裂隙：用遗物色区分阵营标签和时间。 */
+.fissure-list .fissure-location .fissure-faction { padding:1px 9px; border-radius:6px; font-weight:700; font-size:16px; color:var(--era); background:color-mix(in srgb,var(--era) 10%,var(--card)); border:1px solid color-mix(in srgb,var(--era) 40%,transparent); vertical-align:middle; }
+.fissure-list .fissure-time:not(.ending-soon) strong { color:var(--primary); font-variant-numeric:tabular-nums; }
+.fissure-list .fissure-time.ending-soon strong { border:1px solid #dc8793; }
 </style></head><body><main data-nnm-accent="blue">
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>虚空裂隙</h1><p th:text="${&#x27;另查「钢铁裂隙」「九重天裂隙」&#x27;}"></p></div></div><span class="chip" th:text="${&#x27;普通&#x27;}"></span><span class="command-watermark" aria-hidden="true"></span></header>
 <div class="grid record-list fissure-list" role="list" data-nnm-fixed-columns th:if="${items != null and !items.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${items}" th:with="visual=${visualItems != null and pos.index &lt; visualItems.size() ? visualItems[pos.index] : null}"><div class="fissure-line" th:classappend="${visual != null ? visual[&#x27;tierKey&#x27;] : null}"><div class="fissure-tier" th:title="${row[&#x27;tier&#x27;]}"><span class="fissure-era-art" aria-hidden="true"><span class="fissure-era-icon" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierImageUrl&#x27;] != null}"><img class="fissure-icon" th:if="${visual[&#x27;tierImageUrl&#x27;] != null and (visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;https://&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${visual[&#x27;tierImageUrl&#x27;]}" alt=""></span><span class="fissure-era-composite" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierCompositeImageUrls&#x27;] != null}"><th:block th:each="relicIcon : ${visual[&#x27;tierCompositeImageUrls&#x27;]}"><img class="fissure-icon" th:if="${relicIcon != null and (relicIcon.startsWith(&#x27;https://&#x27;) or relicIcon.startsWith(&#x27;http://localhost:&#x27;) or relicIcon.startsWith(&#x27;data:image/&#x27;))}" th:src="${relicIcon}" alt=""></th:block></span></span><strong class="fissure-era-label" th:text="${row[&#x27;tier&#x27;]}"></strong></div><h2 class="fissure-mission" th:text="${row[&#x27;missionType&#x27;]}"></h2><div class="fissure-location"><div class="fissure-site"><h3 th:text="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] == row[&#x27;missionType&#x27;] ? visual[&#x27;systemName&#x27;] : row[&#x27;node&#x27;]}"></h3><p class="fissure-system" th:if="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] != row[&#x27;missionType&#x27;] and (row[&#x27;node&#x27;] == null or !#strings.contains(row[&#x27;node&#x27;], visual[&#x27;systemName&#x27;]))}" th:text="${visual[&#x27;systemName&#x27;]}"></p></div><p class="fissure-node-level" th:if="${visual != null and visual[&#x27;nodeLevel&#x27;] != null}" th:text="${&#x27;节点基础等级 &#x27; + visual[&#x27;nodeLevel&#x27;]}"></p><p class="fissure-faction" th:if="${visual != null and (visual[&#x27;faction&#x27;] != null or visual[&#x27;baseFaction&#x27;] != null)}" th:text="${visual[&#x27;faction&#x27;] ?: visual[&#x27;baseFaction&#x27;]}"></p></div><div class="fissure-time" th:classappend="${visual != null and visual[&#x27;endingSoon&#x27;] == true ? &#x27;ending-soon&#x27; : null}"><strong th:text="${row[&#x27;remaining&#x27;] ?: row[&#x27;expiry&#x27;]}"></strong></div></div></article></div><p class="notice" th:if="${notice != null}" th:text="${notice}"></p><p class="notice" th:if="${(items == null or items.isEmpty()) and notice == null}" th:text="${&#x27;当前没有裂隙任务&#x27;}"></p>
@@ -39413,6 +39426,22 @@ table.simple td, table.simple th { padding: 5px 7px; }
   .riven-overview:has(> .riven-rail) { grid-template-columns: minmax(0, 1fr); }
 }
 
+.flight {display:grid;grid-template-columns:1.22fr 1fr;align-items:center;gap:4%;padding:3%;margin:1.5% 0;container-type:inline-size;background:linear-gradient(135deg,#fffcf5,#f4e7d2);color:#352d2b;border:1px solid #d5bfa2;outline:1px solid #dfcfb4;outline-offset:-8px;border-radius:9px;}
+.flight .flight-date {letter-spacing:.08em;font-size:2.25cqw;color:#795e49;}
+.flight .flight-status {font:700 4.55cqw/1.6 "Songti SC","Noto Serif CJK SC",serif;border-bottom:1px solid #c5a784;}
+.flight .flight-message {margin:5cqw 0;padding:0 0 0 2cqw;border-left:.38cqw solid #a5483a;font:600 3.15cqw/1.65 "Songti SC","Noto Serif CJK SC",serif;text-wrap:balance;}
+.flight .flight-stats {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:2cqw 0;border-block:1px solid #cfb899;}
+.flight .flight-stats div+div {border-left:1px solid #cfb899;padding-left:1.5cqw;}
+.flight .flight-stats span,.flight .flight-total {font-size:2.05cqw;color:#705848;}
+.flight .flight-stats b {display:block;color:#912e3a;font-size:3.1cqw;overflow-wrap:anywhere;}
+.flight .flight-total {margin-top:2cqw;overflow-wrap:anywhere;}
+.flight .flight-print {min-width:0;transform:rotate(1deg);}
+.flight .flight-frame {padding:1.2cqw;background:#fffdf9;box-shadow:0 5px 14px #45332335;}
+.flight .flight-frame img,.flight .flight-emblem {width:100%;aspect-ratio:3/4;display:block;object-fit:contain;background:#f3eddf;}
+.flight .flight-emblem {background:var(--command-picture) center/65% auto no-repeat,radial-gradient(ellipse,#fffaf1,#dcc7ab);}
+.flight .flight-credit {font-size:1.8cqw;text-align:center;color:#665342;margin-top:1.3cqw;overflow-wrap:anywhere;}
+
+
 /* 标题和放大的水印共用各场景自己的游戏轮廓。 */
 main[data-nnm-accent="blue"] { --command-accent: #285181; --command-highlight: #73b9db; --command-tilt: -16deg; }
 main[data-nnm-accent="teal"] { --command-accent: #176453; --command-highlight: #67c8b4; --command-tilt: -22deg; }
@@ -39506,7 +39535,28 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
 main { --command-picture: url("/api/bot-template-assets/built-in/sign-in.webp?v=6244c1fe0c5b"); }
 </style></head><body><main>
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>群组签到</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
-<section class="grid metrics"><article class="card"><small>当前积分</small><p class="metric" th:text="${(points) ?: &#x27;—&#x27;}"></p></article><article class="card"><small>累计获得</small><p class="metric" th:text="${(totalEarned) ?: &#x27;—&#x27;}"></p></article><article class="card"><small>累计消耗</small><p class="metric" th:text="${(totalSpent) ?: &#x27;—&#x27;}"></p></article></section>
+
+<section class="flight">
+<div class="flight-log">
+<div class="flight-date" th:text="${signInDate}"></div>
+<div class="flight-status" th:text="${rewardPoints == null ? '今日签到' : (rewardPoints > 0 ? '签到成功' : '今日已签到')}"></div>
+<div class="flight-message" th:text="${greeting}"></div>
+<div class="flight-stats">
+<div><span>本次积分</span><b th:text="${rewardPoints == null ? '—' : '+' + rewardPoints}"></b></div>
+<div><span>累计签到</span><b th:text="${signInDays == null ? '—' : signInDays + ' 天'}"></b></div>
+<div><span>积分余额</span><b th:text="${points}"></b></div>
+</div>
+<div class="flight-total">累计获得 <b th:text="${totalEarned}"></b>　累计消耗 <b th:text="${totalSpent}"></b></div>
+</div>
+<div class="flight-print">
+<div class="flight-frame">
+<img th:if="${artwork != null}" th:src="${artwork}" alt="">
+<div class="flight-emblem" th:if="${artwork == null}"></div>
+</div>
+<div class="flight-credit" th:if="${pid != null}" th:text="${artist + '  ·  Pixiv ' + pid}"></div>
+<div class="flight-credit" th:if="${pid == null}">TENNO　◆　星图导航</div>
+</div>
+</section>
 <footer class="command-usage" th:if="${commandUsage != null}"><strong>用法</strong><p th:if="${commandUsage != null}" th:text="${commandUsage}"></p></footer>
 </main></body></html>
 $md3$),
@@ -41034,6 +41084,11 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
   color: var(--command-accent);
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/steel-fissures.webp?v=e141ee43fb20"); }
+
+/* 裂隙：用遗物色区分阵营标签和时间。 */
+.fissure-list .fissure-location .fissure-faction { padding:1px 9px; border-radius:6px; font-weight:700; font-size:16px; color:var(--era); background:color-mix(in srgb,var(--era) 10%,var(--card)); border:1px solid color-mix(in srgb,var(--era) 40%,transparent); vertical-align:middle; }
+.fissure-list .fissure-time:not(.ending-soon) strong { color:var(--primary); font-variant-numeric:tabular-nums; }
+.fissure-list .fissure-time.ending-soon strong { border:1px solid #dc8793; }
 </style></head><body><main data-nnm-accent="gold">
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>虚空裂隙</h1><p th:text="${&#x27;另查「裂隙」「九重天裂隙」&#x27;}"></p></div></div><span class="chip" th:text="${&#x27;钢铁路径&#x27;}"></span><span class="command-watermark" aria-hidden="true"></span></header>
 <div class="grid record-list fissure-list" role="list" data-nnm-fixed-columns th:if="${items != null and !items.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${items}" th:with="visual=${visualItems != null and pos.index &lt; visualItems.size() ? visualItems[pos.index] : null}"><div class="fissure-line" th:classappend="${visual != null ? visual[&#x27;tierKey&#x27;] : null}"><div class="fissure-tier" th:title="${row[&#x27;tier&#x27;]}"><span class="fissure-era-art" aria-hidden="true"><span class="fissure-era-icon" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierImageUrl&#x27;] != null}"><img class="fissure-icon" th:if="${visual[&#x27;tierImageUrl&#x27;] != null and (visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;https://&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${visual[&#x27;tierImageUrl&#x27;]}" alt=""></span><span class="fissure-era-composite" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierCompositeImageUrls&#x27;] != null}"><th:block th:each="relicIcon : ${visual[&#x27;tierCompositeImageUrls&#x27;]}"><img class="fissure-icon" th:if="${relicIcon != null and (relicIcon.startsWith(&#x27;https://&#x27;) or relicIcon.startsWith(&#x27;http://localhost:&#x27;) or relicIcon.startsWith(&#x27;data:image/&#x27;))}" th:src="${relicIcon}" alt=""></th:block></span></span><strong class="fissure-era-label" th:text="${row[&#x27;tier&#x27;]}"></strong></div><h2 class="fissure-mission" th:text="${row[&#x27;missionType&#x27;]}"></h2><div class="fissure-location"><div class="fissure-site"><h3 th:text="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] == row[&#x27;missionType&#x27;] ? visual[&#x27;systemName&#x27;] : row[&#x27;node&#x27;]}"></h3><p class="fissure-system" th:if="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] != row[&#x27;missionType&#x27;] and (row[&#x27;node&#x27;] == null or !#strings.contains(row[&#x27;node&#x27;], visual[&#x27;systemName&#x27;]))}" th:text="${visual[&#x27;systemName&#x27;]}"></p></div><p class="fissure-node-level" th:if="${visual != null and visual[&#x27;nodeLevel&#x27;] != null}" th:text="${&#x27;节点基础等级 &#x27; + visual[&#x27;nodeLevel&#x27;]}"></p><p class="fissure-faction" th:if="${visual != null and (visual[&#x27;faction&#x27;] != null or visual[&#x27;baseFaction&#x27;] != null)}" th:text="${visual[&#x27;faction&#x27;] ?: visual[&#x27;baseFaction&#x27;]}"></p></div><div class="fissure-time" th:classappend="${visual != null and visual[&#x27;endingSoon&#x27;] == true ? &#x27;ending-soon&#x27; : null}"><strong th:text="${row[&#x27;remaining&#x27;] ?: row[&#x27;expiry&#x27;]}"></strong></div></div></article></div><p class="notice" th:if="${notice != null}" th:text="${notice}"></p><p class="notice" th:if="${(items == null or items.isEmpty()) and notice == null}" th:text="${&#x27;当前没有裂隙任务&#x27;}"></p>
@@ -42177,9 +42232,17 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
   color: var(--command-accent);
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/subscribe.webp?v=94212586b789"); }
+
+/* 订阅说明、回执和取消菜单均允许长条件自然换行。 */
+.hero .heading h1, .subscription-examples .record-row, .subscription-examples .chip, .example {
+    white-space:normal; overflow-wrap:anywhere; min-width:0; max-width:100%;
+}
+.subscription-examples .record-row { border-inline-start:3px solid var(--primary, #87684a); padding:8px 12px; }
+.subscription-examples .record-row h2 { font-weight:700; color:var(--primary, #573852); }
+.subscription-examples .record-row .chip { display:inline-block; font-weight:600; }
 </style></head><body><main>
-<header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>订阅 · 使用说明</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
-<p class="notice" th:if="${usage != null}" th:text="${usage}"></p><section class="block"><h2>群聊示例</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${chatExamples != null and !chatExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${chatExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section><section class="block" th:if="${webExamples != null and !webExamples.isEmpty()}"><h2>管理端筛选</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${webExamples != null and !webExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${webExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section>
+<header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1 th:text="${title}">订阅</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
+<p class="notice" th:if="${usage != null}" th:text="${usage}"></p><section class="block"><h2 th:text="${sectionTitle}">订阅选项</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${chatExamples != null and !chatExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${chatExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section><section class="block" th:if="${webExamples != null and !webExamples.isEmpty()}"><h2>管理端筛选</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${webExamples != null and !webExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${webExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section>
 <footer class="command-usage" th:if="${commandUsage != null}"><strong>用法</strong><p th:if="${commandUsage != null}" th:text="${commandUsage}"></p></footer>
 </main></body></html>
 $md3$),
@@ -43380,9 +43443,17 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
   color: var(--command-accent);
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/unsubscribe.webp?v=02d3180c7982"); }
+
+/* 订阅说明、回执和取消菜单均允许长条件自然换行。 */
+.hero .heading h1, .subscription-examples .record-row, .subscription-examples .chip, .example {
+    white-space:normal; overflow-wrap:anywhere; min-width:0; max-width:100%;
+}
+.subscription-examples .record-row { border-inline-start:3px solid var(--primary, #87684a); padding:8px 12px; }
+.subscription-examples .record-row h2 { font-weight:700; color:var(--primary, #573852); }
+.subscription-examples .record-row .chip { display:inline-block; font-weight:600; }
 </style></head><body><main>
-<header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>取消订阅 · 使用说明</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
-<p class="notice" th:if="${usage != null}" th:text="${usage}"></p><section class="block"><h2>群聊示例</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${chatExamples != null and !chatExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${chatExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section><section class="block" th:if="${webExamples != null and !webExamples.isEmpty()}"><h2>管理端筛选</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${webExamples != null and !webExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${webExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section>
+<header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1 th:text="${title}">取消订阅</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
+<p class="notice" th:if="${usage != null}" th:text="${usage}"></p><section class="block"><h2 th:text="${sectionTitle}">订阅选项</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${chatExamples != null and !chatExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${chatExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section><section class="block" th:if="${webExamples != null and !webExamples.isEmpty()}"><h2>管理端筛选</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${webExamples != null and !webExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${webExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section>
 <footer class="command-usage" th:if="${commandUsage != null}"><strong>用法</strong><p th:if="${commandUsage != null}" th:text="${commandUsage}"></p></footer>
 </main></body></html>
 $md3$),
@@ -44039,6 +44110,11 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
   color: var(--command-accent);
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/void-storms.webp?v=3bac977adbaf"); }
+
+/* 裂隙：用遗物色区分阵营标签和时间。 */
+.fissure-list .fissure-location .fissure-faction { padding:1px 9px; border-radius:6px; font-weight:700; font-size:16px; color:var(--era); background:color-mix(in srgb,var(--era) 10%,var(--card)); border:1px solid color-mix(in srgb,var(--era) 40%,transparent); vertical-align:middle; }
+.fissure-list .fissure-time:not(.ending-soon) strong { color:var(--primary); font-variant-numeric:tabular-nums; }
+.fissure-list .fissure-time.ending-soon strong { border:1px solid #dc8793; }
 </style></head><body><main data-nnm-accent="blue">
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>九重天裂隙</h1><p th:text="${&#x27;另查「裂隙」「钢铁裂隙」&#x27;}"></p></div></div><span class="chip" th:text="${&#x27;虚空风暴&#x27;}"></span><span class="command-watermark" aria-hidden="true"></span></header>
 <div class="grid record-list fissure-list" role="list" data-nnm-fixed-columns th:if="${items != null and !items.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${items}" th:with="visual=${visualItems != null and pos.index &lt; visualItems.size() ? visualItems[pos.index] : null}"><div class="fissure-line" th:classappend="${visual != null ? visual[&#x27;tierKey&#x27;] : null}"><div class="fissure-tier" th:title="${row[&#x27;tier&#x27;]}"><span class="fissure-era-art" aria-hidden="true"><span class="fissure-era-icon" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierImageUrl&#x27;] != null}"><img class="fissure-icon" th:if="${visual[&#x27;tierImageUrl&#x27;] != null and (visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;https://&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${visual[&#x27;tierImageUrl&#x27;]}" alt=""></span><span class="fissure-era-composite" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierCompositeImageUrls&#x27;] != null}"><th:block th:each="relicIcon : ${visual[&#x27;tierCompositeImageUrls&#x27;]}"><img class="fissure-icon" th:if="${relicIcon != null and (relicIcon.startsWith(&#x27;https://&#x27;) or relicIcon.startsWith(&#x27;http://localhost:&#x27;) or relicIcon.startsWith(&#x27;data:image/&#x27;))}" th:src="${relicIcon}" alt=""></th:block></span></span><strong class="fissure-era-label" th:text="${row[&#x27;tier&#x27;]}"></strong></div><h2 class="fissure-mission" th:text="${row[&#x27;missionType&#x27;]}"></h2><div class="fissure-location"><div class="fissure-site"><h3 th:text="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] == row[&#x27;missionType&#x27;] ? visual[&#x27;systemName&#x27;] : row[&#x27;node&#x27;]}"></h3><p class="fissure-system" th:if="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] != row[&#x27;missionType&#x27;] and (row[&#x27;node&#x27;] == null or !#strings.contains(row[&#x27;node&#x27;], visual[&#x27;systemName&#x27;]))}" th:text="${visual[&#x27;systemName&#x27;]}"></p></div><p class="fissure-node-level" th:if="${visual != null and visual[&#x27;nodeLevel&#x27;] != null}" th:text="${&#x27;节点基础等级 &#x27; + visual[&#x27;nodeLevel&#x27;]}"></p><p class="fissure-faction" th:if="${visual != null and (visual[&#x27;faction&#x27;] != null or visual[&#x27;baseFaction&#x27;] != null)}" th:text="${visual[&#x27;faction&#x27;] ?: visual[&#x27;baseFaction&#x27;]}"></p></div><div class="fissure-time" th:classappend="${visual != null and visual[&#x27;endingSoon&#x27;] == true ? &#x27;ending-soon&#x27; : null}"><strong th:text="${row[&#x27;remaining&#x27;] ?: row[&#x27;expiry&#x27;]}"></strong></div></div></article></div><p class="notice" th:if="${notice != null}" th:text="${notice}"></p><p class="notice" th:if="${(items == null or items.isEmpty()) and notice == null}" th:text="${&#x27;当前没有裂隙任务&#x27;}"></p>
@@ -45282,7 +45358,7 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
 main { --command-picture: url("/api/bot-template-assets/built-in/watch-list.webp?v=cc635c429be4"); }
 </style></head><body><main>
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>我的订阅</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
-<div class="grid record-list " role="list" data-nnm-fixed-columns th:if="${rules != null and !rules.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${rules}"><h3 th:text="${row[&#x27;type&#x27;]}"></h3><div class="inline-metadata"><span th:if="${row[&#x27;key&#x27;] != null and row[&#x27;key&#x27;] != &#x27;&#x27;}"><small>匹配项</small><strong th:text="${row[&#x27;key&#x27;]}"></strong></span><span th:if="${row[&#x27;value&#x27;] != null and row[&#x27;value&#x27;] != &#x27;&#x27;}"><small>条件</small><strong th:text="${row[&#x27;value&#x27;]}"></strong></span></div></article></div><p class="notice" th:if="${rules == null or rules.isEmpty()}" th:text="${&#x27;当前没有启用的蹲任务&#x27;}"></p>
+<div class="grid record-list " role="list" data-nnm-fixed-columns th:if="${rules != null and !rules.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${rules}"><h3 th:text="${row[&#x27;type&#x27;]}"></h3><div class="inline-metadata"><span th:if="${row[&#x27;key&#x27;] != null and row[&#x27;key&#x27;] != &#x27;&#x27;}"><small>通知</small><strong th:text="${row[&#x27;key&#x27;]}"></strong></span><span th:if="${row[&#x27;value&#x27;] != null and row[&#x27;value&#x27;] != &#x27;&#x27;}"><small>取消命令</small><strong th:text="${row[&#x27;value&#x27;]}"></strong></span></div></article></div><p class="notice" th:if="${rules == null or rules.isEmpty()}" th:text="${&#x27;当前没有启用的蹲任务&#x27;}"></p>
 <footer class="command-usage" th:if="${commandUsage != null}"><strong>用法</strong><p th:if="${commandUsage != null}" th:text="${commandUsage}"></p></footer>
 </main></body></html>
 $md3$),
@@ -55440,6 +55516,11 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
   color: var(--command-accent);
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/fissures.webp?v=050cdb76ad71"); }
+
+/* 裂隙：用遗物色区分阵营标签和时间。 */
+.fissure-list .fissure-location .fissure-faction { padding:1px 9px; border-radius:6px; font-weight:700; font-size:16px; color:var(--era); background:color-mix(in srgb,var(--era) 10%,var(--card)); border:1px solid color-mix(in srgb,var(--era) 40%,transparent); vertical-align:middle; }
+.fissure-list .fissure-time:not(.ending-soon) strong { color:var(--primary); font-variant-numeric:tabular-nums; }
+.fissure-list .fissure-time.ending-soon strong { border:1px solid #dc8793; }
 </style></head><body><main data-nnm-accent="blue">
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>虚空裂隙</h1><p th:text="${&#x27;另查「钢铁裂隙」「九重天裂隙」&#x27;}"></p></div></div><span class="chip" th:text="${&#x27;普通&#x27;}"></span><span class="command-watermark" aria-hidden="true"></span></header>
 <div class="grid record-list fissure-list" role="list" data-nnm-fixed-columns th:if="${items != null and !items.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${items}" th:with="visual=${visualItems != null and pos.index &lt; visualItems.size() ? visualItems[pos.index] : null}"><div class="fissure-line" th:classappend="${visual != null ? visual[&#x27;tierKey&#x27;] : null}"><div class="fissure-tier" th:title="${row[&#x27;tier&#x27;]}"><span class="fissure-era-art" aria-hidden="true"><span class="fissure-era-icon" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierImageUrl&#x27;] != null}"><img class="fissure-icon" th:if="${visual[&#x27;tierImageUrl&#x27;] != null and (visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;https://&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${visual[&#x27;tierImageUrl&#x27;]}" alt=""></span><span class="fissure-era-composite" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierCompositeImageUrls&#x27;] != null}"><th:block th:each="relicIcon : ${visual[&#x27;tierCompositeImageUrls&#x27;]}"><img class="fissure-icon" th:if="${relicIcon != null and (relicIcon.startsWith(&#x27;https://&#x27;) or relicIcon.startsWith(&#x27;http://localhost:&#x27;) or relicIcon.startsWith(&#x27;data:image/&#x27;))}" th:src="${relicIcon}" alt=""></th:block></span></span><strong class="fissure-era-label" th:text="${row[&#x27;tier&#x27;]}"></strong></div><h2 class="fissure-mission" th:text="${row[&#x27;missionType&#x27;]}"></h2><div class="fissure-location"><div class="fissure-site"><h3 th:text="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] == row[&#x27;missionType&#x27;] ? visual[&#x27;systemName&#x27;] : row[&#x27;node&#x27;]}"></h3><p class="fissure-system" th:if="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] != row[&#x27;missionType&#x27;] and (row[&#x27;node&#x27;] == null or !#strings.contains(row[&#x27;node&#x27;], visual[&#x27;systemName&#x27;]))}" th:text="${visual[&#x27;systemName&#x27;]}"></p></div><p class="fissure-node-level" th:if="${visual != null and visual[&#x27;nodeLevel&#x27;] != null}" th:text="${&#x27;节点基础等级 &#x27; + visual[&#x27;nodeLevel&#x27;]}"></p><p class="fissure-faction" th:if="${visual != null and (visual[&#x27;faction&#x27;] != null or visual[&#x27;baseFaction&#x27;] != null)}" th:text="${visual[&#x27;faction&#x27;] ?: visual[&#x27;baseFaction&#x27;]}"></p></div><div class="fissure-time" th:classappend="${visual != null and visual[&#x27;endingSoon&#x27;] == true ? &#x27;ending-soon&#x27; : null}"><strong th:text="${row[&#x27;remaining&#x27;] ?: row[&#x27;expiry&#x27;]}"></strong></div></div></article></div><p class="notice" th:if="${notice != null}" th:text="${notice}"></p><p class="notice" th:if="${(items == null or items.isEmpty()) and notice == null}" th:text="${&#x27;当前没有裂隙任务&#x27;}"></p>
@@ -72419,6 +72500,21 @@ table.simple td, table.simple th { padding: 5px 7px; }
   .riven-overview:has(> .riven-rail) { grid-template-columns: minmax(0, 1fr); }
 }
 
+.flight {display:grid;grid-template-columns:1.22fr 1fr;align-items:center;gap:4%;padding:3%;margin:1.5% 0;container-type:inline-size;background:linear-gradient(135deg,#fffcf5,#f4e7d2);color:#352d2b;border:1px solid #d5bfa2;outline:1px solid #dfcfb4;outline-offset:-8px;border-radius:9px;}
+.flight .flight-date {letter-spacing:.08em;font-size:2.25cqw;color:#795e49;}
+.flight .flight-status {font:700 4.55cqw/1.6 "Songti SC","Noto Serif CJK SC",serif;border-bottom:1px solid #c5a784;}
+.flight .flight-message {margin:5cqw 0;padding:0 0 0 2cqw;border-left:.38cqw solid #a5483a;font:600 3.15cqw/1.65 "Songti SC","Noto Serif CJK SC",serif;text-wrap:balance;}
+.flight .flight-stats {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:2cqw 0;border-block:1px solid #cfb899;}
+.flight .flight-stats div+div {border-left:1px solid #cfb899;padding-left:1.5cqw;}
+.flight .flight-stats span,.flight .flight-total {font-size:2.05cqw;color:#705848;}
+.flight .flight-stats b {display:block;color:#912e3a;font-size:3.1cqw;overflow-wrap:anywhere;}
+.flight .flight-total {margin-top:2cqw;overflow-wrap:anywhere;}
+.flight .flight-print {min-width:0;transform:rotate(1deg);}
+.flight .flight-frame {padding:1.2cqw;background:#fffdf9;box-shadow:0 5px 14px #45332335;}
+.flight .flight-frame img,.flight .flight-emblem {width:100%;aspect-ratio:3/4;display:block;object-fit:contain;background:#f3eddf;}
+.flight .flight-emblem {background:var(--command-picture) center/65% auto no-repeat,radial-gradient(ellipse,#fffaf1,#dcc7ab);}
+.flight .flight-credit {font-size:1.8cqw;text-align:center;color:#665342;margin-top:1.3cqw;overflow-wrap:anywhere;}
+
 }
 
 :root {
@@ -72746,7 +72842,28 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
 main { --command-picture: url("/api/bot-template-assets/built-in/sign-in.webp?v=6244c1fe0c5b"); }
 </style></head><body><main>
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>群组签到</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
-<section class="grid metrics"><article class="card"><small>当前积分</small><p class="metric" th:text="${(points) ?: &#x27;—&#x27;}"></p></article><article class="card"><small>累计获得</small><p class="metric" th:text="${(totalEarned) ?: &#x27;—&#x27;}"></p></article><article class="card"><small>累计消耗</small><p class="metric" th:text="${(totalSpent) ?: &#x27;—&#x27;}"></p></article></section>
+
+<section class="flight">
+<div class="flight-log">
+<div class="flight-date" th:text="${signInDate}"></div>
+<div class="flight-status" th:text="${rewardPoints == null ? '今日签到' : (rewardPoints > 0 ? '签到成功' : '今日已签到')}"></div>
+<div class="flight-message" th:text="${greeting}"></div>
+<div class="flight-stats">
+<div><span>本次积分</span><b th:text="${rewardPoints == null ? '—' : '+' + rewardPoints}"></b></div>
+<div><span>累计签到</span><b th:text="${signInDays == null ? '—' : signInDays + ' 天'}"></b></div>
+<div><span>积分余额</span><b th:text="${points}"></b></div>
+</div>
+<div class="flight-total">累计获得 <b th:text="${totalEarned}"></b>　累计消耗 <b th:text="${totalSpent}"></b></div>
+</div>
+<div class="flight-print">
+<div class="flight-frame">
+<img th:if="${artwork != null}" th:src="${artwork}" alt="">
+<div class="flight-emblem" th:if="${artwork == null}"></div>
+</div>
+<div class="flight-credit" th:if="${pid != null}" th:text="${artist + '  ·  Pixiv ' + pid}"></div>
+<div class="flight-credit" th:if="${pid == null}">TENNO　◆　星图导航</div>
+</div>
+</section>
 <footer class="command-usage" th:if="${commandUsage != null}"><strong>用法</strong><p th:if="${commandUsage != null}" th:text="${commandUsage}"></p></footer>
 </main></body></html>
 $apple$),
@@ -75445,6 +75562,11 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
   color: var(--command-accent);
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/steel-fissures.webp?v=e141ee43fb20"); }
+
+/* 裂隙：用遗物色区分阵营标签和时间。 */
+.fissure-list .fissure-location .fissure-faction { padding:1px 9px; border-radius:6px; font-weight:700; font-size:16px; color:var(--era); background:color-mix(in srgb,var(--era) 10%,var(--card)); border:1px solid color-mix(in srgb,var(--era) 40%,transparent); vertical-align:middle; }
+.fissure-list .fissure-time:not(.ending-soon) strong { color:var(--primary); font-variant-numeric:tabular-nums; }
+.fissure-list .fissure-time.ending-soon strong { border:1px solid #dc8793; }
 </style></head><body><main data-nnm-accent="gold">
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>虚空裂隙</h1><p th:text="${&#x27;另查「裂隙」「九重天裂隙」&#x27;}"></p></div></div><span class="chip" th:text="${&#x27;钢铁路径&#x27;}"></span><span class="command-watermark" aria-hidden="true"></span></header>
 <div class="grid record-list fissure-list" role="list" data-nnm-fixed-columns th:if="${items != null and !items.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${items}" th:with="visual=${visualItems != null and pos.index &lt; visualItems.size() ? visualItems[pos.index] : null}"><div class="fissure-line" th:classappend="${visual != null ? visual[&#x27;tierKey&#x27;] : null}"><div class="fissure-tier" th:title="${row[&#x27;tier&#x27;]}"><span class="fissure-era-art" aria-hidden="true"><span class="fissure-era-icon" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierImageUrl&#x27;] != null}"><img class="fissure-icon" th:if="${visual[&#x27;tierImageUrl&#x27;] != null and (visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;https://&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${visual[&#x27;tierImageUrl&#x27;]}" alt=""></span><span class="fissure-era-composite" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierCompositeImageUrls&#x27;] != null}"><th:block th:each="relicIcon : ${visual[&#x27;tierCompositeImageUrls&#x27;]}"><img class="fissure-icon" th:if="${relicIcon != null and (relicIcon.startsWith(&#x27;https://&#x27;) or relicIcon.startsWith(&#x27;http://localhost:&#x27;) or relicIcon.startsWith(&#x27;data:image/&#x27;))}" th:src="${relicIcon}" alt=""></th:block></span></span><strong class="fissure-era-label" th:text="${row[&#x27;tier&#x27;]}"></strong></div><h2 class="fissure-mission" th:text="${row[&#x27;missionType&#x27;]}"></h2><div class="fissure-location"><div class="fissure-site"><h3 th:text="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] == row[&#x27;missionType&#x27;] ? visual[&#x27;systemName&#x27;] : row[&#x27;node&#x27;]}"></h3><p class="fissure-system" th:if="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] != row[&#x27;missionType&#x27;] and (row[&#x27;node&#x27;] == null or !#strings.contains(row[&#x27;node&#x27;], visual[&#x27;systemName&#x27;]))}" th:text="${visual[&#x27;systemName&#x27;]}"></p></div><p class="fissure-node-level" th:if="${visual != null and visual[&#x27;nodeLevel&#x27;] != null}" th:text="${&#x27;节点基础等级 &#x27; + visual[&#x27;nodeLevel&#x27;]}"></p><p class="fissure-faction" th:if="${visual != null and (visual[&#x27;faction&#x27;] != null or visual[&#x27;baseFaction&#x27;] != null)}" th:text="${visual[&#x27;faction&#x27;] ?: visual[&#x27;baseFaction&#x27;]}"></p></div><div class="fissure-time" th:classappend="${visual != null and visual[&#x27;endingSoon&#x27;] == true ? &#x27;ending-soon&#x27; : null}"><strong th:text="${row[&#x27;remaining&#x27;] ?: row[&#x27;expiry&#x27;]}"></strong></div></div></article></div><p class="notice" th:if="${notice != null}" th:text="${notice}"></p><p class="notice" th:if="${(items == null or items.isEmpty()) and notice == null}" th:text="${&#x27;当前没有裂隙任务&#x27;}"></p>
@@ -77524,9 +77646,17 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
   color: var(--command-accent);
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/subscribe.webp?v=94212586b789"); }
+
+/* 订阅说明、回执和取消菜单均允许长条件自然换行。 */
+.hero .heading h1, .subscription-examples .record-row, .subscription-examples .chip, .example {
+    white-space:normal; overflow-wrap:anywhere; min-width:0; max-width:100%;
+}
+.subscription-examples .record-row { border-inline-start:3px solid var(--primary, #87684a); padding:8px 12px; }
+.subscription-examples .record-row h2 { font-weight:700; color:var(--primary, #573852); }
+.subscription-examples .record-row .chip { display:inline-block; font-weight:600; }
 </style></head><body><main>
-<header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>订阅 · 使用说明</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
-<p class="notice" th:if="${usage != null}" th:text="${usage}"></p><section class="block"><h2>群聊示例</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${chatExamples != null and !chatExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${chatExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section><section class="block" th:if="${webExamples != null and !webExamples.isEmpty()}"><h2>管理端筛选</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${webExamples != null and !webExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${webExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section>
+<header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1 th:text="${title}">订阅</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
+<p class="notice" th:if="${usage != null}" th:text="${usage}"></p><section class="block"><h2 th:text="${sectionTitle}">订阅选项</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${chatExamples != null and !chatExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${chatExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section><section class="block" th:if="${webExamples != null and !webExamples.isEmpty()}"><h2>管理端筛选</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${webExamples != null and !webExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${webExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section>
 <footer class="command-usage" th:if="${commandUsage != null}"><strong>用法</strong><p th:if="${commandUsage != null}" th:text="${commandUsage}"></p></footer>
 </main></body></html>
 $apple$),
@@ -80692,9 +80822,17 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
   color: var(--command-accent);
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/unsubscribe.webp?v=02d3180c7982"); }
+
+/* 订阅说明、回执和取消菜单均允许长条件自然换行。 */
+.hero .heading h1, .subscription-examples .record-row, .subscription-examples .chip, .example {
+    white-space:normal; overflow-wrap:anywhere; min-width:0; max-width:100%;
+}
+.subscription-examples .record-row { border-inline-start:3px solid var(--primary, #87684a); padding:8px 12px; }
+.subscription-examples .record-row h2 { font-weight:700; color:var(--primary, #573852); }
+.subscription-examples .record-row .chip { display:inline-block; font-weight:600; }
 </style></head><body><main>
-<header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>取消订阅 · 使用说明</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
-<p class="notice" th:if="${usage != null}" th:text="${usage}"></p><section class="block"><h2>群聊示例</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${chatExamples != null and !chatExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${chatExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section><section class="block" th:if="${webExamples != null and !webExamples.isEmpty()}"><h2>管理端筛选</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${webExamples != null and !webExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${webExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section>
+<header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1 th:text="${title}">取消订阅</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
+<p class="notice" th:if="${usage != null}" th:text="${usage}"></p><section class="block"><h2 th:text="${sectionTitle}">订阅选项</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${chatExamples != null and !chatExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${chatExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section><section class="block" th:if="${webExamples != null and !webExamples.isEmpty()}"><h2>管理端筛选</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${webExamples != null and !webExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${webExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section>
 <footer class="command-usage" th:if="${commandUsage != null}"><strong>用法</strong><p th:if="${commandUsage != null}" th:text="${commandUsage}"></p></footer>
 </main></body></html>
 $apple$),
@@ -81819,6 +81957,11 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
   color: var(--command-accent);
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/void-storms.webp?v=3bac977adbaf"); }
+
+/* 裂隙：用遗物色区分阵营标签和时间。 */
+.fissure-list .fissure-location .fissure-faction { padding:1px 9px; border-radius:6px; font-weight:700; font-size:16px; color:var(--era); background:color-mix(in srgb,var(--era) 10%,var(--card)); border:1px solid color-mix(in srgb,var(--era) 40%,transparent); vertical-align:middle; }
+.fissure-list .fissure-time:not(.ending-soon) strong { color:var(--primary); font-variant-numeric:tabular-nums; }
+.fissure-list .fissure-time.ending-soon strong { border:1px solid #dc8793; }
 </style></head><body><main data-nnm-accent="blue">
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>九重天裂隙</h1><p th:text="${&#x27;另查「裂隙」「钢铁裂隙」&#x27;}"></p></div></div><span class="chip" th:text="${&#x27;虚空风暴&#x27;}"></span><span class="command-watermark" aria-hidden="true"></span></header>
 <div class="grid record-list fissure-list" role="list" data-nnm-fixed-columns th:if="${items != null and !items.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${items}" th:with="visual=${visualItems != null and pos.index &lt; visualItems.size() ? visualItems[pos.index] : null}"><div class="fissure-line" th:classappend="${visual != null ? visual[&#x27;tierKey&#x27;] : null}"><div class="fissure-tier" th:title="${row[&#x27;tier&#x27;]}"><span class="fissure-era-art" aria-hidden="true"><span class="fissure-era-icon" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierImageUrl&#x27;] != null}"><img class="fissure-icon" th:if="${visual[&#x27;tierImageUrl&#x27;] != null and (visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;https://&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${visual[&#x27;tierImageUrl&#x27;]}" alt=""></span><span class="fissure-era-composite" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierCompositeImageUrls&#x27;] != null}"><th:block th:each="relicIcon : ${visual[&#x27;tierCompositeImageUrls&#x27;]}"><img class="fissure-icon" th:if="${relicIcon != null and (relicIcon.startsWith(&#x27;https://&#x27;) or relicIcon.startsWith(&#x27;http://localhost:&#x27;) or relicIcon.startsWith(&#x27;data:image/&#x27;))}" th:src="${relicIcon}" alt=""></th:block></span></span><strong class="fissure-era-label" th:text="${row[&#x27;tier&#x27;]}"></strong></div><h2 class="fissure-mission" th:text="${row[&#x27;missionType&#x27;]}"></h2><div class="fissure-location"><div class="fissure-site"><h3 th:text="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] == row[&#x27;missionType&#x27;] ? visual[&#x27;systemName&#x27;] : row[&#x27;node&#x27;]}"></h3><p class="fissure-system" th:if="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] != row[&#x27;missionType&#x27;] and (row[&#x27;node&#x27;] == null or !#strings.contains(row[&#x27;node&#x27;], visual[&#x27;systemName&#x27;]))}" th:text="${visual[&#x27;systemName&#x27;]}"></p></div><p class="fissure-node-level" th:if="${visual != null and visual[&#x27;nodeLevel&#x27;] != null}" th:text="${&#x27;节点基础等级 &#x27; + visual[&#x27;nodeLevel&#x27;]}"></p><p class="fissure-faction" th:if="${visual != null and (visual[&#x27;faction&#x27;] != null or visual[&#x27;baseFaction&#x27;] != null)}" th:text="${visual[&#x27;faction&#x27;] ?: visual[&#x27;baseFaction&#x27;]}"></p></div><div class="fissure-time" th:classappend="${visual != null and visual[&#x27;endingSoon&#x27;] == true ? &#x27;ending-soon&#x27; : null}"><strong th:text="${row[&#x27;remaining&#x27;] ?: row[&#x27;expiry&#x27;]}"></strong></div></div></article></div><p class="notice" th:if="${notice != null}" th:text="${notice}"></p><p class="notice" th:if="${(items == null or items.isEmpty()) and notice == null}" th:text="${&#x27;当前没有裂隙任务&#x27;}"></p>
@@ -84000,7 +84143,7 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
 main { --command-picture: url("/api/bot-template-assets/built-in/watch-list.webp?v=cc635c429be4"); }
 </style></head><body><main>
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>我的订阅</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
-<div class="grid record-list " role="list" data-nnm-fixed-columns th:if="${rules != null and !rules.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${rules}"><h3 th:text="${row[&#x27;type&#x27;]}"></h3><div class="inline-metadata"><span th:if="${row[&#x27;key&#x27;] != null and row[&#x27;key&#x27;] != &#x27;&#x27;}"><small>匹配项</small><strong th:text="${row[&#x27;key&#x27;]}"></strong></span><span th:if="${row[&#x27;value&#x27;] != null and row[&#x27;value&#x27;] != &#x27;&#x27;}"><small>条件</small><strong th:text="${row[&#x27;value&#x27;]}"></strong></span></div></article></div><p class="notice" th:if="${rules == null or rules.isEmpty()}" th:text="${&#x27;当前没有启用的蹲任务&#x27;}"></p>
+<div class="grid record-list " role="list" data-nnm-fixed-columns th:if="${rules != null and !rules.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${rules}"><h3 th:text="${row[&#x27;type&#x27;]}"></h3><div class="inline-metadata"><span th:if="${row[&#x27;key&#x27;] != null and row[&#x27;key&#x27;] != &#x27;&#x27;}"><small>通知</small><strong th:text="${row[&#x27;key&#x27;]}"></strong></span><span th:if="${row[&#x27;value&#x27;] != null and row[&#x27;value&#x27;] != &#x27;&#x27;}"><small>取消命令</small><strong th:text="${row[&#x27;value&#x27;]}"></strong></span></div></article></div><p class="notice" th:if="${rules == null or rules.isEmpty()}" th:text="${&#x27;当前没有启用的蹲任务&#x27;}"></p>
 <footer class="command-usage" th:if="${commandUsage != null}"><strong>用法</strong><p th:if="${commandUsage != null}" th:text="${commandUsage}"></p></footer>
 </main></body></html>
 $apple$),
@@ -93218,6 +93361,11 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
   color: var(--command-accent);
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/fissures.webp?v=050cdb76ad71"); }
+
+/* 裂隙：用遗物色区分阵营标签和时间。 */
+.fissure-list .fissure-location .fissure-faction { padding:1px 9px; border-radius:6px; font-weight:700; font-size:16px; color:var(--era); background:color-mix(in srgb,var(--era) 10%,var(--card)); border:1px solid color-mix(in srgb,var(--era) 40%,transparent); vertical-align:middle; }
+.fissure-list .fissure-time:not(.ending-soon) strong { color:var(--primary); font-variant-numeric:tabular-nums; }
+.fissure-list .fissure-time.ending-soon strong { border:1px solid #dc8793; }
 </style></head><body><main data-nnm-accent="blue">
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>虚空裂隙</h1><p th:text="${&#x27;另查「钢铁裂隙」「九重天裂隙」&#x27;}"></p></div></div><span class="chip" th:text="${&#x27;普通&#x27;}"></span><span class="command-watermark" aria-hidden="true"></span></header>
 <div class="grid record-list fissure-list" role="list" data-nnm-fixed-columns th:if="${items != null and !items.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${items}" th:with="visual=${visualItems != null and pos.index &lt; visualItems.size() ? visualItems[pos.index] : null}"><div class="fissure-line" th:classappend="${visual != null ? visual[&#x27;tierKey&#x27;] : null}"><div class="fissure-tier" th:title="${row[&#x27;tier&#x27;]}"><span class="fissure-era-art" aria-hidden="true"><span class="fissure-era-icon" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierImageUrl&#x27;] != null}"><img class="fissure-icon" th:if="${visual[&#x27;tierImageUrl&#x27;] != null and (visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;https://&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${visual[&#x27;tierImageUrl&#x27;]}" alt=""></span><span class="fissure-era-composite" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierCompositeImageUrls&#x27;] != null}"><th:block th:each="relicIcon : ${visual[&#x27;tierCompositeImageUrls&#x27;]}"><img class="fissure-icon" th:if="${relicIcon != null and (relicIcon.startsWith(&#x27;https://&#x27;) or relicIcon.startsWith(&#x27;http://localhost:&#x27;) or relicIcon.startsWith(&#x27;data:image/&#x27;))}" th:src="${relicIcon}" alt=""></th:block></span></span><strong class="fissure-era-label" th:text="${row[&#x27;tier&#x27;]}"></strong></div><h2 class="fissure-mission" th:text="${row[&#x27;missionType&#x27;]}"></h2><div class="fissure-location"><div class="fissure-site"><h3 th:text="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] == row[&#x27;missionType&#x27;] ? visual[&#x27;systemName&#x27;] : row[&#x27;node&#x27;]}"></h3><p class="fissure-system" th:if="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] != row[&#x27;missionType&#x27;] and (row[&#x27;node&#x27;] == null or !#strings.contains(row[&#x27;node&#x27;], visual[&#x27;systemName&#x27;]))}" th:text="${visual[&#x27;systemName&#x27;]}"></p></div><p class="fissure-node-level" th:if="${visual != null and visual[&#x27;nodeLevel&#x27;] != null}" th:text="${&#x27;节点基础等级 &#x27; + visual[&#x27;nodeLevel&#x27;]}"></p><p class="fissure-faction" th:if="${visual != null and (visual[&#x27;faction&#x27;] != null or visual[&#x27;baseFaction&#x27;] != null)}" th:text="${visual[&#x27;faction&#x27;] ?: visual[&#x27;baseFaction&#x27;]}"></p></div><div class="fissure-time" th:classappend="${visual != null and visual[&#x27;endingSoon&#x27;] == true ? &#x27;ending-soon&#x27; : null}"><strong th:text="${row[&#x27;remaining&#x27;] ?: row[&#x27;expiry&#x27;]}"></strong></div></div></article></div><p class="notice" th:if="${notice != null}" th:text="${notice}"></p><p class="notice" th:if="${(items == null or items.isEmpty()) and notice == null}" th:text="${&#x27;当前没有裂隙任务&#x27;}"></p>
@@ -107283,6 +107431,21 @@ table.simple td, table.simple th { padding: 5px 7px; }
   .riven-overview:has(> .riven-rail) { grid-template-columns: minmax(0, 1fr); }
 }
 
+.flight {display:grid;grid-template-columns:1.22fr 1fr;align-items:center;gap:4%;padding:3%;margin:1.5% 0;container-type:inline-size;background:linear-gradient(135deg,#fffcf5,#f4e7d2);color:#352d2b;border:1px solid #d5bfa2;outline:1px solid #dfcfb4;outline-offset:-8px;border-radius:9px;}
+.flight .flight-date {letter-spacing:.08em;font-size:2.25cqw;color:#795e49;}
+.flight .flight-status {font:700 4.55cqw/1.6 "Songti SC","Noto Serif CJK SC",serif;border-bottom:1px solid #c5a784;}
+.flight .flight-message {margin:5cqw 0;padding:0 0 0 2cqw;border-left:.38cqw solid #a5483a;font:600 3.15cqw/1.65 "Songti SC","Noto Serif CJK SC",serif;text-wrap:balance;}
+.flight .flight-stats {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:2cqw 0;border-block:1px solid #cfb899;}
+.flight .flight-stats div+div {border-left:1px solid #cfb899;padding-left:1.5cqw;}
+.flight .flight-stats span,.flight .flight-total {font-size:2.05cqw;color:#705848;}
+.flight .flight-stats b {display:block;color:#912e3a;font-size:3.1cqw;overflow-wrap:anywhere;}
+.flight .flight-total {margin-top:2cqw;overflow-wrap:anywhere;}
+.flight .flight-print {min-width:0;transform:rotate(1deg);}
+.flight .flight-frame {padding:1.2cqw;background:#fffdf9;box-shadow:0 5px 14px #45332335;}
+.flight .flight-frame img,.flight .flight-emblem {width:100%;aspect-ratio:3/4;display:block;object-fit:contain;background:#f3eddf;}
+.flight .flight-emblem {background:var(--command-picture) center/65% auto no-repeat,radial-gradient(ellipse,#fffaf1,#dcc7ab);}
+.flight .flight-credit {font-size:1.8cqw;text-align:center;color:#665342;margin-top:1.3cqw;overflow-wrap:anywhere;}
+
 }
 
 :root {
@@ -107516,7 +107679,28 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
 main { --command-picture: url("/api/bot-template-assets/built-in/sign-in.webp?v=6244c1fe0c5b"); }
 </style></head><body><main>
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>群组签到</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
-<section class="grid metrics"><article class="card"><small>当前积分</small><p class="metric" th:text="${(points) ?: &#x27;—&#x27;}"></p></article><article class="card"><small>累计获得</small><p class="metric" th:text="${(totalEarned) ?: &#x27;—&#x27;}"></p></article><article class="card"><small>累计消耗</small><p class="metric" th:text="${(totalSpent) ?: &#x27;—&#x27;}"></p></article></section>
+
+<section class="flight">
+<div class="flight-log">
+<div class="flight-date" th:text="${signInDate}"></div>
+<div class="flight-status" th:text="${rewardPoints == null ? '今日签到' : (rewardPoints > 0 ? '签到成功' : '今日已签到')}"></div>
+<div class="flight-message" th:text="${greeting}"></div>
+<div class="flight-stats">
+<div><span>本次积分</span><b th:text="${rewardPoints == null ? '—' : '+' + rewardPoints}"></b></div>
+<div><span>累计签到</span><b th:text="${signInDays == null ? '—' : signInDays + ' 天'}"></b></div>
+<div><span>积分余额</span><b th:text="${points}"></b></div>
+</div>
+<div class="flight-total">累计获得 <b th:text="${totalEarned}"></b>　累计消耗 <b th:text="${totalSpent}"></b></div>
+</div>
+<div class="flight-print">
+<div class="flight-frame">
+<img th:if="${artwork != null}" th:src="${artwork}" alt="">
+<div class="flight-emblem" th:if="${artwork == null}"></div>
+</div>
+<div class="flight-credit" th:if="${pid != null}" th:text="${artist + '  ·  Pixiv ' + pid}"></div>
+<div class="flight-credit" th:if="${pid == null}">TENNO　◆　星图导航</div>
+</div>
+</section>
 <footer class="command-usage" th:if="${commandUsage != null}"><strong>用法</strong><p th:if="${commandUsage != null}" th:text="${commandUsage}"></p></footer>
 </main></body></html>
 $worldstate$),
@@ -109745,6 +109929,11 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
   color: var(--command-accent);
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/steel-fissures.webp?v=e141ee43fb20"); }
+
+/* 裂隙：用遗物色区分阵营标签和时间。 */
+.fissure-list .fissure-location .fissure-faction { padding:1px 9px; border-radius:6px; font-weight:700; font-size:16px; color:var(--era); background:color-mix(in srgb,var(--era) 10%,var(--card)); border:1px solid color-mix(in srgb,var(--era) 40%,transparent); vertical-align:middle; }
+.fissure-list .fissure-time:not(.ending-soon) strong { color:var(--primary); font-variant-numeric:tabular-nums; }
+.fissure-list .fissure-time.ending-soon strong { border:1px solid #dc8793; }
 </style></head><body><main data-nnm-accent="gold">
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>虚空裂隙</h1><p th:text="${&#x27;另查「裂隙」「九重天裂隙」&#x27;}"></p></div></div><span class="chip" th:text="${&#x27;钢铁路径&#x27;}"></span><span class="command-watermark" aria-hidden="true"></span></header>
 <div class="grid record-list fissure-list" role="list" data-nnm-fixed-columns th:if="${items != null and !items.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${items}" th:with="visual=${visualItems != null and pos.index &lt; visualItems.size() ? visualItems[pos.index] : null}"><div class="fissure-line" th:classappend="${visual != null ? visual[&#x27;tierKey&#x27;] : null}"><div class="fissure-tier" th:title="${row[&#x27;tier&#x27;]}"><span class="fissure-era-art" aria-hidden="true"><span class="fissure-era-icon" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierImageUrl&#x27;] != null}"><img class="fissure-icon" th:if="${visual[&#x27;tierImageUrl&#x27;] != null and (visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;https://&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${visual[&#x27;tierImageUrl&#x27;]}" alt=""></span><span class="fissure-era-composite" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierCompositeImageUrls&#x27;] != null}"><th:block th:each="relicIcon : ${visual[&#x27;tierCompositeImageUrls&#x27;]}"><img class="fissure-icon" th:if="${relicIcon != null and (relicIcon.startsWith(&#x27;https://&#x27;) or relicIcon.startsWith(&#x27;http://localhost:&#x27;) or relicIcon.startsWith(&#x27;data:image/&#x27;))}" th:src="${relicIcon}" alt=""></th:block></span></span><strong class="fissure-era-label" th:text="${row[&#x27;tier&#x27;]}"></strong></div><h2 class="fissure-mission" th:text="${row[&#x27;missionType&#x27;]}"></h2><div class="fissure-location"><div class="fissure-site"><h3 th:text="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] == row[&#x27;missionType&#x27;] ? visual[&#x27;systemName&#x27;] : row[&#x27;node&#x27;]}"></h3><p class="fissure-system" th:if="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] != row[&#x27;missionType&#x27;] and (row[&#x27;node&#x27;] == null or !#strings.contains(row[&#x27;node&#x27;], visual[&#x27;systemName&#x27;]))}" th:text="${visual[&#x27;systemName&#x27;]}"></p></div><p class="fissure-node-level" th:if="${visual != null and visual[&#x27;nodeLevel&#x27;] != null}" th:text="${&#x27;节点基础等级 &#x27; + visual[&#x27;nodeLevel&#x27;]}"></p><p class="fissure-faction" th:if="${visual != null and (visual[&#x27;faction&#x27;] != null or visual[&#x27;baseFaction&#x27;] != null)}" th:text="${visual[&#x27;faction&#x27;] ?: visual[&#x27;baseFaction&#x27;]}"></p></div><div class="fissure-time" th:classappend="${visual != null and visual[&#x27;endingSoon&#x27;] == true ? &#x27;ending-soon&#x27; : null}"><strong th:text="${row[&#x27;remaining&#x27;] ?: row[&#x27;expiry&#x27;]}"></strong></div></div></article></div><p class="notice" th:if="${notice != null}" th:text="${notice}"></p><p class="notice" th:if="${(items == null or items.isEmpty()) and notice == null}" th:text="${&#x27;当前没有裂隙任务&#x27;}"></p>
@@ -111448,9 +111637,17 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
   color: var(--command-accent);
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/subscribe.webp?v=94212586b789"); }
+
+/* 订阅说明、回执和取消菜单均允许长条件自然换行。 */
+.hero .heading h1, .subscription-examples .record-row, .subscription-examples .chip, .example {
+    white-space:normal; overflow-wrap:anywhere; min-width:0; max-width:100%;
+}
+.subscription-examples .record-row { border-inline-start:3px solid var(--primary, #87684a); padding:8px 12px; }
+.subscription-examples .record-row h2 { font-weight:700; color:var(--primary, #573852); }
+.subscription-examples .record-row .chip { display:inline-block; font-weight:600; }
 </style></head><body><main>
-<header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>订阅 · 使用说明</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
-<p class="notice" th:if="${usage != null}" th:text="${usage}"></p><section class="block"><h2>群聊示例</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${chatExamples != null and !chatExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${chatExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section><section class="block" th:if="${webExamples != null and !webExamples.isEmpty()}"><h2>管理端筛选</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${webExamples != null and !webExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${webExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section>
+<header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1 th:text="${title}">订阅</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
+<p class="notice" th:if="${usage != null}" th:text="${usage}"></p><section class="block"><h2 th:text="${sectionTitle}">订阅选项</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${chatExamples != null and !chatExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${chatExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section><section class="block" th:if="${webExamples != null and !webExamples.isEmpty()}"><h2>管理端筛选</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${webExamples != null and !webExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${webExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section>
 <footer class="command-usage" th:if="${commandUsage != null}"><strong>用法</strong><p th:if="${commandUsage != null}" th:text="${commandUsage}"></p></footer>
 </main></body></html>
 $worldstate$),
@@ -114568,9 +114765,17 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
   color: var(--command-accent);
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/unsubscribe.webp?v=02d3180c7982"); }
+
+/* 订阅说明、回执和取消菜单均允许长条件自然换行。 */
+.hero .heading h1, .subscription-examples .record-row, .subscription-examples .chip, .example {
+    white-space:normal; overflow-wrap:anywhere; min-width:0; max-width:100%;
+}
+.subscription-examples .record-row { border-inline-start:3px solid var(--primary, #87684a); padding:8px 12px; }
+.subscription-examples .record-row h2 { font-weight:700; color:var(--primary, #573852); }
+.subscription-examples .record-row .chip { display:inline-block; font-weight:600; }
 </style></head><body><main>
-<header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>取消订阅 · 使用说明</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
-<p class="notice" th:if="${usage != null}" th:text="${usage}"></p><section class="block"><h2>群聊示例</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${chatExamples != null and !chatExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${chatExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section><section class="block" th:if="${webExamples != null and !webExamples.isEmpty()}"><h2>管理端筛选</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${webExamples != null and !webExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${webExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section>
+<header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1 th:text="${title}">取消订阅</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
+<p class="notice" th:if="${usage != null}" th:text="${usage}"></p><section class="block"><h2 th:text="${sectionTitle}">订阅选项</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${chatExamples != null and !chatExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${chatExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section><section class="block" th:if="${webExamples != null and !webExamples.isEmpty()}"><h2>管理端筛选</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${webExamples != null and !webExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${webExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section>
 <footer class="command-usage" th:if="${commandUsage != null}"><strong>用法</strong><p th:if="${commandUsage != null}" th:text="${commandUsage}"></p></footer>
 </main></body></html>
 $worldstate$),
@@ -115507,6 +115712,11 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
   color: var(--command-accent);
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/void-storms.webp?v=3bac977adbaf"); }
+
+/* 裂隙：用遗物色区分阵营标签和时间。 */
+.fissure-list .fissure-location .fissure-faction { padding:1px 9px; border-radius:6px; font-weight:700; font-size:16px; color:var(--era); background:color-mix(in srgb,var(--era) 10%,var(--card)); border:1px solid color-mix(in srgb,var(--era) 40%,transparent); vertical-align:middle; }
+.fissure-list .fissure-time:not(.ending-soon) strong { color:var(--primary); font-variant-numeric:tabular-nums; }
+.fissure-list .fissure-time.ending-soon strong { border:1px solid #dc8793; }
 </style></head><body><main data-nnm-accent="blue">
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>九重天裂隙</h1><p th:text="${&#x27;另查「裂隙」「钢铁裂隙」&#x27;}"></p></div></div><span class="chip" th:text="${&#x27;虚空风暴&#x27;}"></span><span class="command-watermark" aria-hidden="true"></span></header>
 <div class="grid record-list fissure-list" role="list" data-nnm-fixed-columns th:if="${items != null and !items.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${items}" th:with="visual=${visualItems != null and pos.index &lt; visualItems.size() ? visualItems[pos.index] : null}"><div class="fissure-line" th:classappend="${visual != null ? visual[&#x27;tierKey&#x27;] : null}"><div class="fissure-tier" th:title="${row[&#x27;tier&#x27;]}"><span class="fissure-era-art" aria-hidden="true"><span class="fissure-era-icon" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierImageUrl&#x27;] != null}"><img class="fissure-icon" th:if="${visual[&#x27;tierImageUrl&#x27;] != null and (visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;https://&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${visual[&#x27;tierImageUrl&#x27;]}" alt=""></span><span class="fissure-era-composite" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierCompositeImageUrls&#x27;] != null}"><th:block th:each="relicIcon : ${visual[&#x27;tierCompositeImageUrls&#x27;]}"><img class="fissure-icon" th:if="${relicIcon != null and (relicIcon.startsWith(&#x27;https://&#x27;) or relicIcon.startsWith(&#x27;http://localhost:&#x27;) or relicIcon.startsWith(&#x27;data:image/&#x27;))}" th:src="${relicIcon}" alt=""></th:block></span></span><strong class="fissure-era-label" th:text="${row[&#x27;tier&#x27;]}"></strong></div><h2 class="fissure-mission" th:text="${row[&#x27;missionType&#x27;]}"></h2><div class="fissure-location"><div class="fissure-site"><h3 th:text="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] == row[&#x27;missionType&#x27;] ? visual[&#x27;systemName&#x27;] : row[&#x27;node&#x27;]}"></h3><p class="fissure-system" th:if="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] != row[&#x27;missionType&#x27;] and (row[&#x27;node&#x27;] == null or !#strings.contains(row[&#x27;node&#x27;], visual[&#x27;systemName&#x27;]))}" th:text="${visual[&#x27;systemName&#x27;]}"></p></div><p class="fissure-node-level" th:if="${visual != null and visual[&#x27;nodeLevel&#x27;] != null}" th:text="${&#x27;节点基础等级 &#x27; + visual[&#x27;nodeLevel&#x27;]}"></p><p class="fissure-faction" th:if="${visual != null and (visual[&#x27;faction&#x27;] != null or visual[&#x27;baseFaction&#x27;] != null)}" th:text="${visual[&#x27;faction&#x27;] ?: visual[&#x27;baseFaction&#x27;]}"></p></div><div class="fissure-time" th:classappend="${visual != null and visual[&#x27;endingSoon&#x27;] == true ? &#x27;ending-soon&#x27; : null}"><strong th:text="${row[&#x27;remaining&#x27;] ?: row[&#x27;expiry&#x27;]}"></strong></div></div></article></div><p class="notice" th:if="${notice != null}" th:text="${notice}"></p><p class="notice" th:if="${(items == null or items.isEmpty()) and notice == null}" th:text="${&#x27;当前没有裂隙任务&#x27;}"></p>
@@ -117312,7 +117522,7 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
 main { --command-picture: url("/api/bot-template-assets/built-in/watch-list.webp?v=cc635c429be4"); }
 </style></head><body><main>
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>我的订阅</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
-<div class="grid record-list " role="list" data-nnm-fixed-columns th:if="${rules != null and !rules.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${rules}"><h3 th:text="${row[&#x27;type&#x27;]}"></h3><div class="inline-metadata"><span th:if="${row[&#x27;key&#x27;] != null and row[&#x27;key&#x27;] != &#x27;&#x27;}"><small>匹配项</small><strong th:text="${row[&#x27;key&#x27;]}"></strong></span><span th:if="${row[&#x27;value&#x27;] != null and row[&#x27;value&#x27;] != &#x27;&#x27;}"><small>条件</small><strong th:text="${row[&#x27;value&#x27;]}"></strong></span></div></article></div><p class="notice" th:if="${rules == null or rules.isEmpty()}" th:text="${&#x27;当前没有启用的蹲任务&#x27;}"></p>
+<div class="grid record-list " role="list" data-nnm-fixed-columns th:if="${rules != null and !rules.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${rules}"><h3 th:text="${row[&#x27;type&#x27;]}"></h3><div class="inline-metadata"><span th:if="${row[&#x27;key&#x27;] != null and row[&#x27;key&#x27;] != &#x27;&#x27;}"><small>通知</small><strong th:text="${row[&#x27;key&#x27;]}"></strong></span><span th:if="${row[&#x27;value&#x27;] != null and row[&#x27;value&#x27;] != &#x27;&#x27;}"><small>取消命令</small><strong th:text="${row[&#x27;value&#x27;]}"></strong></span></div></article></div><p class="notice" th:if="${rules == null or rules.isEmpty()}" th:text="${&#x27;当前没有启用的蹲任务&#x27;}"></p>
 <footer class="command-usage" th:if="${commandUsage != null}"><strong>用法</strong><p th:if="${commandUsage != null}" th:text="${commandUsage}"></p></footer>
 </main></body></html>
 $worldstate$),
@@ -123916,6 +124126,11 @@ thead th { background: var(--tint); color: var(--on-primary); }
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/orokin-fissure.webp?v=7c40c937bece"); }
 .hero { --caption: "VOID FISSURES"; }
+
+/* 裂隙：用遗物色区分阵营标签和时间。 */
+.fissure-list .fissure-location .fissure-faction { padding:1px 9px; border-radius:6px; font-weight:700; font-size:16px; color:var(--era); background:color-mix(in srgb,var(--era) 10%,var(--card)); border:1px solid color-mix(in srgb,var(--era) 40%,transparent); vertical-align:middle; }
+.fissure-list .fissure-time:not(.ending-soon) strong { color:var(--primary); font-variant-numeric:tabular-nums; }
+.fissure-list .fissure-time.ending-soon strong { border:1px solid #dc8793; }
 </style></head><body><main data-nnm-accent="blue">
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>虚空裂隙</h1><p th:text="${&#x27;另查「钢铁裂隙」「九重天裂隙」&#x27;}"></p></div></div><span class="chip" th:text="${&#x27;普通&#x27;}"></span><span class="command-watermark" aria-hidden="true"></span></header>
 <div class="grid record-list fissure-list" role="list" data-nnm-fixed-columns th:if="${items != null and !items.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${items}" th:with="visual=${visualItems != null and pos.index &lt; visualItems.size() ? visualItems[pos.index] : null}"><div class="fissure-line" th:classappend="${visual != null ? visual[&#x27;tierKey&#x27;] : null}"><div class="fissure-tier" th:title="${row[&#x27;tier&#x27;]}"><span class="fissure-era-art" aria-hidden="true"><span class="fissure-era-icon" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierImageUrl&#x27;] != null}"><img class="fissure-icon" th:if="${visual[&#x27;tierImageUrl&#x27;] != null and (visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;https://&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${visual[&#x27;tierImageUrl&#x27;]}" alt=""></span><span class="fissure-era-composite" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierCompositeImageUrls&#x27;] != null}"><th:block th:each="relicIcon : ${visual[&#x27;tierCompositeImageUrls&#x27;]}"><img class="fissure-icon" th:if="${relicIcon != null and (relicIcon.startsWith(&#x27;https://&#x27;) or relicIcon.startsWith(&#x27;http://localhost:&#x27;) or relicIcon.startsWith(&#x27;data:image/&#x27;))}" th:src="${relicIcon}" alt=""></th:block></span></span><strong class="fissure-era-label" th:text="${row[&#x27;tier&#x27;]}"></strong></div><h2 class="fissure-mission" th:text="${row[&#x27;missionType&#x27;]}"></h2><div class="fissure-location"><div class="fissure-site"><h3 th:text="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] == row[&#x27;missionType&#x27;] ? visual[&#x27;systemName&#x27;] : row[&#x27;node&#x27;]}"></h3><p class="fissure-system" th:if="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] != row[&#x27;missionType&#x27;] and (row[&#x27;node&#x27;] == null or !#strings.contains(row[&#x27;node&#x27;], visual[&#x27;systemName&#x27;]))}" th:text="${visual[&#x27;systemName&#x27;]}"></p></div><p class="fissure-node-level" th:if="${visual != null and visual[&#x27;nodeLevel&#x27;] != null}" th:text="${&#x27;节点基础等级 &#x27; + visual[&#x27;nodeLevel&#x27;]}"></p><p class="fissure-faction" th:if="${visual != null and (visual[&#x27;faction&#x27;] != null or visual[&#x27;baseFaction&#x27;] != null)}" th:text="${visual[&#x27;faction&#x27;] ?: visual[&#x27;baseFaction&#x27;]}"></p></div><div class="fissure-time" th:classappend="${visual != null and visual[&#x27;endingSoon&#x27;] == true ? &#x27;ending-soon&#x27; : null}"><strong th:text="${row[&#x27;remaining&#x27;] ?: row[&#x27;expiry&#x27;]}"></strong></div></div></article></div><p class="notice" th:if="${notice != null}" th:text="${notice}"></p><p class="notice" th:if="${(items == null or items.isEmpty()) and notice == null}" th:text="${&#x27;当前没有裂隙任务&#x27;}"></p>
@@ -135253,6 +135468,21 @@ table.simple td, table.simple th { padding: 5px 7px; }
   .riven-overview:has(> .riven-rail) { grid-template-columns: minmax(0, 1fr); }
 }
 
+.flight {display:grid;grid-template-columns:1.22fr 1fr;align-items:center;gap:4%;padding:3%;margin:1.5% 0;container-type:inline-size;background:linear-gradient(135deg,#fffcf5,#f4e7d2);color:#352d2b;border:1px solid #d5bfa2;outline:1px solid #dfcfb4;outline-offset:-8px;border-radius:9px;}
+.flight .flight-date {letter-spacing:.08em;font-size:2.25cqw;color:#795e49;}
+.flight .flight-status {font:700 4.55cqw/1.6 "Songti SC","Noto Serif CJK SC",serif;border-bottom:1px solid #c5a784;}
+.flight .flight-message {margin:5cqw 0;padding:0 0 0 2cqw;border-left:.38cqw solid #a5483a;font:600 3.15cqw/1.65 "Songti SC","Noto Serif CJK SC",serif;text-wrap:balance;}
+.flight .flight-stats {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:2cqw 0;border-block:1px solid #cfb899;}
+.flight .flight-stats div+div {border-left:1px solid #cfb899;padding-left:1.5cqw;}
+.flight .flight-stats span,.flight .flight-total {font-size:2.05cqw;color:#705848;}
+.flight .flight-stats b {display:block;color:#912e3a;font-size:3.1cqw;overflow-wrap:anywhere;}
+.flight .flight-total {margin-top:2cqw;overflow-wrap:anywhere;}
+.flight .flight-print {min-width:0;transform:rotate(1deg);}
+.flight .flight-frame {padding:1.2cqw;background:#fffdf9;box-shadow:0 5px 14px #45332335;}
+.flight .flight-frame img,.flight .flight-emblem {width:100%;aspect-ratio:3/4;display:block;object-fit:contain;background:#f3eddf;}
+.flight .flight-emblem {background:var(--command-picture) center/65% auto no-repeat,radial-gradient(ellipse,#fffaf1,#dcc7ab);}
+.flight .flight-credit {font-size:1.8cqw;text-align:center;color:#665342;margin-top:1.3cqw;overflow-wrap:anywhere;}
+
 }
 
 :root {
@@ -135398,7 +135628,28 @@ main { --command-picture: url("/api/bot-template-assets/built-in/orokin-sign-in.
 .hero { --caption: "CHECK-IN"; }
 </style></head><body><main>
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>群组签到</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
-<section class="grid metrics"><article class="card"><small>当前积分</small><p class="metric" th:text="${(points) ?: &#x27;—&#x27;}"></p></article><article class="card"><small>累计获得</small><p class="metric" th:text="${(totalEarned) ?: &#x27;—&#x27;}"></p></article><article class="card"><small>累计消耗</small><p class="metric" th:text="${(totalSpent) ?: &#x27;—&#x27;}"></p></article></section>
+
+<section class="flight">
+<div class="flight-log">
+<div class="flight-date" th:text="${signInDate}"></div>
+<div class="flight-status" th:text="${rewardPoints == null ? '今日签到' : (rewardPoints > 0 ? '签到成功' : '今日已签到')}"></div>
+<div class="flight-message" th:text="${greeting}"></div>
+<div class="flight-stats">
+<div><span>本次积分</span><b th:text="${rewardPoints == null ? '—' : '+' + rewardPoints}"></b></div>
+<div><span>累计签到</span><b th:text="${signInDays == null ? '—' : signInDays + ' 天'}"></b></div>
+<div><span>积分余额</span><b th:text="${points}"></b></div>
+</div>
+<div class="flight-total">累计获得 <b th:text="${totalEarned}"></b>　累计消耗 <b th:text="${totalSpent}"></b></div>
+</div>
+<div class="flight-print">
+<div class="flight-frame">
+<img th:if="${artwork != null}" th:src="${artwork}" alt="">
+<div class="flight-emblem" th:if="${artwork == null}"></div>
+</div>
+<div class="flight-credit" th:if="${pid != null}" th:text="${artist + '  ·  Pixiv ' + pid}"></div>
+<div class="flight-credit" th:if="${pid == null}">TENNO　◆　星图导航</div>
+</div>
+</section>
 <footer class="command-usage" th:if="${commandUsage != null}"><strong>用法</strong><p th:if="${commandUsage != null}" th:text="${commandUsage}"></p></footer>
 </main></body></html>
 $orokin$),
@@ -137187,6 +137438,11 @@ thead th { background: var(--tint); color: var(--on-primary); }
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/orokin-steel-fissure.webp?v=2a2687c87da0"); }
 .hero { --caption: "STEEL PATH"; }
+
+/* 裂隙：用遗物色区分阵营标签和时间。 */
+.fissure-list .fissure-location .fissure-faction { padding:1px 9px; border-radius:6px; font-weight:700; font-size:16px; color:var(--era); background:color-mix(in srgb,var(--era) 10%,var(--card)); border:1px solid color-mix(in srgb,var(--era) 40%,transparent); vertical-align:middle; }
+.fissure-list .fissure-time:not(.ending-soon) strong { color:var(--primary); font-variant-numeric:tabular-nums; }
+.fissure-list .fissure-time.ending-soon strong { border:1px solid #dc8793; }
 </style></head><body><main data-nnm-accent="gold">
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>虚空裂隙</h1><p th:text="${&#x27;另查「裂隙」「九重天裂隙」&#x27;}"></p></div></div><span class="chip" th:text="${&#x27;钢铁路径&#x27;}"></span><span class="command-watermark" aria-hidden="true"></span></header>
 <div class="grid record-list fissure-list" role="list" data-nnm-fixed-columns th:if="${items != null and !items.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${items}" th:with="visual=${visualItems != null and pos.index &lt; visualItems.size() ? visualItems[pos.index] : null}"><div class="fissure-line" th:classappend="${visual != null ? visual[&#x27;tierKey&#x27;] : null}"><div class="fissure-tier" th:title="${row[&#x27;tier&#x27;]}"><span class="fissure-era-art" aria-hidden="true"><span class="fissure-era-icon" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierImageUrl&#x27;] != null}"><img class="fissure-icon" th:if="${visual[&#x27;tierImageUrl&#x27;] != null and (visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;https://&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${visual[&#x27;tierImageUrl&#x27;]}" alt=""></span><span class="fissure-era-composite" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierCompositeImageUrls&#x27;] != null}"><th:block th:each="relicIcon : ${visual[&#x27;tierCompositeImageUrls&#x27;]}"><img class="fissure-icon" th:if="${relicIcon != null and (relicIcon.startsWith(&#x27;https://&#x27;) or relicIcon.startsWith(&#x27;http://localhost:&#x27;) or relicIcon.startsWith(&#x27;data:image/&#x27;))}" th:src="${relicIcon}" alt=""></th:block></span></span><strong class="fissure-era-label" th:text="${row[&#x27;tier&#x27;]}"></strong></div><h2 class="fissure-mission" th:text="${row[&#x27;missionType&#x27;]}"></h2><div class="fissure-location"><div class="fissure-site"><h3 th:text="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] == row[&#x27;missionType&#x27;] ? visual[&#x27;systemName&#x27;] : row[&#x27;node&#x27;]}"></h3><p class="fissure-system" th:if="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] != row[&#x27;missionType&#x27;] and (row[&#x27;node&#x27;] == null or !#strings.contains(row[&#x27;node&#x27;], visual[&#x27;systemName&#x27;]))}" th:text="${visual[&#x27;systemName&#x27;]}"></p></div><p class="fissure-node-level" th:if="${visual != null and visual[&#x27;nodeLevel&#x27;] != null}" th:text="${&#x27;节点基础等级 &#x27; + visual[&#x27;nodeLevel&#x27;]}"></p><p class="fissure-faction" th:if="${visual != null and (visual[&#x27;faction&#x27;] != null or visual[&#x27;baseFaction&#x27;] != null)}" th:text="${visual[&#x27;faction&#x27;] ?: visual[&#x27;baseFaction&#x27;]}"></p></div><div class="fissure-time" th:classappend="${visual != null and visual[&#x27;endingSoon&#x27;] == true ? &#x27;ending-soon&#x27; : null}"><strong th:text="${row[&#x27;remaining&#x27;] ?: row[&#x27;expiry&#x27;]}"></strong></div></div></article></div><p class="notice" th:if="${notice != null}" th:text="${notice}"></p><p class="notice" th:if="${(items == null or items.isEmpty()) and notice == null}" th:text="${&#x27;当前没有裂隙任务&#x27;}"></p>
@@ -138538,9 +138794,17 @@ thead th { background: var(--tint); color: var(--on-primary); }
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/orokin-subscribe.webp?v=3a3027537dfe"); }
 .hero { --caption: "SUBSCRIBE"; }
+
+/* 订阅说明、回执和取消菜单均允许长条件自然换行。 */
+.hero .heading h1, .subscription-examples .record-row, .subscription-examples .chip, .example {
+    white-space:normal; overflow-wrap:anywhere; min-width:0; max-width:100%;
+}
+.subscription-examples .record-row { border-inline-start:3px solid var(--primary, #87684a); padding:8px 12px; }
+.subscription-examples .record-row h2 { font-weight:700; color:var(--primary, #573852); }
+.subscription-examples .record-row .chip { display:inline-block; font-weight:600; }
 </style></head><body><main>
-<header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>订阅 · 使用说明</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
-<p class="notice" th:if="${usage != null}" th:text="${usage}"></p><section class="block"><h2>群聊示例</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${chatExamples != null and !chatExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${chatExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section><section class="block" th:if="${webExamples != null and !webExamples.isEmpty()}"><h2>管理端筛选</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${webExamples != null and !webExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${webExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section>
+<header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1 th:text="${title}">订阅</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
+<p class="notice" th:if="${usage != null}" th:text="${usage}"></p><section class="block"><h2 th:text="${sectionTitle}">订阅选项</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${chatExamples != null and !chatExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${chatExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section><section class="block" th:if="${webExamples != null and !webExamples.isEmpty()}"><h2>管理端筛选</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${webExamples != null and !webExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${webExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section>
 <footer class="command-usage" th:if="${commandUsage != null}"><strong>用法</strong><p th:if="${commandUsage != null}" th:text="${commandUsage}"></p></footer>
 </main></body></html>
 $orokin$),
@@ -141042,9 +141306,17 @@ thead th { background: var(--tint); color: var(--on-primary); }
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/orokin-unsubscribe.webp?v=65bb1abca54d"); }
 .hero { --caption: "UNSUBSCRIBE"; }
+
+/* 订阅说明、回执和取消菜单均允许长条件自然换行。 */
+.hero .heading h1, .subscription-examples .record-row, .subscription-examples .chip, .example {
+    white-space:normal; overflow-wrap:anywhere; min-width:0; max-width:100%;
+}
+.subscription-examples .record-row { border-inline-start:3px solid var(--primary, #87684a); padding:8px 12px; }
+.subscription-examples .record-row h2 { font-weight:700; color:var(--primary, #573852); }
+.subscription-examples .record-row .chip { display:inline-block; font-weight:600; }
 </style></head><body><main>
-<header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>取消订阅 · 使用说明</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
-<p class="notice" th:if="${usage != null}" th:text="${usage}"></p><section class="block"><h2>群聊示例</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${chatExamples != null and !chatExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${chatExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section><section class="block" th:if="${webExamples != null and !webExamples.isEmpty()}"><h2>管理端筛选</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${webExamples != null and !webExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${webExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section>
+<header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1 th:text="${title}">取消订阅</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
+<p class="notice" th:if="${usage != null}" th:text="${usage}"></p><section class="block"><h2 th:text="${sectionTitle}">订阅选项</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${chatExamples != null and !chatExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${chatExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section><section class="block" th:if="${webExamples != null and !webExamples.isEmpty()}"><h2>管理端筛选</h2><div class="grid record-list subscription-examples" role="list" data-nnm-fixed-columns th:if="${webExamples != null and !webExamples.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${webExamples}"><h2 th:text="${row[&#x27;label&#x27;]}"></h2><p class="chip" th:if="${row[&#x27;example&#x27;] != null}" th:text="${row[&#x27;example&#x27;]}"></p><p th:if="${row[&#x27;description&#x27;] != null}" th:text="${row[&#x27;description&#x27;]}"></p></article></div></section>
 <footer class="command-usage" th:if="${commandUsage != null}"><strong>用法</strong><p th:if="${commandUsage != null}" th:text="${commandUsage}"></p></footer>
 </main></body></html>
 $orokin$),
@@ -141805,6 +142077,11 @@ thead th { background: var(--tint); color: var(--on-primary); }
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/orokin-railjack.webp?v=484dd080075a"); }
 .hero { --caption: "VOID STORMS"; }
+
+/* 裂隙：用遗物色区分阵营标签和时间。 */
+.fissure-list .fissure-location .fissure-faction { padding:1px 9px; border-radius:6px; font-weight:700; font-size:16px; color:var(--era); background:color-mix(in srgb,var(--era) 10%,var(--card)); border:1px solid color-mix(in srgb,var(--era) 40%,transparent); vertical-align:middle; }
+.fissure-list .fissure-time:not(.ending-soon) strong { color:var(--primary); font-variant-numeric:tabular-nums; }
+.fissure-list .fissure-time.ending-soon strong { border:1px solid #dc8793; }
 </style></head><body><main data-nnm-accent="blue">
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>九重天裂隙</h1><p th:text="${&#x27;另查「裂隙」「钢铁裂隙」&#x27;}"></p></div></div><span class="chip" th:text="${&#x27;虚空风暴&#x27;}"></span><span class="command-watermark" aria-hidden="true"></span></header>
 <div class="grid record-list fissure-list" role="list" data-nnm-fixed-columns th:if="${items != null and !items.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${items}" th:with="visual=${visualItems != null and pos.index &lt; visualItems.size() ? visualItems[pos.index] : null}"><div class="fissure-line" th:classappend="${visual != null ? visual[&#x27;tierKey&#x27;] : null}"><div class="fissure-tier" th:title="${row[&#x27;tier&#x27;]}"><span class="fissure-era-art" aria-hidden="true"><span class="fissure-era-icon" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierImageUrl&#x27;] != null}"><img class="fissure-icon" th:if="${visual[&#x27;tierImageUrl&#x27;] != null and (visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;https://&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or visual[&#x27;tierImageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${visual[&#x27;tierImageUrl&#x27;]}" alt=""></span><span class="fissure-era-composite" data-nnm-optional-art th:if="${visual != null and visual[&#x27;tierCompositeImageUrls&#x27;] != null}"><th:block th:each="relicIcon : ${visual[&#x27;tierCompositeImageUrls&#x27;]}"><img class="fissure-icon" th:if="${relicIcon != null and (relicIcon.startsWith(&#x27;https://&#x27;) or relicIcon.startsWith(&#x27;http://localhost:&#x27;) or relicIcon.startsWith(&#x27;data:image/&#x27;))}" th:src="${relicIcon}" alt=""></th:block></span></span><strong class="fissure-era-label" th:text="${row[&#x27;tier&#x27;]}"></strong></div><h2 class="fissure-mission" th:text="${row[&#x27;missionType&#x27;]}"></h2><div class="fissure-location"><div class="fissure-site"><h3 th:text="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] == row[&#x27;missionType&#x27;] ? visual[&#x27;systemName&#x27;] : row[&#x27;node&#x27;]}"></h3><p class="fissure-system" th:if="${visual != null and visual[&#x27;systemName&#x27;] != null and row[&#x27;node&#x27;] != row[&#x27;missionType&#x27;] and (row[&#x27;node&#x27;] == null or !#strings.contains(row[&#x27;node&#x27;], visual[&#x27;systemName&#x27;]))}" th:text="${visual[&#x27;systemName&#x27;]}"></p></div><p class="fissure-node-level" th:if="${visual != null and visual[&#x27;nodeLevel&#x27;] != null}" th:text="${&#x27;节点基础等级 &#x27; + visual[&#x27;nodeLevel&#x27;]}"></p><p class="fissure-faction" th:if="${visual != null and (visual[&#x27;faction&#x27;] != null or visual[&#x27;baseFaction&#x27;] != null)}" th:text="${visual[&#x27;faction&#x27;] ?: visual[&#x27;baseFaction&#x27;]}"></p></div><div class="fissure-time" th:classappend="${visual != null and visual[&#x27;endingSoon&#x27;] == true ? &#x27;ending-soon&#x27; : null}"><strong th:text="${row[&#x27;remaining&#x27;] ?: row[&#x27;expiry&#x27;]}"></strong></div></div></article></div><p class="notice" th:if="${notice != null}" th:text="${notice}"></p><p class="notice" th:if="${(items == null or items.isEmpty()) and notice == null}" th:text="${&#x27;当前没有裂隙任务&#x27;}"></p>
@@ -143237,7 +143514,7 @@ main { --command-picture: url("/api/bot-template-assets/built-in/orokin-bell.web
 .hero { --caption: "SUBSCRIPTIONS"; }
 </style></head><body><main>
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>我的订阅</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
-<div class="grid record-list " role="list" data-nnm-fixed-columns th:if="${rules != null and !rules.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${rules}"><h3 th:text="${row[&#x27;type&#x27;]}"></h3><div class="inline-metadata"><span th:if="${row[&#x27;key&#x27;] != null and row[&#x27;key&#x27;] != &#x27;&#x27;}"><small>匹配项</small><strong th:text="${row[&#x27;key&#x27;]}"></strong></span><span th:if="${row[&#x27;value&#x27;] != null and row[&#x27;value&#x27;] != &#x27;&#x27;}"><small>条件</small><strong th:text="${row[&#x27;value&#x27;]}"></strong></span></div></article></div><p class="notice" th:if="${rules == null or rules.isEmpty()}" th:text="${&#x27;当前没有启用的蹲任务&#x27;}"></p>
+<div class="grid record-list " role="list" data-nnm-fixed-columns th:if="${rules != null and !rules.isEmpty()}"><article class="record-row " role="listitem" th:each="row, pos : ${rules}"><h3 th:text="${row[&#x27;type&#x27;]}"></h3><div class="inline-metadata"><span th:if="${row[&#x27;key&#x27;] != null and row[&#x27;key&#x27;] != &#x27;&#x27;}"><small>通知</small><strong th:text="${row[&#x27;key&#x27;]}"></strong></span><span th:if="${row[&#x27;value&#x27;] != null and row[&#x27;value&#x27;] != &#x27;&#x27;}"><small>取消命令</small><strong th:text="${row[&#x27;value&#x27;]}"></strong></span></div></article></div><p class="notice" th:if="${rules == null or rules.isEmpty()}" th:text="${&#x27;当前没有启用的蹲任务&#x27;}"></p>
 <footer class="command-usage" th:if="${commandUsage != null}"><strong>用法</strong><p th:if="${commandUsage != null}" th:text="${commandUsage}"></p></footer>
 </main></body></html>
 $orokin$),
@@ -150815,6 +151092,15 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
   color: var(--command-accent);
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/calendar-1999.webp?v=5c39342568db"); }
+
+/* 当周奖励：自动平分末行，楼层奖励保持左右配对。 */
+.weekly-board .weekly-grid:not(:has(> .normal, > .steelPath)) { display:flex; flex-wrap:wrap; }
+.weekly-board .weekly-grid > .weekly-gift { flex:1 1 30%; min-width:0; min-height:48px; padding:5px 8px; }
+.weekly-board .weekly-grid:has(> :nth-child(4):last-child) > .weekly-gift { flex-basis:45%; }
+.weekly-board .weekly-group h2 { display:flex; gap:6px; align-items:center; border-inline-start:4px solid var(--primary); padding-inline-start:8px; }
+.weekly-board .weekly-gift .muted { color:var(--primary); font-weight:600; line-height:1.3; }
+.weekly-board .weekly-gift.steelPath { background:color-mix(in srgb,var(--primary) 6%,var(--card)); }
+@media(max-width:700px) { .weekly-board .weekly-grid > .weekly-gift { flex-basis:45%; } }
 </style></head><body><main>
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>Tenno大学习</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
 <div class="weekly-board"><section class="card weekly-group" th:each="section : ${groups}"><h2 th:text="${section[&#x27;title&#x27;]}"></h2><div class="weekly-grid"><div class="weekly-gift" th:each="gift : ${section[&#x27;rewards&#x27;]}" th:classappend="${gift[&#x27;difficulty&#x27;]}"><span class="weekly-icon" th:if="${!#strings.isEmpty(gift[&#x27;imageUrl&#x27;])}"><img class="weekly-art" th:if="${gift[&#x27;imageUrl&#x27;] != null and (gift[&#x27;imageUrl&#x27;].startsWith(&#x27;https://&#x27;) or gift[&#x27;imageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or gift[&#x27;imageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${gift[&#x27;imageUrl&#x27;]}" alt=""></span><div><h3 th:text="${gift[&#x27;name&#x27;]}"></h3><p class="muted" th:if="${!#strings.isEmpty(gift[&#x27;detail&#x27;])}" th:text="${gift[&#x27;detail&#x27;]}"></p></div></div></div></section><section class="card weekly-group weekly-calendar" th:if="${!#lists.isEmpty(calendarDays)}"><h2>1999 日历<span class="muted">同日奖励任选一项</span></h2><div class="weekly-dates"><div class="weekly-day" th:each="day : ${calendarDays}"><time th:text="${day[&#x27;title&#x27;]}"></time><div class="weekly-choices"><div class="weekly-option" th:each="gift : ${day[&#x27;rewards&#x27;]}"><span class="weekly-icon" th:if="${!#strings.isEmpty(gift[&#x27;imageUrl&#x27;])}"><img class="weekly-art" th:if="${gift[&#x27;imageUrl&#x27;] != null and (gift[&#x27;imageUrl&#x27;].startsWith(&#x27;https://&#x27;) or gift[&#x27;imageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or gift[&#x27;imageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${gift[&#x27;imageUrl&#x27;]}" alt=""></span><h3 th:text="${gift[&#x27;name&#x27;]}"></h3></div></div></div></div></section></div><p class="notice" th:if="${#lists.isEmpty(groups) and #lists.isEmpty(calendarDays)}" th:text="${&#x27;本期暂无已确认奖励&#x27;}"></p>
@@ -151359,6 +151645,15 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
   color: var(--command-accent);
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/calendar-1999.webp?v=5c39342568db"); }
+
+/* 当周奖励：自动平分末行，楼层奖励保持左右配对。 */
+.weekly-board .weekly-grid:not(:has(> .normal, > .steelPath)) { display:flex; flex-wrap:wrap; }
+.weekly-board .weekly-grid > .weekly-gift { flex:1 1 30%; min-width:0; min-height:48px; padding:5px 8px; }
+.weekly-board .weekly-grid:has(> :nth-child(4):last-child) > .weekly-gift { flex-basis:45%; }
+.weekly-board .weekly-group h2 { display:flex; gap:6px; align-items:center; border-inline-start:4px solid var(--primary); padding-inline-start:8px; }
+.weekly-board .weekly-gift .muted { color:var(--primary); font-weight:600; line-height:1.3; }
+.weekly-board .weekly-gift.steelPath { background:color-mix(in srgb,var(--primary) 6%,var(--card)); }
+@media(max-width:700px) { .weekly-board .weekly-grid > .weekly-gift { flex-basis:45%; } }
 </style></head><body><main>
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>Tenno大学习</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
 <div class="weekly-board"><section class="card weekly-group" th:each="section : ${groups}"><h2 th:text="${section[&#x27;title&#x27;]}"></h2><div class="weekly-grid"><div class="weekly-gift" th:each="gift : ${section[&#x27;rewards&#x27;]}" th:classappend="${gift[&#x27;difficulty&#x27;]}"><span class="weekly-icon" th:if="${!#strings.isEmpty(gift[&#x27;imageUrl&#x27;])}"><img class="weekly-art" th:if="${gift[&#x27;imageUrl&#x27;] != null and (gift[&#x27;imageUrl&#x27;].startsWith(&#x27;https://&#x27;) or gift[&#x27;imageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or gift[&#x27;imageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${gift[&#x27;imageUrl&#x27;]}" alt=""></span><div><h3 th:text="${gift[&#x27;name&#x27;]}"></h3><p class="muted" th:if="${!#strings.isEmpty(gift[&#x27;detail&#x27;])}" th:text="${gift[&#x27;detail&#x27;]}"></p></div></div></div></section><section class="card weekly-group weekly-calendar" th:if="${!#lists.isEmpty(calendarDays)}"><h2>1999 日历<span class="muted">同日奖励任选一项</span></h2><div class="weekly-dates"><div class="weekly-day" th:each="day : ${calendarDays}"><time th:text="${day[&#x27;title&#x27;]}"></time><div class="weekly-choices"><div class="weekly-option" th:each="gift : ${day[&#x27;rewards&#x27;]}"><span class="weekly-icon" th:if="${!#strings.isEmpty(gift[&#x27;imageUrl&#x27;])}"><img class="weekly-art" th:if="${gift[&#x27;imageUrl&#x27;] != null and (gift[&#x27;imageUrl&#x27;].startsWith(&#x27;https://&#x27;) or gift[&#x27;imageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or gift[&#x27;imageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${gift[&#x27;imageUrl&#x27;]}" alt=""></span><h3 th:text="${gift[&#x27;name&#x27;]}"></h3></div></div></div></div></section></div><p class="notice" th:if="${#lists.isEmpty(groups) and #lists.isEmpty(calendarDays)}" th:text="${&#x27;本期暂无已确认奖励&#x27;}"></p>
@@ -151809,6 +152104,15 @@ main[data-nnm-accent] .fornax-live-sites > .record-row > h2 {
   color: var(--command-accent);
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/calendar-1999.webp?v=5c39342568db"); }
+
+/* 当周奖励：自动平分末行，楼层奖励保持左右配对。 */
+.weekly-board .weekly-grid:not(:has(> .normal, > .steelPath)) { display:flex; flex-wrap:wrap; }
+.weekly-board .weekly-grid > .weekly-gift { flex:1 1 30%; min-width:0; min-height:48px; padding:5px 8px; }
+.weekly-board .weekly-grid:has(> :nth-child(4):last-child) > .weekly-gift { flex-basis:45%; }
+.weekly-board .weekly-group h2 { display:flex; gap:6px; align-items:center; border-inline-start:4px solid var(--primary); padding-inline-start:8px; }
+.weekly-board .weekly-gift .muted { color:var(--primary); font-weight:600; line-height:1.3; }
+.weekly-board .weekly-gift.steelPath { background:color-mix(in srgb,var(--primary) 6%,var(--card)); }
+@media(max-width:700px) { .weekly-board .weekly-grid > .weekly-gift { flex-basis:45%; } }
 </style></head><body><main>
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>Tenno大学习</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
 <div class="weekly-board"><section class="card weekly-group" th:each="section : ${groups}"><h2 th:text="${section[&#x27;title&#x27;]}"></h2><div class="weekly-grid"><div class="weekly-gift" th:each="gift : ${section[&#x27;rewards&#x27;]}" th:classappend="${gift[&#x27;difficulty&#x27;]}"><span class="weekly-icon" th:if="${!#strings.isEmpty(gift[&#x27;imageUrl&#x27;])}"><img class="weekly-art" th:if="${gift[&#x27;imageUrl&#x27;] != null and (gift[&#x27;imageUrl&#x27;].startsWith(&#x27;https://&#x27;) or gift[&#x27;imageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or gift[&#x27;imageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${gift[&#x27;imageUrl&#x27;]}" alt=""></span><div><h3 th:text="${gift[&#x27;name&#x27;]}"></h3><p class="muted" th:if="${!#strings.isEmpty(gift[&#x27;detail&#x27;])}" th:text="${gift[&#x27;detail&#x27;]}"></p></div></div></div></section><section class="card weekly-group weekly-calendar" th:if="${!#lists.isEmpty(calendarDays)}"><h2>1999 日历<span class="muted">同日奖励任选一项</span></h2><div class="weekly-dates"><div class="weekly-day" th:each="day : ${calendarDays}"><time th:text="${day[&#x27;title&#x27;]}"></time><div class="weekly-choices"><div class="weekly-option" th:each="gift : ${day[&#x27;rewards&#x27;]}"><span class="weekly-icon" th:if="${!#strings.isEmpty(gift[&#x27;imageUrl&#x27;])}"><img class="weekly-art" th:if="${gift[&#x27;imageUrl&#x27;] != null and (gift[&#x27;imageUrl&#x27;].startsWith(&#x27;https://&#x27;) or gift[&#x27;imageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or gift[&#x27;imageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${gift[&#x27;imageUrl&#x27;]}" alt=""></span><h3 th:text="${gift[&#x27;name&#x27;]}"></h3></div></div></div></div></section></div><p class="notice" th:if="${#lists.isEmpty(groups) and #lists.isEmpty(calendarDays)}" th:text="${&#x27;本期暂无已确认奖励&#x27;}"></p>
@@ -152171,6 +152475,15 @@ thead th { background: var(--tint); color: var(--on-primary); }
 }
 main { --command-picture: url("/api/bot-template-assets/built-in/orokin-calendar.webp?v=e787d5af7059"); }
 .hero { --caption: "WEEKLY REWARDS"; }
+
+/* 当周奖励：自动平分末行，楼层奖励保持左右配对。 */
+.weekly-board .weekly-grid:not(:has(> .normal, > .steelPath)) { display:flex; flex-wrap:wrap; }
+.weekly-board .weekly-grid > .weekly-gift { flex:1 1 30%; min-width:0; min-height:48px; padding:5px 8px; }
+.weekly-board .weekly-grid:has(> :nth-child(4):last-child) > .weekly-gift { flex-basis:45%; }
+.weekly-board .weekly-group h2 { display:flex; gap:6px; align-items:center; border-inline-start:4px solid var(--primary); padding-inline-start:8px; }
+.weekly-board .weekly-gift .muted { color:var(--primary); font-weight:600; line-height:1.3; }
+.weekly-board .weekly-gift.steelPath { background:color-mix(in srgb,var(--primary) 6%,var(--card)); }
+@media(max-width:700px) { .weekly-board .weekly-grid > .weekly-gift { flex-basis:45%; } }
 </style></head><body><main>
 <header class="hero"><div class="heading"><span class="art command-icon" data-nnm-template-art aria-hidden="true"></span><div><h1>Tenno大学习</h1></div></div><span class="command-watermark" aria-hidden="true"></span></header>
 <div class="weekly-board"><section class="card weekly-group" th:each="section : ${groups}"><h2 th:text="${section[&#x27;title&#x27;]}"></h2><div class="weekly-grid"><div class="weekly-gift" th:each="gift : ${section[&#x27;rewards&#x27;]}" th:classappend="${gift[&#x27;difficulty&#x27;]}"><span class="weekly-icon" th:if="${!#strings.isEmpty(gift[&#x27;imageUrl&#x27;])}"><img class="weekly-art" th:if="${gift[&#x27;imageUrl&#x27;] != null and (gift[&#x27;imageUrl&#x27;].startsWith(&#x27;https://&#x27;) or gift[&#x27;imageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or gift[&#x27;imageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${gift[&#x27;imageUrl&#x27;]}" alt=""></span><div><h3 th:text="${gift[&#x27;name&#x27;]}"></h3><p class="muted" th:if="${!#strings.isEmpty(gift[&#x27;detail&#x27;])}" th:text="${gift[&#x27;detail&#x27;]}"></p></div></div></div></section><section class="card weekly-group weekly-calendar" th:if="${!#lists.isEmpty(calendarDays)}"><h2>1999 日历<span class="muted">同日奖励任选一项</span></h2><div class="weekly-dates"><div class="weekly-day" th:each="day : ${calendarDays}"><time th:text="${day[&#x27;title&#x27;]}"></time><div class="weekly-choices"><div class="weekly-option" th:each="gift : ${day[&#x27;rewards&#x27;]}"><span class="weekly-icon" th:if="${!#strings.isEmpty(gift[&#x27;imageUrl&#x27;])}"><img class="weekly-art" th:if="${gift[&#x27;imageUrl&#x27;] != null and (gift[&#x27;imageUrl&#x27;].startsWith(&#x27;https://&#x27;) or gift[&#x27;imageUrl&#x27;].startsWith(&#x27;http://localhost:&#x27;) or gift[&#x27;imageUrl&#x27;].startsWith(&#x27;data:image/&#x27;))}" th:src="${gift[&#x27;imageUrl&#x27;]}" alt=""></span><h3 th:text="${gift[&#x27;name&#x27;]}"></h3></div></div></div></div></section></div><p class="notice" th:if="${#lists.isEmpty(groups) and #lists.isEmpty(calendarDays)}" th:text="${&#x27;本期暂无已确认奖励&#x27;}"></p>

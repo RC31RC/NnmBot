@@ -77,7 +77,8 @@ public class WarframeMarketItemMatcherImpl implements WarframeMarketItemMatcher 
             List<WarframeOfficialNameDTO> explicit =
                 index.bySlug().getOrDefault(raw.toLowerCase(Locale.ROOT), List.of());
             if (!explicit.isEmpty()) {
-                WarframeMarketSearchTermDTO evidence = new WarframeMarketSearchTermDTO(raw, WarframeItemMatchSource.INPUT);
+                WarframeMarketSearchTermDTO evidence =
+                    new WarframeMarketSearchTermDTO(raw, WarframeItemMatchSource.INPUT);
                 return explicit.stream().map(item -> new WarframeMarketItemMatchDTO(item, evidence)).toList();
             }
         }
@@ -105,7 +106,8 @@ public class WarframeMarketItemMatcherImpl implements WarframeMarketItemMatcher 
         WarframeItemMatchSource prefixSource = null;
         for (SearchEntry entry : catalog) {
             WarframeItemMatchSource source = prefixes.stream()
-                .filter(prefix -> entry.prefixNames().stream().anyMatch(candidate -> candidate.startsWith(prefix.text())))
+                .filter(
+                    prefix -> entry.prefixNames().stream().anyMatch(candidate -> candidate.startsWith(prefix.text())))
                 .map(WarframeMarketSearchTermDTO::source).min(Comparator.naturalOrder()).orElse(null);
             if (source == null)
                 continue;
@@ -123,7 +125,8 @@ public class WarframeMarketItemMatcherImpl implements WarframeMarketItemMatcher 
 
         // 只有原输入和精确别名可以直接触发 Prime 家族优先。纠错保留独立的评分和消歧规则。
         Set<WarframeMarketSearchTermDTO> exactTerms = new LinkedHashSet<>();
-        WarframeMarketSearchTermDTO originalTerm = new WarframeMarketSearchTermDTO(normalized, WarframeItemMatchSource.INPUT);
+        WarframeMarketSearchTermDTO originalTerm =
+            new WarframeMarketSearchTermDTO(normalized, WarframeItemMatchSource.INPUT);
         exactTerms.add(originalTerm);
         for (WarframeMarketSearchTermDTO exactTerm : warframeItemResolverService.exactMarketSearchTerms(raw))
             addNormalizedTerm(exactTerms, exactTerm.text(), exactTerm.source());
@@ -131,15 +134,14 @@ public class WarframeMarketItemMatcherImpl implements WarframeMarketItemMatcher 
             TermMatch bestTerm = bestEvidence(entry.names(), terms);
             if (bestTerm == null)
                 return null;
-            WarframeMarketSearchTermDTO primeFamilyTerm = entry.primeFamily() == null ? null : exactTerms.stream()
-                .filter(term -> term.text().equals(entry.primeFamily())).findFirst().orElse(null);
+            WarframeMarketSearchTermDTO primeFamilyTerm = entry.primeFamily() == null ? null
+                : exactTerms.stream().filter(term -> term.text().equals(entry.primeFamily())).findFirst().orElse(null);
             if (primeFamilyTerm != null)
                 return new Match(entry, MarketProductIntent.PRIME_FAMILY, bestTerm.quality(), primeFamilyTerm);
             if (entry.names().contains(normalized))
                 return new Match(entry, MarketProductIntent.EXACT_NAME, bestTerm.quality(), originalTerm);
             return new Match(entry, MarketProductIntent.SEARCH, bestTerm.quality(), bestTerm.term());
-        }).filter(Objects::nonNull)
-            .sorted(MATCH_RANK.thenComparing(match -> slug(match.entry().item()))).toList();
+        }).filter(Objects::nonNull).sorted(MATCH_RANK.thenComparing(match -> slug(match.entry().item()))).toList();
         List<WarframeMarketItemMatchDTO> bestMatches = ranked.isEmpty() ? List.of()
             : ranked.stream().takeWhile(match -> MATCH_RANK.compare(ranked.getFirst(), match) == 0)
                 .map(match -> new WarframeMarketItemMatchDTO(match.entry().item(), match.evidence())).toList();
@@ -179,8 +181,8 @@ public class WarframeMarketItemMatcherImpl implements WarframeMarketItemMatcher 
         for (SearchEntry entry : catalog) {
             SpellingMatch best = null;
             for (String candidateName : entry.spellings()) {
-                double score = shortHomophone && WarframeNameSimilarity.sameChinesePinyin(inputName, candidateName)
-                    ? 1 : WarframeNameSimilarity.typoScore(inputName, candidateName);
+                double score = shortHomophone && WarframeNameSimilarity.sameChinesePinyin(inputName, candidateName) ? 1
+                    : WarframeNameSimilarity.typoScore(inputName, candidateName);
                 if (score > 0 && (best == null || score > best.score()))
                     best = new SpellingMatch(entry, candidateName, score);
             }
@@ -305,9 +307,8 @@ public class WarframeMarketItemMatcherImpl implements WarframeMarketItemMatcher 
                     kind = MarketProductKind.SET;
                 else if (key.contains("_prime"))
                     kind = MarketProductKind.PRIME;
-                List<String> prefixNames = key.contains("_prime")
-                    ? displayNames.stream().flatMap(name -> Stream.of(name, name.replace("prime", ""))).distinct().toList()
-                    : displayNames;
+                List<String> prefixNames = key.contains("_prime") ? displayNames.stream()
+                    .flatMap(name -> Stream.of(name, name.replace("prime", ""))).distinct().toList() : displayNames;
                 List<String> spellings = prefixNames.stream().filter(WarframeNameNormalizer::hasChinese).toList();
                 bySlug.computeIfAbsent(key, ignored -> new ArrayList<>()).add(row);
                 entries.add(new SearchEntry(row, names, prefixNames, spellings, primeFamily, kind));

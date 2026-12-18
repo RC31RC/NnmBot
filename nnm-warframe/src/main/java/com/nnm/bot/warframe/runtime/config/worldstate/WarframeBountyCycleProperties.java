@@ -36,10 +36,10 @@ public class WarframeBountyCycleProperties {
      */
     @PostConstruct
     public void validate() {
-        if (supplementTimeout == null || !supplementTimeout.isPositive() || supplementTimeout.compareTo(Duration.ofMinutes(1)) > 0
-            || !validUrl(url) || !validUrl(cetusCampUrl) || !validUrl(fornaxWikiUrl)
-            || fornaxWikiTimeout == null || !fornaxWikiTimeout.isPositive() || readTimeout == null || !readTimeout.isPositive() || maxBytes <= 0
-            || maxBytes > 8L * 1024 * 1024) {
+        if (supplementTimeout == null || !supplementTimeout.isPositive()
+            || supplementTimeout.compareTo(Duration.ofMinutes(1)) > 0 || !validUrl(url) || !validUrl(cetusCampUrl)
+            || !validUrl(fornaxWikiUrl) || fornaxWikiTimeout == null || !fornaxWikiTimeout.isPositive()
+            || readTimeout == null || !readTimeout.isPositive() || maxBytes <= 0 || maxBytes > 8L * 1024 * 1024) {
             throw new IllegalArgumentException("Invalid warframe.pull.bounty-cycle configuration");
         }
     }

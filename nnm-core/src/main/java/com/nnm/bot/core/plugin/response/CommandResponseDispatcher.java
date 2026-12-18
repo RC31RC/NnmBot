@@ -110,8 +110,9 @@ public class CommandResponseDispatcher {
      * @param scope 作用域
      * @return 投递结果
      */
-    private DeliveryReport dispatch(BotMessageContext origin, CommandInvocation invocation, RuntimeCommand runtimeCommand,
-        CommandExecutionConfigurationDTO configuration, CommandResult commandResult, ResourceScope scope) {
+    private DeliveryReport dispatch(BotMessageContext origin, CommandInvocation invocation,
+        RuntimeCommand runtimeCommand, CommandExecutionConfigurationDTO configuration, CommandResult commandResult,
+        ResourceScope scope) {
         String trace = origin.traceId();
         String commandCode = runtimeCommand == null ? "系统提示" : runtimeCommand.descriptor().code();
         ReplyStage stage = ReplyStage.COMPOSE;
@@ -186,8 +187,8 @@ public class CommandResponseDispatcher {
                 Item accepted = replyDeliveryExecutor.send(transmissions.get(index), prepared.get(index),
                     botMessageContext.botAccountId());
                 items.add(accepted);
-                log.info("渠道已确认回复 trace={} 命令={} 渠道={} 出站回执={}", trace, commandCode,
-                    botMessageContext.platform(), CommandLog.receiptKey(accepted.platformMessageId()));
+                log.info("渠道已确认回复 trace={} 命令={} 渠道={} 出站回执={}", trace, commandCode, botMessageContext.platform(),
+                    CommandLog.receiptKey(accepted.platformMessageId()));
                 attempted = -1;
             }
         } catch (RuntimeException exception) {

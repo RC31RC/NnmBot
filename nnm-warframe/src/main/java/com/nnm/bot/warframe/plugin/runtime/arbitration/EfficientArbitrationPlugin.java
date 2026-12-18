@@ -18,10 +18,10 @@ public class EfficientArbitrationPlugin extends AbstractArbitrationCommandPlugin
     @Override
     public CommandResult handle(CommandInvocation invocation, Void parsed) {
         ArbitrationScheduleDTO schedule = warframeArbitrationService.query(QueryType.COMMAND_TIMELINE);
-        List<Map<String, Object>> rows = schedule.entries().stream()
-            .filter(entry -> entry.activation().isAfter(schedule.evaluatedAt()))
-            .filter(EfficientArbitrationPlugin::isEfficient).limit(EFFICIENT_LIMIT)
-            .map(entry -> row(entry, schedule.evaluatedAt(), null, null)).toList();
+        List<Map<String, Object>> rows =
+            schedule.entries().stream().filter(entry -> entry.activation().isAfter(schedule.evaluatedAt()))
+                .filter(EfficientArbitrationPlugin::isEfficient).limit(EFFICIENT_LIMIT)
+                .map(entry -> row(entry, schedule.evaluatedAt(), null, null)).toList();
         return result(schedule, rows, rows.isEmpty() && !schedule.entries().isEmpty() ? "已收录排期中暂无 C 级及以上的后续任务。" : "");
     }
 }

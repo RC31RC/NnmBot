@@ -122,7 +122,8 @@ public class WarframeFornaxWikiSource {
     }
 
     /** 从页面的数据帧中绑定快照并核对国际服、语言、毫秒轮次及奖池所列的全部据点。 */
-    List<Group> readRound(String body, WarframeFornaxRoundQuery warframeFornaxRoundQuery, Instant now) throws IOException {
+    List<Group> readRound(String body, WarframeFornaxRoundQuery warframeFornaxRoundQuery, Instant now)
+        throws IOException {
         Instant activation = warframeFornaxRoundQuery.activation();
         Instant expiry = warframeFornaxRoundQuery.expiry();
         if (StrUtil.isBlank(body)) {
@@ -144,7 +145,8 @@ public class WarframeFornaxWikiSource {
             }
             if (StrUtil.isBlank(group.name()) || group.jobs() == null || group.jobs().size() != JOBS_PER_SITE
                 || !group.jobs().stream().allMatch(WarframeFornaxWikiSource::validJob)
-                || groups.putIfAbsent(group.tag(), new Group(group.tag(), group.name(), List.copyOf(group.jobs()))) != null) {
+                || groups.putIfAbsent(group.tag(),
+                    new Group(group.tag(), group.name(), List.copyOf(group.jobs()))) != null) {
                 return List.of();
             }
         }

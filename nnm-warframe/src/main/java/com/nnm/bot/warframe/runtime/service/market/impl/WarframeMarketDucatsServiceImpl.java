@@ -91,9 +91,10 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
                 .toList();
             periods.add(new PeriodVO(period.name(), items));
         }
-        return Optional.of(new WarframeDucatRankingVO(periods, page,
-            "来源：Warframe Market 成交统计；按加权金币/铂金比值排序，成交均价不代表当前挂单价格。",
-            warframeCurrencyIconMapper.resolve(DUCATS_CURRENCY_KEY), warframeCurrencyIconMapper.resolve(PLATINUM_CURRENCY_KEY)));
+        return Optional
+            .of(new WarframeDucatRankingVO(periods, page, "来源：Warframe Market 成交统计；按加权金币/铂金比值排序，成交均价不代表当前挂单价格。",
+                warframeCurrencyIconMapper.resolve(DUCATS_CURRENCY_KEY),
+                warframeCurrencyIconMapper.resolve(PLATINUM_CURRENCY_KEY)));
     }
 
     /** {@inheritDoc} */
@@ -116,8 +117,8 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
     /** {@inheritDoc} */
     @Override
     public Map<RewardDTO, WarframeRelicQuoteDTO> relicQuotes(List<RewardDTO> rewards) {
-        List<String> slugs = rewards.stream().map(RewardDTO::marketSlug).filter(CharSequenceUtil::isNotBlank)
-            .distinct().toList();
+        List<String> slugs =
+            rewards.stream().map(RewardDTO::marketSlug).filter(CharSequenceUtil::isNotBlank).distinct().toList();
         List<String> recipes = rewards.stream().filter(row -> needsRecipe(row.iconUrl()))
             .flatMap(row -> WarframeOfficialReferenceKeys.candidates(row.itemKey()).stream()).distinct().toList();
         Map<String, WarframeOfficialRecordReadDTO> items = slugs.isEmpty() ? Map.of()
@@ -136,8 +137,8 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
         for (RewardDTO reward : rewards) {
             String slug = Objects.toString(reward.marketSlug(), "").toLowerCase(Locale.ROOT);
             WarframeOfficialRecordReadDTO record = items.get(slug);
-            OfficialMarketItemDTO item = record != null && record.data() instanceof OfficialMarketItemDTO market
-                ? market : null;
+            OfficialMarketItemDTO item =
+                record != null && record.data() instanceof OfficialMarketItemDTO market ? market : null;
             ItemVO daily = item == null || item.getId() == null ? null : prices.get(item.getId());
             Integer ducats = item == null || item.getDucats() == null ? null : item.getDucats().intValue();
             if (daily != null && daily.ducats() > 0)
@@ -228,8 +229,8 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
         return new ItemVO(itemVO.itemId(),
             catalogItem == null || catalogItem.name() == null ? "未收录物品" : catalogItem.name(),
             catalogItem == null ? "" : catalogItem.slug(), catalogItem == null ? null : catalogItem.iconUrl(),
-            itemVO.ducats(), itemVO.weightedPrice(),
-            itemVO.ducatsPerPlatinum(), itemVO.volume(), itemVO.statisticsAt());
+            itemVO.ducats(), itemVO.weightedPrice(), itemVO.ducatsPerPlatinum(), itemVO.volume(),
+            itemVO.statisticsAt());
     }
 
     private record RawPeriod(String name, List<ItemVO> rows) {

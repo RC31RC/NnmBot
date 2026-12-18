@@ -23,12 +23,11 @@ class WarframeWikiSearchServiceImplTest {
 
     @Test
     void ranksExactWikiAliasBeforePartialNamesAndDeduplicatesOnePage() {
-        when(warframeCommunityCatalogService.termTargets())
-            .thenReturn(Map.of("福马", List.of("Forma"), "暗影福马", List.of("Umbra Forma"),
-                "umbraforma", List.of("Umbra_Forma")));
+        when(warframeCommunityCatalogService.termTargets()).thenReturn(
+            Map.of("福马", List.of("Forma"), "暗影福马", List.of("Umbra Forma"), "umbraforma", List.of("Umbra_Forma")));
 
-        assertThat(wikiSearch.search("福马")).extracting(WarframeWikiPageDTO::pageTitle)
-            .containsExactly("Forma", "Umbra Forma");
+        assertThat(wikiSearch.search("福马")).extracting(WarframeWikiPageDTO::pageTitle).containsExactly("Forma",
+            "Umbra Forma");
     }
 
     @Test
@@ -44,33 +43,32 @@ class WarframeWikiSearchServiceImplTest {
         when(warframeCommunityCatalogService.termTargets())
             .thenReturn(Map.of("abd", List.of("Zulu"), "axc", List.of("Alpha"), "ablonger", List.of("Prefix")));
 
-        assertThat(wikiSearch.search("ABC")).extracting(WarframeWikiPageDTO::pageTitle)
-            .containsExactly("Alpha", "Zulu", "Prefix");
-        assertThat(wikiSearch.search("AB")).extracting(WarframeWikiPageDTO::pageTitle)
-            .containsExactly("Zulu", "Prefix");
+        assertThat(wikiSearch.search("ABC")).extracting(WarframeWikiPageDTO::pageTitle).containsExactly("Alpha", "Zulu",
+            "Prefix");
+        assertThat(wikiSearch.search("AB")).extracting(WarframeWikiPageDTO::pageTitle).containsExactly("Zulu",
+            "Prefix");
     }
 
     @Test
     void returnsVerifiedBatteryPagesEvenWhenTheShortQueryMatchesAnExactAlias() {
-        when(warframeCommunityCatalogService.termTargets()).thenReturn(Map.of(
-            "电池", List.of("Orokin电池"), "奥罗金电池", List.of("Orokin电池"), "orokincell", List.of("Orokin电池"),
-            "砖瓦匠缈子电池", List.of("缈子电池"), "powercell", List.of("能量电池"), "电弧", List.of("电弧")));
+        when(warframeCommunityCatalogService.termTargets())
+            .thenReturn(Map.of("电池", List.of("Orokin电池"), "奥罗金电池", List.of("Orokin电池"), "orokincell",
+                List.of("Orokin电池"), "砖瓦匠缈子电池", List.of("缈子电池"), "powercell", List.of("能量电池"), "电弧", List.of("电弧")));
         when(warframeCommunityCatalogService.aliasTargets()).thenReturn(Map.of("任务电池", List.of("Powercell")));
 
-        assertThat(wikiSearch.search("电池")).extracting(WarframeWikiPageDTO::pageTitle)
-            .containsExactly("Orokin电池", "缈子电池", "能量电池");
+        assertThat(wikiSearch.search("电池")).extracting(WarframeWikiPageDTO::pageTitle).containsExactly("Orokin电池",
+            "缈子电池", "能量电池");
         assertThat(wikiSearch.search("奥罗金电池")).first().isEqualTo(new WarframeWikiPageDTO("Orokin电池"));
         assertThat(wikiSearch.search("Orokin Cell")).first().isEqualTo(new WarframeWikiPageDTO("Orokin电池"));
     }
 
     @Test
     void retainsContainsAndSpellingMatchesAlongsideAnExactMatch() {
-        when(warframeCommunityCatalogService.termTargets()).thenReturn(Map.of(
-            "abc", List.of("Exact"), "abcde", List.of("Fragment"), "abd", List.of("Edit"),
-            "ablonger", List.of("Prefix")));
+        when(warframeCommunityCatalogService.termTargets()).thenReturn(Map.of("abc", List.of("Exact"), "abcde",
+            List.of("Fragment"), "abd", List.of("Edit"), "ablonger", List.of("Prefix")));
 
-        assertThat(wikiSearch.search("ABC")).extracting(WarframeWikiPageDTO::pageTitle)
-            .containsExactly("Exact", "Fragment", "Edit", "Prefix");
+        assertThat(wikiSearch.search("ABC")).extracting(WarframeWikiPageDTO::pageTitle).containsExactly("Exact",
+            "Fragment", "Edit", "Prefix");
     }
 
     @Test
@@ -96,8 +94,7 @@ class WarframeWikiSearchServiceImplTest {
 
     @Test
     void neverUsesSpecialSearchPagesOrMalformedTargetsAsArticles() {
-        when(warframeCommunityCatalogService.termTargets()).thenReturn(Map.of(
-            "搜索", List.of("Special:Search", "特殊：搜索"),
+        when(warframeCommunityCatalogService.termTargets()).thenReturn(Map.of("搜索", List.of("Special:Search", "特殊：搜索"),
             "任意地址", List.of("https://example.org/path", "../index.php")));
 
         assertThat(wikiSearch.search("搜索")).isEmpty();
@@ -117,8 +114,8 @@ class WarframeWikiSearchServiceImplTest {
         assertThat(wikiSearch.search("雪藏的恩怨")).containsExactly(new WarframeWikiPageDTO("行动代号：雪藏的恩怨"));
         assertThat(wikiSearch.search("Guandao Prime")).containsExactly(new WarframeWikiPageDTO("关刀Prime"));
         assertThat(wikiSearch.search("Kuva Nukor")).containsExactly(new WarframeWikiPageDTO("赤毒努寇微波枪"));
-        assertThat(wikiSearch.search("Nukor")).extracting(WarframeWikiPageDTO::pageTitle)
-            .containsExactly("努寇微波枪", "赤毒努寇微波枪");
+        assertThat(wikiSearch.search("Nukor")).extracting(WarframeWikiPageDTO::pageTitle).containsExactly("努寇微波枪",
+            "赤毒努寇微波枪");
         assertThat(wikiSearch.search("Noctua")).containsExactly(new WarframeWikiPageDTO("夜枭（武器）"));
         assertThat(wikiSearch.search("夜枭")).extracting(WarframeWikiPageDTO::pageTitle).containsExactly("夜枭", "夜枭（武器）");
     }

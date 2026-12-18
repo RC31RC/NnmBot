@@ -52,5 +52,6 @@ public record JmComicCatalogVO(String albumId, String title, List<ChapterVO> cha
     }
 
     /** 章节序号与可见标题。 */
-    public record ChapterVO(int number, String title) {}
+    public record ChapterVO(int number, String title) {
+    }
 }

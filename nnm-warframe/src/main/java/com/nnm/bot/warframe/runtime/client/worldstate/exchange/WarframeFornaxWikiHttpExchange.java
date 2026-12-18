@@ -11,7 +11,5 @@ public interface WarframeFornaxWikiHttpExchange {
 
     /** 以 RSC 请求头读取页面所用的结构化数据帧。 */
     @GetExchange
-    ResponseEntity<byte[]> fetch(
-        @RequestHeader("RSC")
-        String serverComponent);
+    ResponseEntity<byte[]> fetch(@RequestHeader("RSC") String serverComponent);
 }

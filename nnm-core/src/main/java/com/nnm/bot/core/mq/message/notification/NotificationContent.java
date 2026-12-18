@@ -90,7 +90,9 @@ public record NotificationContent(List<Message> messages, CompositionPolicy comp
                 case TEXT -> (ReplyBlock)new ReplyBlock.Text(block.text());
                 case MARKDOWN -> new ReplyBlock.Markdown(BotMarkdownMessage.content(block.text()), block.plainText());
                 case IMAGE -> new ReplyBlock.Image(resources.apply(block.resourceId()));
-            }).toList(), message.actions().stream().map(Action::replyAction).toList(),
+            }).toList(),
+                message.actions().isEmpty() ? List.of()
+                    : List.of(new ReplyBlock.Actions(2, message.actions().stream().map(Action::replyAction).toList())),
                 message.composition() == null ? composition : message.composition()))
             .toList();
     }

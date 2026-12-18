@@ -65,7 +65,6 @@ public record WarframeMarketUserDTO(String id, String ingameName, String slug, I
         return CharSequenceUtil.isNotBlank(id) || CharSequenceUtil.isNotBlank(ingameName);
     }
 
-
     /**
      * 复制当前集合，防止调用方修改共享数据。
      *

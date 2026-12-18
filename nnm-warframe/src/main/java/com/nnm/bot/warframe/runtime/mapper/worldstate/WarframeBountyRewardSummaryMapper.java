@@ -30,14 +30,15 @@ final class WarframeBountyRewardSummaryMapper {
                 displayedRegion.put("supplementalJobs",
                     jobs.stream().map(WarframeBountyRewardSummaryMapper::summarizeSupplementalJob).toList());
             if (region.get("staticRewardPools") instanceof List<?> pools)
-                displayedRegion.put("staticRewardPools", pools.stream().map(pool -> summarizePool(pool, "rewards"))
-                    .toList());
+                displayedRegion.put("staticRewardPools",
+                    pools.stream().map(pool -> summarizePool(pool, "rewards")).toList());
             return displayedRegion;
         }).toList();
     }
 
     /**
      * 将熔城各档候选池按已确认的据点合并，并将各据点共有的物品只列一次。
+     *
      * @param regions 当前轮换及已采纳的候选奖池
      * @return 已按据点身份附加候选掉落的本轮任务和独立奖池
      */
@@ -71,9 +72,10 @@ final class WarframeBountyRewardSummaryMapper {
             siteRewards.forEach((site, rewards) -> {
                 List<Map<String, Object>> unique = rewards.entrySet().stream()
                     .filter(entry -> !shared.contains(entry.getKey())).map(Map.Entry::getValue).toList();
-                sites.put(site, Map.of("name", siteNames.get(site), "blueprints", unique.stream()
-                    .filter(WarframeBountyRewardSummaryMapper::isWarframeBlueprint).toList(), "rewards", unique.stream()
-                    .filter(reward -> !isWarframeBlueprint(reward)).toList()));
+                sites.put(site,
+                    Map.of("name", siteNames.get(site), "blueprints",
+                        unique.stream().filter(WarframeBountyRewardSummaryMapper::isWarframeBlueprint).toList(),
+                        "rewards", unique.stream().filter(reward -> !isWarframeBlueprint(reward)).toList()));
                 rewards.forEach((key, reward) -> {
                     if (shared.contains(key))
                         sharedRewards.add(reward);
@@ -131,9 +133,9 @@ final class WarframeBountyRewardSummaryMapper {
         if (!(pool instanceof Map<?, ?> poolRow) || !(poolRow.get("rewards") instanceof List<?> rewards))
             return pool;
         Map<Object, Object> displayedPool = new LinkedHashMap<>(poolRow);
-        List<?> visible = Boolean.TRUE.equals(poolRow.get("rotationOnly"))
-            ? rewards.stream().filter(value -> !(value instanceof Map<?, ?> reward)
-                || !Boolean.TRUE.equals(reward.get("fixedAcrossRotations"))).toList() : rewards;
+        List<?> visible = Boolean.TRUE.equals(poolRow.get("rotationOnly")) ? rewards.stream().filter(
+            value -> !(value instanceof Map<?, ?> reward) || !Boolean.TRUE.equals(reward.get("fixedAcrossRotations")))
+            .toList() : rewards;
         displayedPool.put(displayField, summarizeRewards(visible));
         return displayedPool;
     }
@@ -156,8 +158,8 @@ final class WarframeBountyRewardSummaryMapper {
                 continue;
             String displayName = rewardName(rewardRow);
             // 未解析的轮换物品交给模板显示原键，避免将整行误报成仅有固定奖励。
-            String itemKey = rewardRow.get("itemKey") instanceof String key && CharSequenceUtil.isNotBlank(key)
-                ? key : null;
+            String itemKey =
+                rewardRow.get("itemKey") instanceof String key && CharSequenceUtil.isNotBlank(key) ? key : null;
             if (itemKey == null && displayName == null)
                 continue;
             String identity = itemKey == null ? displayName : itemKey;

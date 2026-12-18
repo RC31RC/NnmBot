@@ -94,8 +94,8 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
         WarframeRivenStatType weaponType = weaponFamily == null ? WarframeRivenStatType.UNKNOWN
             : WarframeRivenStatType.resolve(weaponFamily, warframeCommunityCatalogService.mappingTargets());
         Map<String, WarframeRivenAttributeDTO> definitions = rivenCardParser.definitions();
-        Double disposition = weaponFamily == null || weaponFamily.disposition() == null
-            ? null : weaponFamily.disposition().doubleValue();
+        Double disposition = weaponFamily == null || weaponFamily.disposition() == null ? null
+            : weaponFamily.disposition().doubleValue();
         // 只在各条数值共同指向唯一等级时采用推算值，保留原始卡面证据。
         List<Integer> rankCandidates = rank == null
             ? WarframeRivenCardRules.possibleRanks(rivenCard.attributes(), definitions, layout, weaponType, disposition)
@@ -108,15 +108,15 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
         }
         // 评级只接收已识别属性，隐藏负面仅计入卡型并在展示时补行。
         List<TrendVO> trends = rivenCard.attributes().stream()
-            .flatMap(attribute -> Arrays.stream(attribute.code().split(","))).distinct()
-            .map(definitions::get).filter(Objects::nonNull)
+            .flatMap(attribute -> Arrays.stream(attribute.code().split(","))).distinct().map(definitions::get)
+            .filter(Objects::nonNull)
             .map(definition -> new TrendVO(definition.effect(), weaponType.code(), definition.parameters())).toList();
         List<ReferenceRangeVO> ranges = WarframeRivenCardRules.ranges(rivenCard.attributes(), definitions, layout,
             weaponType, disposition, weaponMatch.key());
         log.info("紫卡本地解析结束 武器已确认={} 词条数={} 卡型齐备={} 解析耗时ms={}", weaponMatch.confirmed(), rivenCard.attributes().size(),
             layout.hasLayout(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
-        WarframeRivenInsightsVO cardInsights = buildCardInsights(weaponMatch, weaponFamily, weaponType, disposition,
-            rivenCard, definitions, layout);
+        WarframeRivenInsightsVO cardInsights =
+            buildCardInsights(weaponMatch, weaponFamily, weaponType, disposition, rivenCard, definitions, layout);
         List<String> missing = new ArrayList<>();
         if (CharSequenceUtil.isBlank(weaponMatch.name())) {
             missing.add("weapon");
@@ -150,9 +150,9 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
             .map(line -> new LineAnalysisVO(line.sourceLine(), line.kind(), line.attributeCodes(), line.valueStatus()))
             .toList();
         return new WarframeRivenAnalysisVO(rivenCard.rawText(), rivenCard.rawLines(), weaponMatch.name(),
-            weaponType.code(), weaponMatch.candidates(), weaponMatch.confirmed(), rank,
-            rankInferred, rankCandidates, masteryRank, displayRows, negativeAny, trends, lines, missing,
-            ranges, cardInsights, warframeImageResolver.resolveTextIcon(WarframeTextIconKeys.RIVEN, null));
+            weaponType.code(), weaponMatch.candidates(), weaponMatch.confirmed(), rank, rankInferred, rankCandidates,
+            masteryRank, displayRows, negativeAny, trends, lines, missing, ranges, cardInsights,
+            warframeImageResolver.resolveTextIcon(WarframeTextIconKeys.RIVEN, null));
     }
 
     /** 每次分析按当前采纳版本构建词表。 */
@@ -195,15 +195,18 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
                 .map(row -> new WeaponVO(CharSequenceUtil.blankToDefault(row.nameZh(), row.nameEn()), row.nameEn(),
                     row.iconUrl()))
                 .toList();
-        List<SpliceVO> previews = WarframeRivenCardRules.previews(rivenCard.attributes(),
-            definitions, warframeCommunityCatalogService.rivenSplices(), layout, weaponType, disposition);
+        List<SpliceVO> previews = WarframeRivenCardRules.previews(rivenCard.attributes(), definitions,
+            warframeCommunityCatalogService.rivenSplices(), layout, weaponType, disposition);
         Map<String, String> names = WarframeRivenCardRules.attributeDisplayNames(definitions, weaponType);
-        String variant = weaponFamily == null ? null
-            : warframeRivenWeaponService.recommendationVariant(weaponFamily).map(WarframeRivenWeaponDTO::nameEn).orElse(null);
-        WarframeRivenInsightsQuery query = new WarframeRivenInsightsQuery(weaponFamily == null ? null : weaponFamily.selected().nameEn(),
-            weaponType, weaponFamily == null ? null : weaponFamily.marketSlug(), variant);
-        String dpsRepresentativeName = weaponFamily == null ? null : warframeRivenWeaponService.dpsRepresentativeName(weaponFamily);
-        WarframeRivenReferencesVO references = warframeRivenInsightsService.references(query, dpsRepresentativeName, names);
+        String variant = weaponFamily == null ? null : warframeRivenWeaponService.recommendationVariant(weaponFamily)
+            .map(WarframeRivenWeaponDTO::nameEn).orElse(null);
+        WarframeRivenInsightsQuery query =
+            new WarframeRivenInsightsQuery(weaponFamily == null ? null : weaponFamily.selected().nameEn(), weaponType,
+                weaponFamily == null ? null : weaponFamily.marketSlug(), variant);
+        String dpsRepresentativeName =
+            weaponFamily == null ? null : warframeRivenWeaponService.dpsRepresentativeName(weaponFamily);
+        WarframeRivenReferencesVO references =
+            warframeRivenInsightsService.references(query, dpsRepresentativeName, names);
         return new WarframeRivenInsightsVO(query.weaponEnglishName(), layoutLabel, disposition, compatible, previews,
             references.guidance(), references.dps());
     }

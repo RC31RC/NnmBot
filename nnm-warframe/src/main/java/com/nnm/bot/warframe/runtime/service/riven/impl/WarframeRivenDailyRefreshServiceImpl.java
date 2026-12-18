@@ -114,8 +114,7 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
      * @throws InterruptedException 等待或执行期间线程被中断
      */
     @Override
-    public void refreshCurrentResults(TaskShard shard, TaskExecutionContext context)
-        throws InterruptedException {
+    public void refreshCurrentResults(TaskShard shard, TaskExecutionContext context) throws InterruptedException {
         LocalDate day = warframeRivenSharedCache.refreshDate();
         while (context.lease().getAsBoolean()) {
             context.assertLease();
@@ -172,9 +171,10 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
         missing.forEach(key -> inputs.addAll(plan.get(key).requires()));
         Set<String> missingInputs = warframeRivenSharedCache.missingInputs(day, inputs);
         // 同一市场武器的输出在同一个分片。共享输入保留到轮次结束，独占的高价挂牌在结果落盘时回收。
-        Map<String, Long> marketInputConsumers = plan.values().stream().flatMap(step -> step.requires().stream())
-            .filter(input -> input.startsWith(MARKET_WINDOW))
-            .collect(Collectors.groupingBy(input -> input, Collectors.counting()));
+        Map<String,
+            Long> marketInputConsumers = plan.values().stream().flatMap(step -> step.requires().stream())
+                .filter(input -> input.startsWith(MARKET_WINDOW))
+                .collect(Collectors.groupingBy(input -> input, Collectors.counting()));
         Set<String> pending = new LinkedHashSet<>(plan.keySet());
         pending.removeIf(key -> !missingInputs.contains(key) && !missing.contains(key));
         Set<String> unavailableInputs = new LinkedHashSet<>();
@@ -266,10 +266,11 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
             return Outcome.retryAfter(warframeRivenMarketProperties.getRefreshRetryDelay());
         boolean published;
         if (!step.supersededNames().isEmpty()) {
-            published = warframeRivenSharedCache.publishReplacing(day, key, result.get(), claim, step.supersededNames());
+            published =
+                warframeRivenSharedCache.publishReplacing(day, key, result.get(), claim, step.supersededNames());
         } else {
-            List<String> consumedInputs = step.requires().stream()
-                .filter(input -> marketInputConsumers.getOrDefault(input, 0L) == 1).toList();
+            List<String> consumedInputs =
+                step.requires().stream().filter(input -> marketInputConsumers.getOrDefault(input, 0L) == 1).toList();
             published = consumedInputs.isEmpty()
                 ? warframeRivenSharedCache.publish(day, key, step.storage(), result.get(), claim)
                 : warframeRivenSharedCache.publishReleasingInputs(day, key, result.get(), claim, consumedInputs);
@@ -299,8 +300,8 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
         if (CharSequenceUtil.isBlank(name))
             return;
 
-        WarframeRivenInsightsQuery query = new WarframeRivenInsightsQuery(name, statType, slug,
-            variant == null ? null : variant.nameEn());
+        WarframeRivenInsightsQuery query =
+            new WarframeRivenInsightsQuery(name, statType, slug, variant == null ? null : variant.nameEn());
         if (warframeRivenDpsProperties.isEnabled()) {
             String identity = warframeRivenDpsGuidance.identityKey(name);
             plan.putIfAbsent(identity,

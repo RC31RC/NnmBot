@@ -14,8 +14,7 @@ import static com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.MARK
 import static com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.RANKING_DAILY_CRON;
 
 /**
- * 定时按集群单实例轮转商品目录，命令执行时使用已采好的价格。
- * 日排程使用独立任务 ID，旧半小时排程有待续执行时仍可注册。两者由采样服务按平台互斥。
+ * 定时按集群单实例轮转商品目录，命令执行时使用已采好的价格。 日排程使用独立任务 ID，旧半小时排程有待续执行时仍可注册。两者由采样服务按平台互斥。
  */
 @RdtScheduled(id = "warframe-market-ranking-daily", cron = RANKING_DAILY_CRON, zone = MARKET_HISTORY_ZONE_ID,
     startupDelay = "30s")

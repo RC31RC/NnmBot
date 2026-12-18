@@ -38,8 +38,8 @@ public final class MarketBatchPricePlugin extends BotPlugin<WarframeMarketBatchP
     @Override
     public ReplyBlock.HtmlData<?> usage(CommandInvocation invocation) {
         String alias = invocation.matchedAlias();
-        return ReplyBlock.HtmlData.usage("发送「%s 传说核心，Saryn Prime 蓝图」，物品用逗号或换行分隔。"
-            .formatted(alias) + "也可发送「" + alias + "」并附上或引用物品截图，库存超过 4 格自动合计，奖励选择界面只列单价。");
+        return ReplyBlock.HtmlData.usage("发送「%s 传说核心，Saryn Prime 蓝图」，物品用逗号或换行分隔。".formatted(alias) + "也可发送「" + alias
+            + "」并附上或引用物品截图，库存超过 4 格自动合计，奖励选择界面只列单价。");
     }
 
     /** {@inheritDoc} 结果模板展示当前触发词的简短示例。 */

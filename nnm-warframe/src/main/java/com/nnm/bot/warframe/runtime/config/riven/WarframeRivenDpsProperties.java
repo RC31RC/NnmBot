@@ -31,9 +31,9 @@ public class WarframeRivenDpsProperties {
         if (baseUrl == null || baseUrl.getHost() == null || baseUrl.getUserInfo() != null || baseUrl.getQuery() != null
             || baseUrl.getFragment() != null
             || !("https".equalsIgnoreCase(baseUrl.getScheme()) || "http".equalsIgnoreCase(baseUrl.getScheme()))
-            || ruler == null || !ruler.matches("[a-z0-9_]+")
-            || readTimeout == null || readTimeout.isNegative() || readTimeout.isZero() || requestsPerMinute < 1
-            || requestsPerMinute > 30 || maxResponseBytes < 1024 || maxResponseBytes > 4 * 1024 * 1024) {
+            || ruler == null || !ruler.matches("[a-z0-9_]+") || readTimeout == null || readTimeout.isNegative()
+            || readTimeout.isZero() || requestsPerMinute < 1 || requestsPerMinute > 30 || maxResponseBytes < 1024
+            || maxResponseBytes > 4 * 1024 * 1024) {
             throw new IllegalArgumentException("Invalid warframe.pull.riven-dps configuration");
         }
     }

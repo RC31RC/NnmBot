@@ -20,7 +20,7 @@ import com.nnm.bot.warframe.persistent.official.pojo.entity.upgrades.QOfficialUp
 /** 官方关系表 QueryDSL 标量投影分片 38；由模型生成器维护。 */
 final class OfficialRelationQueryDslPart38 {
     /** 关系表投影分片通过静态方法调用，无需持有实例。 */
-    private OfficialRelationQueryDslPart38() { }
+    private OfficialRelationQueryDslPart38() {}
 
     /**
      * 查询官方关系表指定主记录的类型化标量投影。
@@ -33,45 +33,67 @@ final class OfficialRelationQueryDslPart38 {
     static List<OfficialRelationRowDTO> select(JPAQueryFactory query, String table, Collection<Long> ids) {
         return switch (table) {
             case "wf_official_syndicate_titles_items_sacrifice_items_i_e36fee76db" -> {
-                QOfficialSyndicateTitlesItemsSacrificeItemsItemsItemReferencesItems row = new QOfficialSyndicateTitlesItemsSacrificeItemsItemsItemReferencesItems(ROW);
-                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field", "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState", "nameEn", "nameZhState", "nameZh", "resolutionState", "resolution", "uniqueNameState", "uniqueName"),
-                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.domainState, row.domain, row.fieldState, row.field, row.iconStatusState, row.iconStatus, row.iconUrlState, row.iconUrl, row.nameState, row.name, row.nameEnState, row.nameEn, row.nameZhState, row.nameZh, row.resolutionState, row.resolution, row.uniqueNameState, row.uniqueName));
+                QOfficialSyndicateTitlesItemsSacrificeItemsItemsItemReferencesItems row =
+                    new QOfficialSyndicateTitlesItemsSacrificeItemsItemsItemReferencesItems(ROW);
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
+                    List.of("id", "bkey", "rootState", "domainState", "domain", "fieldState", "field",
+                        "iconStatusState", "iconStatus", "iconUrlState", "iconUrl", "nameState", "name", "nameEnState",
+                        "nameEn", "nameZhState", "nameZh", "resolutionState", "resolution", "uniqueNameState",
+                        "uniqueName"),
+                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.domainState, row.domain, row.fieldState,
+                        row.field, row.iconStatusState, row.iconStatus, row.iconUrlState, row.iconUrl, row.nameState,
+                        row.name, row.nameEnState, row.nameEn, row.nameZhState, row.nameZh, row.resolutionState,
+                        row.resolution, row.uniqueNameState, row.uniqueName));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_syndicate_weeklychallenges_items" -> {
                 QOfficialSyndicateWeeklyChallengesItems row = new QOfficialSyndicateWeeklyChallengesItems(ROW);
-                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
                         List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_upgrade_type_root" -> {
                 QOfficialUpgradeTypeRoot row = new QOfficialUpgradeTypeRoot(ROW);
-                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "nameState", "name", "nameEnState", "nameEn", "nameZhState", "nameZh"),
-                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.nameState, row.name, row.nameEnState, row.nameEn, row.nameZhState, row.nameZh));
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
+                    List.of("id", "bkey", "rootState", "nameState", "name", "nameEnState", "nameEn", "nameZhState",
+                        "nameZh"),
+                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.nameState, row.name, row.nameEnState,
+                        row.nameEn, row.nameZhState, row.nameZh));
                 yield selectRoot(query, row, row.id, ids, projection);
             }
             case "wf_official_relic_states_entries_unresolveddroprewar_88215a1c83" -> {
-                QOfficialRelicStatesEntriesUnresolvedDropRewardsItemsGroupsItems row = new QOfficialRelicStatesEntriesUnresolvedDropRewardsItemsGroupsItems(ROW);
-                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                QOfficialRelicStatesEntriesUnresolvedDropRewardsItemsGroupsItems row =
+                    new QOfficialRelicStatesEntriesUnresolvedDropRewardsItemsGroupsItems(ROW);
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
                         List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_relic_unresolveddroprows_items_candidate_a64e1b6baf" -> {
-                QOfficialRelicUnresolvedDropRowsItemsCandidateRelicIdsItems row = new QOfficialRelicUnresolvedDropRowsItemsCandidateRelicIdsItems(ROW);
-                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                QOfficialRelicUnresolvedDropRowsItemsCandidateRelicIdsItems row =
+                    new QOfficialRelicUnresolvedDropRowsItemsCandidateRelicIdsItems(ROW);
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
                         List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_relic_unresolveddroprows_items_groups_items" -> {
-                QOfficialRelicUnresolvedDropRowsItemsGroupsItems row = new QOfficialRelicUnresolvedDropRowsItemsGroupsItems(ROW);
-                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
+                QOfficialRelicUnresolvedDropRowsItemsGroupsItems row =
+                    new QOfficialRelicUnresolvedDropRowsItemsGroupsItems(ROW);
+                OfficialRelationRowProjection projection =
+                    new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "root"),
                         List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.root));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             case "wf_official_upgrade_mergeoptions_items" -> {
                 QOfficialUpgradeMergeOptionsItems row = new QOfficialUpgradeMergeOptionsItems(ROW);
-                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(List.of("id", "bkey", "rootState", "primaryIngredientState", "primaryIngredient", "resultTagState", "resultTag", "secondaryIngredientState", "secondaryIngredient"),
-                        List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.primaryIngredientState, row.primaryIngredient, row.resultTagState, row.resultTag, row.secondaryIngredientState, row.secondaryIngredient));
+                OfficialRelationRowProjection projection = new OfficialRelationRowProjection(
+                    List.of("id", "bkey", "rootState", "primaryIngredientState", "primaryIngredient", "resultTagState",
+                        "resultTag", "secondaryIngredientState", "secondaryIngredient"),
+                    List.<Expression<?>>of(row.id, row.bkey, row.rootState, row.primaryIngredientState,
+                        row.primaryIngredient, row.resultTagState, row.resultTag, row.secondaryIngredientState,
+                        row.secondaryIngredient));
                 yield selectChildren(query, row, row.id, row.bkey, row.sortOrder, ids, projection);
             }
             default -> throw new IllegalArgumentException("Unsupported official relation table: " + table);
@@ -89,7 +111,8 @@ final class OfficialRelationQueryDslPart38 {
     static List<Long> selectChildIds(JPAQueryFactory query, String table, Collection<Long> parentIds) {
         return switch (table) {
             case "wf_official_syndicate_titles_items_sacrifice_items_i_e36fee76db" -> {
-                QOfficialSyndicateTitlesItemsSacrificeItemsItemsItemReferencesItems row = new QOfficialSyndicateTitlesItemsSacrificeItemsItemsItemReferencesItems(ROW);
+                QOfficialSyndicateTitlesItemsSacrificeItemsItemsItemReferencesItems row =
+                    new QOfficialSyndicateTitlesItemsSacrificeItemsItemsItemReferencesItems(ROW);
                 yield query.select(row.id).from(row).where(row.bkey.in(parentIds)).fetch();
             }
             case "wf_official_syndicate_weeklychallenges_items" -> {
@@ -97,15 +120,18 @@ final class OfficialRelationQueryDslPart38 {
                 yield query.select(row.id).from(row).where(row.bkey.in(parentIds)).fetch();
             }
             case "wf_official_relic_states_entries_unresolveddroprewar_88215a1c83" -> {
-                QOfficialRelicStatesEntriesUnresolvedDropRewardsItemsGroupsItems row = new QOfficialRelicStatesEntriesUnresolvedDropRewardsItemsGroupsItems(ROW);
+                QOfficialRelicStatesEntriesUnresolvedDropRewardsItemsGroupsItems row =
+                    new QOfficialRelicStatesEntriesUnresolvedDropRewardsItemsGroupsItems(ROW);
                 yield query.select(row.id).from(row).where(row.bkey.in(parentIds)).fetch();
             }
             case "wf_official_relic_unresolveddroprows_items_candidate_a64e1b6baf" -> {
-                QOfficialRelicUnresolvedDropRowsItemsCandidateRelicIdsItems row = new QOfficialRelicUnresolvedDropRowsItemsCandidateRelicIdsItems(ROW);
+                QOfficialRelicUnresolvedDropRowsItemsCandidateRelicIdsItems row =
+                    new QOfficialRelicUnresolvedDropRowsItemsCandidateRelicIdsItems(ROW);
                 yield query.select(row.id).from(row).where(row.bkey.in(parentIds)).fetch();
             }
             case "wf_official_relic_unresolveddroprows_items_groups_items" -> {
-                QOfficialRelicUnresolvedDropRowsItemsGroupsItems row = new QOfficialRelicUnresolvedDropRowsItemsGroupsItems(ROW);
+                QOfficialRelicUnresolvedDropRowsItemsGroupsItems row =
+                    new QOfficialRelicUnresolvedDropRowsItemsGroupsItems(ROW);
                 yield query.select(row.id).from(row).where(row.bkey.in(parentIds)).fetch();
             }
             case "wf_official_upgrade_mergeoptions_items" -> {
@@ -127,7 +153,8 @@ final class OfficialRelationQueryDslPart38 {
     static long deleteByIds(JPAQueryFactory query, String table, Collection<Long> ids) {
         return switch (table) {
             case "wf_official_syndicate_titles_items_sacrifice_items_i_e36fee76db" -> {
-                QOfficialSyndicateTitlesItemsSacrificeItemsItemsItemReferencesItems row = new QOfficialSyndicateTitlesItemsSacrificeItemsItemsItemReferencesItems(ROW);
+                QOfficialSyndicateTitlesItemsSacrificeItemsItemsItemReferencesItems row =
+                    new QOfficialSyndicateTitlesItemsSacrificeItemsItemsItemReferencesItems(ROW);
                 yield query.delete(row).where(row.id.in(ids)).execute();
             }
             case "wf_official_syndicate_weeklychallenges_items" -> {
@@ -139,15 +166,18 @@ final class OfficialRelationQueryDslPart38 {
                 yield query.delete(row).where(row.id.in(ids)).execute();
             }
             case "wf_official_relic_states_entries_unresolveddroprewar_88215a1c83" -> {
-                QOfficialRelicStatesEntriesUnresolvedDropRewardsItemsGroupsItems row = new QOfficialRelicStatesEntriesUnresolvedDropRewardsItemsGroupsItems(ROW);
+                QOfficialRelicStatesEntriesUnresolvedDropRewardsItemsGroupsItems row =
+                    new QOfficialRelicStatesEntriesUnresolvedDropRewardsItemsGroupsItems(ROW);
                 yield query.delete(row).where(row.id.in(ids)).execute();
             }
             case "wf_official_relic_unresolveddroprows_items_candidate_a64e1b6baf" -> {
-                QOfficialRelicUnresolvedDropRowsItemsCandidateRelicIdsItems row = new QOfficialRelicUnresolvedDropRowsItemsCandidateRelicIdsItems(ROW);
+                QOfficialRelicUnresolvedDropRowsItemsCandidateRelicIdsItems row =
+                    new QOfficialRelicUnresolvedDropRowsItemsCandidateRelicIdsItems(ROW);
                 yield query.delete(row).where(row.id.in(ids)).execute();
             }
             case "wf_official_relic_unresolveddroprows_items_groups_items" -> {
-                QOfficialRelicUnresolvedDropRowsItemsGroupsItems row = new QOfficialRelicUnresolvedDropRowsItemsGroupsItems(ROW);
+                QOfficialRelicUnresolvedDropRowsItemsGroupsItems row =
+                    new QOfficialRelicUnresolvedDropRowsItemsGroupsItems(ROW);
                 yield query.delete(row).where(row.id.in(ids)).execute();
             }
             case "wf_official_upgrade_mergeoptions_items" -> {
@@ -169,7 +199,7 @@ final class OfficialRelationQueryDslPart38 {
      * @return 按主键排序的关系行投影。
      */
     private static <T> List<OfficialRelationRowDTO> selectRoot(JPAQueryFactory query, EntityPathBase<T> row,
-            NumberPath<Long> id, Collection<Long> ids, OfficialRelationRowProjection projection) {
+        NumberPath<Long> id, Collection<Long> ids, OfficialRelationRowProjection projection) {
         return query.select(projection).from(row).where(id.in(ids)).orderBy(id.asc()).fetch();
     }
 
@@ -186,9 +216,9 @@ final class OfficialRelationQueryDslPart38 {
      * @return 按父记录和源顺序排列的关系行投影。
      */
     private static <T> List<OfficialRelationRowDTO> selectChildren(JPAQueryFactory query, EntityPathBase<T> row,
-            NumberPath<Long> id, NumberPath<Long> parentId, NumberPath<Integer> sortOrder, Collection<Long> ids,
-            OfficialRelationRowProjection projection) {
+        NumberPath<Long> id, NumberPath<Long> parentId, NumberPath<Integer> sortOrder, Collection<Long> ids,
+        OfficialRelationRowProjection projection) {
         return query.select(projection).from(row).where(parentId.in(ids))
-                .orderBy(parentId.asc(), sortOrder.asc(), id.asc()).fetch();
+            .orderBy(parentId.asc(), sortOrder.asc(), id.asc()).fetch();
     }
 }

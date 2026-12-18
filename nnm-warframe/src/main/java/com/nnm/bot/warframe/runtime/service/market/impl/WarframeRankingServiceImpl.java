@@ -145,10 +145,9 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
         LocalDate oldestWindow = LocalDate.ofInstant(now, ZoneOffset.UTC).minusDays(MARKET_STALE_LIMIT.toDays());
         boolean currentDay = warframeRankingQuery.period() == Period.TODAY;
         boolean grouped = category == WarframeRankingCategory.OVERVIEW && !warframeRankingQuery.all();
-        List<MarketItem> rankedProducts = grouped
-            ? products.stream().filter(item -> WarframeRankingCategory.OVERVIEW_GROUPS.stream()
-                .anyMatch(group -> matches(group, item))).toList()
-            : products;
+        List<MarketItem> rankedProducts = grouped ? products.stream()
+            .filter(item -> WarframeRankingCategory.OVERVIEW_GROUPS.stream().anyMatch(group -> matches(group, item)))
+            .toList() : products;
         List<RankedItem> sorted =
             sorted(marketRows(rankedProducts, prices, currentDay, today, oldestWindow, warframeRankingQuery.rank()),
                 warframeRankingQuery);
@@ -171,19 +170,22 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
                 displayedQuery = historicalQuery;
                 sorted = historical;
                 periodLabel = "七日成交参考（完整 UTC 成交日）";
-                sampled = prices.values().stream().filter(price -> matchesPeriod(price, false, today, oldestWindow))
-                    .count();
+                sampled =
+                    prices.values().stream().filter(price -> matchesPeriod(price, false, today, oldestWindow)).count();
             }
         }
-        String notice = coverage + platform + " · " + periodLabel + selectedRank
-            + " · 有效排行 " + sorted.size() + " 件 · 已采样 " + sampled + "/" + products.size() + " 件";
+        String notice = coverage + platform + " · " + periodLabel + selectedRank + " · 有效排行 " + sorted.size()
+            + " 件 · 已采样 " + sampled + "/" + products.size() + " 件";
         if (!grouped)
-            return page(displayedQuery, category == WarframeRankingCategory.OVERVIEW ? "全部市场排行" : category.label() + "排行",
-                "最低成交价", "加权成交价", sorted, notice);
+            return page(displayedQuery,
+                category == WarframeRankingCategory.OVERVIEW ? "全部市场排行" : category.label() + "排行", "最低成交价", "加权成交价",
+                sorted, notice);
         List<RankedItem> displayedRows = sorted;
-        List<GroupVO> groups = WarframeRankingCategory.OVERVIEW_GROUPS.stream().map(group ->
-            new GroupVO(group.label(), entries(displayedRows.stream().filter(row -> matches(group, row.marketItem()))
-                .limit(OVERVIEW_LIMIT).toList(), 0))).filter(group -> !group.entries().isEmpty()).toList();
+        List<GroupVO> groups =
+            WarframeRankingCategory.OVERVIEW_GROUPS.stream()
+                .map(group -> new GroupVO(group.label(), entries(displayedRows.stream()
+                    .filter(row -> matches(group, row.marketItem())).limit(OVERVIEW_LIMIT).toList(), 0)))
+                .filter(group -> !group.entries().isEmpty()).toList();
         return board(displayedQuery, "综合排行", "最低成交价", "加权成交价", 1, 1, groups, notice);
     }
 
@@ -193,9 +195,10 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
         LocalDate round = warframeRivenSharedCache.refreshDate();
         // 当前轮次逐武器发布。短时间合并同分类读请求，同时降低首批结果屏蔽后续样本的时间。
         Instant minute = warframeClock.instant().truncatedTo(ChronoUnit.MINUTES);
-        List<RankedItem> candidates = warframeCacheReader.get(WarframeCacheNames.MARKET_STATISTICS,
-            List.of(RANKING_CACHE_KEY, category, platform, round, minute),
-            () -> Optional.of(rivenRows(category, platform, round)).filter(CollUtil::isNotEmpty)).orElseGet(List::of);
+        List<RankedItem> candidates = warframeCacheReader
+            .get(WarframeCacheNames.MARKET_STATISTICS, List.of(RANKING_CACHE_KEY, category, platform, round, minute),
+                () -> Optional.of(rivenRows(category, platform, round)).filter(CollUtil::isNotEmpty))
+            .orElseGet(List::of);
         String title = category == WarframeRankingCategory.RIVEN ? "紫卡排行" : "紫卡排行 · " + category.label();
         return page(warframeRankingQuery, title, "近七日均值", "本轮中位价", sorted(candidates, warframeRankingQuery),
             platform + " · " + round.format(MARKET_SHORT_DATE) + " " + REFRESH_START + " 起（北京时间） · 低价一口价挂牌样本");
@@ -298,8 +301,7 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
         List<MarketItem> products = marketCatalog();
         Map<String, WarframeMarketPriceSampleDTO> known = warframeMarketRankingCache.prices(platform,
             products.stream().map(MarketItem::slug).collect(Collectors.toSet()));
-        List<MarketItem> pending = products.stream()
-            .filter(item -> due(known.get(item.slug()), now, roundStart))
+        List<MarketItem> pending = products.stream().filter(item -> due(known.get(item.slug()), now, roundStart))
             .sorted(Comparator.comparing((MarketItem item) -> {
                 WarframeMarketPriceSampleDTO prior = known.get(item.slug());
                 return prior == null ? Instant.EPOCH : prior.attemptedAt();
@@ -310,7 +312,8 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
         for (MarketItem item : pending) {
             samplingPace.awaitNextRequest();
             Instant attemptedAt = warframeClock.instant();
-            LocalDate windowEnd = LocalDate.ofInstant(attemptedAt.minus(MARKET_STATISTICS_PUBLICATION_DELAY), ZoneOffset.UTC);
+            LocalDate windowEnd =
+                LocalDate.ofInstant(attemptedAt.minus(MARKET_STATISTICS_PUBLICATION_DELAY), ZoneOffset.UTC);
             Optional<WarframeMarketStatisticsDTO> response;
             try {
                 response = warframeMarketService.fetchRankingStatistics(item.slug());
@@ -322,8 +325,8 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
             }
             checkSamplingInterrupted();
             if (response.isPresent()) {
-                warframeMarketRankingCache.publish(platform, item.slug(), sample(response.orElseThrow(),
-                    item.subtype(), item.maxRank(), attemptedAt, windowEnd));
+                warframeMarketRankingCache.publish(platform, item.slug(),
+                    sample(response.orElseThrow(), item.subtype(), item.maxRank(), attemptedAt, windowEnd));
                 completed++;
                 consecutiveFailures = 0;
             } else {
@@ -370,7 +373,8 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
             return true;
         if (prior.sampledAt() != null && !prior.sampledAt().isBefore(roundStart))
             return false;
-        return prior.attemptedAt().isBefore(roundStart) || !prior.attemptedAt().plus(MARKET_RETRY_INTERVAL).isAfter(now);
+        return prior.attemptedAt().isBefore(roundStart)
+            || !prior.attemptedAt().plus(MARKET_RETRY_INTERVAL).isAfter(now);
     }
 
     /** 缓存完全为空时优先提供常用整套和赋能，随后按尝试时间公平轮转。 */
@@ -383,8 +387,8 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
     }
 
     /** 同一响应的日序列和小时序列独立聚合，保留零成交与尚未采样的区别。 */
-    static WarframeMarketPriceSampleDTO sample(WarframeMarketStatisticsDTO statistics, WarframeMarketRankingSubtype subtype,
-        Integer maxRank, Instant attemptedAt, LocalDate windowEnd) {
+    static WarframeMarketPriceSampleDTO sample(WarframeMarketStatisticsDTO statistics,
+        WarframeMarketRankingSubtype subtype, Integer maxRank, Instant attemptedAt, LocalDate windowEnd) {
         LocalDate tradeDate = LocalDate.ofInstant(attemptedAt, MARKET_HISTORY_ZONE);
         RankAggregation history = new RankAggregation(subtype, maxRank);
         Instant windowStart = windowEnd.minusDays(MARKET_LOOKBACK_DAYS).atStartOfDay(ZoneOffset.UTC).toInstant();
@@ -397,8 +401,8 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
                 history.maximum(), null, null, null);
         // 小时条目以时段起点标记，只纳入已结束的时段。
         today.add(statistics.hours48(), dayStart, attemptedAt.minus(MARKET_HOURLY_BUCKET).plusNanos(1));
-        return new WarframeMarketPriceSampleDTO(attemptedAt, attemptedAt, windowEnd, history.base.result(), history.maximum(),
-            tradeDate, today.base.result(), today.maximum());
+        return new WarframeMarketPriceSampleDTO(attemptedAt, attemptedAt, windowEnd, history.base.result(),
+            history.maximum(), tradeDate, today.base.result(), today.maximum());
     }
 
     /** 目录标签用来分类，行情仍按市场 slug 逐项匹配。 */
@@ -421,27 +425,28 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
                     List<String> subtypes = item.subtypes();
                     WarframeMarketRankingSubtype subtype = WarframeMarketRankingSubtype.standard(category, subtypes);
                     Integer maxRank = item.maxRank() == null ? null : item.maxRank().intValueExact();
-                    bySlug.putIfAbsent(item.slug(), new MarketItem(item.slug(), item.name(),
-                        item.iconUrl(), category, tags, subtype, maxRank, primedMod));
+                    bySlug.putIfAbsent(item.slug(), new MarketItem(item.slug(), item.name(), item.iconUrl(), category,
+                        tags, subtype, maxRank, primedMod));
                 }
                 return List.copyOf(bySlug.values());
             });
     }
 
     /** 为可用的成交摘要补齐目录身份，失去时效的摘要不参与排序。 */
-    private static List<RankedItem> marketRows(List<MarketItem> products, Map<String, WarframeMarketPriceSampleDTO> prices,
-        boolean currentDay, LocalDate today, LocalDate oldestWindow, Rank rank) {
+    private static List<RankedItem> marketRows(List<MarketItem> products,
+        Map<String, WarframeMarketPriceSampleDTO> prices, boolean currentDay, LocalDate today, LocalDate oldestWindow,
+        Rank rank) {
         return products.stream().map(item -> {
             WarframeMarketPriceSampleDTO price = prices.get(item.slug());
             if (price == null || !matchesPeriod(price, currentDay, today, oldestWindow))
                 return null;
             boolean baseRank = item.maxRank() == null || item.maxRank() == 0 || rank == Rank.ZERO;
-            WarframeMarketTradeMetricsDTO metrics = currentDay
-                ? (baseRank ? price.todayBase() : price.todayMax()) : (baseRank ? price.base() : price.max());
+            WarframeMarketTradeMetricsDTO metrics = currentDay ? (baseRank ? price.todayBase() : price.todayMax())
+                : (baseRank ? price.base() : price.max());
             if (metrics == null || metrics.volume() == 0)
                 return null;
-            String displayName = item.subtype() == null ? item.name()
-                : item.name() + "（" + item.subtype().label() + "）";
+            String displayName =
+                item.subtype() == null ? item.name() : item.name() + "（" + item.subtype().label() + "）";
             return new RankedItem(item.slug(), displayName, item.iconUrl(), metrics.minimum(),
                 metrics.weightedAverage(), metrics.volume(), item);
         }).filter(Objects::nonNull).toList();
@@ -456,8 +461,8 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
 
     /** 保证零点后的首个小时已经结束，旧的凌晨样本只可用于历史榜。 */
     private static boolean completedMarketHour(LocalDate today, Instant sampledAt) {
-        return sampledAt != null && !sampledAt.isBefore(
-            today.atStartOfDay(MARKET_HISTORY_ZONE).toInstant().plus(MARKET_HOURLY_BUCKET));
+        return sampledAt != null
+            && !sampledAt.isBefore(today.atStartOfDay(MARKET_HISTORY_ZONE).toInstant().plus(MARKET_HOURLY_BUCKET));
     }
 
     /** 各子榜由已采纳商品标签与英文身份归组。 */
@@ -474,8 +479,8 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
             .filter(family -> CharSequenceUtil.isNotBlank(family.marketSlug()))
             .filter(family -> category.includesRiven(WarframeRivenStatType.resolve(family, mappings)))
             .filter(family -> CharSequenceUtil.isNotBlank(family.selected().nameEn()))
-            .sorted(Comparator.comparing((WarframeRivenFamilyDTO family) ->
-                !WarframeNameNormalizer.phrase(family.selected().nameEn())
+            .sorted(Comparator
+                .comparing((WarframeRivenFamilyDTO family) -> !WarframeNameNormalizer.phrase(family.selected().nameEn())
                     .equals(WarframeNameNormalizer.phrase(family.marketSlug().replace('_', ' '))))
                 .thenComparing(family -> family.selected().nameEn()))
             .forEach(family -> weapons.putIfAbsent(priceKey(platform, family.marketSlug()), family.selected()));
@@ -483,7 +488,8 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
         LocalDate start = round.minusDays(PRICE_HISTORY_DAYS - 1);
         return summaries.entrySet().stream().map(entry -> {
             WarframeRivenPriceSummaryDTO summary = entry.getValue();
-            if (summary.windowEnd() == null || summary.windowEnd().isBefore(start) || summary.windowEnd().isAfter(round))
+            if (summary.windowEnd() == null || summary.windowEnd().isBefore(start)
+                || summary.windowEnd().isAfter(round))
                 return null;
             WarframeRivenWeaponDTO weapon = weapons.get(entry.getKey());
             BigDecimal currentMedian = summary.windowEnd().equals(round) ? summary.latestMedian() : null;
@@ -504,8 +510,8 @@ public class WarframeRankingServiceImpl implements WarframeRankingService {
     }
 
     /** 价格使用原始数值排序，同一展示投影兼容成交和挂牌各自的列含义。 */
-    private record RankedItem(String key, String name, String iconUrl, BigDecimal first, BigDecimal second,
-        Long volume, MarketItem marketItem) {
+    private record RankedItem(String key, String name, String iconUrl, BigDecimal first, BigDecimal second, Long volume,
+        MarketItem marketItem) {
         /** @return 所选列的原始排序数值。 */
         private BigDecimal metric(Metric metric, Period period) {
             return switch (metric) {

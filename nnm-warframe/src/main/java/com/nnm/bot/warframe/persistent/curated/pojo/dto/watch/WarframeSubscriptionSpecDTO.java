@@ -8,6 +8,7 @@ import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopi
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeWatchErrorCode;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -23,8 +24,8 @@ public record WarframeSubscriptionSpecDTO(String type, String key, String value)
 
     private static final Pattern PERCENT_AND_WEAPON =
         Pattern.compile("(?<!\\S)([0-9]{1,3}(?:\\.[0-9]{1,2})?)[%％]?(?!\\S)", Pattern.UNICODE_CHARACTER_CLASS);
-    private static final Pattern COMMAND = Pattern.compile("^([^\\d\\s]+)\\s*(.*)$",
-        Pattern.UNICODE_CHARACTER_CLASS | Pattern.DOTALL);
+    private static final Pattern COMMAND =
+        Pattern.compile("^([^\\d\\s]+)\\s*(.*)$", Pattern.UNICODE_CHARACTER_CLASS | Pattern.DOTALL);
     private static final Pattern EFFICIENCY_GRADE =
         Pattern.compile("([a-z])\\s*级(?:\\s*(及?以上))?", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CHARACTER_CLASS);
     private static final Pattern FILTER_SEPARATOR = Pattern.compile("[\\s|｜]+", Pattern.UNICODE_CHARACTER_CLASS);
@@ -44,7 +45,8 @@ public record WarframeSubscriptionSpecDTO(String type, String key, String value)
         if (input.isEmpty()) {
             return null;
         }
-        BusinessAssert.isTrue(input.length() <= MAX_INPUT_LENGTH, WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
+        BusinessAssert.isTrue(input.length() <= MAX_INPUT_LENGTH,
+            WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
         Matcher command = COMMAND.matcher(input);
         boolean matched = command.matches();
         WarframeSubscriptionTopic topic = matched ? WarframeSubscriptionTopic.find(command.group(1)) : null;
@@ -63,8 +65,8 @@ public record WarframeSubscriptionSpecDTO(String type, String key, String value)
         }
         if (topic == null) {
             Matcher joinedGrade = EFFICIENCY_GRADE.matcher(input);
-            if (joinedGrade.find() && joinedGrade.end() == input.length()
-                && WarframeSubscriptionTopic.find(input.substring(0, joinedGrade.start())) == WarframeSubscriptionTopic.ARBITRATION) {
+            if (joinedGrade.find() && joinedGrade.end() == input.length() && WarframeSubscriptionTopic
+                .find(input.substring(0, joinedGrade.start())) == WarframeSubscriptionTopic.ARBITRATION) {
                 topic = WarframeSubscriptionTopic.ARBITRATION;
                 condition = joinedGrade.group();
             }
@@ -104,13 +106,16 @@ public record WarframeSubscriptionSpecDTO(String type, String key, String value)
         if (input.isEmpty() || "*".equals(input)) {
             return topic.isWebOnly() ? null : new WarframeSubscriptionSpecDTO(topic.getType(), FILTER, "*");
         }
+        if (topic.isBounty() && input.matches(".*[0-9]+-[0-9]+级.*"))
+            return null;
         if (!topic.isFilterable()) {
             return null;
         }
         if (topic == WarframeSubscriptionTopic.ARBITRATION) {
             Matcher gradeSelection = EFFICIENCY_GRADE.matcher(input);
             if (gradeSelection.matches()) {
-                WarframeArbitrationEfficiencyGrade grade = WarframeArbitrationEfficiencyGrade.find(gradeSelection.group(1));
+                WarframeArbitrationEfficiencyGrade grade =
+                    WarframeArbitrationEfficiencyGrade.find(gradeSelection.group(1));
                 if (grade == null)
                     return null;
                 String watchKey = gradeSelection.group(2) == null ? ARBITRATION_GRADE : ARBITRATION_MIN_GRADE;
@@ -122,11 +127,19 @@ public record WarframeSubscriptionSpecDTO(String type, String key, String value)
         }
         if (topic == WarframeSubscriptionTopic.FISSURES && !input.contains("|") && !input.contains("｜")) {
             List<String> terms = FILTER_SEPARATOR.splitAsStream(input).toList();
-            if (terms.stream().anyMatch(WarframeSubscriptionTopic.FISSURE_TIERS::containsKey)
-                && WarframeSubscriptionTopic.FISSURE_TIERS.keySet().stream().filter(input::contains).count() == 1) {
+            long modes = Arrays.stream(WarframeSubscriptionTopic.FissureMode.values())
+                .filter(mode -> terms.contains(mode.name())).count();
+            long missions = terms.stream().filter(WarframeSubscriptionTopic.Mission::known).count();
+            if (modes > 1 || modes == 1 && missions > 1)
+                return null;
+            if (modes == 1 || missions == 1
+                || terms.stream().anyMatch(WarframeSubscriptionTopic.FISSURE_TIERS::containsKey)
+                    && WarframeSubscriptionTopic.FISSURE_TIERS.keySet().stream().filter(input::contains).count() == 1) {
                 input = String.join("", terms);
             }
         }
+        if (topic == WarframeSubscriptionTopic.FISSURES && (input.contains("|") || input.contains("｜")))
+            input = input.replaceAll("(?U)\\s+", "");
         List<String> filters = FILTER_SEPARATOR.splitAsStream(input).filter(CharSequenceUtil::isNotBlank)
             .map(value -> value.toLowerCase(Locale.ROOT)).distinct().sorted().toList();
         if (filters.isEmpty() || filters.size() > 20 || filters.contains("*")
@@ -152,8 +165,8 @@ public record WarframeSubscriptionSpecDTO(String type, String key, String value)
                 return null;
             }
             percent = value.group(1);
-            weapon = ((input.substring(0, value.start())).strip() + " " + input.substring(value.end()).strip())
-                .strip().toLowerCase(Locale.ROOT);
+            weapon = ((input.substring(0, value.start())).strip() + " " + input.substring(value.end()).strip()).strip()
+                .toLowerCase(Locale.ROOT);
             if (value.find())
                 return null;
         }

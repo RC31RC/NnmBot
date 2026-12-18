@@ -67,9 +67,10 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
         Map<String, Object> week = toStringKeys(weeks.getFirst());
         String weekKey = key(week);
         Map<String, String> confirmed = warframeRotationConfirmationCache.descendiaSelections(weekKey);
-        Map<Integer, WikiRotationRawData.Floor> reports = weekKey == null ? Map.of()
-            : warframeRotationWikiSource.descendia(Instant.parse(week.get("expiryInstant").toString()))
-                .map(WikiRotationRawData::floors).orElse(Map.of());
+        Map<Integer,
+            WikiRotationRawData.Floor> reports = weekKey == null ? Map.of()
+                : warframeRotationWikiSource.descendia(Instant.parse(week.get("expiryInstant").toString()))
+                    .map(WikiRotationRawData::floors).orElse(Map.of());
         Map<Floor, DescendiaRewardGroupDTO> groups = new LinkedHashMap<>();
         for (DescendiaRewardGroupDTO group : warframeDescendiaRewardCatalogService.findAll())
             groups.put(new Floor(group.floor(), group.difficulty()), group);
@@ -195,12 +196,12 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
         DescendiaRewardGroupDTO group = groups.get(floor);
         if (group == null)
             return;
-        String selectedOption = confirmed.get(WarframeRotationConfirmationCache.descendiaField(floor.number(),
-            floor.difficulty()));
+        String selectedOption =
+            confirmed.get(WarframeRotationConfirmationCache.descendiaField(floor.number(), floor.difficulty()));
         List<RewardOptionDTO> matched = report == null || selectedOption != null || group.guaranteed() ? List.of()
-            : group.options().stream().filter(option -> report.name().equalsIgnoreCase(option.nameEn())
-                && Objects.requireNonNullElse(option.count(), BigDecimal.ONE)
-                    .compareTo(BigDecimal.valueOf(report.count())) == 0).toList();
+            : group.options().stream().filter(option -> report.name().equalsIgnoreCase(option.nameEn()) && Objects
+                .requireNonNullElse(option.count(), BigDecimal.ONE).compareTo(BigDecimal.valueOf(report.count())) == 0)
+                .toList();
         LinkedHashMap<String, Object> reward = new LinkedHashMap<String, Object>();
         reward.put("label", group.label());
         reward.put("guaranteed", group.guaranteed());

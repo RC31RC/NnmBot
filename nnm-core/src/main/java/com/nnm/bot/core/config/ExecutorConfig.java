@@ -104,8 +104,7 @@ public class ExecutorConfig {
     /** 创建由 CPU 池和队列容量共同限流的图片计算执行器。 */
     @Bean(destroyMethod = "close")
     public BoundedTaskExecutor imageTaskExecutor(ExecutorProperties executorProperties,
-        @Qualifier("cpuTaskExecutor")
-        AsyncTaskExecutor cpuExecutor) {
+        @Qualifier("cpuTaskExecutor") AsyncTaskExecutor cpuExecutor) {
         executorProperties.validate();
         return computationExecutor(cpuExecutor, executorProperties,
             executorProperties.getPlatform().getTask().imageCapacity());
@@ -120,8 +119,7 @@ public class ExecutorConfig {
      */
     @Bean(destroyMethod = "close")
     public BoundedTaskExecutor ocrTaskExecutor(ExecutorProperties executorProperties,
-        @Qualifier("ocrWorkerExecutor")
-        AsyncTaskExecutor cpuExecutor) {
+        @Qualifier("ocrWorkerExecutor") AsyncTaskExecutor cpuExecutor) {
         executorProperties.validate();
         return computationExecutor(cpuExecutor, executorProperties,
             executorProperties.getComputation().getOcrInFlight());

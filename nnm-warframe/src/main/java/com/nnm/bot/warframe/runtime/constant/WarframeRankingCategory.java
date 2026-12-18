@@ -10,28 +10,10 @@ import java.util.stream.Stream;
 
 /** 以市场目录标签归类商品，装备主体与零件分开比较。 */
 public enum WarframeRankingCategory {
-    OVERVIEW("综合"),
-    WARFRAME("战甲", "甲"),
-    WEAPON("武器"),
-    PRIME_WEAPON("武器P"),
-    PRIMARY("主武器"),
-    SECONDARY("副武器"),
-    MELEE("近战"),
-    MOD("MOD"),
-    PRIME_MOD("P卡"),
-    ARCANE("赋能"),
-    RELIC("遗物"),
-    COMPONENT("部件"),
-    COMPANION("同伴"),
-    APPEARANCE("外观"),
-    MATERIAL("材料"),
-    OTHER("其他"),
-    RIVEN("紫卡"),
-    RIVEN_RIFLE("步枪"),
-    RIVEN_SHOTGUN("霰弹", "霰弹枪"),
-    RIVEN_PISTOL("手枪"),
-    RIVEN_MELEE("近战紫卡"),
-    RIVEN_ARCHGUN("空战", "空战枪");
+    OVERVIEW("综合"), WARFRAME("战甲", "甲"), WEAPON("武器"), PRIME_WEAPON("武器P"), PRIMARY("主武器"), SECONDARY("副武器"),
+    MELEE("近战"), MOD("MOD"), PRIME_MOD("P卡"), ARCANE("赋能"), RELIC("遗物"), COMPONENT("部件"), COMPANION("同伴"),
+    APPEARANCE("外观"), MATERIAL("材料"), OTHER("其他"), RIVEN("紫卡"), RIVEN_RIFLE("步枪"), RIVEN_SHOTGUN("霰弹", "霰弹枪"),
+    RIVEN_PISTOL("手枪"), RIVEN_MELEE("近战紫卡"), RIVEN_ARCHGUN("空战", "空战枪");
 
     private static final String SET_TAG = "set";
     private static final String PRIME_TAG = "prime";

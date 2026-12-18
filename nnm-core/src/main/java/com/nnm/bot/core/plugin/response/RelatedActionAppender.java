@@ -72,13 +72,13 @@ public class RelatedActionAppender {
                     resolvedNavigation.add(action);
             }
             if (!resolvedNavigation.isEmpty())
-                blocks.add(new ReplyBlock.Actions(resolvedNavigation));
+                blocks.add(new ReplyBlock.Actions(navigation.columns(), resolvedNavigation));
         }
         if (blocks.isEmpty())
             return commandResult.withBlocks(List.of(new ReplyBlock.Text("暂无可用的导航")));
         if (blocks.stream().allMatch(ReplyBlock.Actions.class::isInstance)) {
-            return commandResult.withBlocks(resolved.values().stream()
-                .<ReplyBlock>map(action -> new ReplyBlock.Text(action.text())).toList());
+            return commandResult.withBlocks(
+                resolved.values().stream().<ReplyBlock>map(action -> new ReplyBlock.Text(action.text())).toList());
         }
         return commandResult.withBlocks(blocks);
     }

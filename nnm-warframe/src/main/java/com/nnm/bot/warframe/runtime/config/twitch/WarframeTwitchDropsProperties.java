@@ -27,14 +27,14 @@ public class WarframeTwitchDropsProperties {
     @PostConstruct
     public void validate() {
         if (baseUrl == null || baseUrl.getHost() == null || baseUrl.getUserInfo() != null || baseUrl.getQuery() != null
-            || baseUrl.getFragment() != null || !("https".equalsIgnoreCase(baseUrl.getScheme())
-                || "http".equalsIgnoreCase(baseUrl.getScheme()))) {
+            || baseUrl.getFragment() != null
+            || !("https".equalsIgnoreCase(baseUrl.getScheme()) || "http".equalsIgnoreCase(baseUrl.getScheme()))) {
             throw new IllegalArgumentException("Invalid warframe.pull.twitch-drops base URL");
         }
-        if (readTimeout == null || readTimeout.isZero() || readTimeout.isNegative()
-            || maxResponseBytes < 1024 || maxResponseBytes > 16 * 1024 * 1024
-            || minimumRefreshInterval == null || minimumRefreshInterval.compareTo(Duration.ofMinutes(5)) < 0
-            || maximumSnapshotAge == null || maximumSnapshotAge.compareTo(minimumRefreshInterval) <= 0) {
+        if (readTimeout == null || readTimeout.isZero() || readTimeout.isNegative() || maxResponseBytes < 1024
+            || maxResponseBytes > 16 * 1024 * 1024 || minimumRefreshInterval == null
+            || minimumRefreshInterval.compareTo(Duration.ofMinutes(5)) < 0 || maximumSnapshotAge == null
+            || maximumSnapshotAge.compareTo(minimumRefreshInterval) <= 0) {
             throw new IllegalArgumentException("Invalid warframe.pull.twitch-drops request or cache budget");
         }
     }

@@ -40,12 +40,10 @@ public class WarframeRivenAttributeServiceImpl implements WarframeRivenAttribute
      */
     @Override
     public List<WarframeRivenAttributeDTO> definitions() {
-        List<OfficialRivenAttributeDTO> attributes =
-            warframeRivenCatalogService.attributes().stream()
-                .map(row -> (OfficialRivenAttributeDTO)row.data()).toList();
-        List<OfficialRivenDefinitionDTO> classes =
-            warframeRivenCatalogService.definitions().stream()
-                .map(row -> (OfficialRivenDefinitionDTO)row.data()).toList();
+        List<OfficialRivenAttributeDTO> attributes = warframeRivenCatalogService.attributes().stream()
+            .map(row -> (OfficialRivenAttributeDTO)row.data()).toList();
+        List<OfficialRivenDefinitionDTO> classes = warframeRivenCatalogService.definitions().stream()
+            .map(row -> (OfficialRivenDefinitionDTO)row.data()).toList();
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings =
             warframeCommunityCatalogService.mappingTargets();
         List<WarframeRivenAttributeDTO> result = new ArrayList<>();

@@ -53,8 +53,7 @@ public final class RenderInput {
                 super.write(value);
             }
         }) {
-            objectMapper.writer().without(SerializationFeature.WRAP_EXCEPTIONS).writeValue(byteArrayOutputStream,
-                data);
+            objectMapper.writer().without(SerializationFeature.WRAP_EXCEPTIONS).writeValue(byteArrayOutputStream, data);
             return new RenderInput(byteArrayOutputStream.toByteArray());
         } catch (IOException exception) {
             throw new BotImageRenderException("序列化渲染数据失败", exception);

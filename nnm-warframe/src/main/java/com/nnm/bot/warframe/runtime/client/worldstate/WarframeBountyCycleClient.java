@@ -27,11 +27,13 @@ public class WarframeBountyCycleClient {
             warframeBountyCycleHttpExchange::fetch).body();
         return body == null ? "" : body;
     }
+
     /** @return 与主赏金接口共享读取限制的营地 JSON */
     public String fetchCampBounties() {
         URI source = warframeBountyCycleProperties.getCetusCampUrl();
-        String body = httpClient.executeGetOrThrow(source.toString(),
-            () -> warframeBountyCycleHttpExchange.fetchCampBounties(source)).body();
+        String body = httpClient
+            .executeGetOrThrow(source.toString(), () -> warframeBountyCycleHttpExchange.fetchCampBounties(source))
+            .body();
         return body == null ? "" : body;
     }
 }

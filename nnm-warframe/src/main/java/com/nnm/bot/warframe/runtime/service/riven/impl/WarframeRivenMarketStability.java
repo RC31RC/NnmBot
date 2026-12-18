@@ -34,8 +34,7 @@ final class WarframeRivenMarketStability {
     private static final EvidenceDTO NO_EVIDENCE = new EvidenceDTO(0, Map.of(), Map.of());
 
     /** 仅用于一次后台估算。 */
-    private WarframeRivenMarketStability() {
-    }
+    private WarframeRivenMarketStability() {}
 
     /** 合并本轮快照和历史。证据不足时保留最近榜单，出榜与续算状态一起返回。 */
     static WarframeRivenMarketGuidancePublicationDTO update(LocalDate day,
@@ -48,8 +47,8 @@ final class WarframeRivenMarketStability {
             return previous == null ? new WarframeRivenMarketGuidancePublicationDTO(daily, null) : previous;
         }
         if (oldTrend == null) {
-            WarframeRivenMarketGuidanceDTO initial = oldBoard == null
-                || oldBoard.positive().isEmpty() && oldBoard.negative().isEmpty() ? daily : oldBoard;
+            WarframeRivenMarketGuidanceDTO initial =
+                oldBoard == null || oldBoard.positive().isEmpty() && oldBoard.negative().isEmpty() ? daily : oldBoard;
             Observation observation = observe(listings, Instant.MIN, Map.of());
             TrendDTO initialTrend = new TrendDTO(observation.latestCreatedAt(), observation.quoteBands(), NO_EVIDENCE,
                 day, seed(initial.positive()), seed(initial.negative()));
@@ -68,12 +67,12 @@ final class WarframeRivenMarketStability {
         }
         double elapsed = ChronoUnit.DAYS.between(oldTrend.scoredOn(), day);
         double weight = 1 - Math.pow(.5, elapsed / SCORE_HALF_LIFE_DAYS);
-        RankedSide positive = advance(oldBoard.positive(), daily.positive(), oldTrend.positive(),
-            pending.positive(), pending.offers(), weight);
-        RankedSide negative = advance(oldBoard.negative(), daily.negative(), oldTrend.negative(),
-            pending.negative(), pending.offers(), weight);
-        WarframeRivenMarketGuidanceDTO stable = new WarframeRivenMarketGuidanceDTO(positive.order(), negative.order(),
-            daily.notice() + " · 跨日稳定榜");
+        RankedSide positive = advance(oldBoard.positive(), daily.positive(), oldTrend.positive(), pending.positive(),
+            pending.offers(), weight);
+        RankedSide negative = advance(oldBoard.negative(), daily.negative(), oldTrend.negative(), pending.negative(),
+            pending.offers(), weight);
+        WarframeRivenMarketGuidanceDTO stable =
+            new WarframeRivenMarketGuidanceDTO(positive.order(), negative.order(), daily.notice() + " · 跨日稳定榜");
         TrendDTO updated = new TrendDTO(observation.latestCreatedAt(), observation.quoteBands(), NO_EVIDENCE, day,
             positive.state(), negative.state());
         return new WarframeRivenMarketGuidancePublicationDTO(stable, updated);
@@ -125,8 +124,8 @@ final class WarframeRivenMarketStability {
         prior.scores().forEach((code, score) -> scores.put(code, score * (1 - weight)));
         counts.forEach((code, count) -> scores.merge(code, weight * count / offers, Double::sum));
         scores.values().removeIf(score -> score < MIN_RETAINED_SCORE);
-        List<String> challengers = eligible.stream().sorted(Comparator
-            .comparingDouble((String code) -> scores.getOrDefault(code, 0.0)).reversed()).toList();
+        List<String> challengers = eligible.stream()
+            .sorted(Comparator.comparingDouble((String code) -> scores.getOrDefault(code, 0.0)).reversed()).toList();
         for (int index = 0; index < Math.min(DISPLAY_LIMIT, published.size() + 1); index++) {
             String incumbent = index < published.size() ? published.get(index) : null;
             int dailyPosition = incumbent == null ? -1 : eligible.indexOf(incumbent);
@@ -149,7 +148,8 @@ final class WarframeRivenMarketStability {
             int confirmations = old != null && old.position() == index && old.candidate().equals(challenger)
                 ? old.confirmations() + 1 : 1;
             if (confirmations < REQUIRED_CONFIRMATIONS)
-                return new RankedSide(published, new SideDTO(scores, new ChallengeDTO(index, challenger, confirmations)));
+                return new RankedSide(published,
+                    new SideDTO(scores, new ChallengeDTO(index, challenger, confirmations)));
             List<String> revised = new ArrayList<>(published);
             int previousPosition = revised.indexOf(challenger);
             if (previousPosition >= 0)

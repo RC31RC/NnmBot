@@ -136,8 +136,8 @@ public class RapidOcrService implements OcrService {
         if (!profile.enlargeSmallInput())
             return recognizeVariant(image, temporaryFile);
         int longestSide = Math.max(image.getWidth(), image.getHeight());
-        double scale = Math.min(ocrProperties.getMaxSideLength() / (double)longestSide, Math.sqrt(
-            ocrProperties.getMaxImagePixels() / ((double)image.getWidth() * image.getHeight())));
+        double scale = Math.min(ocrProperties.getMaxSideLength() / (double)longestSide,
+            Math.sqrt(ocrProperties.getMaxImagePixels() / ((double)image.getWidth() * image.getHeight())));
         if (scale <= 1)
             return recognizeVariant(image, temporaryFile);
 
@@ -152,8 +152,8 @@ public class RapidOcrService implements OcrService {
             graphics.dispose();
         }
         try {
-            return recognizeVariant(enlarged, temporaryFile)
-                .withOriginalCoordinates(image.getWidth() / (double)width, image.getHeight() / (double)height);
+            return recognizeVariant(enlarged, temporaryFile).withOriginalCoordinates(image.getWidth() / (double)width,
+                image.getHeight() / (double)height);
         } finally {
             enlarged.flush();
         }
@@ -396,9 +396,9 @@ public class RapidOcrService implements OcrService {
                 .filter(CharSequenceUtil::isNotBlank).toList();
             String text = String.join("\n", lines);
             List<TextBlock> blocks = CollUtil.emptyIfNull(result.getTextBlocks());
-            List<TextRegion> regions = blocks.stream().filter(block -> block != null
-                && CharSequenceUtil.isNotBlank(block.getText()) && CollUtil.isNotEmpty(block.getBoxPoint()))
-                .map(OcrCandidate::region).toList();
+            List<TextRegion> regions =
+                blocks.stream().filter(block -> block != null && CharSequenceUtil.isNotBlank(block.getText())
+                    && CollUtil.isNotEmpty(block.getBoxPoint())).map(OcrCandidate::region).toList();
             return new OcrCandidate(text, lines, regions, confidence(blocks));
         }
 
@@ -479,9 +479,10 @@ public class RapidOcrService implements OcrService {
 
         /** 对每个文本框恢复原图边界，便于业务按位置取回同一格。 */
         private OcrCandidate withOriginalCoordinates(double horizontalScale, double verticalScale) {
-            List<TextRegion> mapped = regions.stream().map(region -> new TextRegion(region.text(),
-                (int)Math.floor(region.left() * horizontalScale), (int)Math.floor(region.top() * verticalScale),
-                (int)Math.ceil(region.right() * horizontalScale), (int)Math.ceil(region.bottom() * verticalScale)))
+            List<TextRegion> mapped = regions.stream()
+                .map(region -> new TextRegion(region.text(), (int)Math.floor(region.left() * horizontalScale),
+                    (int)Math.floor(region.top() * verticalScale), (int)Math.ceil(region.right() * horizontalScale),
+                    (int)Math.ceil(region.bottom() * verticalScale)))
                 .toList();
             return new OcrCandidate(text, lines, mapped, confidence);
         }

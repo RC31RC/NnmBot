@@ -10,8 +10,7 @@ import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketOrderEntryDTO;
 /** 将选中的市场挂单格式化为可直接粘贴到游戏聊天框的一行私聊。 */
 final class MarketTradeWhisper {
 
-    private MarketTradeWhisper() {
-    }
+    private MarketTradeWhisper() {}
 
     /** 采用实际挂单等级和变体，并以发出私聊的玩家为主语确定交易方向。 */
     static String order(String name, WarframeMarketItemSummaryDTO warframeMarketItemSummaryDTO,
@@ -47,8 +46,8 @@ final class MarketTradeWhisper {
         if (CharSequenceUtil.isBlank(localized)) {
             return CharSequenceUtil.nullToEmpty(english);
         }
-        return CharSequenceUtil.isBlank(english) || localized.equalsIgnoreCase(english)
-            ? localized : localized + "(" + english + ")";
+        return CharSequenceUtil.isBlank(english) || localized.equalsIgnoreCase(english) ? localized
+            : localized + "(" + english + ")";
     }
 
     /** 保留值为零的有效挂单字段。 */

@@ -13,6 +13,7 @@ import com.nnm.bot.core.qqofficial.gateway.QqOfficialGatewayClient;
 import com.nnm.bot.core.qqofficial.message.context.QqOfficialMessageSource;
 import com.nnm.bot.qqsdk.constant.QqOfficialChatType;
 import jakarta.annotation.Resource;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -75,6 +76,11 @@ public class QqOfficialProactiveMessageSender implements BotProactiveMessageSend
             new QqOfficialMessageSource("PROACTIVE_GROUP_MESSAGE", QqOfficialChatType.GROUP,
                 botProactiveTarget.conversationId(), null, botProactiveTarget.botAccountId(), null, null, null);
         boolean mentionsRequired = !botProactiveTarget.mentionUserIds().isEmpty();
+        // 键盘独立于正文，组装群成员提及时保留原有按钮。
+        BotMessagePart.Keyboard keyboard =
+            !parts.isEmpty() && parts.getLast() instanceof BotMessagePart.Keyboard last ? last : null;
+        if (keyboard != null)
+            parts = parts.subList(0, parts.size() - 1);
         if (mentionsRequired && parts.size() == 1 && parts.getFirst() instanceof BotMessagePart.Image image) {
             parts = List.of(mentionedMarkdown(botProactiveTarget, ""), image);
         } else if (mentionsRequired && !parts.isEmpty() && parts.getFirst() instanceof BotMessagePart.Text text
@@ -82,7 +88,12 @@ public class QqOfficialProactiveMessageSender implements BotProactiveMessageSend
             BotMessagePart.Markdown mentionedText = mentionedMarkdown(botProactiveTarget, text.content());
             parts = parts.size() == 1 ? List.of(mentionedText) : List.of(mentionedText, parts.get(1));
         }
-        if (mentionsRequired && parts.size() == 2)
+        boolean mentionedImage = mentionsRequired && parts.size() == 2;
+        if (keyboard != null) {
+            parts = new ArrayList<>(parts);
+            parts.add(keyboard);
+        }
+        if (mentionedImage)
             return qqOfficialGatewayClient.apiClient(botProactiveTarget.botAccountId()).prepare(qqOfficialMessageSource,
                 parts, BotMessageSendPermit.unrestricted(), false);
         return qqOfficialGatewayClient.apiClient(botProactiveTarget.botAccountId()).prepare(qqOfficialMessageSource,
@@ -101,7 +112,8 @@ public class QqOfficialProactiveMessageSender implements BotProactiveMessageSend
         String mentions = target.mentionUserIds().stream()
             .map(openid -> MEMBER_MENTION.formatted(HtmlUtils.htmlEscape(openid))).collect(Collectors.joining(" "));
         String body = MARKDOWN_PUNCTUATION.matcher(HtmlUtils.htmlEscape(text)).replaceAll("\\\\$0");
-        String markdown = body.isEmpty() ? mentions : mentions + "\n\n" + body.lines().collect(Collectors.joining("  \n"));
+        String markdown =
+            body.isEmpty() ? mentions : mentions + "\n\n" + body.lines().collect(Collectors.joining("  \n"));
         return new BotMessagePart.Markdown(BotMarkdownMessage.content(markdown), text);
     }
 }

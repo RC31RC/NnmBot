@@ -55,6 +55,7 @@ public interface WarframeMarketService {
 
     /**
      * 从已采纳的 NNM 目录读取商品展示资料。有强化等级的商品优先使用已确认的满级效果。
+     *
      * @param slug 市场商品标识
      * @return 已采纳的商品展示资料，目录未命中时为空
      */

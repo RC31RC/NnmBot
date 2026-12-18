@@ -185,8 +185,7 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
     @Transactional
     public void remove(long groupId, String platformUserId) {
         botGroupMemberIdentityResolver.lockForIdentityWrite(groupId);
-        botGroupMemberService.findByQqId(groupId, platformUserId)
-            .ifPresent(member -> member.setEnabled(false));
+        botGroupMemberService.findByQqId(groupId, platformUserId).ifPresent(member -> member.setEnabled(false));
     }
 
     /**

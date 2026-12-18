@@ -26,11 +26,11 @@ import java.util.Set;
 /** 复用已解码的公共素材。只同步内存读写，网络和解码不占缓存锁。 */
 final class MaterialImageCache {
     /** 资源名带内容摘要且无查询参数，仍需响应显式提供有效期。 */
-    private static final Pattern VERSIONED_IMAGE = Pattern.compile(
-        "https://[^/?#@]+/[^?#]*[.][0-9a-f]{32,64}[.](?:webp|png|jpg|jpeg)");
+    private static final Pattern VERSIONED_IMAGE =
+        Pattern.compile("https://[^/?#@]+/[^?#]*[.][0-9a-f]{32,64}[.](?:webp|png|jpg|jpeg)");
     private static final Pattern MAX_AGE = Pattern.compile("(?:^|,)\\s*max-age\\s*=\\s*(\\d{1,10})");
-    private static final Pattern LOOPBACK_TEMPLATE_ASSET = Pattern.compile(
-        "http://(?:localhost|127\\.0\\.0\\.1)(?::[0-9]+)?" + TemplateAssetConstants.PUBLIC_ASSET_URI_PATTERN);
+    private static final Pattern LOOPBACK_TEMPLATE_ASSET = Pattern
+        .compile("http://(?:localhost|127\\.0\\.0\\.1)(?::[0-9]+)?" + TemplateAssetConstants.PUBLIC_ASSET_URI_PATTERN);
     private static final Set<String> CORS_HEADERS =
         Set.of("origin", "access-control-request-method", "access-control-request-headers");
     static final int MAX_ENTRY_BYTES = 512 * 1024;
@@ -70,15 +70,14 @@ final class MaterialImageCache {
                 if (cached == null)
                     route.resume();
                 else
-                    route.fulfill(
-                        new Route.FulfillOptions().setContentType(cached.contentType())
-                            .setHeaders(cached.publicCors()
-                                ? Map.of("Access-Control-Allow-Origin", "*") : Map.of())
-                            .setBodyBytes(cached.body()));
+                    route.fulfill(new Route.FulfillOptions().setContentType(cached.contentType())
+                        .setHeaders(cached.publicCors() ? Map.of("Access-Control-Allow-Origin", "*") : Map.of())
+                        .setBodyBytes(cached.body()));
             });
             page.onResponse(response -> {
                 if (response.ok() && "image".equals(response.request().resourceType())
-                    && (response.url().startsWith("https://") || LOOPBACK_TEMPLATE_ASSET.matcher(response.url()).matches()))
+                    && (response.url().startsWith("https://")
+                        || LOOPBACK_TEMPLATE_ASSET.matcher(response.url()).matches()))
                     received.put(response.url(), response);
             });
         }

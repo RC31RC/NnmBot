@@ -39,7 +39,7 @@ public class ArbitrationPlugin extends AbstractArbitrationCommandPlugin {
         return filterUsage(invocation.matchedAlias());
     }
 
-    /** 日常回复和预热图片共用的筛选说明。 */
+    /** 仲裁命令的筛选说明。 */
     public static String filterUsage(String alias) {
         return "「%1$s 今天 防御」「%1$s 明天 B+」".formatted(alias);
     }
@@ -50,8 +50,7 @@ public class ArbitrationPlugin extends AbstractArbitrationCommandPlugin {
         if (CharSequenceUtil.isBlank(arguments))
             return true;
         List<String> keywords = filterTerms(arguments).stream()
-            .filter(term -> !"今天".equals(term) && !"明天".equals(term) && !GRADE.matcher(term).matches())
-            .toList();
+            .filter(term -> !"今天".equals(term) && !"明天".equals(term) && !GRADE.matcher(term).matches()).toList();
         return keywords.isEmpty() || warframeArbitrationService.recognizesFilterKeywords(keywords);
     }
 
@@ -68,34 +67,35 @@ public class ArbitrationPlugin extends AbstractArbitrationCommandPlugin {
             return null;
         QueryType query = today ? QueryType.TODAY : tomorrow ? QueryType.TOMORROW : QueryType.COMMAND_TIMELINE;
         ArbitrationScheduleDTO schedule = warframeArbitrationService.query(query);
-        List<Map<String, Object>> rows = schedule.entries().stream()
-            .filter(entry -> terms.stream().allMatch(term -> matches(entry, term)))
-            .limit(today || tomorrow ? Long.MAX_VALUE : MAX_UNDATED_MATCHES)
-            .map(entry -> row(entry, schedule.evaluatedAt(), null, null)).toList();
-        return rows.isEmpty() && (schedule.fetchedAt() != null || CharSequenceUtil.isBlank(schedule.notice()))
-            ? null : result(schedule, rows, "");
+        List<Map<String, Object>> rows =
+            schedule.entries().stream().filter(entry -> terms.stream().allMatch(term -> matches(entry, term)))
+                .limit(today || tomorrow ? Long.MAX_VALUE : MAX_UNDATED_MATCHES)
+                .map(entry -> row(entry, schedule.evaluatedAt(), null, null)).toList();
+        return rows.isEmpty() && (schedule.fetchedAt() != null || CharSequenceUtil.isBlank(schedule.notice())) ? null
+            : result(schedule, rows, "");
     }
 
     /**
-     * @return 同一快照的当前、下一场、下一场高效任务，也供图片预热调用
+     * @return 同一快照的当前、下一场、下一场高效任务
      */
     public CommandResult view() {
         ArbitrationScheduleDTO schedule = warframeArbitrationService.query(QueryType.COMMAND_TIMELINE);
         Instant now = schedule.evaluatedAt();
-        List<ArbitrationScheduleEntryDTO> upcoming = schedule.entries().stream()
-            .filter(entry -> entry.activation().isAfter(now)).toList();
+        List<ArbitrationScheduleEntryDTO> upcoming =
+            schedule.entries().stream().filter(entry -> entry.activation().isAfter(now)).toList();
         ArbitrationScheduleEntryDTO current = schedule.entries().stream()
             .filter(entry -> !entry.activation().isAfter(now) && entry.expiry().isAfter(now)).findFirst().orElse(null);
         ArbitrationScheduleEntryDTO next = upcoming.isEmpty() ? null : upcoming.getFirst();
-        ArbitrationScheduleEntryDTO efficient = upcoming.stream()
-            .filter(ArbitrationPlugin::isEfficient).findFirst().orElse(null);
-        CommandResult overview = result(schedule, List.of(
-            row(current, now, "当前仲裁", current == null ? null : "剩余 " + commandCountdown(now, current.expiry())),
-            row(next, now, "下个仲裁", next == null ? null : commandCountdown(now, next.activation()) + "后开始"),
-            row(efficient, now, "下个高效", efficient == null ? null : commandCountdown(now, efficient.activation()) + "后开始")),
+        ArbitrationScheduleEntryDTO efficient =
+            upcoming.stream().filter(ArbitrationPlugin::isEfficient).findFirst().orElse(null);
+        CommandResult overview = result(schedule,
+            List.of(row(current, now, "当前仲裁", current == null ? null : "剩余 " + commandCountdown(now, current.expiry())),
+                row(next, now, "下个仲裁", next == null ? null : commandCountdown(now, next.activation()) + "后开始"),
+                row(efficient, now, "下个高效",
+                    efficient == null ? null : commandCountdown(now, efficient.activation()) + "后开始")),
             "");
         List<ReplyBlock> blocks = new ArrayList<>(overview.blocks());
-        blocks.add(navigation(List.of(
+        blocks.add(navigation(3, List.of(
             new RelatedCommand(WarframeCommandCodes.ARBITRATION, "今天", List.of(new RelatedCommand.Argument(DAY, "今天"))),
             new RelatedCommand(WarframeCommandCodes.ARBITRATION, "明天", List.of(new RelatedCommand.Argument(DAY, "明天"))),
             new RelatedCommand(WarframeCommandCodes.EFFICIENT_ARBITRATION, "高效仲裁", List.of()))));
@@ -111,7 +111,8 @@ public class ArbitrationPlugin extends AbstractArbitrationCommandPlugin {
         Matcher gradeFilter = GRADE.matcher(term);
         if (gradeFilter.matches()) {
             WarframeArbitrationEfficiencyGrade expected = WarframeArbitrationEfficiencyGrade.find(gradeFilter.group(1));
-            WarframeArbitrationEfficiencyGrade actual = WarframeArbitrationEfficiencyGrade.find(entry.efficiencyGrade());
+            WarframeArbitrationEfficiencyGrade actual =
+                WarframeArbitrationEfficiencyGrade.find(entry.efficiencyGrade());
             return gradeFilter.group(2) == null ? actual == expected
                 : actual != null && actual.stars() >= expected.stars();
         }

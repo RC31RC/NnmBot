@@ -9,8 +9,8 @@ import java.util.List;
 import java.util.Map;
 
 /** 公开表格的有期观测，物品身份和数量仍须由业务目录核对。 */
-public record WikiRotationRawData(Instant expiry, Map<Integer, Floor> floors, List<Reward> offers,
-    String batch, List<Bonus> bonuses) {
+public record WikiRotationRawData(Instant expiry, Map<Integer, Floor> floors, List<Reward> offers, String batch,
+    List<Bonus> bonuses) {
     /** 缓存只保留到抓取后的下一个游戏周一，不推断页面更新时刻。 */
     public static Instant nextMonday(Instant now) {
         return now.atZone(ZoneOffset.UTC).toLocalDate().with(TemporalAdjusters.next(DayOfWeek.MONDAY))

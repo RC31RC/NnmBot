@@ -7,10 +7,9 @@ import java.util.List;
 public record WarframeMarketAuctionEntryDTO(@JsonPropertyDescription("拍卖编号") String id,
     @JsonPropertyDescription("玩家") String userName, @JsonPropertyDescription("在线状态代码") String status,
     @JsonPropertyDescription("在线状态") String statusText, @JsonPropertyDescription("市场信誉") Integer reputation,
-    @JsonPropertyDescription("起拍价") Integer startingPrice,
-    @JsonPropertyDescription("一口价") Integer buyoutPrice, @JsonPropertyDescription("最高出价") Integer topBid,
-    @JsonPropertyDescription("直接出售") boolean directSell, @JsonPropertyDescription("发布时间") String createdAt,
-    @JsonPropertyDescription("拍卖物品") AuctionItemDTO item) {
+    @JsonPropertyDescription("起拍价") Integer startingPrice, @JsonPropertyDescription("一口价") Integer buyoutPrice,
+    @JsonPropertyDescription("最高出价") Integer topBid, @JsonPropertyDescription("直接出售") boolean directSell,
+    @JsonPropertyDescription("发布时间") String createdAt, @JsonPropertyDescription("拍卖物品") AuctionItemDTO item) {
 
     /** 拍卖物品的业务属性，不同拍卖类型未提供的字段保持为空。 */
     public record AuctionItemDTO(@JsonPropertyDescription("类型") String type,

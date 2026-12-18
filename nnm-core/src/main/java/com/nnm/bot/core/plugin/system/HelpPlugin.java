@@ -46,8 +46,9 @@ public class HelpPlugin extends BotPlugin<Void> {
             .sorted(Comparator.comparingInt((RuntimeCommand runtimeCommand) -> runtimeCommand.descriptor().order())
                 .thenComparing(command -> command.descriptor().code().toLowerCase(Locale.ROOT)))
             .map(RuntimeCommand::descriptor)
-            .forEach(command -> commandsBySection.computeIfAbsent(registry.helpSection(command.code()),
-                section -> new ArrayList<>()).add(command.name()));
+            .forEach(command -> commandsBySection
+                .computeIfAbsent(registry.helpSection(command.code()), section -> new ArrayList<>())
+                .add(command.name()));
         List<SectionVO> sections = commandsBySection.entrySet().stream()
             .map(section -> new SectionVO(section.getKey(), List.copyOf(section.getValue()))).toList();
         StringBuilder text = new StringBuilder("命令帮助");

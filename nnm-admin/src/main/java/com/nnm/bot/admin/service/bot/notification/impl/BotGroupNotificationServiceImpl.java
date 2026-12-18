@@ -191,8 +191,8 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
         NotificationResourceManifest manifest) {
         List<Long> ids = botGroupNotificationDTO.groupIds().stream().distinct().toList();
         BusinessAssert.isTrue(!ids.isEmpty() && ids.size() <= 200, BotManagementErrorCode.GROUP_SELECTION_INVALID);
-        Map<Long, BotGroup> selected = botGroupService.findGroups(ids).stream()
-            .collect(Collectors.toMap(BotGroup::getId, Function.identity()));
+        Map<Long, BotGroup> selected =
+            botGroupService.findGroups(ids).stream().collect(Collectors.toMap(BotGroup::getId, Function.identity()));
         BusinessAssert.isTrue(selected.size() == ids.size(), BotManagementErrorCode.GROUP_SELECTION_MISSING);
         List<BotGroupBot> candidates = botGroupBindingService.enabledBindings(ids).stream()
             .sorted(Comparator.comparingInt(BotGroupBot::getReplyPriority).thenComparing(BotGroupBot::getId)).toList();

@@ -8,8 +8,8 @@ import java.util.regex.Pattern;
 
 /** 识别包含纪元和编号的完整遗物名称，其他输入仍可按奖励或获取地点搜索。 */
 public record WarframeRelicName(WarframeRelicEra era, String code) {
-    private static final Pattern FULL_NAME = Pattern.compile(
-        "(?i)(Lith|Meso|Neo|Axi|前纪|古纪|中纪|后纪|亚希)\\s*([A-Z][1-9][0-9]{0,2})(?:\\s*(?:Relic|遗物))?");
+    private static final Pattern FULL_NAME =
+        Pattern.compile("(?i)(Lith|Meso|Neo|Axi|前纪|古纪|中纪|后纪|亚希)\\s*([A-Z][1-9][0-9]{0,2})(?:\\s*(?:Relic|遗物))?");
 
     /** @return 唯一纪元和编号，奖励词与不完整编号不视为完整名称。 */
     public static Optional<WarframeRelicName> from(String input) {

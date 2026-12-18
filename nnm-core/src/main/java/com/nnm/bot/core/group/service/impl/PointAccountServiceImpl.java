@@ -126,6 +126,13 @@ public class PointAccountServiceImpl implements PointAccountService {
         return PointChangeResultDTO.applied(snapshot(member), transaction.getId());
     }
 
+    /** 每日签到幂等键保证重复请求只产生一条流水。 */
+    @Override
+    public long countSignInDays(long groupId, long memberId) {
+        return botGroupPointTransactionRepository.countByGroupIdAndMemberIdAndTransactionType(groupId,
+            canonicalMemberId(groupId, memberId), TransactionType.SIGN_IN.name());
+    }
+
     /**
      * 返回余额。
      *

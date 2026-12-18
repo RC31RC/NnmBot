@@ -5,12 +5,8 @@ import java.util.List;
 
 /** 市场商品存在多个交易规格时，价格榜固定使用可比较的一种规格。 */
 public enum WarframeMarketRankingSubtype {
-    INTACT("intact", "完整"),
-    REGULAR("regular", "普通"),
-    SMALL("small", "小型"),
-    BASIC("basic", "基础"),
-    CRAFTED("crafted", "成品"),
-    UNREVEALED("unrevealed", "未开封");
+    INTACT("intact", "完整"), REGULAR("regular", "普通"), SMALL("small", "小型"), BASIC("basic", "基础"),
+    CRAFTED("crafted", "成品"), UNREVEALED("unrevealed", "未开封");
 
     private final String code;
     private final String label;

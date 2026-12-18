@@ -51,8 +51,7 @@ final class QqMediaTransfer {
     /** 普通素材按机器人、会话和实际文件摘要共享平台引用。 */
     String uploadMedia(QqOfficialMessageSource source, BotFile file, int fileType) {
         try {
-            QqOfficialUploadFile input =
-                new QqOfficialUploadFile(file.fileName(), file.size(), file::openStream);
+            QqOfficialUploadFile input = new QqOfficialUploadFile(file.fileName(), file.size(), file::openStream);
             FileMetadata metadata = mediaCache.metadata(file, ownership, () -> uploader.inspect(input));
             QqOfficialMediaCache.Key key = new QqOfficialMediaCache.Key(connection.apiBaseUrl(), connection.appId(),
                 source.chatType(), source.targetId(), fileType, input.fileName(), metadata.size(), metadata.sha1());

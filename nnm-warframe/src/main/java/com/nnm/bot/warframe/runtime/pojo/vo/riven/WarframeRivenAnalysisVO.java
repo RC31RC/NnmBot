@@ -29,11 +29,10 @@ import java.util.List;
  */
 public record WarframeRivenAnalysisVO(String rawText, List<String> rawLines, String weaponName, String weaponType,
     List<String> weaponCandidates, boolean weaponConfirmed, Integer rank, boolean rankInferred,
-    List<Integer> rankCandidates, Integer masteryRank,
-    List<AttributeVO> attributes, boolean negativeAny, List<TrendVO> trends, List<LineAnalysisVO> lineAnalyses,
-    List<String> missingFields, List<ReferenceRangeVO> referenceRanges, WarframeRivenInsightsVO insights,
-    @CommandTextHidden
-    String headerImageUrl) {
+    List<Integer> rankCandidates, Integer masteryRank, List<AttributeVO> attributes, boolean negativeAny,
+    List<TrendVO> trends, List<LineAnalysisVO> lineAnalyses, List<String> missingFields,
+    List<ReferenceRangeVO> referenceRanges, WarframeRivenInsightsVO insights,
+    @CommandTextHidden String headerImageUrl) {
 
     /**
      * 防御性复制结果，避免异步渲染过程中被外部修改。
@@ -160,9 +159,8 @@ public record WarframeRivenAnalysisVO(String rawText, List<String> rawLines, Str
      * @param rollPosition 从低品质到高品质的进度，范围为 0 到 1
      * @param grade 参考评级，仅在数值命中参考区间时提供
      */
-    public record ReferenceRangeVO(String code, String displayName, String units, Double maxRankValue,
-        Double lower, Double upper,
-        Double deviationPercent, ReferenceRangeStatus status, String reason, String ruleVersion, String weaponKey,
-        String weaponSource, String baselineSource, Double rollPosition, String grade) {
+    public record ReferenceRangeVO(String code, String displayName, String units, Double maxRankValue, Double lower,
+        Double upper, Double deviationPercent, ReferenceRangeStatus status, String reason, String ruleVersion,
+        String weaponKey, String weaponSource, String baselineSource, Double rollPosition, String grade) {
     }
 }

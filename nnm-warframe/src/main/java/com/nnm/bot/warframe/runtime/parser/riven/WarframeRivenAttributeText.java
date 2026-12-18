@@ -28,7 +28,8 @@ public final class WarframeRivenAttributeText {
     }
 
     /** 截图、挂牌和融合共用卡面定义。排除检索占位，同一编码按采纳顺序取第一项。 */
-    public static Map<String, WarframeRivenAttributeDTO> indexCardDefinitions(List<WarframeRivenAttributeDTO> definitions) {
+    public static Map<String, WarframeRivenAttributeDTO>
+        indexCardDefinitions(List<WarframeRivenAttributeDTO> definitions) {
         Map<String, WarframeRivenAttributeDTO> byCode = new LinkedHashMap<>();
         for (WarframeRivenAttributeDTO definition : definitions) {
             if (cardAttribute(definition))

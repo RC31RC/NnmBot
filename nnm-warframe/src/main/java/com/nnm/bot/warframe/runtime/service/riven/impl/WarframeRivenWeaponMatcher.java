@@ -46,17 +46,17 @@ final class WarframeRivenWeaponMatcher {
 
     /** 物品目录的装备过滤条件，只用于排除同名非武器物品，不能作为评级类别。 */
     private static final Set<String> WEAPON_DOMAINS = Set.of("exportweapons", "exportrailjackweapons");
-    private static final Set<String> WEAPON_CATEGORIES = Set.of("weapon", "primary", "secondary", "sentinelweapons",
-        "melee", "近战", "近战武器", "pistol", "pistols", "手枪", "shotgun", "shotguns", "霰弹枪", "rifle", "步枪",
-        "archwing", "arch-gun", "archgun", "spaceguns", "spacemelee");
+    private static final Set<String> WEAPON_CATEGORIES =
+        Set.of("weapon", "primary", "secondary", "sentinelweapons", "melee", "近战", "近战武器", "pistol", "pistols", "手枪",
+            "shotgun", "shotguns", "霰弹枪", "rifle", "步枪", "archwing", "arch-gun", "archgun", "spaceguns", "spacemelee");
 
     /** 复读时跳过无助于确认身份的候选查询，最终分析保留未确认的候选。 */
     WeaponMatch match(WarframeRivenCardDTO rivenCard, WarframeRivenCardParser warframeRivenCardParser,
         boolean includeCandidates) {
         boolean photoTitle = rivenCard.photo() && !rivenCard.titles().isEmpty()
             && rivenCard.titles().stream().allMatch(title -> !title.affix().isEmpty());
-        boolean verifyTitle = photoTitle && rivenCard.masteryRank() != null && !rivenCard.invalidRank() && rivenCard.complete()
-            && rivenCard.layout().positive().size() == MAX_POSITIVE_STATS;
+        boolean verifyTitle = photoTitle && rivenCard.masteryRank() != null && !rivenCard.invalidRank()
+            && rivenCard.complete() && rivenCard.layout().positive().size() == MAX_POSITIVE_STATS;
         WeaponMatch weapon = resolveCatalogWeapon(rivenCard, includeCandidates || verifyTitle);
         if (photoTitle && (includeCandidates || verifyTitle) && !weapon.confirmed() && weapon.candidates().isEmpty())
             return verifyPhotoCorrection(rivenCard, warframeRivenCardParser, verifyTitle);
@@ -67,8 +67,8 @@ final class WarframeRivenWeaponMatcher {
     private WeaponMatch resolveCatalogWeapon(WarframeRivenCardDTO rivenCard, boolean includeFuzzyCandidates) {
         List<String> headers = rivenCard.titles().stream().map(TitleDTO::name).distinct().toList();
         // 先在紫卡目录中精确确认，避免普通同名物品干扰卡名。
-        List<WarframeRivenWeaponDTO> exact = headers.stream()
-            .flatMap(header -> exactWeapons(header).stream()).distinct().toList();
+        List<WarframeRivenWeaponDTO> exact =
+            headers.stream().flatMap(header -> exactWeapons(header).stream()).distinct().toList();
         if (exact.size() > 1)
             return new WeaponMatch("", "", exact.stream()
                 .map(row -> CharSequenceUtil.blankToDefault(row.nameZh(), row.nameEn())).distinct().toList(), false);
@@ -112,8 +112,7 @@ final class WarframeRivenWeaponMatcher {
         }
         // 未确认时只在紫卡武器名称内寻找少量近似候选，避免对数值和词条逐个扫描全物品目录。
         if (confirmed.isEmpty() && !unresolved.isEmpty())
-            candidates.addAll(warframeRivenWeaponService
-                .ocrCandidates(unresolved.stream().limit(6).toList()));
+            candidates.addAll(warframeRivenWeaponService.ocrCandidates(unresolved.stream().limit(6).toList()));
         addWeaponCandidates(candidates, List.copyOf(confirmed.values()));
         return new WeaponMatch("", "", List.copyOf(candidates), false);
     }
@@ -125,8 +124,8 @@ final class WarframeRivenWeaponMatcher {
         LayoutDTO layout = rivenCard.layout();
         List<WarframeRivenWeaponDTO> matches = titles.stream().map(TitleDTO::name).distinct()
             .flatMap(name -> warframeRivenWeaponService.titleCorrectionCandidates(name).stream()).distinct().toList();
-        List<String> candidates = matches.stream().map(row -> CharSequenceUtil.blankToDefault(row.nameZh(), row.nameEn()))
-            .distinct().toList();
+        List<String> candidates = matches.stream()
+            .map(row -> CharSequenceUtil.blankToDefault(row.nameZh(), row.nameEn())).distinct().toList();
         TitleDTO title = titles.getFirst();
         if (verifyTitle && matches.size() == 1 && titles.stream().allMatch(title::sameText)
             && (title.masked() ? layout.hiddenNegative()

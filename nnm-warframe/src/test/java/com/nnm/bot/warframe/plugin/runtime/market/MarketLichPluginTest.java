@@ -44,8 +44,8 @@ class MarketLichPluginTest {
                 new WarframeMarketAuctionWeaponDTO("kuva_bramma", "", "Kuva Bramma", "赤毒布拉玛")));
         when(market.queryAuctions(any())).thenAnswer(call -> {
             WarframeMarketAuctionQuery query = call.getArgument(0);
-            WarframeMarketAuctionEntryDTO sale = new WarframeMarketAuctionEntryDTO("1", "Seller", "ingame", "游戏中",
-                null, 20, 20, null, true, null, null);
+            WarframeMarketAuctionEntryDTO sale =
+                new WarframeMarketAuctionEntryDTO("1", "Seller", "ingame", "游戏中", null, 20, 20, null, true, null, null);
             return Optional.of(new WarframeMarketAuctionPageDTO(query.type(), query.weaponName(), query.weaponSlug(),
                 List.of(), List.of(), PageResult.of(List.of(sale), query.page(), 5, 20), false));
         });

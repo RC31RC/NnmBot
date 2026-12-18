@@ -28,8 +28,8 @@ class QueryArchitectureTest {
     private static final Set<String> DATABASE_APIS = Set.of("jakarta.persistence.EntityManager",
         "org.springframework.jdbc.core.JdbcTemplate", "org.springframework.jdbc.core.simple.JdbcClient",
         "com.querydsl.jpa.impl.JPAQueryFactory", "javax.sql.DataSource", "java.sql.Connection");
-    private static final JavaClasses BUSINESS = new ClassFileImporter()
-        .withImportOption(new ImportOption.DoNotIncludeTests()).importPackages("com.nnm.bot");
+    private static final JavaClasses BUSINESS =
+        new ClassFileImporter().withImportOption(new ImportOption.DoNotIncludeTests()).importPackages("com.nnm.bot");
 
     /** Repository 仅供同一模块和数据来源的服务及持久化实现使用。 */
     @Test
@@ -47,13 +47,13 @@ class QueryArchitectureTest {
                 }
                 // RDT 只探测连接池压力。允许配置类引用数据源类型，仍禁止它获取数据库连接。
                 if (origin.getName().equals(ROOT + "core.config.ClusterConfiguration")
-                    && target.equals("javax.sql.DataSource")
-                    && origin.getMethodCallsFromSelf().stream().noneMatch(call -> call.getName().equals("getConnection"))) {
+                    && target.equals("javax.sql.DataSource") && origin.getMethodCallsFromSelf().stream()
+                        .noneMatch(call -> call.getName().equals("getConnection"))) {
                     continue;
                 }
-                if (!internal && (DATABASE_APIS.contains(target)
-                    || target.startsWith("org.springframework.data.jpa.repository.")
-                    || target.startsWith("org.springframework.data.repository."))) {
+                if (!internal
+                    && (DATABASE_APIS.contains(target) || target.startsWith("org.springframework.data.jpa.repository.")
+                        || target.startsWith("org.springframework.data.repository."))) {
                     violations.add(dependency.getDescription());
                 }
             }
@@ -75,11 +75,11 @@ class QueryArchitectureTest {
                 boolean service = source.contains(".service.");
                 if (target.equals(OFFICIAL + "service.record.WarframeOfficialLookupService") && !service && !index)
                     violations.add(dependency.getDescription());
-                if (target.equals(OFFICIAL + "service.record.WarframeOfficialRecordReadService")
-                    && !index && !source.startsWith(OFFICIAL + "service."))
+                if (target.equals(OFFICIAL + "service.record.WarframeOfficialRecordReadService") && !index
+                    && !source.startsWith(OFFICIAL + "service."))
                     violations.add(dependency.getDescription());
-                if (!source.startsWith(OFFICIAL) && (target.startsWith(OFFICIAL + "cache.")
-                    || target.startsWith(OFFICIAL + "pojo.entity.")))
+                if (!source.startsWith(OFFICIAL)
+                    && (target.startsWith(OFFICIAL + "cache.") || target.startsWith(OFFICIAL + "pojo.entity.")))
                     violations.add(dependency.getDescription());
             }
         }
@@ -110,7 +110,8 @@ class QueryArchitectureTest {
     void everyOfficialDatasetOwnsItsRepository() throws NoSuchMethodException {
         List<Class<?>> roots = new ArrayList<>();
         for (JavaClass type : BUSINESS) {
-            if (type.getRawInterfaces().stream().anyMatch(parent -> parent.isEquivalentTo(OfficialMainRepository.class)))
+            if (type.getRawInterfaces().stream()
+                .anyMatch(parent -> parent.isEquivalentTo(OfficialMainRepository.class)))
                 roots.add(type.reflect().getMethod("newRecord").getReturnType());
         }
         long domains = Arrays.stream(WarframeOfficialDataDomain.values())

@@ -11,6 +11,9 @@ import java.util.Optional;
 /** 以幂等键查询和更新群组积分流水。 */
 public interface BotGroupPointTransactionRepository extends JpaRepository<BotGroupPointTransaction, Long> {
 
+    /** 只统计该群成员已入账的指定类型流水。 */
+    long countByGroupIdAndMemberIdAndTransactionType(long groupId, long memberId, String transactionType);
+
     /**
      * 按群组标识删除机器人业务群积分事务。
      *

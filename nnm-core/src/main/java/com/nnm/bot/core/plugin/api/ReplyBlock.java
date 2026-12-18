@@ -16,6 +16,12 @@ import java.util.Objects;
 
 /** 命令回复在平台编译前使用的不可变逻辑内容块。 */
 public sealed interface ReplyBlock {
+    /** 校验命令声明的原生键盘列数。 */
+    private static void checkColumns(int columns) {
+        if (columns < 1 || columns > 5)
+            throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Invalid keyboard columns");
+    }
+
     /** 普通文本内容。 */
     record Text(String content, boolean copyable) implements ReplyBlock {
         /** 普通正文可以与图片、按钮一起呈现。 */
@@ -37,25 +43,27 @@ public sealed interface ReplyBlock {
     }
 
     /** 命令编排中独立的分页和关联导航，具体呈现由回复层选择。 */
-    record Navigation(List<RelatedCommand> commands) implements ReplyBlock {
+    record Navigation(int columns, List<RelatedCommand> commands) implements ReplyBlock {
         /**
          * 初始化导航持有的状态与依赖。
          *
          * @param commands 命令
          */
         public Navigation {
+            checkColumns(columns);
             commands = List.copyOf(commands);
         }
     }
 
     /** 已鉴权的关联操作，编排时随正文生成按钮或可用的文字命令。 */
-    record Actions(List<ReplyAction> items) implements ReplyBlock {
+    record Actions(int columns, List<ReplyAction> items) implements ReplyBlock {
         /**
          * 保存通过配置和权限检查的操作。
          *
          * @param items 按展示顺序排列的操作
          */
         public Actions {
+            checkColumns(columns);
             items = List.copyOf(items);
         }
     }

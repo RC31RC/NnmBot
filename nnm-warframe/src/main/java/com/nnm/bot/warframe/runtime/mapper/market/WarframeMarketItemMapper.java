@@ -80,8 +80,8 @@ public class WarframeMarketItemMapper {
                 : officialMarketItem.getEndoMultiplier().doubleValue(),
             integer(officialMarketItem.getDucats()), null, null, officialMarketItem.getVaulted(), null, true,
             Map.of("en",
-                new WarframeMarketItemI18nDTO(english, "", "", icon,
-                    officialMarketItem.getThumbUrl(), officialMarketItem.getSubIcon()),
+                new WarframeMarketItemI18nDTO(english, "", "", icon, officialMarketItem.getThumbUrl(),
+                    officialMarketItem.getSubIcon()),
                 "zh-hans", new WarframeMarketItemI18nDTO(localized, description, "", icon,
                     officialMarketItem.getThumbUrl(), officialMarketItem.getSubIcon())),
             Map.of());
@@ -110,13 +110,11 @@ public class WarframeMarketItemMapper {
             return null;
         String effect = switch (record.data()) {
             case OfficialArcaneDTO arcane -> maxRankEffect(arcane.getRanks(), arcane.getFusionLimit(),
-                OfficialArcaneDTO.RanksDTO::getRank,
-                rank -> effectLines(rank.getStats(), OfficialArcaneDTO.RanksStatsDTO::getZhText,
-                    OfficialArcaneDTO.RanksStatsDTO::getText));
+                OfficialArcaneDTO.RanksDTO::getRank, rank -> effectLines(rank.getStats(),
+                    OfficialArcaneDTO.RanksStatsDTO::getZhText, OfficialArcaneDTO.RanksStatsDTO::getText));
             case OfficialUpgradeDTO mod -> maxRankEffect(mod.getRanks(), mod.getFusionLimit(),
-                OfficialUpgradeDTO.RanksDTO::getRank,
-                rank -> effectLines(rank.getStats(), OfficialUpgradeDTO.RanksStatsDTO::getZhText,
-                    OfficialUpgradeDTO.RanksStatsDTO::getText));
+                OfficialUpgradeDTO.RanksDTO::getRank, rank -> effectLines(rank.getStats(),
+                    OfficialUpgradeDTO.RanksStatsDTO::getZhText, OfficialUpgradeDTO.RanksStatsDTO::getText));
             case null, default -> null;
         };
         return CharSequenceUtil.firstNonBlank(effect, cardDescription(record.description()),
@@ -138,10 +136,11 @@ public class WarframeMarketItemMapper {
 
     /** 逐条优先使用官方中文效果，单条缺译时使用同等级同一行的英文。 */
     private static <T> String effectLines(List<T> lines, Function<T, String> chinese, Function<T, String> english) {
-        return String.join(" / ", CollUtil.emptyIfNull(lines).stream()
-            .map(line -> CharSequenceUtil.firstNonBlank(cardDescription(chinese.apply(line)),
-                cardDescription(english.apply(line))))
-            .filter(CharSequenceUtil::isNotBlank).toList());
+        return String.join(" / ",
+            CollUtil
+                .emptyIfNull(lines).stream().map(line -> CharSequenceUtil
+                    .firstNonBlank(cardDescription(chinese.apply(line)), cardDescription(english.apply(line))))
+                .filter(CharSequenceUtil::isNotBlank).toList());
     }
 
     /**
@@ -164,7 +163,8 @@ public class WarframeMarketItemMapper {
         return i18nRawData == null ? new WarframeMarketItemI18nDTO("", "", "", "", "", "")
             : new WarframeMarketItemI18nDTO(i18nRawData.getName(), i18nRawData.getDescription(),
                 i18nRawData.getWikiLink(),
-                CharSequenceUtil.firstNonBlank(WarframeMarketImages.imageUrl(i18nRawData.getIcon()), WarframeMarketImages.imageUrl(i18nRawData.getThumb())),
+                CharSequenceUtil.firstNonBlank(WarframeMarketImages.imageUrl(i18nRawData.getIcon()),
+                    WarframeMarketImages.imageUrl(i18nRawData.getThumb())),
                 WarframeMarketImages.imageUrl(i18nRawData.getThumb()), i18nRawData.getSubIcon());
     }
 }

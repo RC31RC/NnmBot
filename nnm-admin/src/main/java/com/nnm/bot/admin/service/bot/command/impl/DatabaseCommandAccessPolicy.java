@@ -8,6 +8,7 @@ import com.nnm.bot.admin.repository.system.SysUserRepository;
 import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.channel.port.BotChannelInstanceIdentityResolver;
 import com.nnm.bot.core.group.constant.BotGroupErrorCode;
+import com.nnm.bot.core.group.constant.GroupPointConstants.PointErrorCode;
 import com.nnm.bot.core.group.domain.BotGroupMember;
 import com.nnm.bot.core.group.service.BotGroupCommandContext;
 import com.nnm.bot.core.group.service.BotGroupCommandContextResolver;
@@ -100,12 +101,15 @@ public class DatabaseCommandAccessPolicy implements CommandAccessPolicy {
         Optional<BotGroupCommandContext> group = botGroupCommandContextResolver.resolve(context);
         BotGroupMember member = null;
         if (commandPolicy.memberRecordRequired()) {
-            member = group
-                .flatMap(value -> botGroupMemberIdentityResolver.findEligibleMember(value.group().getId(), context))
+            if (group.isEmpty())
+                return CommandAccessDecision.denied(PointErrorCode.COMMAND_GROUP_UNBOUND);
+            member = botGroupMemberIdentityResolver
+                .findByPlatformIdentity(group.get().group().getId(), context.platform(), context.senderId())
                 .orElse(null);
-            if (member == null) {
-                return CommandAccessDecision.denied(BotGroupErrorCode.MEMBER_RECORD_REQUIRED);
-            }
+            Optional<BotGroupErrorCode> error =
+                BotGroupMemberIdentityResolver.memberAccessError(context.platform(), member);
+            if (error.isPresent())
+                return CommandAccessDecision.denied(error.get());
         }
         if (!requiresSystemRole) {
             return CommandAccessDecision.permit();

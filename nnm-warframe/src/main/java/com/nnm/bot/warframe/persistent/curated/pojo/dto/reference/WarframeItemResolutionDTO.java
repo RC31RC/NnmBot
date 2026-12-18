@@ -53,7 +53,8 @@ public record WarframeItemResolutionDTO(WarframeItemDTO item, List<WarframeItemD
      * @param source 产生结果的匹配阶段
      * @return 游戏资料物品解析状态对象。
      */
-    public static WarframeItemResolutionDTO ambiguous(List<WarframeItemDTO> candidates, WarframeItemMatchSource source) {
+    public static WarframeItemResolutionDTO ambiguous(List<WarframeItemDTO> candidates,
+        WarframeItemMatchSource source) {
         return new WarframeItemResolutionDTO(null, candidates, source);
     }
 

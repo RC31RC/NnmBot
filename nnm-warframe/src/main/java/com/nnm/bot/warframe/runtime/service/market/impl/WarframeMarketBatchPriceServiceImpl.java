@@ -76,9 +76,9 @@ public class WarframeMarketBatchPriceServiceImpl implements WarframeMarketBatchP
     @Override
     public WarframeMarketScreenshotDTO readScreenshot(byte[] screenshot) {
         WarframeOfficialNameIndexDTO catalog = warframeOfficialLookupService.nameIndex(CATALOG);
-        return warframeMarketScreenshotReader.read(screenshot, name -> WarframeMarketScreenshotNames.hasName(name)
-            && !WarframeNameNormalizer.item(name).endsWith("prime") && (exact(catalog, name) != null
-                || exact(catalog, completeLabel(name)) != null));
+        return warframeMarketScreenshotReader.read(screenshot,
+            name -> WarframeMarketScreenshotNames.hasName(name) && !WarframeNameNormalizer.item(name).endsWith("prime")
+                && (exact(catalog, name) != null || exact(catalog, completeLabel(name)) != null));
     }
 
     /** {@inheritDoc} */
@@ -100,8 +100,8 @@ public class WarframeMarketBatchPriceServiceImpl implements WarframeMarketBatchP
             screenshotQuantities.merge(key, 1, Integer::sum);
         }
         List<String> slugs = distinctItems.values().stream().map(Lookup::slug).filter(slug -> slug != null).toList();
-        Map<String, WarframeOfficialRecordReadDTO> approved = slugs.isEmpty() ? Map.of()
-            : warframeOfficialLookupService.records(CATALOG, slugs);
+        Map<String, WarframeOfficialRecordReadDTO> approved =
+            slugs.isEmpty() ? Map.of() : warframeOfficialLookupService.records(CATALOG, slugs);
         Map<String, ItemVO> daily = slugs.isEmpty() ? Map.of() : dailyQuotes();
         List<QuoteVO> quotes = new ArrayList<>(distinctItems.size());
         int lookupsLeft = MAX_STATISTIC_LOOKUPS;
@@ -113,8 +113,8 @@ public class WarframeMarketBatchPriceServiceImpl implements WarframeMarketBatchP
                 continue;
             }
             WarframeOfficialRecordReadDTO record = approved.get(lookup.slug());
-            OfficialMarketItemDTO item = record != null && record.data() instanceof OfficialMarketItemDTO marketItem
-                ? marketItem : null;
+            OfficialMarketItemDTO item =
+                record != null && record.data() instanceof OfficialMarketItemDTO marketItem ? marketItem : null;
             ItemVO bulk = item == null || item.getId() == null ? null : daily.get(item.getId());
             Integer ducats = bulk != null ? Integer.valueOf(bulk.ducats())
                 : item == null || item.getDucats() == null ? null : item.getDucats().intValue();
@@ -125,13 +125,12 @@ public class WarframeMarketBatchPriceServiceImpl implements WarframeMarketBatchP
                 if (canFetchStatistics)
                     lookupsLeft--;
                 price = canFetchStatistics ? individualPrice(lookup.slug()) : null;
-                notice = price != null ? "48 小时加权中位价估算"
-                    : canFetchStatistics ? "暂无近期成交统计" : "请单独查价";
+                notice = price != null ? "48 小时加权中位价估算" : canFetchStatistics ? "暂无近期成交统计" : "请单独查价";
             }
             BigDecimal ratio = ducats == null || ducats <= 0 || price == null ? null
                 : BigDecimal.valueOf(ducats).divide(price, 1, RoundingMode.HALF_UP);
-            quotes.add(new QuoteVO(lookup.name(), item == null ? null : WarframeMarketImages.adoptedIcon(item),
-                ducats, ratio, price, notice, screenshotQuantity));
+            quotes.add(new QuoteVO(lookup.name(), item == null ? null : WarframeMarketImages.adoptedIcon(item), ducats,
+                ratio, price, notice, screenshotQuantity));
         }
         int screenshotCount = warframeMarketBatchPriceQuery.screenshot().names().size();
         TotalsVO totals = !warframeMarketBatchPriceQuery.screenshot().rewardSelection()

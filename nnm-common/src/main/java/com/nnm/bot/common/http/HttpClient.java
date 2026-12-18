@@ -1470,7 +1470,8 @@ public class HttpClient {
         /** 仅识别未收到 HTTP 响应的客户端超时，保留框架包装的底层原因。 */
         public boolean isTimeout() {
             return statusCode == -1 && (containsCause(error, HttpTimeoutException.class)
-                || containsCause(error, SocketTimeoutException.class) || containsCause(error, ExternalTimeoutException.class));
+                || containsCause(error, SocketTimeoutException.class)
+                || containsCause(error, ExternalTimeoutException.class));
         }
 
         /** 单次调用由调度方决定下次访问时间，缺少有效 Retry-After 时返回 null。 */

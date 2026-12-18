@@ -31,12 +31,12 @@ import static com.nnm.bot.warframe.runtime.client.worldstate.WarframeRotationWik
 /** 只接受目标页面本轮的结构化观测，静态商品身份由业务目录复核。 */
 final class WikiRotationParser {
     private static final String WIKI = "https://wiki.warframe.com/w/";
-    private static final Map<String, String> PAGES = Map.of(ACRITHIS, "Acrithis/Current_Offerings",
-        DESCENDIA, "The_Descendia", TENET, "Ergo_Glast", CODA, "Eleanor");
-    private static final DateTimeFormatter OFFER_DATE = DateTimeFormatter.ofPattern("MMMM d, uuuu", Locale.ENGLISH)
-        .withResolverStyle(ResolverStyle.STRICT);
-    private static final DateTimeFormatter FLOOR_DATE = DateTimeFormatter.ofPattern("'Week Of: 'M/d/uuuu")
-        .withResolverStyle(ResolverStyle.STRICT);
+    private static final Map<String, String> PAGES = Map.of(ACRITHIS, "Acrithis/Current_Offerings", DESCENDIA,
+        "The_Descendia", TENET, "Ergo_Glast", CODA, "Eleanor");
+    private static final DateTimeFormatter OFFER_DATE =
+        DateTimeFormatter.ofPattern("MMMM d, uuuu", Locale.ENGLISH).withResolverStyle(ResolverStyle.STRICT);
+    private static final DateTimeFormatter FLOOR_DATE =
+        DateTimeFormatter.ofPattern("'Week Of: 'M/d/uuuu").withResolverStyle(ResolverStyle.STRICT);
     private static final int VENDOR_DAYS = 4;
 
     private WikiRotationParser() {}
@@ -44,9 +44,9 @@ final class WikiRotationParser {
     /** 检查来源、观察时间和有效期。缺项或错轮时拒绝整页。 */
     static WikiRotationRawData parse(Report report, Instant now) {
         String kind = report.kind();
-        if (!PAGES.containsKey(kind) || !(WIKI + PAGES.get(kind)).equals(report.source())
-            || report.observedAt() == null || report.observedAt().isAfter(now) || report.data() == null
-            || report.expiry() == null || !report.expiry().isAfter(now))
+        if (!PAGES.containsKey(kind) || !(WIKI + PAGES.get(kind)).equals(report.source()) || report.observedAt() == null
+            || report.observedAt().isAfter(now) || report.data() == null || report.expiry() == null
+            || !report.expiry().isAfter(now))
             throw new IllegalArgumentException("Invalid report identity or time");
         if (TENET.equals(kind) || CODA.equals(kind))
             return weapons(report, CODA.equals(kind) ? WarframeWeaponVendor.CODA : WarframeWeaponVendor.TENET);
@@ -93,9 +93,12 @@ final class WikiRotationParser {
         Set<String> names = new HashSet<>();
         for (Bonus weapon : weapons) {
             BigDecimal percent = weapon.bonusPercent();
-            if (weapon.name() == null || !weapon.name().startsWith(coda ? "Coda " : "Tenet ")
-                || !names.add(weapon.name()) || WarframeValenceElement.find(weapon.element()) == null
-                || percent == null || percent.scale() > 2 || percent.compareTo(BigDecimal.valueOf(25)) < 0
+            // 双持终幕的系列标记位于 Dual 后，具体名称仍由当批官方 Vendor 唯一匹配。
+            String name = weapon.name();
+            if (name == null
+                || !(coda ? name.startsWith("Coda ") || name.startsWith("Dual Coda ") : name.startsWith("Tenet "))
+                || !names.add(weapon.name()) || WarframeValenceElement.find(weapon.element()) == null || percent == null
+                || percent.scale() > 2 || percent.compareTo(BigDecimal.valueOf(25)) < 0
                 || percent.compareTo(BigDecimal.valueOf(60)) > 0)
                 throw new IllegalArgumentException("Invalid weapon bonus");
         }

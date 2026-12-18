@@ -2,8 +2,7 @@ package com.nnm.bot.warframe.runtime.constant;
 
 /** 排行统计的强化等级和排序口径。 */
 public final class WarframeRankingOptions {
-    private WarframeRankingOptions() {
-    }
+    private WarframeRankingOptions() {}
 
     /** 使用独立采样的强化等级，普通商品始终读取没有等级的成交。 */
     public enum Rank {

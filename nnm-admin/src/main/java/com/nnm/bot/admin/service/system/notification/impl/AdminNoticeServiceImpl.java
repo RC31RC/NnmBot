@@ -137,8 +137,8 @@ public class AdminNoticeServiceImpl implements AdminNoticeService {
         if (recipients.isEmpty())
             return;
         String sourcePrefix = "task:" + event.taskId() + ":";
-        Set<String> delivered = adminNoticeRepository.findDeliveredSourceKeys(
-            recipients.stream().map(recipientId -> sourcePrefix + recipientId).toList());
+        Set<String> delivered = adminNoticeRepository
+            .findDeliveredSourceKeys(recipients.stream().map(recipientId -> sourcePrefix + recipientId).toList());
         for (Long recipientId : recipients) {
             String sourceKey = sourcePrefix + recipientId;
             if (delivered.contains(sourceKey))

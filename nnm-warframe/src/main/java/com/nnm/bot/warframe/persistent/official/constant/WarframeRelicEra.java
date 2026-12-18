@@ -2,10 +2,7 @@ package com.nnm.bot.warframe.persistent.official.constant;
 
 /** 普通虚空遗物的纪元名称及其游戏内中文称呼。 */
 public enum WarframeRelicEra {
-    LITH("Lith", "古纪"),
-    MESO("Meso", "前纪"),
-    NEO("Neo", "中纪"),
-    AXI("Axi", "后纪");
+    LITH("Lith", "古纪"), MESO("Meso", "前纪"), NEO("Neo", "中纪"), AXI("Axi", "后纪");
 
     private final String english;
     private final String chinese;

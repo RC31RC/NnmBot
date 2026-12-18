@@ -1,11 +1,39 @@
 package com.nnm.bot.warframe.persistent.curated.pojo.vo.watch;
 
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionSpecDTO;
 import java.util.List;
 
 /** 订阅功能说明图片的主题及示例。 */
 public record WarframeSubscriptionUsageVO(String title, String usage, List<ExampleVO> chatExamples,
-    List<ExampleVO> webExamples) {
+    List<ExampleVO> webExamples, String sectionTitle) {
+
+    /** 区分通配条件、武器加成、仲裁评级和任选条件。 */
+    public static String condition(WarframeGroupWatchRuleDTO rule) {
+        String value = rule.getWatchValue();
+        WarframeSubscriptionTopic topic = WarframeSubscriptionTopic.find(rule.getWatchType());
+        if ("*".equals(value)) {
+            if (topic == null)
+                return "全部";
+            return switch (topic) {
+                case HEX_CACHES -> "所有补给箱任务";
+                case CAVIA, HOLDFASTS, HEX_BOUNTIES -> "最高档歼灭";
+                case INVASIONS -> "特殊奖励";
+                case FISSURES -> "普通、钢铁、九重天全部任务";
+                default -> topic.isFilterable() ? "全部" : "";
+            };
+        }
+        return switch (rule.getWatchKey()) {
+            case WarframeSubscriptionSpecDTO.ARBITRATION_GRADE -> value + "级";
+            case WarframeSubscriptionSpecDTO.ARBITRATION_MIN_GRADE -> value + "级及以上";
+            case WarframeSubscriptionSpecDTO.WEAPON_BONUS -> {
+                String[] parts = value.split("[|]", 2);
+                yield (parts.length == 2 ? parts[1] + " " : "") + "加成 ≥ " + parts[0] + "%";
+            }
+            default -> value.replace("|", " 或 ");
+        };
+    }
 
     /**
      * 从当前可配置主题构建一份说明数据，群聊示例沿用本次命中词。
@@ -24,7 +52,7 @@ public record WarframeSubscriptionUsageVO(String title, String usage, List<Examp
         List<ExampleVO> web = topics.stream().filter(WarframeSubscriptionTopic::isWebOnly).map(
             topic -> new ExampleVO(topic.getNotificationLabel(), topic.getExampleArguments(), topic.getDescription()))
             .toList();
-        return new WarframeSubscriptionUsageVO(title, usage, chat, web);
+        return new WarframeSubscriptionUsageVO(title, usage, chat, web, "群聊命令示例");
     }
 
     /**

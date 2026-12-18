@@ -40,8 +40,8 @@ public class WorldStateProjectionCache {
     /** 仅持有有限轮次的解析结果。 */
     public WorldStateProjectionCache(WarframeCacheProperties warframeCacheProperties) {
         WarframeCacheProperties.CacheRegion config = warframeCacheProperties.getProjections();
-        projections = new Cache2kBuilder<Key, WarframeWorldStateCommandVO>() {}
-            .entryCapacity(config.getCapacity()).expireAfterWrite(config.getExpireAfterWrite()).build();
+        projections = new Cache2kBuilder<Key, WarframeWorldStateCommandVO>() {}.entryCapacity(config.getCapacity())
+            .expireAfterWrite(config.getExpireAfterWrite()).build();
     }
 
     /** 轮次、条目、状态变化和静态数据发布均换键。合并同时解析同一条目的调用。 */
@@ -94,5 +94,6 @@ public class WorldStateProjectionCache {
     }
 
     /** 隔离不同快照和同轮内按当前时间过滤后的条目。 */
-    private record Key(String code, Instant fetchedAt, String digest, long revision, Object data) {}
+    private record Key(String code, Instant fetchedAt, String digest, long revision, Object data) {
+    }
 }

@@ -80,7 +80,7 @@ public final class RivenPriceTrendPlugin extends BotPlugin<String> {
             throw failure;
         }
         String chart = WarframePriceTrendChart.dataUri(warframeRivenPriceTrend.history().points(), Duration.ofDays(1));
-        return CommandResult.html(new ChartedVO<>(warframeRivenPriceTrend, chart,
-            warframeCurrencyIconMapper.resolve(PLATINUM_CURRENCY_KEY)));
+        return CommandResult.html(
+            new ChartedVO<>(warframeRivenPriceTrend, chart, warframeCurrencyIconMapper.resolve(PLATINUM_CURRENCY_KEY)));
     }
 }

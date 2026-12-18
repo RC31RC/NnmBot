@@ -133,7 +133,7 @@ public class JmPlugin extends BotPlugin<String> {
         if (catalog.page() < catalog.totalPages())
             pages.add(catalogPage(catalog.albumId(), "下一页", catalog.page() + 1));
         if (!pages.isEmpty())
-            blocks.add(navigation(pages));
+            blocks.add(navigation(2, pages));
         return CommandResult.of(blocks);
     }
 

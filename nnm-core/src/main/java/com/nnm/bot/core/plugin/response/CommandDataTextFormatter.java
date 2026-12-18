@@ -208,8 +208,8 @@ public class CommandDataTextFormatter {
             return Map.of();
         }
         Map<String, BeanPropertyDefinition> result = new LinkedHashMap<>();
-        objectMapper.getSerializationConfig().introspect(objectMapper.constructType(value.getClass()))
-            .findProperties().forEach(property -> result.put(property.getName(), property));
+        objectMapper.getSerializationConfig().introspect(objectMapper.constructType(value.getClass())).findProperties()
+            .forEach(property -> result.put(property.getName(), property));
         return result;
     }
 

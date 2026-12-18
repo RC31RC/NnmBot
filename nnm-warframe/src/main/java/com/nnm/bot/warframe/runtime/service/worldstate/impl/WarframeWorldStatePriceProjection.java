@@ -65,7 +65,8 @@ record WarframeWorldStatePriceProjection(String creditsIcon, String platinumIcon
             addPrice(prices, display.get("platinum"), PLATINUM_CURRENCY_KEY, platinumIcon, "白金", null);
             addPrice(prices, display.get("ducats"), DUCATS_CURRENCY_KEY, display.get("ducatsImageUrl"), "杜卡特", null);
             addPrice(prices, display.get("ayaPrice"), "aya", display.get("ayaImageUrl"), "阿耶精华", null);
-            addPrice(prices, display.get("regalAyaPrice"), "regal-aya", display.get("regalAyaImageUrl"), "御品阿耶精华", null);
+            addPrice(prices, display.get("regalAyaPrice"), "regal-aya", display.get("regalAyaImageUrl"), "御品阿耶精华",
+                null);
         }
         if (!prices.isEmpty())
             display.put("prices", List.copyOf(prices));

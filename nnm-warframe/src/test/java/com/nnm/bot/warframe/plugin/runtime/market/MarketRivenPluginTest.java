@@ -56,7 +56,8 @@ class MarketRivenPluginTest {
     private final WarframeMarketService service = mock(WarframeMarketService.class);
     private final WarframeItemResolverService resolver = mock(WarframeItemResolverService.class);
     private final WarframeMarketWeaponMatcherImpl matcher = new WarframeMarketWeaponMatcherImpl();
-    private final WarframeRivenAuctionInputServiceImpl rivenAuctionInputService = new WarframeRivenAuctionInputServiceImpl();
+    private final WarframeRivenAuctionInputServiceImpl rivenAuctionInputService =
+        new WarframeRivenAuctionInputServiceImpl();
     private final WarframeCommunityCatalogService community = mock(WarframeCommunityCatalogService.class);
     private final WarframeRivenAttributeService definitions = mock(WarframeRivenAttributeService.class);
 
@@ -83,8 +84,8 @@ class MarketRivenPluginTest {
         when(service.queryAuctions(any())).thenAnswer(invocation -> {
             WarframeMarketAuctionQuery query = invocation.getArgument(0);
             return Optional.of(new WarframeMarketAuctionPageDTO(query.type(), query.weaponName(), query.weaponSlug(),
-                query.positiveStats(), query.negativeStats(), PageResult.of(List.of(seller("Seller", 75)), query.page(), 10, 30),
-                query.requireNegative()));
+                query.positiveStats(), query.negativeStats(),
+                PageResult.of(List.of(seller("Seller", 75)), query.page(), 10, 30), query.requireNegative()));
         });
     }
 
@@ -128,13 +129,13 @@ class MarketRivenPluginTest {
     @Test
     void parsesCorrectedWeaponAndStatsBeforeAnyOrderQuery() throws Exception {
         WarframeMarketAuctionWeaponDTO weapon = item("nukor", "Nukor", "努寇微波枪");
-        when(community.rivenAliases()).thenReturn(List.of(attribute("多 重", "multishot"),
-            attribute("爆伤", "critical_damage"), attribute("后坐力", "recoil")));
+        when(community.rivenAliases()).thenReturn(
+            List.of(attribute("多 重", "multishot"), attribute("爆伤", "critical_damage"), attribute("后坐力", "recoil")));
         CommandInvocation invocation = invocation("努倭寇微波枪 多 重 爆伤 负 后坐力 3");
 
         assertThat(plugin.parse(invocation).page()).isEqualTo(3);
-        WarframeRivenAuctionParseDTO parsed = rivenAuctionInputService.parse(plugin.parse(invocation).tokens(),
-            List.of(weapon));
+        WarframeRivenAuctionParseDTO parsed =
+            rivenAuctionInputService.parse(plugin.parse(invocation).tokens(), List.of(weapon));
 
         assertThat(parsed).isInstanceOfSatisfying(ResolvedDTO.class, criteria -> {
             assertThat(criteria.weapon()).isEqualTo(weapon);
@@ -271,8 +272,10 @@ class MarketRivenPluginTest {
         doAnswer(invocation -> {
             WarframeMarketAuctionQuery query = invocation.getArgument(0);
             return Optional.of(new WarframeMarketAuctionPageDTO(query.type(), query.weaponName(), query.weaponSlug(),
-                query.positiveStats(), query.negativeStats(), PageResult.of(List.of(seller("AuctionOnly", null),
-                    seller("FirstSeller", 75), seller("SecondSeller", 90)), query.page(), 10, 60),
+                query.positiveStats(), query.negativeStats(),
+                PageResult.of(
+                    List.of(seller("AuctionOnly", null), seller("FirstSeller", 75), seller("SecondSeller", 90)),
+                    query.page(), 10, 60),
                 query.requireNegative()));
         }).when(service).queryAuctions(any());
 
@@ -417,8 +420,8 @@ class MarketRivenPluginTest {
         when(definitions.definitions()).thenReturn(List.of(definition("multishot", "多重射击"),
             definition("weak_point_damage", "弱点伤害"), definition("critical_damage", "暴击伤害")));
 
-        CommandResult result = runCommand(new CommandInvocation(mock(BotMessageContext.class), "market-riven",
-            "wr", "伯斯顿 弱点伤害 多重 爆伤 有负"));
+        CommandResult result =
+            runCommand(new CommandInvocation(mock(BotMessageContext.class), "market-riven", "wr", "伯斯顿 弱点伤害 多重 爆伤 有负"));
 
         WarframeMarketAuctionQuery query = captureQuery();
         assertThat(query.weaponSlug()).isEqualTo("burston");
@@ -506,13 +509,13 @@ class MarketRivenPluginTest {
         when(definitions.definitions()).thenReturn(List.of(definition("base_damage_/_melee_damage", "伤害"),
             definition("critical_chance", "+暴击几率"), definition("critical_damage", "暴击伤害"),
             definition("status_duration", "触发时间"), definition("multishot", "多重射击")));
-        when(community.rivenAliases()).thenReturn(List.of(attribute("爆率", "critical_chance"),
-            attribute("爆伤", "critical_damage"), attribute("触发时间", "status_duration"),
-            attribute("基伤", "base_damage_/_melee_damage"),
-            attribute("多双爆", "multishot,critical_chance,critical_damage")));
+        when(community.rivenAliases())
+            .thenReturn(List.of(attribute("爆率", "critical_chance"), attribute("爆伤", "critical_damage"),
+                attribute("触发时间", "status_duration"), attribute("基伤", "base_damage_/_melee_damage"),
+                attribute("多双爆", "multishot,critical_chance,critical_damage")));
 
-        for (String input : List.of("守望者 伤害爆率爆伤负触发时间", "守望者 伤害爆率爆伤负面触发时间",
-            "守望者 伤害 爆率 爆伤 负 触发时间", "守望者伤害爆率爆伤负触发时间", "守望者基伤爆率 爆伤 负触发时间")) {
+        for (String input : List.of("守望者 伤害爆率爆伤负触发时间", "守望者 伤害爆率爆伤负面触发时间", "守望者 伤害 爆率 爆伤 负 触发时间", "守望者伤害爆率爆伤负触发时间",
+            "守望者基伤爆率 爆伤 负触发时间")) {
             clearInvocations(service);
             assertThat(runCommand(invocation(input))).as(input).isNotNull();
             WarframeMarketAuctionQuery query = captureQuery();
@@ -635,8 +638,8 @@ class MarketRivenPluginTest {
 
     /** 构造普通拍卖或可一口价买入的挂牌。 */
     private static WarframeMarketAuctionEntryDTO seller(String name, Integer buyout) {
-        return new WarframeMarketAuctionEntryDTO(name, name, "ingame", "游戏中", 12, 25, buyout, null,
-            buyout != null, null, null);
+        return new WarframeMarketAuctionEntryDTO(name, name, "ingame", "游戏中", 12, 25, buyout, null, buyout != null,
+            null, null);
     }
 
     private static WarframeCommunityRecordDTO<WarframeCommunityRecordDTO.RivenAliasDTO> attribute(String name,

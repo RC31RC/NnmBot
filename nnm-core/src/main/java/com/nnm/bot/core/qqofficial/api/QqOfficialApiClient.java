@@ -187,8 +187,8 @@ public class QqOfficialApiClient {
                 case Keyboard ignored ->
                     throw new QqOfficialBusinessException(QqOfficialErrorCode.BUTTON_MARKDOWN_REQUIRED);
                 case Text text -> prepareText(qqOfficialMessageSource, text.content(), null, permit);
-                case Markdown markdown -> prepareMarkdown(qqOfficialMessageSource, markdown.message(), permit,
-                    nativeKeyboard);
+                case Markdown markdown ->
+                    prepareMarkdown(qqOfficialMessageSource, markdown.message(), permit, nativeKeyboard);
                 case Image ignored -> throw new IllegalStateException("图片消息应已在素材分支处理");
                 case File file -> prepareMedia(qqOfficialMessageSource, null, file.resource(), 4,
                     BotChannelCapability.FILE_MESSAGE, null, permit);

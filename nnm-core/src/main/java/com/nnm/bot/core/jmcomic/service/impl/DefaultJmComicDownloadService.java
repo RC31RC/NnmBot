@@ -138,9 +138,8 @@ public class DefaultJmComicDownloadService implements JmComicDownloadService {
         String chapter = chapterIds.get(chapterNumber - 1);
         JmComicDownloadTarget target = new JmComicDownloadTarget(id, chapter);
         // 发送器接管单章 PDF 路径，等消息渠道发送完毕再清理。
-        return prepareDownload(target, traceId, true,
-            workspace -> jmComicArtifactCache.resolveChapter(target, workspace, traceId,
-                () -> downloadSingleChapter(target, album.title(), chapter, workspace, traceId)));
+        return prepareDownload(target, traceId, true, workspace -> jmComicArtifactCache.resolveChapter(target,
+            workspace, traceId, () -> downloadSingleChapter(target, album.title(), chapter, workspace, traceId)));
     }
 
     /**
@@ -198,8 +197,8 @@ public class DefaultJmComicDownloadService implements JmComicDownloadService {
                         throw new BusinessException(error, error.getMessage().formatted(chapter, index + 1), failure);
                     }
                 });
-                JmComicDocument document = jmComicArchiveAssembler.assembleReaderPages(target, title, chapter,
-                    List.of(files), workspace);
+                JmComicDocument document =
+                    jmComicArchiveAssembler.assembleReaderPages(target, title, chapter, List.of(files), workspace);
                 log.info("JM 阅读页合成完成 trace={} 章节={} 页数={}", traceId, chapter, pages.size());
                 return document;
             } catch (RuntimeException pageFailure) {
@@ -281,8 +280,7 @@ public class DefaultJmComicDownloadService implements JmComicDownloadService {
     }
 
     /**
-     * 文件端拒绝时仅向原接口重新申请一次地址。相同地址不重复请求，新地址仍参与跨章查重。
-     * 403 在写入文件前处理，所有成功响应沿用同一作品的字节预算。
+     * 文件端拒绝时仅向原接口重新申请一次地址。相同地址不重复请求，新地址仍参与跨章查重。 403 在写入文件前处理，所有成功响应沿用同一作品的字节预算。
      */
     private String downloadChapterArchive(String id, Path target, Budget budget, Set<String> links, String traceId)
         throws IOException {

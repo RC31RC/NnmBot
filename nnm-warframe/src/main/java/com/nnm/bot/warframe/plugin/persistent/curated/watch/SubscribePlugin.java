@@ -18,13 +18,20 @@ import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeSubscriptionUsageVO;
 import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeGroupWatchRuleService;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionCommandDTO;
+import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeSubscriptionNodeService;
+import com.nnm.bot.warframe.runtime.service.vendor.WarframeVendorRotationService;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO.WeaponVO;
+import com.nnm.bot.warframe.persistent.curated.config.watch.WarframeSubscriptionProperties;
 import jakarta.annotation.Resource;
+import java.util.List;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic;
+import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeWorldStateWatchService;
+import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateService;
 
 /** 创建 Warframe 事件订阅。 */
 @BotPluginCommand(code = WarframeCommandCodes.SUBSCRIBE, matchType = MatchType.PREFIX, readOnly = false)
-// bot_group_bot、bot_group 校验当前群和机器人绑定；bot_group_member 解析或创建调用者；
-// wf_group_watch_rule 保存订阅规则。渠道实例身份由 Provider 在内存边界解析。
-public final class SubscribePlugin extends BotPlugin<WarframeSubscriptionSpecDTO> {
+public final class SubscribePlugin extends BotPlugin<WarframeSubscriptionCommandDTO> {
     /**
      * 提供命令的使用说明回复块。
      *
@@ -33,7 +40,8 @@ public final class SubscribePlugin extends BotPlugin<WarframeSubscriptionSpecDTO
      */
     @Override
     public ReplyBlock.HtmlData<WarframeSubscriptionUsageVO> usage(CommandInvocation invocation) {
-        String text = "发送「%s 主题 [条件]」建立规则，主题可放在条件前后。多个备选条件可用竖线分隔。".formatted(invocation.matchedAlias());
+        String text = "发送「%s 主题 [条件]」建立规则，可点按钮逐层选择，或发送「订阅 裂缝 钢铁 生存」「订阅 六人组箱 歼灭」。多个备选条件用 | 分隔。"
+            .formatted(invocation.matchedAlias());
         return new ReplyBlock.HtmlData<>(Common.USAGE,
             WarframeSubscriptionUsageVO.fromTopics("Warframe 订阅说明", invocation.matchedAlias(), text));
     }
@@ -45,10 +53,31 @@ public final class SubscribePlugin extends BotPlugin<WarframeSubscriptionSpecDTO
      * @return 已规范化的命令参数
      */
     @Override
-    public WarframeSubscriptionSpecDTO parse(CommandInvocation invocation) {
-        return WarframeSubscriptionSpecDTO.parse(invocation.arguments());
+    public WarframeSubscriptionCommandDTO parse(CommandInvocation invocation) {
+        return WarframeSubscriptionCommandDTO.parse(invocation.arguments(), false);
     }
 
+    /** 无参也需要执行菜单逻辑，不能只发送静态说明。 */
+    @Override
+    public boolean handlesEmptyArguments() {
+        return true;
+    }
+
+    /** 读取最新世界状态供赏金菜单使用。 */
+    @Resource
+    private WarframeWorldStateService warframeWorldStateService;
+    /** 与提醒共用赏金条件。 */
+    @Resource
+    private WarframeWorldStateWatchService warframeWorldStateWatchService;
+    /** 读取商人武器目录，不要求当轮已有加成。 */
+    @Resource
+    private WarframeVendorRotationService warframeVendorRotationService;
+    /** 菜单沿用特殊入侵奖励配置。 */
+    @Resource
+    private WarframeSubscriptionProperties warframeSubscriptionProperties;
+    /** 按任务读取可选择的星图节点。 */
+    @Resource
+    private WarframeSubscriptionNodeService warframeSubscriptionNodeService;
     @Resource
     private BotGroupCommandContextResolver botGroupCommandContextResolver;
     @Resource
@@ -63,9 +92,31 @@ public final class SubscribePlugin extends BotPlugin<WarframeSubscriptionSpecDTO
      * @return 命令处理结果，包含文本、展示对象或明确的输入错误。
      */
     @Override
-    public CommandResult handle(CommandInvocation invocation, WarframeSubscriptionSpecDTO parsed) {
+    public CommandResult handle(CommandInvocation invocation, WarframeSubscriptionCommandDTO input) {
+        WarframeSubscriptionSpecDTO parsed = input.spec();
         if (parsed == null) {
-            return CommandResult.rejected(usage(invocation));
+            WarframeSubscriptionTopic topic =
+                input.path().size() == 1 ? WarframeSubscriptionTopic.find(input.path().getFirst()) : null;
+            if (topic == WarframeSubscriptionTopic.CETUS_NIGHT)
+                topic = WarframeSubscriptionTopic.OSTRONS;
+            if (topic != null && topic.isBounty() && topic != WarframeSubscriptionTopic.HEX_CACHES)
+                return SubscriptionMenu.bounties(invocation.matchedAlias(), input, topic,
+                    warframeWorldStateWatchService.bountyFilters(warframeWorldStateService.getCurrentState(), topic));
+            if (topic == WarframeSubscriptionTopic.INVASIONS)
+                return SubscriptionMenu.invasions(invocation.matchedAlias(), input,
+                    warframeSubscriptionProperties.getSpecialInvasionRewards());
+            if (!input.path().isEmpty()) {
+                WarframeSubscriptionTopic selected = WarframeSubscriptionTopic.find(input.path().getFirst());
+                if (selected != null && selected.getDefaultBonus() != null) {
+                    List<String> weapons = input.path().size() == 2 ? warframeVendorRotationService.weapons().vendors()
+                        .stream().filter(vendor -> selected.getType().equals(vendor.code()))
+                        .flatMap(vendor -> vendor.weapons().stream()).map(WeaponVO::name)
+                        .filter(name -> name != null && !name.isBlank()).distinct().toList() : List.of();
+                    return SubscriptionMenu.weapons(invocation.matchedAlias(), input, selected, weapons);
+                }
+            }
+            return SubscriptionMenu.choose(invocation.matchedAlias(), input, warframeSubscriptionNodeService,
+                usage(invocation));
         }
         Optional<BotGroupCommandContext> group = botGroupCommandContextResolver.resolve(invocation.context());
         if (group.isEmpty()) {
@@ -73,10 +124,10 @@ public final class SubscribePlugin extends BotPlugin<WarframeSubscriptionSpecDTO
         }
         BotGroupMember member =
             botGroupMemberIdentityResolver.requireMember(group.get().group().getId(), invocation.context());
-        WarframeGroupWatchRuleDTO rule = warframeGroupWatchRuleService.create(group.get().group().getId(),
-            member.getId(), parsed.type(), parsed.key(), parsed.value());
-        return CommandResult
-            .text("订阅成功：" + rule.getWatchType() + " / " + rule.getWatchKey() + " / " + rule.getWatchValue());
+        long groupId = group.get().group().getId();
+        WarframeGroupWatchRuleDTO rule =
+            warframeGroupWatchRuleService.create(groupId, member.getId(), parsed.type(), parsed.key(), parsed.value());
+        return SubscriptionMenu.current("已订阅 · " + SubscriptionMenu.label(rule),
+            warframeGroupWatchRuleService.findEnabledRules(groupId, member.getId()), 1, "取消订阅");
     }
-
 }

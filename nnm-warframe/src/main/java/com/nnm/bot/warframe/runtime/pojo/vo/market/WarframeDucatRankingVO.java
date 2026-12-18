@@ -8,10 +8,7 @@ import java.util.stream.Collectors;
 
 /** 杜卡德金币的动态成交统计；身份和名称由已采纳商品目录关联。 */
 public record WarframeDucatRankingVO(List<PeriodVO> periods, int page, String notice,
-    @CommandTextHidden
-    String ducatsIcon,
-    @CommandTextHidden
-    String platinumIcon) {
+    @CommandTextHidden String ducatsIcon, @CommandTextHidden String platinumIcon) {
     /**
      * 构造杜卡德金币排行展示对象，并保存初始化参数。
      *

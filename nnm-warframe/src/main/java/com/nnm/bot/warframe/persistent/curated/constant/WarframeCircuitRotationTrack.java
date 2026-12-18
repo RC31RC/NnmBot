@@ -8,8 +8,7 @@ import lombok.RequiredArgsConstructor;
 @Getter
 @RequiredArgsConstructor
 public enum WarframeCircuitRotationTrack {
-    NORMAL(WarframeOfficialDataDomain.WARFRAME, "EXC_NORMAL"),
-    HARD(WarframeOfficialDataDomain.WEAPON, "EXC_HARD");
+    NORMAL(WarframeOfficialDataDomain.WARFRAME, "EXC_NORMAL"), HARD(WarframeOfficialDataDomain.WEAPON, "EXC_HARD");
 
     private final WarframeOfficialDataDomain itemDomain;
     private final String category;

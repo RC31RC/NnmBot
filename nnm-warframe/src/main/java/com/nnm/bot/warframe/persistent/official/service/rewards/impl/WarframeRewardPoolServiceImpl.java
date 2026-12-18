@@ -31,8 +31,8 @@ public class WarframeRewardPoolServiceImpl implements WarframeRewardPoolService 
     /** 只从名称索引取业务键，避免遍历全部奖池明细。 */
     @Override
     public List<String> availablePoolKeys() {
-        return warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.REWARD_POOL).items().values()
-            .stream().map(row -> row.bkey()).toList();
+        return warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.REWARD_POOL).items().values().stream()
+            .map(row -> row.bkey()).toList();
     }
 
     /**

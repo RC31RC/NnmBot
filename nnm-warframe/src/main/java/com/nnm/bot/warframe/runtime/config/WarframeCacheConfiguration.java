@@ -1,7 +1,6 @@
 package com.nnm.bot.warframe.runtime.config;
 
 import com.nnm.bot.core.messaging.render.RenderedCommandImage;
-import com.nnm.bot.warframe.runtime.cache.worldstate.WorldStateCommandImageCache;
 import com.nnm.bot.warframe.runtime.config.cache.WarframeCacheProperties;
 import com.nnm.bot.warframe.runtime.config.cache.WarframeCacheProperties.CacheRegion;
 import com.nnm.bot.warframe.constant.WarframeCacheNames;
@@ -70,8 +69,6 @@ public class WarframeCacheConfiguration {
         int budget = warframeCacheProperties.getImageCacheBytes();
         int minimumWeight = Math.ceilDiv(budget, images.getCapacity());
         return builder.name(WarframeCacheNames.WORLD_STATE_IMAGES).expireAfterWrite(images.getExpireAfterWrite())
-            .expiryPolicy((key, image, start, previous) -> WorldStateCommandImageCache.expiryTime(key, start,
-                warframeCacheProperties))
             // 小容量成图集中计算权重，避免按 CPU 划分多个小分区后提前驱逐大图。
             .strictEviction(true).maximumWeight(budget)
             .weigher((key, value) -> Math.max(minimumWeight, ((RenderedCommandImage)value).content().length));

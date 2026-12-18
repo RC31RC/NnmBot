@@ -38,8 +38,7 @@ public class WarframeRivenUnrollableServiceImpl implements WarframeRivenUnrollab
     @Override
     public List<EntryVO> find(String keyword) {
         List<EntryVO> result = new ArrayList<>();
-        List<WarframeOfficialRecordReadDTO> attributes =
-            warframeRivenCatalogService.attributes();
+        List<WarframeOfficialRecordReadDTO> attributes = warframeRivenCatalogService.attributes();
         for (WarframeOfficialRecordReadDTO weapon : warframeRivenCatalogService.weapons()) {
             Set<String> groups = new HashSet<>();
             OfficialRivenWeaponDTO weaponData = (OfficialRivenWeaponDTO)weapon.data();

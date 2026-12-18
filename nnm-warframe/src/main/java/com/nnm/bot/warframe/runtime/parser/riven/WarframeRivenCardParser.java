@@ -52,8 +52,7 @@ public final class WarframeRivenCardParser {
     private static final Pattern COMPACT_CARD_SUFFIX = Pattern.compile("(?i)(?<=[\\p{IsHan}\\s])([a-z]+)$");
     /** 循环界面的赤毒余额与费用属于卡片外的界面文字。 */
     private static final Pattern REROLL_INTERFACE_LINE = Pattern.compile(
-        "^(?:剩\\h*余\\h*赤\\h*毒|remaining\\h+kuva|kuva\\h+remaining)(?:\\h|:|\\d|$)"
-            + "|^用\\h*[\\d,]+\\h*来\\h*循\\h*环$");
+        "^(?:剩\\h*余\\h*赤\\h*毒|remaining\\h+kuva|kuva\\h+remaining)(?:\\h|:|\\d|$)" + "|^用\\h*[\\d,]+\\h*来\\h*循\\h*环$");
 
     private final WarframeRivenAttributeIndex attributes;
     private final Predicate<String> knownWeaponName;
@@ -80,8 +79,8 @@ public final class WarframeRivenCardParser {
     public WarframeRivenCardDTO parse(OcrTextResult ocrTextResult) {
         String rawText = ocrTextResult == null ? "" : CharSequenceUtil.nullToEmpty(ocrTextResult.text());
         List<String> rawLines = cleanLines(ocrTextResult == null ? List.of() : ocrTextResult.lines(), rawText);
-        List<String> lines = rawLines.stream()
-            .filter(line -> !REROLL_INTERFACE_LINE.matcher(normalize(line)).find()).toList();
+        List<String> lines =
+            rawLines.stream().filter(line -> !REROLL_INTERFACE_LINE.matcher(normalize(line)).find()).toList();
         boolean photo = ocrTextResult != null && !ocrTextResult.regions().isEmpty();
         List<TitleDTO> titles = identifyTitleLines(lines, photo);
         ParsedAttributes parsed = WarframeRivenAttributeParser.parseAttributes(lines, titles, attributes);
@@ -99,9 +98,11 @@ public final class WarframeRivenCardParser {
         LayoutDTO layout = LayoutDTO.from(parsed.attributes(), negativeAny || ambiguous, rank);
         if (hiddenNegative && layout.hasLayout())
             layout = layout.withHiddenNegative();
-        List<List<String>> prefixes = titles.isEmpty()
-            ? lines.stream().map(line -> candidateWeaponPrefixes(line, attributes)).filter(group -> !group.isEmpty()).toList()
-            : titles.stream().map(TitleDTO::name).distinct().map(List::of).toList();
+        List<List<String>> prefixes =
+            titles.isEmpty()
+                ? lines.stream().map(line -> candidateWeaponPrefixes(line, attributes))
+                    .filter(group -> !group.isEmpty()).toList()
+                : titles.stream().map(TitleDTO::name).distinct().map(List::of).toList();
         return new WarframeRivenCardDTO(CharSequenceUtil.trim(rawText), rawLines, titles, prefixes, parsed.attributes(),
             parsed.lines(), ambiguous, negativeAny, masteryRank, photo, invalidRank, layout);
     }
@@ -123,16 +124,17 @@ public final class WarframeRivenCardParser {
         }
         AttributeDTO last = rows.getLast();
         WarframeRivenAttributeDTO definition = attributes.byCode().get(last.code());
-        if (definition == null || Boolean.TRUE.equals(definition.positiveIsNegative()) || positives.contains(last.code())
-            || "multiplier".equals(last.observedUnit()) || !Character.isDigit(normalize(last.sourceLine()).charAt(0)))
+        if (definition == null || Boolean.TRUE.equals(definition.positiveIsNegative())
+            || positives.contains(last.code()) || "multiplier".equals(last.observedUnit())
+            || !Character.isDigit(normalize(last.sourceLine()).charAt(0)))
             return parsed;
         String heading = normalize(String.join("", lines.subList(title.firstLine(), title.endLine())));
         String name = normalize(title.name());
         if (!heading.startsWith(name) || !matchesPositiveAffix(heading.substring(name.length()), positives))
             return parsed;
         List<AttributeDTO> corrected = new ArrayList<>(rows);
-        corrected.set(MAX_POSITIVE_STATS, new AttributeDTO(last.code(), last.displayName(), -last.value(), true,
-            false, last.sourceLine(), last.valueStatus(), last.observedUnit()));
+        corrected.set(MAX_POSITIVE_STATS, new AttributeDTO(last.code(), last.displayName(), -last.value(), true, false,
+            last.sourceLine(), last.valueStatus(), last.observedUnit()));
         return new ParsedAttributes(List.copyOf(corrected), parsed.lines(), false);
     }
 
@@ -163,8 +165,8 @@ public final class WarframeRivenCardParser {
                 headers.add(new TitleDTO(masked.group(1).strip(), TitleDTO.MASKED_AFFIX, index, end));
                 continue;
             }
-            String continuation = end < lines.size()
-                ? Normalizer.normalize(lines.get(end), Normalizer.Form.NFKC).strip() : "";
+            String continuation =
+                end < lines.size() ? Normalizer.normalize(lines.get(end), Normalizer.Form.NFKC).strip() : "";
             Matcher localized = LOCALIZED_TITLE.matcher(line);
             if (line.length() <= MAX_TITLE_LENGTH && localized.matches()) {
                 boolean wrapped = TITLE_CONTINUATION.matcher(continuation).matches()

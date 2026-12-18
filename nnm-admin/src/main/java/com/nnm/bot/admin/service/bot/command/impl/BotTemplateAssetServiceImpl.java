@@ -54,6 +54,7 @@ public class BotTemplateAssetServiceImpl implements BotTemplateAssetService {
     /** 现有私有对象存储，仅通过专用前缀承载模板素材。 */
     @Resource
     private ObjectStorage objectStorage;
+
     /** {@inheritDoc} 检查并重新编码位图后，才写入可被读取的对象键。 */
     @Override
     public BotTemplateAssetDTO publish(long themeId, InputStream source, long size) throws IOException {
@@ -78,8 +79,7 @@ public class BotTemplateAssetServiceImpl implements BotTemplateAssetService {
             .filter(object -> object.id().startsWith(prefix) && object.size() > 0 && object.size() <= MAX_IMAGE_BYTES)
             .filter(object -> TemplateAssetConstants.PUBLIC_ASSET_ID.matcher(assetId(object, prefix)).matches())
             .sorted(Comparator.comparing(ObjectEntry::modifiedAt).reversed().thenComparing(ObjectEntry::id))
-            .map(object -> asset(themeId, UUID.fromString(assetId(object, prefix)), object.size()))
-            .toList();
+            .map(object -> asset(themeId, UUID.fromString(assetId(object, prefix)), object.size())).toList();
     }
 
     /** {@inheritDoc} 只在当前主题的目录内定位对象，主题 URI 不可作为任意对象键。 */
@@ -101,13 +101,12 @@ public class BotTemplateAssetServiceImpl implements BotTemplateAssetService {
     /** {@inheritDoc} 版本参与对象键，模板修改或回滚都不会串用另一个版本的像素。 */
     @Override
     public Optional<BotTemplateAssetImageDTO> builtIn(String fileName, String version) throws IOException {
-        if (!TemplateAssetConstants.BUILT_IN_ASSET_FILE.matcher(fileName).matches()
-            || version == null || !version.matches(TemplateAssetConstants.ASSET_VERSION))
+        if (!TemplateAssetConstants.BUILT_IN_ASSET_FILE.matcher(fileName).matches() || version == null
+            || !version.matches(TemplateAssetConstants.ASSET_VERSION))
             return Optional.empty();
         String objectId = OBJECT_PREFIX + "built-in/" + version + "/" + fileName;
         String contentType = fileName.endsWith(".png") ? MediaType.IMAGE_PNG_VALUE : WEBP;
-        return readImage(objectId, Set.of(contentType))
-            .filter(image -> version.equals(versionOf(image.bytes())));
+        return readImage(objectId, Set.of(contentType)).filter(image -> version.equals(versionOf(image.bytes())));
     }
 
     /** 与离线发布脚本使用同一 SHA-256 前六字节。 */
@@ -121,8 +120,8 @@ public class BotTemplateAssetServiceImpl implements BotTemplateAssetService {
 
     /** 只读取大小和类型都满足对应发布方式的位图，不开放任意对象下载。 */
     private Optional<BotTemplateAssetImageDTO> readImage(String objectId, Set<String> allowedTypes) throws IOException {
-        Optional<StoredObject> stored = objectStorage.stat(objectId)
-            .filter(object -> object.size() > 0 && object.size() <= MAX_IMAGE_BYTES
+        Optional<StoredObject> stored =
+            objectStorage.stat(objectId).filter(object -> object.size() > 0 && object.size() <= MAX_IMAGE_BYTES
                 && object.contentType() != null && allowedTypes.contains(object.contentType()));
         if (stored.isEmpty()) {
             return Optional.empty();
@@ -201,5 +200,6 @@ public class BotTemplateAssetServiceImpl implements BotTemplateAssetService {
     }
 
     /** 编码完成的小型位图及输出类型。 */
-    private record EncodedImage(String contentType, byte[] bytes) {}
+    private record EncodedImage(String contentType, byte[] bytes) {
+    }
 }

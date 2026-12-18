@@ -68,9 +68,10 @@ public class BotScopeManagementServiceImpl implements BotScopeManagementService 
     public List<BotScopeDiscoveryDTO> discover() {
         Map<String, BotChannelInstanceRecord> records = botChannelInstanceProvider.findAll().stream()
             .collect(Collectors.toMap(BotChannelInstanceRecord::instanceId, Function.identity()));
-        Map<ScopeIdentity, Long> savedScopes = botScopeRepository.findAll().stream().collect(Collectors.toMap(
-            scope -> new ScopeIdentity(scope.getPlatform(), scope.getScopeType(), scope.getScopeKey(),
-                scope.getBotInstanceId()), BotScope::getId));
+        Map<ScopeIdentity,
+            Long> savedScopes = botScopeRepository.findAll().stream()
+                .collect(Collectors.toMap(scope -> new ScopeIdentity(scope.getPlatform(), scope.getScopeType(),
+                    scope.getScopeKey(), scope.getBotInstanceId()), BotScope::getId));
         return botChannelInstanceRepository.findAllByOrderByPlatformAscInstanceIdAsc().stream()
             .map(instance -> discovery(instance, records.get(instance.getInstanceId()), savedScopes)).toList();
     }
@@ -89,15 +90,17 @@ public class BotScopeManagementServiceImpl implements BotScopeManagementService 
         List<BotScope> scopes = botScopeRepository.findAllByOrderByPlatformAscScopeTypeAscScopeKeyAsc();
         if (scopes.isEmpty())
             return List.of();
-        Map<Long, String> instances = botChannelInstanceRepository
-            .findAllById(scopes.stream().map(BotScope::getBotInstanceId).distinct().toList()).stream()
-            .collect(Collectors.toMap(BotChannelInstance::getId, BotChannelInstance::getInstanceId));
+        Map<Long,
+            String> instances = botChannelInstanceRepository
+                .findAllById(scopes.stream().map(BotScope::getBotInstanceId).distinct().toList()).stream()
+                .collect(Collectors.toMap(BotChannelInstance::getId, BotChannelInstance::getInstanceId));
         Map<Long, Long> counts = botScopeMemberRepository.countMembersByScope().stream()
             .collect(Collectors.toMap(BotScopeMemberCountDTO::scopeId, BotScopeMemberCountDTO::memberCount));
-        return scopes.stream().map(scope -> new BotScopeDTO(scope.getId(), BotPlatform.valueOf(scope.getPlatform()),
-            scope.getScopeType(), scope.getScopeKey(), scope.getBotInstanceId(),
-            instances.getOrDefault(scope.getBotInstanceId(), "-"), scope.getDisplayName(), scope.isEnabled(),
-            counts.getOrDefault(scope.getId(), 0L))).toList();
+        return scopes.stream()
+            .map(scope -> new BotScopeDTO(scope.getId(), BotPlatform.valueOf(scope.getPlatform()), scope.getScopeType(),
+                scope.getScopeKey(), scope.getBotInstanceId(), instances.getOrDefault(scope.getBotInstanceId(), "-"),
+                scope.getDisplayName(), scope.isEnabled(), counts.getOrDefault(scope.getId(), 0L)))
+            .toList();
     }
 
     /**
@@ -221,8 +224,8 @@ public class BotScopeManagementServiceImpl implements BotScopeManagementService 
             instance.getPlatform(), ObjUtil.isNull(botChannelSnapshot) ? null : botChannelSnapshot.status(),
             botScopeDiscoveryResult.supported(), botScopeDiscoveryResult.message(),
             botScopeDiscoveryResult.scopes().stream().map(scope -> {
-                Long scopeId = savedScopes.get(new ScopeIdentity(instance.getPlatform().name(),
-                    scope.scopeType(), scope.scopeKey(), instance.getId()));
+                Long scopeId = savedScopes.get(new ScopeIdentity(instance.getPlatform().name(), scope.scopeType(),
+                    scope.scopeKey(), instance.getId()));
                 return new BotScopeDiscoveryScopeDTO(scope.scopeType(), scope.scopeKey(), scope.displayName(),
                     scope.memberCount(), scopeId != null, scopeId,
                     scope.members().stream().map(member -> new BotScopeDiscoveryMemberDTO(member.platformUserId(),
@@ -240,7 +243,8 @@ public class BotScopeManagementServiceImpl implements BotScopeManagementService 
         if (record == null)
             return;
         Map<String, BotDiscoveredMember> members = botScopeDiscoveryRouter.discover(record).scopes().stream()
-            .filter(item -> item.scopeType().equals(scope.getScopeType()) && item.scopeKey().equals(scope.getScopeKey()))
+            .filter(
+                item -> item.scopeType().equals(scope.getScopeType()) && item.scopeKey().equals(scope.getScopeKey()))
             .findFirst().stream().flatMap(item -> item.members().stream())
             .collect(Collectors.toMap(BotDiscoveredMember::platformUserId, Function.identity(), (first, last) -> last));
         if (members.isEmpty())

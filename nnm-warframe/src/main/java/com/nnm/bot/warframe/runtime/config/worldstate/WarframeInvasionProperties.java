@@ -21,8 +21,8 @@ public class WarframeInvasionProperties {
     /** 校验独立补充源配置，不能因此放宽官方 PHP 请求限制。 */
     @PostConstruct
     public void validate() {
-        if (url == null || url.getHost() == null || !"https".equalsIgnoreCase(url.getScheme()) || readTimeout == null || !readTimeout.isPositive() || maxBytes <= 0
-            || maxBytes > 8_388_608L)
+        if (url == null || url.getHost() == null || !"https".equalsIgnoreCase(url.getScheme()) || readTimeout == null
+            || !readTimeout.isPositive() || maxBytes <= 0 || maxBytes > 8_388_608L)
             throw new IllegalArgumentException("Invalid warframe.pull.invasion-missions configuration");
     }
 }

@@ -24,7 +24,7 @@ public final class GroupPointConstants {
         GROUP_UNAVAILABLE(40911, "逻辑群组已不可用", HttpStatus.CONFLICT),
         COMMAND_GROUP_REQUIRED(40914, "该命令只能在已配置的群组中使用", HttpStatus.CONFLICT),
         COMMAND_GROUP_UNBOUND(40915, "当前群聊尚未绑定逻辑群组", HttpStatus.CONFLICT),
-        INSUFFICIENT_POINTS(40916, "积分不足，需要 %d 分", HttpStatus.CONFLICT),
+        INSUFFICIENT_POINTS(40916, "积分不足，需要 %d 分，可发送「签到」获取积分", HttpStatus.CONFLICT),
         LEDGER_INCONSISTENT(50073, "积分账务状态不一致，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR),
         ACCOUNT_ID_INVALID(400701, "积分账户标识必须为正数", HttpStatus.BAD_REQUEST),
         TRANSACTION_TYPE_REQUIRED(400702, "积分流水类型不能为空", HttpStatus.BAD_REQUEST),

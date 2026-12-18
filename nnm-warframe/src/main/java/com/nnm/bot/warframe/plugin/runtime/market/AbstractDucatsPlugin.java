@@ -51,7 +51,8 @@ abstract class AbstractDucatsPlugin extends BotPlugin<String> {
         if (statistics.isEmpty())
             return CommandResult.text("市场成交统计暂时不可用，请稍后重试");
         WarframeDucatRankingVO ranking = statistics.get();
-        if (CharSequenceUtil.isNotBlank(arguments) && ranking.periods().stream().allMatch(period -> period.items().isEmpty()))
+        if (CharSequenceUtil.isNotBlank(arguments)
+            && ranking.periods().stream().allMatch(period -> period.items().isEmpty()))
             return null;
         String title = gold ? "金垃圾" : "银垃圾";
         return CommandResult.htmlWithFallback(ranking, title + "\n" + ranking.summary());

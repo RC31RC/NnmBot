@@ -17,7 +17,6 @@ import java.util.List;
 public record BotDiscoveredScope(String scopeType, String scopeKey, String displayName, Integer memberCount,
     List<BotDiscoveredMember> members, boolean membersComplete) {
 
-
     /**
      * 初始化机器人{@code Discovered}作用域持有的状态与依赖。
      *

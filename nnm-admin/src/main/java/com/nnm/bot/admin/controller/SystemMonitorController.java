@@ -37,9 +37,7 @@ public class SystemMonitorController {
     /** 获取集群当前有效的监控快照。 */
     @PostMapping("/performance/query")
     @SaCheckPermission("system:performance:view")
-    public ApiResponse<PerformanceClusterVO> performance(
-        @RequestBody(required = false)
-        EmptyDTO ignored) {
+    public ApiResponse<PerformanceClusterVO> performance(@RequestBody(required = false) EmptyDTO ignored) {
         return ApiResponse.ok(performanceMonitorService.cluster());
     }
 

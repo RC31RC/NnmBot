@@ -70,13 +70,11 @@ public class WarframeOfficialSelectionServiceImpl implements WarframeOfficialSel
             case FISH -> key -> key.contains("/Fish/");
             default -> key -> true;
         };
-        return domains.stream().filter(domain -> domain != WarframeOfficialDataDomain.OTHER)
-            .flatMap(domain -> {
-                List<Long> ids = matchingNames(domain, keyword).stream()
-                    .filter(name -> categoryKey.test(name.bkey())).map(WarframeOfficialNameDTO::databaseId).toList();
-                return warframeOfficialLookupService.recordsByIds(domain, ids).values().stream();
-            })
-            .sorted(Comparator.comparing(WarframeOfficialRecordReadDTO::bkey)).toList();
+        return domains.stream().filter(domain -> domain != WarframeOfficialDataDomain.OTHER).flatMap(domain -> {
+            List<Long> ids = matchingNames(domain, keyword).stream().filter(name -> categoryKey.test(name.bkey()))
+                .map(WarframeOfficialNameDTO::databaseId).toList();
+            return warframeOfficialLookupService.recordsByIds(domain, ids).values().stream();
+        }).sorted(Comparator.comparing(WarframeOfficialRecordReadDTO::bkey)).toList();
     }
 
     /**
@@ -124,6 +122,7 @@ public class WarframeOfficialSelectionServiceImpl implements WarframeOfficialSel
 
     /** 名称索引与完整记录采用相同的业务键及中英文名称匹配规则。 */
     private static boolean matchesName(String key, String officialName, String localizedName, String query) {
-        return query.isEmpty() || (key + " " + officialName + " " + localizedName).toLowerCase(Locale.ROOT).contains(query);
+        return query.isEmpty()
+            || (key + " " + officialName + " " + localizedName).toLowerCase(Locale.ROOT).contains(query);
     }
 }

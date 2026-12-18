@@ -64,7 +64,8 @@ public class WarframeItemFrameServiceImpl implements WarframeItemFrameService {
     private <T extends OfficialRecord> Map<String, List<OfficialItemFrameDTO>> index(OfficialMainRepository<T> source) {
         return warframeDatasetCache.snapshot(WarframeDatasetCacheNames.official(source.domain()), FRAME_VIEW, () -> {
             Specification<T> enabled = source.preferredEnabled();
-            List<OfficialItemFrameDTO> rows = source.findBy(enabled, query -> query.as(OfficialItemFrameDTO.class).all());
+            List<OfficialItemFrameDTO> rows =
+                source.findBy(enabled, query -> query.as(OfficialItemFrameDTO.class).all());
             return Map.copyOf(rows.stream().filter(row -> row.iconUrl() != null && row.rarity() != null)
                 .collect(Collectors.groupingBy(OfficialItemFrameDTO::iconUrl, Collectors.toUnmodifiableList())));
         });
@@ -75,21 +76,21 @@ public class WarframeItemFrameServiceImpl implements WarframeItemFrameService {
     public WarframeMarketArtDTO marketFrames() {
         return warframeDatasetCache.snapshot(WarframeDatasetCacheNames.official(officialMarketItemRepository.domain()),
             FRAME_VIEW, () -> {
-                List<OfficialMarketFrameDTO> rows =
-                    officialMarketItemRepository.findBy(
-                        officialMarketItemRepository.preferredEnabled()
-                            .and((root, query, builder) -> builder.isNotNull(root.get("gameRef"))),
-                        query -> query.as(OfficialMarketFrameDTO.class).all());
+                List<OfficialMarketFrameDTO> rows = officialMarketItemRepository.findBy(
+                    officialMarketItemRepository.preferredEnabled()
+                        .and((root, query, builder) -> builder.isNotNull(root.get("gameRef"))),
+                    query -> query.as(OfficialMarketFrameDTO.class).all());
                 Map<String, OfficialMarketFrameDTO> listings =
                     rows.stream().collect(Collectors.groupingBy(OfficialMarketFrameDTO::gameRef)).entrySet().stream()
                         .filter(entry -> entry.getValue().size() == 1)
                         .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, entry -> entry.getValue().getFirst()));
                 // 反向关联有歧义时保留空值，让渲染层跳过该图。
-                Map<String, String> originals = listings.values().stream()
-                    .filter(row -> row.iconUrl() != null && row.gameItemIconUrl() != null
-                        && row.gameItemIconUrl().startsWith("https://"))
-                    .collect(Collectors.toUnmodifiableMap(OfficialMarketFrameDTO::iconUrl,
-                        OfficialMarketFrameDTO::gameItemIconUrl, (left, right) -> left.equals(right) ? left : ""));
+                Map<String,
+                    String> originals = listings.values().stream()
+                        .filter(row -> row.iconUrl() != null && row.gameItemIconUrl() != null
+                            && row.gameItemIconUrl().startsWith("https://"))
+                        .collect(Collectors.toUnmodifiableMap(OfficialMarketFrameDTO::iconUrl,
+                            OfficialMarketFrameDTO::gameItemIconUrl, (left, right) -> left.equals(right) ? left : ""));
                 return new WarframeMarketArtDTO(listings, originals);
             });
     }

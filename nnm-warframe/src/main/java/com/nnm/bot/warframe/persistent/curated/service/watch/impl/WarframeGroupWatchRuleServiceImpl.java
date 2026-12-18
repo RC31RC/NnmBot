@@ -12,6 +12,7 @@ import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeGroupWatchR
 import jakarta.annotation.Resource;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -66,12 +67,24 @@ public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRule
      * @return 游戏资料分组订阅监控规则对象。
      */
     private WarframeGroupWatchRule reenable(WarframeGroupWatchRule rule) {
-        if (!rule.isEnabled()) {
+        if (!rule.isEnabled() || !rule.isNotifyEnabled()) {
             rule.setEnabled(true);
             rule.setNotifyEnabled(true);
             return warframeGroupWatchRuleRepository.save(rule);
         }
         return rule;
+    }
+
+    /** 按规则主键取消，按钮翻页或列表变化都不会改变目标。 */
+    @Override
+    @Transactional
+    public Optional<WarframeGroupWatchRuleDTO> disableOwnedRule(long groupId, long memberId, long ruleId) {
+        lockMember(groupId, memberId);
+        return warframeGroupWatchRuleRepository.findByIdAndGroupIdAndMemberId(ruleId, groupId, memberId)
+            .filter(WarframeGroupWatchRule::isEnabled).map(rule -> {
+                rule.setEnabled(false);
+                return WarframeGroupWatchRuleDTO.from(rule);
+            });
     }
 
     /**

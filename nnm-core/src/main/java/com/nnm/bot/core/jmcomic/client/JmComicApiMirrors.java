@@ -107,13 +107,14 @@ public class JmComicApiMirrors {
             List<HttpUrl> published = discover();
             LinkedHashSet<HttpUrl> candidates = new LinkedHashSet<>(published.isEmpty() ? available : published);
             candidates.addAll(configured);
-            List<HttpUrl> healthy = candidates.stream().limit(MAX_CANDIDATES)
-                .filter(host -> probe(host, http)).toList();
+            List<HttpUrl> healthy =
+                candidates.stream().limit(MAX_CANDIDATES).filter(host -> probe(host, http)).toList();
             // 全部短探针失败时只给上轮首选镜像一次常规请求预算，避免逐个镜像长时间占用刷新线程。
             Duration timeout = jmComicProperties.getRequestTimeout();
-            if (healthy.isEmpty() && !available.isEmpty() && timeout.compareTo(jmComicProperties.getMirrorProbeTimeout()) > 0) {
-                OkHttpClient settingsClient = http.newBuilder().callTimeout(timeout).readTimeout(timeout)
-                    .connectTimeout(timeout).build();
+            if (healthy.isEmpty() && !available.isEmpty()
+                && timeout.compareTo(jmComicProperties.getMirrorProbeTimeout()) > 0) {
+                OkHttpClient settingsClient =
+                    http.newBuilder().callTimeout(timeout).readTimeout(timeout).connectTimeout(timeout).build();
                 probe(available.getFirst(), settingsClient);
             }
             if (!healthy.isEmpty()) {
@@ -190,13 +191,13 @@ public class JmComicApiMirrors {
             if (!response.isSuccessful()) {
                 return false;
             }
-            JsonNode responseNode = objectMapper
-                .readTree(JmComicHttp.readBytes(response.body(), JmComicMobileProtocol.MAX_METADATA_BYTES));
+            JsonNode responseNode =
+                objectMapper.readTree(JmComicHttp.readBytes(response.body(), JmComicMobileProtocol.MAX_METADATA_BYTES));
             if (responseNode == null || responseNode.path("code").asInt() != 200) {
                 return false;
             }
-            JsonNode settings = JmComicMobileProtocol.decodeMetadata(objectMapper, responseNode.path("data").asText(),
-                timestamp);
+            JsonNode settings =
+                JmComicMobileProtocol.decodeMetadata(objectMapper, responseNode.path("data").asText(), timestamp);
             if (!settings.isObject()) {
                 return false;
             }

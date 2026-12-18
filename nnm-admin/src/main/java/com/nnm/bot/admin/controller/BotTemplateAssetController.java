@@ -25,28 +25,19 @@ public class BotTemplateAssetController {
 
     /** 读取模板使用的内置徽记或晶石面料，文件名限定在专用资源目录。 */
     @GetMapping("/built-in/{fileName}")
-    public ResponseEntity<byte[]> builtIn(
-        @PathVariable
-        String fileName,
-        @RequestParam("v")
-        String version) throws IOException {
-        return botTemplateAssetService.builtIn(fileName, version)
-            .map(image -> ResponseEntity.ok().contentType(MediaType.parseMediaType(image.contentType()))
-                .contentLength(image.bytes().length)
-                .cacheControl(CacheControl.maxAge(Duration.ofDays(1)).cachePublic().immutable())
-                // Chromium 的 CSS mask 从独立文档加载，只允许公开的不可变素材跨域读取。
-                .header("Access-Control-Allow-Origin", "*")
-                .header("X-Content-Type-Options", "nosniff").body(image.bytes()))
+    public ResponseEntity<byte[]> builtIn(@PathVariable String fileName, @RequestParam("v") String version)
+        throws IOException {
+        return botTemplateAssetService.builtIn(fileName, version).map(image -> ResponseEntity.ok()
+            .contentType(MediaType.parseMediaType(image.contentType())).contentLength(image.bytes().length)
+            .cacheControl(CacheControl.maxAge(Duration.ofDays(1)).cachePublic().immutable())
+            // Chromium 的 CSS mask 从独立文档加载，只允许公开的不可变素材跨域读取。
+            .header("Access-Control-Allow-Origin", "*").header("X-Content-Type-Options", "nosniff").body(image.bytes()))
             .orElseGet(() -> ResponseEntity.notFound().cacheControl(CacheControl.noStore()).build());
     }
 
     /** 只读已发布的模板位图，不提供查询、枚举或通用对象访问。 */
     @GetMapping("/{themeId}/{assetId}")
-    public ResponseEntity<byte[]> image(
-        @PathVariable
-        long themeId,
-        @PathVariable
-        UUID assetId) throws IOException {
+    public ResponseEntity<byte[]> image(@PathVariable long themeId, @PathVariable UUID assetId) throws IOException {
         return botTemplateAssetService.image(themeId, assetId)
             .map(image -> ResponseEntity.ok().contentType(MediaType.parseMediaType(image.contentType()))
                 .contentLength(image.bytes().length).cacheControl(CacheControl.noStore())

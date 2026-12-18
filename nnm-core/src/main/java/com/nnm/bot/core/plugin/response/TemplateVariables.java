@@ -3,7 +3,7 @@ package com.nnm.bot.core.plugin.response;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
 
-/** 仲裁预热与实时命令共用同一套变量包装，避免重复转换或生成不同缓存键。 */
+/** 统一组装命令模板的渲染变量。 */
 public final class TemplateVariables {
     private TemplateVariables() {}
 

@@ -601,8 +601,8 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
      * @param rewardCredits 现金奖励
      */
     public record WorldEventDTO(String id, String title, String description, Instant activation, Instant expiry,
-        String category, String node, String victimNode, Double progress, Double goal, List<WorldEventRewardDTO> rewards,
-        Integer rewardCredits) {
+        String category, String node, String victimNode, Double progress, Double goal,
+        List<WorldEventRewardDTO> rewards, Integer rewardCredits) {
         /**
          * 统一缺省值并复制集合，保证运行时快照可安全共享。
          *

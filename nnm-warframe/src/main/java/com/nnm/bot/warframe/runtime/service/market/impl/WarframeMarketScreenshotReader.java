@@ -88,8 +88,8 @@ class WarframeMarketScreenshotReader {
     private static BufferedImage labelSheet(BufferedImage source, List<Cell> cells, List<Integer> unsure) {
         int columns = Math.min(SHEET_COLUMNS, unsure.size());
         int rows = (unsure.size() + columns - 1) / columns;
-        BufferedImage sheet = new BufferedImage(columns * SHEET_CELL_WIDTH, rows * SHEET_CELL_HEIGHT,
-            BufferedImage.TYPE_INT_RGB);
+        BufferedImage sheet =
+            new BufferedImage(columns * SHEET_CELL_WIDTH, rows * SHEET_CELL_HEIGHT, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = sheet.createGraphics();
         try {
             graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);

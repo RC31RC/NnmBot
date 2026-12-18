@@ -60,16 +60,10 @@ public record ResponsePlan(int logicalMessage, int part, List<ReplyBlock> blocks
         }).toList());
         List<Button> buttons = actions.stream().filter(action -> action.presentation() == Presentation.NATIVE)
             .map(action -> new BotMessagePart.Button(action.action().label(), action.action().value(),
-                action.action() instanceof ReplyAction.Link, 0))
+                action.action() instanceof ReplyAction.Link, action.row()))
             .toList();
-        if (!buttons.isEmpty()) {
-            List<BotMessagePart.Button> rows = new ArrayList<>();
-            for (int index = 0; index < buttons.size(); index++) {
-                BotMessagePart.Button button = buttons.get(index);
-                rows.add(new BotMessagePart.Button(button.label(), button.value(), button.link(), index / 2));
-            }
-            parts.add(new BotMessagePart.Keyboard(rows));
-        }
+        if (!buttons.isEmpty())
+            parts.add(new BotMessagePart.Keyboard(buttons));
         return List.copyOf(parts);
     }
 

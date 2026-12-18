@@ -40,11 +40,12 @@ public class WarframeRivenAuctionReviewServiceImpl implements WarframeRivenAucti
     @Override
     public Map<String, AuctionReviewVO> review(ResolvedDTO selection, WarframeMarketAuctionPageDTO page) {
         String weaponKey = selection.weapon().gameRef();
-        WarframeRivenFamilyDTO family = CharSequenceUtil.isBlank(weaponKey) ? null
-            : warframeRivenWeaponService.family(weaponKey).orElse(null);
+        WarframeRivenFamilyDTO family =
+            CharSequenceUtil.isBlank(weaponKey) ? null : warframeRivenWeaponService.family(weaponKey).orElse(null);
         Map<String, WarframeRivenAttributeDTO> definitions =
             WarframeRivenAttributeText.indexCardDefinitions(selection.attributeDefinitions());
-        WarframeRivenStatType weaponType = WarframeRivenStatType.resolve(family, warframeCommunityCatalogService.mappingTargets());
+        WarframeRivenStatType weaponType =
+            WarframeRivenStatType.resolve(family, warframeCommunityCatalogService.mappingTargets());
         Map<String, AuctionReviewVO> reviews = new LinkedHashMap<>();
         for (WarframeMarketAuctionEntryDTO auction : page.auctions().records()) {
             if (auction.item() != null)
@@ -55,7 +56,8 @@ public class WarframeRivenAuctionReviewServiceImpl implements WarframeRivenAucti
 
     /** 优先按挂牌等级评分。整张卡均不符合时，用多条词条共同确认估算等级。 */
     private static AuctionReviewVO reviewCard(AuctionItemDTO auctionItemDTO,
-        Map<String, WarframeRivenAttributeDTO> definitions, WarframeRivenFamilyDTO family, WarframeRivenStatType weaponType) {
+        Map<String, WarframeRivenAttributeDTO> definitions, WarframeRivenFamilyDTO family,
+        WarframeRivenStatType weaponType) {
         List<AttributeDTO> attributes = auctionItemDTO.attributes().stream().map(attribute -> {
             WarframeRivenAttributeDTO definition = definitions.get(attribute.urlName());
             String name = definition == null ? attribute.urlName()
@@ -66,13 +68,17 @@ public class WarframeRivenAuctionReviewServiceImpl implements WarframeRivenAucti
         LayoutDTO card = LayoutDTO.from(attributes, false, auctionItemDTO.modRank());
         Double disposition = family == null || family.disposition() == null ? null : family.disposition().doubleValue();
         String weaponKey = family == null ? null : family.selected().uniqueName();
-        List<ReferenceRangeVO> ranges = WarframeRivenCardRules.ranges(attributes, definitions, card, weaponType,
-            disposition, weaponKey);
-        boolean hasMatchingAttribute = ranges.stream().anyMatch(range -> range.status() == ReferenceRangeStatus.IN_RANGE);
-        long outsideCount = ranges.stream().filter(range -> range.status() == ReferenceRangeStatus.OUT_OF_RANGE).count();
+        List<ReferenceRangeVO> ranges =
+            WarframeRivenCardRules.ranges(attributes, definitions, card, weaponType, disposition, weaponKey);
+        boolean hasMatchingAttribute =
+            ranges.stream().anyMatch(range -> range.status() == ReferenceRangeStatus.IN_RANGE);
+        long outsideCount =
+            ranges.stream().filter(range -> range.status() == ReferenceRangeStatus.OUT_OF_RANGE).count();
         Integer inferredRank = null;
-        if (card.rank() == null || (!hasMatchingAttribute && outsideCount >= WarframeRivenCardRules.MIN_RANK_EVIDENCE)) {
-            List<Integer> candidates = WarframeRivenCardRules.possibleRanks(attributes, definitions, card, weaponType, disposition);
+        if (card.rank() == null
+            || (!hasMatchingAttribute && outsideCount >= WarframeRivenCardRules.MIN_RANK_EVIDENCE)) {
+            List<Integer> candidates =
+                WarframeRivenCardRules.possibleRanks(attributes, definitions, card, weaponType, disposition);
             if (candidates.size() == 1)
                 inferredRank = candidates.getFirst();
             // 多条词条与挂牌等级冲突且无唯一估算时，保留原值，避免给出误导性的偏差。

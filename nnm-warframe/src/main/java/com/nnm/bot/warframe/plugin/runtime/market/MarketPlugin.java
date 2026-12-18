@@ -1,6 +1,5 @@
 package com.nnm.bot.warframe.plugin.runtime.market;
 
-
 import cn.hutool.core.text.CharSequenceUtil;
 
 import com.nnm.bot.common.error.BusinessException;
@@ -56,8 +55,7 @@ public class MarketPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO>
     public ReplyBlock.HtmlData<?> usage(CommandInvocation invocation) {
         if ("商品走势".equals(invocation.matchedAlias()))
             return ReplyBlock.HtmlData.usage("「商品走势 物品名」默认查看 90 天成交，输入「商品走势 48H 拉特昂」查看近期走势。");
-        return ReplyBlock.HtmlData.usage("「%s 物品名」同时查询买卖双方。可选买家、卖家、满级、平台和页码。"
-            .formatted(invocation.matchedAlias()));
+        return ReplyBlock.HtmlData.usage("「%s 物品名」同时查询买卖双方。可选买家、卖家、满级、平台和页码。".formatted(invocation.matchedAlias()));
     }
 
     /** {@inheritDoc} 商品走势展示时间窗口和等级选项，订单保留卖家与走势入口。 */
@@ -80,8 +78,7 @@ public class MarketPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO>
     }
 
     private static final Set<String> PLATFORMS = Set.of("pc", "ps4", "xbox", "switch", "mobile");
-    private static final Pattern TRAILING_TEXT_MENTIONS =
-        Pattern.compile("(?U)(?<!\\S)@[^\\s@]+(?:\\s+@[^\\s@]+)*$");
+    private static final Pattern TRAILING_TEXT_MENTIONS = Pattern.compile("(?U)(?<!\\S)@[^\\s@]+(?:\\s+@[^\\s@]+)*$");
 
     /** 使用已采纳的市场目录解析商品及别名。 */
     @Resource
@@ -152,17 +149,19 @@ public class MarketPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO>
         if (warframeMarketOrderPage.orders().isEmpty())
             return null;
         WarframeMarketOrderVO display = WarframeMarketOrderVO.from(warframeMarketOrderPage, platinumIcon(),
-            warframeMarketOrderPage.exchangeDucats() == null ? null : ducatsIcon(),
-            reputationIcon(), warframeWorldStateRecordEnrichmentService.commandImage(WarframeCommandCodes.MARKET));
+            warframeMarketOrderPage.exchangeDucats() == null ? null : ducatsIcon(), reputationIcon(),
+            warframeWorldStateRecordEnrichmentService.commandImage(WarframeCommandCodes.MARKET));
         List<ReplyBlock> blocks = new ArrayList<>();
         blocks.add(new ReplyBlock.HtmlData<>(display));
         OrderFilter contactSide = parsed.filter() == OrderFilter.BUY ? OrderFilter.BUY : OrderFilter.SELL;
         warframeMarketOrderPage.orders().stream()
-            .filter(order -> contactSide.accepts(order.orderType())
-                && CharSequenceUtil.isNotBlank(order.userName()) && order.platinum() > 0)
-            .findFirst().ifPresent(order -> blocks.add(new ReplyBlock.Text(
-                MarketTradeWhisper.order(display.itemName(), warframeMarketOrderPage.item(), order, contactSide), true)));
-        blocks.add(navigation(orderLinks(commandCode, query, warframeMarketOrderPage)));
+            .filter(order -> contactSide.accepts(order.orderType()) && CharSequenceUtil.isNotBlank(order.userName())
+                && order.platinum() > 0)
+            .findFirst()
+            .ifPresent(order -> blocks.add(new ReplyBlock.Text(
+                MarketTradeWhisper.order(display.itemName(), warframeMarketOrderPage.item(), order, contactSide),
+                true)));
+        blocks.add(navigation(2, orderLinks(commandCode, query, warframeMarketOrderPage)));
         return CommandResult.of(blocks);
     }
 
@@ -216,8 +215,8 @@ public class MarketPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO>
         if (isTrend) {
             arguments = arguments.replaceAll("(?<!\\S)走势(?!\\S)", "").strip();
             String shortWindowOption = "(?i)(?<!\\S)" + shortWindow + "(?!\\S)|" + shortWindow + "$";
-            trend = Pattern.compile(shortWindowOption).matcher(arguments).find()
-                ? TrendWindow.HOURS_48 : TrendWindow.DAYS_90;
+            trend = Pattern.compile(shortWindowOption).matcher(arguments).find() ? TrendWindow.HOURS_48
+                : TrendWindow.DAYS_90;
             arguments = arguments.replaceAll(shortWindowOption, "").replaceAll("90天(?!\\S)", "").strip();
         }
         PagedInput page = WarframeCommandArguments.page(arguments, isTrend ? BareNumber.NONE : BareNumber.ANY);

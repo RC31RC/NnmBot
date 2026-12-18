@@ -18,8 +18,8 @@ public final class LanguageTextSpecification {
                 return builder.notEqual(key, METADATA_BKEY);
             Expression<String> english = builder.coalesce(root.<String>get("text"), "");
             Expression<String> chinese = builder.coalesce(root.<String>get("zhText"), "");
-            Expression<String> line = builder.concat(builder.concat(key, " "),
-                builder.concat(builder.concat(english, " "), chinese));
+            Expression<String> line =
+                builder.concat(builder.concat(key, " "), builder.concat(builder.concat(english, " "), chinese));
             return builder.and(builder.notEqual(key, METADATA_BKEY),
                 builder.gt(builder.locate(builder.lower(line), keyword), 0));
         };

@@ -87,8 +87,8 @@ public class WarframeRotationConfirmationCache {
             cacheRedisClient.<String, String>getMap(key, StringCodec.INSTANCE).fastRemove(field);
             return;
         }
-        RBatch batch = cacheRedisClient.createBatch(BatchOptions.defaults()
-            .executionMode(BatchOptions.ExecutionMode.REDIS_WRITE_ATOMIC));
+        RBatch batch = cacheRedisClient
+            .createBatch(BatchOptions.defaults().executionMode(BatchOptions.ExecutionMode.REDIS_WRITE_ATOMIC));
         RMapAsync<String, String> confirmations = batch.getMap(key, StringCodec.INSTANCE);
         confirmations.fastPutAsync(field, value);
         confirmations.expireAsync(expiry);

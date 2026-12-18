@@ -100,8 +100,7 @@ public final class MarketLichPlugin extends AbstractMarketPlugin<WarframeMarketA
         String description = details.map(WarframeAuctionWeaponDetailsDTO::description)
             .filter(CharSequenceUtil::isNotBlank).orElse("玄骸武器 · 挂牌的元素和加成以对应订单为准。");
         WarframeMarketAuctionVO display = WarframeMarketAuctionVO.from(warframeMarketAuctionPage, icon, platinumIcon(),
-            null, null, description,
-            value -> value, Map.of());
+            null, null, description, value -> value, Map.of());
         StringBuilder markdown =
             new StringBuilder("### ").append(display.weapon()).append(" · ").append(display.pagination());
         if (CharSequenceUtil.isNotBlank(display.notice()))
@@ -111,6 +110,6 @@ public final class MarketLichPlugin extends AbstractMarketPlugin<WarframeMarketA
         List<RelatedCommand> links = auctionPages(invocation.commandCode(), weapon.slug(),
             warframeMarketAuctionPage.auctions().current(), totalPages);
         return CommandResult.of(List.of(new ReplyBlock.HtmlData<>(display),
-            new ReplyBlock.Markdown(BotMarkdownMessage.content(markdown.toString()), null), navigation(links)));
+            new ReplyBlock.Markdown(BotMarkdownMessage.content(markdown.toString()), null), navigation(2, links)));
     }
 }

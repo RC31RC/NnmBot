@@ -15,7 +15,6 @@ import com.nnm.bot.core.plugin.api.ReplyBlock;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.ArrayList;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
@@ -87,39 +86,24 @@ public class CommandPointPolicy {
             signIn ? "群组签到" : "命令成功奖励");
     }
 
-    /**
-     * 完成奖励。
-     *
-     * @param descriptor 描述符
-     * @param result 当前操作使用的命令结果
-     * @param change {@code change}
-     * @return 包含业务状态和待回复内容的命令结果
-     */
-    public CommandResult completeReward(CommandDescriptor descriptor, CommandResult result,
-        PointChangeResultDTO change) {
-        if (!isSignIn(descriptor)) {
-            return result;
-        }
+    /** 同一事务内使用入账后的余额和签到次数，重复请求显示本次新增零分。 */
+    public CommandResult completeSignIn(CommandResult result, PointChangeResultDTO change, long signInDays,
+        long rewardPoints) {
         PointBalanceDTO balance = change.balance();
-        PointCommandVO pointCommand = new PointCommandVO(balance.points(), balance.totalEarned(), balance.totalSpent());
         String text = change.applied() ? "签到成功，当前积分：" + balance.points() : "今天已经签到，当前积分：" + balance.points();
-        ArrayList<ReplyBlock> blocks = new ArrayList<>(result.blocks());
-        if (blocks.getFirst() instanceof ReplyBlock.Text)
-            blocks.set(0, new ReplyBlock.Text(text));
-        else
-            blocks.addFirst(new ReplyBlock.Text(text));
-        int htmlDataIndex = -1;
-        for (int i = 0; i < blocks.size(); i++) {
-            if (blocks.get(i) instanceof ReplyBlock.HtmlData<?>) {
-                htmlDataIndex = i;
+        PointCommandVO card = null;
+        for (ReplyBlock block : result.blocks()) {
+            if (block instanceof ReplyBlock.HtmlData<?> html && html.data() instanceof PointCommandVO original) {
+                card = original;
                 break;
             }
         }
-        if (htmlDataIndex < 0)
-            blocks.add(new ReplyBlock.HtmlData<>(pointCommand));
-        else
-            blocks.set(htmlDataIndex, new ReplyBlock.HtmlData<>(pointCommand));
-        return result.withBlocks(blocks);
+        // 保留插件已经选好的画作及问候，避免一次签到重复取图。
+        PointCommandVO pointCommand = new PointCommandVO(balance.points(), balance.totalEarned(), balance.totalSpent(),
+            card == null ? null : card.signInDate(), card == null ? null : card.greeting(), signInDays,
+            change.applied() ? rewardPoints : 0L, card == null ? null : card.artwork(),
+            card == null ? null : card.artist(), card == null ? null : card.pid());
+        return CommandResult.htmlWithFallback(pointCommand, text);
     }
 
     /**

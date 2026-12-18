@@ -36,9 +36,9 @@ final class WarframeRivenMarketRanking {
     static List<String> recurrentPositiveCombination(List<WarframeRivenMarketListingDTO> listings) {
         List<WarframeRivenMarketListingDTO> fullCards = listings.stream()
             .filter(row -> row.positive().size() == MAX_POSITIVE_STATS && row.negative().size() == 1).toList();
-        List<List<WarframeRivenMarketListingDTO>> combinations = fullCards.stream()
-            .collect(Collectors.groupingBy(WarframeRivenMarketListingDTO::positive)).values().stream()
-            .sorted(Comparator.<List<WarframeRivenMarketListingDTO>>comparingInt(List::size).reversed()).toList();
+        List<List<WarframeRivenMarketListingDTO>> combinations =
+            fullCards.stream().collect(Collectors.groupingBy(WarframeRivenMarketListingDTO::positive)).values().stream()
+                .sorted(Comparator.<List<WarframeRivenMarketListingDTO>>comparingInt(List::size).reversed()).toList();
         if (combinations.isEmpty())
             return List.of();
         List<WarframeRivenMarketListingDTO> leading = combinations.getFirst();

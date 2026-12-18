@@ -43,8 +43,8 @@ public final class WarframePriceTrendChart {
     private static final int BOTTOM = HEIGHT - 36;
     private static final Color GRID = new Color(0xdce1e8);
     private static final Color AXIS = new Color(0x49576b);
-    private static final BasicStroke GUIDE = new BasicStroke(.8f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND,
-        10, new float[] {3, 3}, 0);
+    private static final BasicStroke GUIDE =
+        new BasicStroke(.8f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10, new float[] {3, 3}, 0);
     private static final CurveStyle AVERAGE = new CurveStyle(new Color(0xbd3d30),
         new BasicStroke(1.85f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND), true);
     private static final CurveStyle MEDIAN = new CurveStyle(new Color(0x235fb0),
@@ -69,12 +69,13 @@ public final class WarframePriceTrendChart {
             return "";
         Instant start = points.getFirst().time();
         long duration = Duration.between(start, points.getLast().time()).toSeconds();
-        PriceTrendChartScale scale = new PriceTrendChartScale(start,
-            Math.max(1, Math.max(interval.toSeconds(), duration)), priceAxis(prices));
+        PriceTrendChartScale scale =
+            new PriceTrendChartScale(start, Math.max(1, Math.max(interval.toSeconds(), duration)), priceAxis(prices));
         boolean hasAverage = points.stream().anyMatch(row -> available(row.average()));
         boolean hasMedian = points.stream().anyMatch(row -> available(row.median()));
         boolean sparse = points.size() <= 7 && !(hasAverage && hasMedian);
-        BufferedImage canvas = new BufferedImage(WIDTH * DEVICE_SCALE, HEIGHT * DEVICE_SCALE, BufferedImage.TYPE_INT_RGB);
+        BufferedImage canvas =
+            new BufferedImage(WIDTH * DEVICE_SCALE, HEIGHT * DEVICE_SCALE, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = canvas.createGraphics();
         try {
             graphics.scale(DEVICE_SCALE, DEVICE_SCALE);
@@ -86,7 +87,8 @@ public final class WarframePriceTrendChart {
             List<PriceLabel> labels = new ArrayList<>();
             drawPriceSeries(graphics, scale, points, interval, WarframePricePointVO::average, AVERAGE, sparse, labels);
             CurveStyle medianStyle = hasAverage ? MEDIAN : new CurveStyle(MEDIAN.color(), AVERAGE.stroke(), false);
-            drawPriceSeries(graphics, scale, points, interval, WarframePricePointVO::median, medianStyle, sparse, labels);
+            drawPriceSeries(graphics, scale, points, interval, WarframePricePointVO::median, medianStyle, sparse,
+                labels);
             drawLabels(graphics, labels);
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             ImageIO.write(canvas, "png", bytes);
@@ -103,8 +105,8 @@ public final class WarframePriceTrendChart {
     private static PriceAxis priceAxis(double[] prices) {
         double minimum = Arrays.stream(prices).min().orElseThrow();
         double maximum = Arrays.stream(prices).max().orElseThrow();
-        double padding = minimum == maximum ? Math.max(1, Math.abs(minimum) * .02)
-            : Math.max(.1, (maximum - minimum) * .08);
+        double padding =
+            minimum == maximum ? Math.max(1, Math.abs(minimum) * .02) : Math.max(.1, (maximum - minimum) * .08);
         double low = minimum < 0 ? minimum - padding : Math.max(0, minimum - padding);
         double high = maximum + padding;
         double desired = (high - low) / 7;
@@ -135,7 +137,8 @@ public final class WarframePriceTrendChart {
             graphics.drawString(label, LEFT - 9 - font.stringWidth(label), y + 4);
         }
         boolean daily = interval.compareTo(Duration.ofDays(1)) >= 0;
-        DateTimeFormatter formatter = DateTimeFormatter.ofPattern(daily ? "MM-dd" : "MM-dd HH:mm").withZone(DISPLAY_ZONE);
+        DateTimeFormatter formatter =
+            DateTimeFormatter.ofPattern(daily ? "MM-dd" : "MM-dd HH:mm").withZone(DISPLAY_ZONE);
         int labelCount = Math.min(daily ? 9 : 6, points.size());
         WarframePricePointVO last = points.getLast();
         long duration = Duration.between(points.getFirst().time(), last.time()).toSeconds();
@@ -171,8 +174,8 @@ public final class WarframePriceTrendChart {
         graphics.setColor(style.color());
         for (WarframePricePointVO row : points) {
             BigDecimal price = value.apply(row);
-            PlotPoint point = available(price) ? new PlotPoint(row.time(), price,
-                scale.xForTime(row.time()), scale.yForPrice(price)) : null;
+            PlotPoint point = available(price)
+                ? new PlotPoint(row.time(), price, scale.xForTime(row.time()), scale.yForPrice(price)) : null;
             boolean joins = previous != null && point != null
                 && Duration.between(previous.time(), point.time()).compareTo(interval) <= 0;
             if (previous != null && !joinedBefore && !joins)
@@ -197,7 +200,8 @@ public final class WarframePriceTrendChart {
     }
 
     /** 普通图只标首末与极值，保留七日单曲线的稀疏日价。 */
-    private static void collectLabels(List<PlotPoint> points, CurveStyle style, boolean sparse, List<PriceLabel> labels) {
+    private static void collectLabels(List<PlotPoint> points, CurveStyle style, boolean sparse,
+        List<PriceLabel> labels) {
         PlotPoint first = points.getFirst();
         PlotPoint last = points.getLast();
         Comparator<PlotPoint> byPrice = Comparator.comparing(PlotPoint::price);
@@ -251,8 +255,7 @@ public final class WarframePriceTrendChart {
         int second = label.style().above() ? below : above;
         int centered = point.y() - height / 2;
         int spread = label.style().above() ? -(height + 4) : height + 4;
-        int[] positions = label.latest()
-            ? new int[] {centered, centered + spread, centered - spread}
+        int[] positions = label.latest() ? new int[] {centered, centered + spread, centered - spread}
             : new int[] {first, second, above - height - 4, below + height + 4};
         for (int y : positions) {
             Rectangle candidate = new Rectangle(x, Math.clamp(y, 1, BOTTOM + 4 - height), width, height);
@@ -273,9 +276,7 @@ public final class WarframePriceTrendChart {
     }
 
     /** 图片字段不会进入同一命令的文本回复。 */
-    public record ChartedVO<T>(T data, @CommandTextHidden String chart,
-        @CommandTextHidden
-        String platinumIcon) {
+    public record ChartedVO<T>(T data, @CommandTextHidden String chart, @CommandTextHidden String platinumIcon) {
     }
 
     /** 报价轴的首个刻度、步长与间隔数。 */
@@ -303,7 +304,8 @@ public final class WarframePriceTrendChart {
 
         /** 返回挂牌或成交价格的纵坐标。 */
         int yForPrice(BigDecimal price) {
-            double proportion = price.subtract(axis.first()).doubleValue() / (axis.tick().doubleValue() * axis.intervals());
+            double proportion =
+                price.subtract(axis.first()).doubleValue() / (axis.tick().doubleValue() * axis.intervals());
             return BOTTOM - (int)Math.round((BOTTOM - TOP) * proportion);
         }
     }

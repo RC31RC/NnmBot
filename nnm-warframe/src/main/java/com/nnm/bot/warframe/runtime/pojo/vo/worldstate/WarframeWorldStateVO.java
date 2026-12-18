@@ -12,8 +12,8 @@ import java.util.Map;
  */
 @JsonInclude(JsonInclude.Include.NON_EMPTY)
 public record WarframeWorldStateVO(@JsonPropertyDescription("项目") List<?> items,
-    @JsonPropertyDescription("提示") String notice,
-    @CommandTextHidden List<Map<?, ?>> visualItems, @CommandTextHidden String headerImageUrl) {
+    @JsonPropertyDescription("提示") String notice, @CommandTextHidden List<Map<?, ?>> visualItems,
+    @CommandTextHidden String headerImageUrl) {
 
     /**
      * 构造世界状态展示对象，并保存初始化参数。
@@ -74,29 +74,12 @@ public record WarframeWorldStateVO(@JsonPropertyDescription("项目") List<?> it
 
     @CommandTextInline
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    public record ArbitrationMissionVO(
-        @JsonPropertyDescription("节点")
-        String node,
-        @JsonPropertyDescription("星球")
-        String planet,
-        @JsonPropertyDescription("时段")
-        String label,
-        @JsonPropertyDescription("倒计时")
-        String countdown,
-        @JsonPropertyDescription("任务")
-        String missionType,
-        @JsonPropertyDescription("阵营")
-        String faction,
-        @JsonPropertyDescription("预估精华/小时")
-        String essenceAmount,
-        @JsonPropertyDescription("效率等级")
-        String efficiencyGrade,
-        @JsonPropertyDescription("状态")
-        String status,
-        @JsonPropertyDescription("开始")
-        String activation,
-        @JsonPropertyDescription("结束")
-        String expiry) {
+    public record ArbitrationMissionVO(@JsonPropertyDescription("节点") String node,
+        @JsonPropertyDescription("星球") String planet, @JsonPropertyDescription("时段") String label,
+        @JsonPropertyDescription("倒计时") String countdown, @JsonPropertyDescription("任务") String missionType,
+        @JsonPropertyDescription("阵营") String faction, @JsonPropertyDescription("预估精华/小时") String essenceAmount,
+        @JsonPropertyDescription("效率等级") String efficiencyGrade, @JsonPropertyDescription("状态") String status,
+        @JsonPropertyDescription("开始") String activation, @JsonPropertyDescription("结束") String expiry) {
     }
 
     @CommandTextInline
@@ -179,15 +162,9 @@ public record WarframeWorldStateVO(@JsonPropertyDescription("项目") List<?> it
     /** 赏金文字回复使用的奖励信息。 */
     @CommandTextInline
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    public record BountyRewardVO(
-        @JsonPropertyDescription("物品")
-        String item,
-        @JsonPropertyDescription("数量")
-        String count,
-        @JsonPropertyDescription("阶段")
-        String stage,
-        @JsonPropertyDescription("稀有度")
-        String rarity) {
+    public record BountyRewardVO(@JsonPropertyDescription("物品") String item,
+        @JsonPropertyDescription("数量") String count, @JsonPropertyDescription("阶段") String stage,
+        @JsonPropertyDescription("稀有度") String rarity) {
     }
 
     @CommandTextInline
@@ -280,8 +257,7 @@ public record WarframeWorldStateVO(@JsonPropertyDescription("项目") List<?> it
     @CommandTextInline
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     public record ArchimedeaVO(@JsonPropertyDescription("类型") String type, @JsonPropertyDescription("结束") String expiry,
-        @JsonPropertyDescription("剩余") String remaining,
-        @JsonPropertyDescription("说明") String description,
+        @JsonPropertyDescription("剩余") String remaining, @JsonPropertyDescription("说明") String description,
         @JsonPropertyDescription("个人词缀") List<String> personalModifiers,
         @JsonPropertyDescription("任务") List<ArchimedeaMissionVO> missions) {
     }

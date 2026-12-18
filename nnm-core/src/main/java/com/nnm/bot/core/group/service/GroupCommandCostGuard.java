@@ -2,6 +2,7 @@ package com.nnm.bot.core.group.service;
 
 import com.nnm.bot.core.group.constant.GroupPointConstants.TransactionType;
 import com.nnm.bot.common.validation.BusinessAssert;
+import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.group.constant.GroupPointConstants.PointErrorCode;
 import com.nnm.bot.common.error.BusinessException;
 import cn.hutool.core.util.ObjUtil;
@@ -103,6 +104,8 @@ public class GroupCommandCostGuard implements CommandCostGuard {
      * @return 机器人业务群成员
      */
     private BotGroupMember requirePointMember(long groupId, BotMessageContext botMessageContext) {
+        if (botMessageContext.platform() == BotPlatform.QQ_OFFICIAL)
+            return botGroupMemberIdentityResolver.requireMember(groupId, botMessageContext);
         BotGroupMember member = botGroupMemberIdentityResolver
             .findByPlatformIdentity(groupId, botMessageContext.platform(), botMessageContext.senderId())
             .orElseThrow(() -> new BusinessException(PointErrorCode.ACCOUNT_NOT_FOUND));
@@ -140,10 +143,14 @@ public class GroupCommandCostGuard implements CommandCostGuard {
             .findByPlatformIdentity(groupContext.group().getId(), context.platform(), context.senderId())
             .filter(BotGroupMember::isEnabled)
             .orElseThrow(() -> new BusinessException(PointErrorCode.MEMBER_UNAVAILABLE_AFTER_COMMAND));
-        PointChangeResultDTO change =
-            pointAccountService.earn(commandPointPolicy.rewardOperation(groupContext.group().getId(), member.getId(),
-                descriptor, reservation.rewardPoints(), reservation.rewardReference()));
-        return commandPointPolicy.completeReward(descriptor, result, change);
+        PointOperationDTO reward = commandPointPolicy.rewardOperation(groupContext.group().getId(), member.getId(),
+            descriptor, reservation.rewardPoints(), reservation.rewardReference());
+        PointChangeResultDTO change = pointAccountService.earn(reward);
+        if (reward.transactionType() != TransactionType.SIGN_IN) {
+            return result;
+        }
+        long signInDays = pointAccountService.countSignInDays(reward.groupId(), reward.memberId());
+        return commandPointPolicy.completeSignIn(result, change, signInDays, reward.amount());
     }
 
     /**

@@ -253,8 +253,8 @@ public class WarframeDatasetCache {
     private static final class State {
         private final AtomicLong revision = new AtomicLong();
         private final ReentrantLock snapshotLock = new ReentrantLock();
-        private final ReentrantLock[] locks = Stream.generate(ReentrantLock::new)
-            .limit(16).toArray(ReentrantLock[]::new);
+        private final ReentrantLock[] locks =
+            Stream.generate(ReentrantLock::new).limit(16).toArray(ReentrantLock[]::new);
     }
 
     private record Snapshot(long revision, Object value) {

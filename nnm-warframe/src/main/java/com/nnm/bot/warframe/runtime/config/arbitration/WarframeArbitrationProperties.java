@@ -20,6 +20,7 @@ public class WarframeArbitrationProperties {
     private int previewDays = 7;
     /** 通知用未来视图最多读取的任务数。 */
     private int previewLimit = 10;
+
     /** 查询日期、保留时长和窗口上限必须在启动时有效。 */
     @PostConstruct
     public void validate() {

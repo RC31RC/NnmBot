@@ -101,8 +101,8 @@ public class RenderProperties {
             || playwright.templateArtTimeout == null || playwright.templateArtTimeout.toMillis() < 1
             || playwright.assetCacheTtl == null || playwright.assetCacheTtl.toMillis() < 1
             || playwright.assetCacheDirectory == null || playwright.assetCacheDirectory.toString().isBlank()
-            || playwright.maxDiskAssetCacheBytes < 0
-            || playwright.workers < 1 || playwright.workers > 2 || playwright.maxAssetCacheBytes < 0) {
+            || playwright.maxDiskAssetCacheBytes < 0 || playwright.workers < 1 || playwright.workers > 2
+            || playwright.maxAssetCacheBytes < 0) {
             throw new IllegalArgumentException("Invalid render resource limits");
         }
     }
@@ -115,7 +115,8 @@ public class RenderProperties {
             || !(templateAssetOrigin.getPath().isEmpty() || "/".equals(templateAssetOrigin.getPath()))
             || !("https".equals(templateAssetOrigin.getScheme()) || "http".equals(templateAssetOrigin.getScheme())
                 && ("localhost".equals(host) || "127.0.0.1".equals(host)))) {
-            throw new IllegalArgumentException("nnm.system.render.template-asset-origin must be an HTTPS origin or a loopback HTTP origin");
+            throw new IllegalArgumentException(
+                "nnm.system.render.template-asset-origin must be an HTTPS origin or a loopback HTTP origin");
         }
     }
 

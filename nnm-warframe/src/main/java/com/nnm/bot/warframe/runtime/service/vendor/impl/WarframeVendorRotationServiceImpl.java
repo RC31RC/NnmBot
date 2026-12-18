@@ -141,8 +141,8 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
             if (hasNextWeek) {
                 for (int index = 0; index < cycle.size(); index++) {
                     int weeksAfterNext = Math.floorMod(index - currentIndex - 1, cycle.size());
-                    putNextSteelAppearance(cycle.get(index), nextWeek.plus((long)weeksAfterNext * WEEK_DAYS,
-                        ChronoUnit.DAYS));
+                    putNextSteelAppearance(cycle.get(index),
+                        nextWeek.plus((long)weeksAfterNext * WEEK_DAYS, ChronoUnit.DAYS));
                 }
             }
             current.putAll(cycle.get(currentIndex));
@@ -195,8 +195,9 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
     public AcrithisVO acrithis() {
         Instant expiry = WikiRotationRawData.nextMonday(clock.instant());
         OfficialVendorDTO manifest = vendor(ACRITHIS_VENDOR);
-        List<ItemsDTO> weekly = items(manifest).stream().filter(row -> row.getDurationHours() != null
-            && WEEK_HOURS.compareTo(row.getDurationHours()) == 0).toList();
+        List<ItemsDTO> weekly = items(manifest).stream()
+            .filter(row -> row.getDurationHours() != null && WEEK_HOURS.compareTo(row.getDurationHours()) == 0)
+            .toList();
         AcrithisVO empty = new AcrithisVO(expiry, false, 0, List.of(), List.of());
         if (weekly.isEmpty() || manifest.getNumItemsPerBin() == null)
             return empty;
@@ -212,10 +213,12 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
         List<Product> products = weekly.stream().map(WarframeVendorRotationServiceImpl::product)
             .filter(item -> item.quantity() != null && item.quantity().signum() > 0
                 && item.quantity().stripTrailingZeros().scale() <= 0
-                && item.quantity().compareTo(BigDecimal.valueOf(Integer.MAX_VALUE)) <= 0).toList();
+                && item.quantity().compareTo(BigDecimal.valueOf(Integer.MAX_VALUE)) <= 0)
+            .toList();
         Map<String, OfferVO> options = new LinkedHashMap<>();
         for (Product item : products)
-            options.put(item.key(), new OfferVO(item.key(), item.name(), item.image(), item.quantity().intValueExact()));
+            options.put(item.key(),
+                new OfferVO(item.key(), item.name(), item.image(), item.quantity().intValueExact()));
         AcrithisSelectionDTO manual = warframeRotationConfirmationCache.acrithis(expiry);
         List<String> selected = manual == null ? warframeRotationWikiSource.acrithis().stream()
             .flatMap(row -> row.offers().stream()).map(offer -> matchOffering(offer, products)).filter(Objects::nonNull)
@@ -238,9 +241,10 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
         BusinessAssert.isTrue(selection != null && current.expiry().equals(selection.expiry()),
             WarframeWorldStateErrorCode.ACRITHIS_WEEK_CHANGED);
         List<String> selected = selection.keys();
-        BusinessAssert.isTrue(selected != null && selected.size() <= current.limit()
-            && selected.stream().distinct().count() == selected.size()
-            && current.options().stream().map(OfferVO::key).collect(Collectors.toSet()).containsAll(selected),
+        BusinessAssert.isTrue(
+            selected != null && selected.size() <= current.limit()
+                && selected.stream().distinct().count() == selected.size()
+                && current.options().stream().map(OfferVO::key).collect(Collectors.toSet()).containsAll(selected),
             WarframeWorldStateErrorCode.ACRITHIS_SELECTION_INVALID);
         warframeRotationConfirmationCache.saveAcrithis(selection);
         return acrithis();
@@ -367,8 +371,8 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
         Map<String, Bonus> bonuses = new LinkedHashMap<>();
         Set<String> seen = new HashSet<>();
         for (WikiRotationRawData.Bonus row : report.bonuses()) {
-            List<Product> matched = active.stream().filter(item -> row.name().equalsIgnoreCase(item.english())
-                || row.name().equals(item.name())).toList();
+            List<Product> matched = active.stream()
+                .filter(item -> row.name().equalsIgnoreCase(item.english()) || row.name().equals(item.name())).toList();
             WarframeValenceElement element = WarframeValenceElement.find(row.element());
             if (matched.size() != 1 || !validBonus(element, row.bonusPercent()))
                 continue;
@@ -524,8 +528,8 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
     }
 
     /** Vendor 中确认的商品。 */
-    private record Product(String key, String name, String english, String image, List<Price> prices, BigDecimal quantity,
-        BigDecimal purchaseLimit) {
+    private record Product(String key, String name, String english, String image, List<Price> prices,
+        BigDecimal quantity, BigDecimal purchaseLimit) {
         /**
          * 整理展示用的价格。
          *

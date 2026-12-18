@@ -30,9 +30,7 @@ public class WarframeWeaponVendorController {
     /** 保存或撤销人工商品。 */
     @PostMapping("/acrithis/selection")
     @SaCheckPermission("warframe:world:refresh")
-    public ApiResponse<AcrithisVO> confirmAcrithis(
-        @RequestBody
-        AcrithisSelectionDTO selection) {
+    public ApiResponse<AcrithisVO> confirmAcrithis(@RequestBody AcrithisSelectionDTO selection) {
         return ApiResponse.ok(warframeVendorRotationService.confirmAcrithis(selection));
     }
 
@@ -49,9 +47,7 @@ public class WarframeWeaponVendorController {
      */
     @PostMapping("/observation")
     @SaCheckPermission("warframe:world:refresh")
-    public ApiResponse<WarframeWeaponVendorVO> observe(
-        @RequestBody
-        WarframeVendorObservationDTO observation) {
+    public ApiResponse<WarframeWeaponVendorVO> observe(@RequestBody WarframeVendorObservationDTO observation) {
         return ApiResponse.ok(warframeVendorRotationService.observe(observation));
     }
 }

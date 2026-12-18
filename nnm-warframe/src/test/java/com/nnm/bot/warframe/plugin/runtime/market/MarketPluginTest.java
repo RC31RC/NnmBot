@@ -69,8 +69,9 @@ class MarketPluginTest {
     private final WarframeMarketService service = mock(WarframeMarketService.class);
     private final WarframeOfficialLookupService lookup = mock(WarframeOfficialLookupService.class);
     private final WarframeMarketItemMatcherImpl matcher = new WarframeMarketItemMatcherImpl();
-    private final WarframeMarketOrderPageDTO response = new WarframeMarketOrderPageDTO("测试商品", "query", "slug", "pc",
-        OrderFilter.ALL, false, null, PageResult.of(List.of(order("Seller", "sell", 20, null)), 1, 10, 1), "20 白金", "", null, List.of());
+    private final WarframeMarketOrderPageDTO response =
+        new WarframeMarketOrderPageDTO("测试商品", "query", "slug", "pc", OrderFilter.ALL, false, null,
+            PageResult.of(List.of(order("Seller", "sell", 20, null)), 1, 10, 1), "20 白金", "", null, List.of());
 
     @BeforeEach
     void setUp() {
@@ -92,9 +93,9 @@ class MarketPluginTest {
     @Test
     void adoptedCatalogResolvesKullervoFromAliasesAndSlug() {
         WarframeCommunityCatalogService community = installRealResolver();
-        when(community.aliases()).thenReturn(List.of(
-            new WarframeCommunityRecordDTO<>(1L, "刀哥", new AliasDTO("刀哥", "Kullervo")),
-            new WarframeCommunityRecordDTO<>(2L, "刀哥 P", new AliasDTO("刀哥 P", "Kullervo Prime"))));
+        when(community.aliases())
+            .thenReturn(List.of(new WarframeCommunityRecordDTO<>(1L, "刀哥", new AliasDTO("刀哥", "Kullervo")),
+                new WarframeCommunityRecordDTO<>(2L, "刀哥 P", new AliasDTO("刀哥 P", "Kullervo Prime"))));
         catalog(List.of(item("kullervo_prime_set", "Kullervo Prime Set", "Kullervo Prime"),
             item("kullervo_prime_blueprint", "Kullervo Prime Blueprint", "Kullervo Prime蓝图")));
 
@@ -116,10 +117,10 @@ class MarketPluginTest {
         assertThat(runCommand(invocation("搬运者p @沃沃")).successful()).isTrue();
         assertThat(runCommand(invocation("搬运者p　卖家 pc 2　@沃沃 @群友")).successful()).isTrue();
 
-        verify(service).queryOrders(argThat(query -> query.marketSlug().equals("carrier_prime_set")
-            && query.page() == 1));
-        verify(service).queryOrders(argThat(query -> query.marketSlug().equals("carrier_prime_set")
-            && query.page() == 2 && query.platform().equals("pc") && query.filter() == OrderFilter.SELL));
+        verify(service)
+            .queryOrders(argThat(query -> query.marketSlug().equals("carrier_prime_set") && query.page() == 1));
+        verify(service).queryOrders(argThat(query -> query.marketSlug().equals("carrier_prime_set") && query.page() == 2
+            && query.platform().equals("pc") && query.filter() == OrderFilter.SELL));
     }
 
     /** 保留图片中重复出现的格子，也保留与文字入参同名的格子。 */
@@ -131,8 +132,8 @@ class MarketPluginTest {
         ReflectionTestUtils.setField(batchPlugin, "messageInputService", messageInputs);
         ReflectionTestUtils.setField(batchPlugin, "warframeMarketBatchPriceService", batchService);
         String itemName = "Saryn Prime 蓝图";
-        CommandInvocation command = new CommandInvocation(mock(BotMessageContext.class), "market-batch-price", "查价",
-            itemName);
+        CommandInvocation command =
+            new CommandInvocation(mock(BotMessageContext.class), "market-batch-price", "查价", itemName);
         List<String> screenshotNames = Collections.nCopies(36, itemName);
         byte[] image = {1};
         when(messageInputs.readFirstImage(command)).thenReturn(Optional.of(image));
@@ -181,8 +182,7 @@ class MarketPluginTest {
         catalog(items);
         ReflectionTestUtils.setField(matcher, "warframeItemResolverService", real);
         for (String[] example : List.of(new String[] {"幻离子", "phantasma_prime_set"},
-            new String[] {"幻离子枪管", "phantasma_prime_barrel"},
-            new String[] {"Ash机体蓝图", "ash_prime_chassis_blueprint"},
+            new String[] {"幻离子枪管", "phantasma_prime_barrel"}, new String[] {"Ash机体蓝图", "ash_prime_chassis_blueprint"},
             new String[] {"Ash系统", "ash_prime_systems_blueprint"},
             new String[] {"Ash头", "ash_prime_neuroptics_blueprint"}, new String[] {"布莱顿枪机", "braton_prime_receiver"},
             new String[] {"布莱顿枪管", "braton_prime_barrel"}, new String[] {"布莱顿枪托", "braton_prime_stock"},
@@ -236,10 +236,8 @@ class MarketPluginTest {
 
     @Test
     void pageAndTrendOptionsCanPrecedeOrFollowTheItem() {
-        assertThat(MarketPlugin.parseQuery("卖家 2 拉特昂 pc 满级"))
-            .isEqualTo(MarketPlugin.parseQuery("拉特昂 满级 pc 卖家 2"));
-        assertThat(MarketPlugin.parseQuery("48 小时 满级 拉特昂 走势"))
-            .isEqualTo(MarketPlugin.parseQuery("走势 拉特昂 满级 48h"));
+        assertThat(MarketPlugin.parseQuery("卖家 2 拉特昂 pc 满级")).isEqualTo(MarketPlugin.parseQuery("拉特昂 满级 pc 卖家 2"));
+        assertThat(MarketPlugin.parseQuery("48 小时 满级 拉特昂 走势")).isEqualTo(MarketPlugin.parseQuery("走势 拉特昂 满级 48h"));
     }
 
     /** 同一名称下套装和枪管只显示各自的目录值，WM 不展开套装。 */
@@ -260,7 +258,8 @@ class MarketPluginTest {
                 "pc", OrderFilter.ALL, false, null, response.orderPage(), "20 白金", "", product, List.of()));
         });
         WarframeMarketOrderVO whole = (WarframeMarketOrderVO)CommandReplyTestData.data(runCommand(invocation("幻离子")));
-        WarframeMarketOrderVO barrel = (WarframeMarketOrderVO)CommandReplyTestData.data(runCommand(invocation("幻离子枪管")));
+        WarframeMarketOrderVO barrel =
+            (WarframeMarketOrderVO)CommandReplyTestData.data(runCommand(invocation("幻离子枪管")));
         assertThat(whole.ducats()).isEqualTo(225);
         assertThat(whole.ducatsLabel()).isEqualTo("整套杜卡德");
         assertThat(barrel.ducats()).isEqualTo(100);
@@ -273,7 +272,8 @@ class MarketPluginTest {
     void ashPrefersPrimeSetAndSelectsCompactCommandData() throws Exception {
         catalog(List.of(item("ash_prime_chassis", "Ash Prime Chassis"), item("ash_prime_set", "Ash Prime Set")));
         CommandResult result = runCommand(invocation("ash 2"));
-        assertThat(CommandReplyTestData.data(result)).isEqualTo(WarframeMarketOrderVO.from(response, null, null, null, null));
+        assertThat(CommandReplyTestData.data(result))
+            .isEqualTo(WarframeMarketOrderVO.from(response, null, null, null, null));
         ArgumentCaptor<WarframeMarketOrderQuery> query = ArgumentCaptor.forClass(WarframeMarketOrderQuery.class);
         verify(service).queryOrders(query.capture());
         assertThat(query.getValue().marketSlug()).isEqualTo("ash_prime_set");
@@ -305,12 +305,11 @@ class MarketPluginTest {
     @Test
     void firstContactableSellerIsTheOnlyWhisper() throws Exception {
         catalog(List.of(item("gauss_prime_set", "Gauss Prime Set", "Gauss Prime 一套")));
-        List<WarframeMarketOrderEntryDTO> page = List.of(
-            order("Buyer_02", "buy", 43, null), order("", "sell", 43, null),
-            order("loregiant", "sell", 44, null), order("NextSeller", "sell", 49, null));
-        when(service.queryOrders(any())).thenReturn(Optional.of(new WarframeMarketOrderPageDTO(
-            "Gauss Prime 一套", "gauss", "gauss_prime_set", "pc", OrderFilter.ALL, false, null,
-            PageResult.of(page, 1, 5, 9), "44 白金", "43 白金", null, List.of())));
+        List<WarframeMarketOrderEntryDTO> page = List.of(order("Buyer_02", "buy", 43, null),
+            order("", "sell", 43, null), order("loregiant", "sell", 44, null), order("NextSeller", "sell", 49, null));
+        when(service.queryOrders(any()))
+            .thenReturn(Optional.of(new WarframeMarketOrderPageDTO("Gauss Prime 一套", "gauss", "gauss_prime_set", "pc",
+                OrderFilter.ALL, false, null, PageResult.of(page, 1, 5, 9), "44 白金", "43 白金", null, List.of())));
 
         CommandResult result = runCommand(invocation("gauss_prime_set"));
 
@@ -321,13 +320,14 @@ class MarketPluginTest {
 
     /** 创建一条当前页可展示的在线订单。 */
     private static WarframeMarketOrderEntryDTO order(String userName, String orderType, int platinum, Integer rank) {
-        return new WarframeMarketOrderEntryDTO(userName, orderType, userName, "1", platinum, 1, null, null,
-            rank, null, null, null, "online", "在线", null);
+        return new WarframeMarketOrderEntryDTO(userName, orderType, userName, "1", platinum, 1, null, null, rank, null,
+            null, null, "online", "在线", null);
     }
 
     @Test
     void aliasPlusPartUsesExpandedSearchTerms() throws Exception {
-        when(resolver.marketSearchTerms("母牛机体")).thenReturn(List.of(new WarframeMarketSearchTermDTO("Hildryn Chassis", WarframeItemMatchSource.ALIAS)));
+        when(resolver.marketSearchTerms("母牛机体"))
+            .thenReturn(List.of(new WarframeMarketSearchTermDTO("Hildryn Chassis", WarframeItemMatchSource.ALIAS)));
         catalog(List.of(item("hildryn_prime_set", "Hildryn Prime Set"),
             item("hildryn_prime_chassis", "Hildryn Prime Chassis", "Hildryn Prime 机体")));
         runCommand(invocation("母牛机体"));
@@ -420,7 +420,8 @@ class MarketPluginTest {
         assertThat(runCommand(invocation("拉特盎亡魂枪管")).successful()).isTrue();
 
         verify(service).queryOrders(argThat(query -> query.marketSlug().equals("latron_prime_set")));
-        verify(service).queryOrders(argThat(query -> query.marketSlug().equals("latron_prime_barrel") && query.page() == 2));
+        verify(service)
+            .queryOrders(argThat(query -> query.marketSlug().equals("latron_prime_barrel") && query.page() == 2));
         verify(service).queryOrders(argThat(query -> query.marketSlug().equals("latron_wraith_barrel")));
     }
 
@@ -441,8 +442,8 @@ class MarketPluginTest {
     @Test
     void keepsOriginalAliasAndTypoEvidenceWithTheSelectedProduct() {
         WarframeCommunityCatalogService community = installRealResolver();
-        when(community.aliases()).thenReturn(List.of(new WarframeCommunityRecordDTO<>(1L, "玻璃甲",
-            new WarframeCommunityRecordDTO.AliasDTO("玻璃甲", "Gara"))));
+        when(community.aliases()).thenReturn(List
+            .of(new WarframeCommunityRecordDTO<>(1L, "玻璃甲", new WarframeCommunityRecordDTO.AliasDTO("玻璃甲", "Gara"))));
         WarframeOfficialNameDTO gara = item("gara_prime_set", "Gara Prime Set", "Gara Prime");
         WarframeOfficialNameDTO latronBarrel = item("latron_prime_barrel", "Latron Prime Barrel", "拉特昂 Prime 枪管");
         WarframeOfficialNameDTO nikana = item("nikana_prime_set", "Nikana Prime Set", "侍刃 Prime");

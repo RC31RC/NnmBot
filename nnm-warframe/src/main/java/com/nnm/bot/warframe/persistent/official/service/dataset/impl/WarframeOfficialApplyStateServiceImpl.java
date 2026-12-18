@@ -230,8 +230,7 @@ public class WarframeOfficialApplyStateServiceImpl implements WarframeOfficialAp
             || job.getAttempts() >= warframeOfficialImportProperties.getMaxApplyAttempts();
         job.setStatus(terminal ? ApplyFileStatus.FAILED.name() : ApplyFileStatus.READY.name());
         job.setOwnerToken(null);
-        job.setLeaseUntil(terminal ? null : Instant.now()
-            .plusSeconds(APPLY_POLL_SECONDS * job.getAttempts()));
+        job.setLeaseUntil(terminal ? null : Instant.now().plusSeconds(APPLY_POLL_SECONDS * job.getAttempts()));
         job.setUpdatedAt(Instant.now());
         job.setError(error.getMessage());
         warframeOfficialApplyFileRepository.save(job);

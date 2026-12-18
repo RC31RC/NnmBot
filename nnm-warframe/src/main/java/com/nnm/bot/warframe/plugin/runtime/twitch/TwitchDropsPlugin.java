@@ -42,22 +42,21 @@ public final class TwitchDropsPlugin extends BotPlugin<Void> {
             warframeTwitchDropsService.query().map(snapshot -> view(snapshot, warframeClock.instant()))
                 .orElseGet(() -> new WarframeTwitchDropsVO(List.of(), null, "掉宝目录暂不可用，请稍后重试"));
         return CommandResult.of(List.of(new ReplyBlock.HtmlData<>(view),
-            new ReplyBlock.Actions(List.of(
-                new ReplyAction.Link("掉宝活动", WarframeTwitchDropsConstants.CAMPAIGN_PAGE, false),
-                new ReplyAction.Link("掉宝库存", WarframeTwitchDropsConstants.INVENTORY_PAGE, false),
-                new ReplyAction.Link("关联账号", WarframeTwitchDropsConstants.LINK_ACCOUNT_PAGE, false)))));
+            new ReplyBlock.Actions(3,
+                List.of(new ReplyAction.Link("掉宝活动", WarframeTwitchDropsConstants.CAMPAIGN_PAGE, false),
+                    new ReplyAction.Link("掉宝库存", WarframeTwitchDropsConstants.INVENTORY_PAGE, false),
+                    new ReplyAction.Link("关联账号", WarframeTwitchDropsConstants.LINK_ACCOUNT_PAGE, false)))));
     }
 
     /** 有效空目录与读取失败分别给出提示。 */
     private static WarframeTwitchDropsVO view(WarframeTwitchDropsSnapshotDTO snapshot, Instant now) {
-        List<CampaignVO> campaigns = snapshot.campaigns().stream().limit(CAMPAIGNS_PER_CARD)
-            .map(campaign -> campaign(campaign, now)).toList();
+        List<CampaignVO> campaigns =
+            snapshot.campaigns().stream().limit(CAMPAIGNS_PER_CARD).map(campaign -> campaign(campaign, now)).toList();
         String notice = null;
         if (campaigns.isEmpty())
             notice = "当前没有已公布的 Warframe 掉宝活动";
         else if (snapshot.campaigns().size() > CAMPAIGNS_PER_CARD)
-            notice = "显示最早的 %d 场，共 %d 场，完整列表见 Twitch 掉宝活动。"
-                .formatted(CAMPAIGNS_PER_CARD, snapshot.campaigns().size());
+            notice = "显示最早的 %d 场，共 %d 场，完整列表见 Twitch 掉宝活动。".formatted(CAMPAIGNS_PER_CARD, snapshot.campaigns().size());
         return new WarframeTwitchDropsVO(campaigns, WarframeTimeDisplay.format(snapshot.refreshedAt()), notice);
     }
 

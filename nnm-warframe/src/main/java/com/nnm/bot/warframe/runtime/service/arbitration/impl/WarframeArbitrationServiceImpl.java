@@ -73,12 +73,13 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
             case TOMORROW -> today.plusDays(1);
             default -> null;
         };
-        Instant from = requestedDay == null ? now
-            : requestedDay.atStartOfDay(warframeArbitrationProperties.getZone()).toInstant();
+        Instant from =
+            requestedDay == null ? now : requestedDay.atStartOfDay(warframeArbitrationProperties.getZone()).toInstant();
         Snapshot snapshot = warframeArbitrationSnapshotStore.current();
         Instant until = switch (query) {
             case CURRENT -> now.plusNanos(1);
-            case TODAY, TOMORROW -> requestedDay.plusDays(1).atStartOfDay(warframeArbitrationProperties.getZone()).toInstant();
+            case TODAY, TOMORROW ->
+                requestedDay.plusDays(1).atStartOfDay(warframeArbitrationProperties.getZone()).toInstant();
             case COMMAND_TIMELINE -> snapshot.entries().isEmpty() ? now : snapshot.entries().getLast().expiry();
             case UPCOMING -> now.plus(warframeArbitrationProperties.getPreviewDays(), ChronoUnit.DAYS);
         };
@@ -107,16 +108,16 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
             notices.add("所查范围暂无已收录排期。");
         else if ((requestedDay != null || query == QueryType.UPCOMING) && !covers(all, from, until))
             notices.add("所查时间范围排期不完整。");
-        return new ArbitrationScheduleDTO(withCommunityReferences(entries),
-            String.join(" ", notices), fetchedAt, warframeArbitrationProperties.getZone(), now);
+        return new ArbitrationScheduleDTO(withCommunityReferences(entries), String.join(" ", notices), fetchedAt,
+            warframeArbitrationProperties.getZone(), now);
     }
 
     /** {@inheritDoc} 使用排期刷新时去重的内存词表。 */
     @Override
     public boolean recognizesFilterKeywords(List<String> keywords) {
         Set<String> filterLabels = warframeArbitrationSnapshotStore.current().filterLabels();
-        return keywords.stream().allMatch(keyword ->
-            filterLabels.stream().anyMatch(label -> CharSequenceUtil.containsIgnoreCase(label, keyword)));
+        return keywords.stream().allMatch(
+            keyword -> filterLabels.stream().anyMatch(label -> CharSequenceUtil.containsIgnoreCase(label, keyword)));
     }
 
     /**
@@ -145,7 +146,7 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
             .filter(entry -> CharSequenceUtil.isEmpty(keyword)
                 || Stream.of(entry.node(), entry.missionType(), entry.enemy(), entry.planet(), entry.nodeReference())
                     .anyMatch(value -> CharSequenceUtil.containsIgnoreCase(value, keyword)))
-                .toList();
+            .toList();
         int start = (int)Math.min((current - 1L) * size, matches.size());
         List<ArbitrationScheduleEntryDTO> page = matches.subList(start, Math.min(start + size, matches.size()));
         if (page.stream().anyMatch(entry -> entry.nodeReference() != null)) {

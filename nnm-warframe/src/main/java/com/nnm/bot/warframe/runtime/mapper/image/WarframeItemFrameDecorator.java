@@ -34,13 +34,12 @@ public class WarframeItemFrameDecorator implements TemplateImageDecorator {
     private static final String RUNES = "/Interface/Icons/ImmortalRunes/";
     private static final String ANTIVIRUS = "/Interface/Icons/Antivirus/";
     private static final String LAYER = "position:absolute;inset:0;pointer-events:none;";
-    private static final Map<String, String> METALS = Map.of("COMMON", "bronze", "UNCOMMON", "silver",
-        "RARE", "gold", "LEGENDARY", "legendary");
-    private static final Map<String, String> FINISHES = Map.of(
-        "bronze", "sepia(.82) saturate(2.3) hue-rotate(-19deg) brightness(.99)",
-        "silver", "brightness(1.23)",
-        "gold", "sepia(1) saturate(2.45) brightness(1.16)",
-        "legendary", "brightness(1.47) saturate(.5) contrast(1.07)");
+    private static final Map<String, String> METALS =
+        Map.of("COMMON", "bronze", "UNCOMMON", "silver", "RARE", "gold", "LEGENDARY", "legendary");
+    private static final Map<String,
+        String> FINISHES = Map.of("bronze", "sepia(.82) saturate(2.3) hue-rotate(-19deg) brightness(.99)", "silver",
+            "brightness(1.23)", "gold", "sepia(1) saturate(2.45) brightness(1.16)", "legendary",
+            "brightness(1.47) saturate(.5) contrast(1.07)");
 
     /** 卡面素材和唯一市场版本由官方资料服务统一选择。 */
     @Resource
@@ -67,13 +66,14 @@ public class WarframeItemFrameDecorator implements TemplateImageDecorator {
             for (Element image : document.select("img[src]")) {
                 String url = image.attr("src");
                 String game = market.originals().get(url);
-                if (game != null && (game.contains(ARCANE) || isCard(game))
-                    && !image.hasAttr(ORIGINAL) && image.sourceRange().isTracked()) {
+                if (game != null && (game.contains(ARCANE) || isCard(game)) && !image.hasAttr(ORIGINAL)
+                    && image.sourceRange().isTracked()) {
                     selected.put(image, null);
                     continue;
                 }
                 boolean arcane = url.contains(ARCANE);
-                if ((!arcane && !isCard(url)) || url.contains("/OmegaMod") || image.closest("[data-item-frame]") != null)
+                if ((!arcane && !isCard(url)) || url.contains("/OmegaMod")
+                    || image.closest("[data-item-frame]") != null)
                     continue;
                 List<OfficialItemFrameDTO> options = (arcane ? arcaneIndex : modIndex).get(url);
                 OfficialItemFrameDTO item = selectItem(image, options, market.listings().keySet());
@@ -83,8 +83,8 @@ public class WarframeItemFrameDecorator implements TemplateImageDecorator {
             List<String> keys = selected.values().stream()
                 .filter(item -> item != null && isCard(item.iconUrl()) && marketIcon(item, market) == null)
                 .map(OfficialItemFrameDTO::bkey).distinct().toList();
-            Map<String, WarframeOfficialRecordReadDTO> details = keys.isEmpty() ? Map.of()
-                : warframeItemFrameService.modDetails(keys);
+            Map<String, WarframeOfficialRecordReadDTO> details =
+                keys.isEmpty() ? Map.of() : warframeItemFrameService.modDetails(keys);
             int offset = 0;
             for (Map.Entry<Element, OfficialItemFrameDTO> entry : selected.entrySet()) {
                 Element image = entry.getKey();
@@ -93,12 +93,12 @@ public class WarframeItemFrameDecorator implements TemplateImageDecorator {
                 int start = image.sourceRange().start().pos();
                 int end = image.sourceRange().end().pos();
                 if (item == null) {
-                    output.append(html, offset, start).append(image.clone().attr(ORIGINAL,
-                        market.originals().get(image.attr("src"))).outerHtml());
+                    output.append(html, offset, start)
+                        .append(image.clone().attr(ORIGINAL, market.originals().get(image.attr("src"))).outerHtml());
                 } else if (complete != null) {
                     // 直接保留原模板的图片尺寸和样式，避免浏览器再下载底图、上下框及底座。
-                    output.append(html, offset, start).append(image.clone().attr("src", complete)
-                        .attr(ORIGINAL, item.iconUrl()).outerHtml());
+                    output.append(html, offset, start)
+                        .append(image.clone().attr("src", complete).attr(ORIGINAL, item.iconUrl()).outerHtml());
                 } else {
                     boolean arcane = item.iconUrl().contains(ARCANE);
                     String frame = frameFor(item);
@@ -107,8 +107,8 @@ public class WarframeItemFrameDecorator implements TemplateImageDecorator {
                     String layer = layer(arcane, frame, assets);
                     if (layer == null)
                         continue;
-                    output.append(html, offset, start).append(wrap(image, arcane, frame, layer,
-                        details.get(item.bkey().toLowerCase(Locale.ROOT))));
+                    output.append(html, offset, start)
+                        .append(wrap(image, arcane, frame, layer, details.get(item.bkey().toLowerCase(Locale.ROOT))));
                 }
                 offset = end;
             }
@@ -152,14 +152,14 @@ public class WarframeItemFrameDecorator implements TemplateImageDecorator {
         String url = image.attr("src");
         Element node = image;
         for (int depth = 0; node != null && depth < 5; depth++, node = node.parent()) {
-            if (node.is("body,html") || node.select("img[src]").stream()
-                .filter(other -> url.equals(other.attr("src"))).limit(2).count() > 1)
+            if (node.is("body,html")
+                || node.select("img[src]").stream().filter(other -> url.equals(other.attr("src"))).limit(2).count() > 1)
                 break;
             String text = WarframeNameNormalizer.item(image.attr("alt") + " " + node.text());
             int longest = 0;
             List<OfficialItemFrameDTO> matches = new ArrayList<>();
             for (OfficialItemFrameDTO row : options) {
-                for (String name : new String[]{row.localizedName(), row.officialName()}) {
+                for (String name : new String[] {row.localizedName(), row.officialName()}) {
                     String key = WarframeNameNormalizer.item(name);
                     if (key.isBlank() || !text.contains(key))
                         continue;
@@ -174,7 +174,8 @@ public class WarframeItemFrameDecorator implements TemplateImageDecorator {
             if (matches.size() == 1)
                 return matches.getFirst();
             if (!matches.isEmpty()) {
-                List<OfficialItemFrameDTO> listed = matches.stream().filter(row -> traded.contains(row.bkey())).toList();
+                List<OfficialItemFrameDTO> listed =
+                    matches.stream().filter(row -> traded.contains(row.bkey())).toList();
                 return listed.size() == 1 ? listed.getFirst() : null;
             }
         }
@@ -185,8 +186,8 @@ public class WarframeItemFrameDecorator implements TemplateImageDecorator {
     private String layer(boolean arcane, String frame, Map<String, String> assets) {
         if (arcane) {
             String base = assets.computeIfAbsent("frame-arcane-base", warframeCommunityCatalogService::imageUrl);
-            return base == null ? null : "background:url('" + base + "') center/134% auto no-repeat;filter:"
-                + FINISHES.get(frame);
+            return base == null ? null
+                : "background:url('" + base + "') center/134% auto no-repeat;filter:" + FINISHES.get(frame);
         }
         String role = "frame-mod-" + frame;
         String top = assets.computeIfAbsent(role + "-top", warframeCommunityCatalogService::imageUrl);
@@ -197,8 +198,8 @@ public class WarframeItemFrameDecorator implements TemplateImageDecorator {
         boolean wide = frame.equals("amalgam") || frame.equals("galvanized") || frame.equals("peculiar");
         String upper = wide ? "center top/174% 28%" : "center top/100% 17%";
         String lower = wide ? "center 119%/174% 48%" : "center bottom/100% 34%";
-        return "z-index:1;background:url('" + top + "') " + upper + " no-repeat,url('" + bottom
-            + "') " + lower + " no-repeat";
+        return "z-index:1;background:url('" + top + "') " + upper + " no-repeat,url('" + bottom + "') " + lower
+            + " no-repeat";
     }
 
     /** 外层沿用缩略图尺寸，绝对定位装饰层不参与行高计算。 */

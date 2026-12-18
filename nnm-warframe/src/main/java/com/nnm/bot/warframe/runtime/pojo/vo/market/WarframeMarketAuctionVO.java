@@ -21,16 +21,9 @@ import java.util.regex.Pattern;
 @JsonInclude(JsonInclude.Include.NON_EMPTY)
 public record WarframeMarketAuctionVO(@JsonPropertyDescription("武器") String weapon,
     @JsonPropertyDescription("武器图标") String iconUrl, @JsonPropertyDescription("分页") String pagination,
-    @JsonPropertyDescription("拍卖") List<AuctionVO> auctions,
-    @JsonPropertyDescription("提示") String notice,
-    @CommandTextHidden
-    String platinumIcon,
-    @CommandTextHidden
-    String headerImageUrl,
-    @CommandTextHidden
-    String reputationIcon,
-    @CommandTextHidden
-    String itemDescription) {
+    @JsonPropertyDescription("拍卖") List<AuctionVO> auctions, @JsonPropertyDescription("提示") String notice,
+    @CommandTextHidden String platinumIcon, @CommandTextHidden String headerImageUrl,
+    @CommandTextHidden String reputationIcon, @CommandTextHidden String itemDescription) {
 
     /**
      * 组装拍卖报价、币种图标及已复核词条，未复核的订单保留挂牌原值。
@@ -52,24 +45,22 @@ public record WarframeMarketAuctionVO(@JsonPropertyDescription("武器") String 
         return new WarframeMarketAuctionVO(warframeMarketAuctionPage.weapon(), iconUrl,
             page.current() + "/" + Math.max(1, (int)Math.ceil((double)page.total() / Math.max(1, page.size())))
                 + " 页，共 " + page.total() + " 单",
-            page.records().stream().map(auction -> AuctionVO.from(auction, attributeName,
-                auction.id() == null ? null : reviews.get(auction.id()))).toList(),
-            CollUtil.isEmpty(page.records()) ? "当前页没有符合条件的拍卖" : null, platinumIcon, headerImageUrl,
-            reputationIcon, WarframeMarketItemMapper.cardDescription(itemDescription));
+            page.records().stream()
+                .map(auction -> AuctionVO.from(auction, attributeName,
+                    auction.id() == null ? null : reviews.get(auction.id())))
+                .toList(),
+            CollUtil.isEmpty(page.records()) ? "当前页没有符合条件的拍卖" : null, platinumIcon, headerImageUrl, reputationIcon,
+            WarframeMarketItemMapper.cardDescription(itemDescription));
     }
 
     @CommandTextInline
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     public record AuctionVO(@JsonPropertyDescription("玩家") String userName,
         @JsonPropertyDescription("状态") String status, @JsonPropertyDescription("市场信誉") Integer reputation,
-        @JsonPropertyDescription("起拍") String startingPrice,
-        @JsonPropertyDescription("一口价") String buyoutPrice, @JsonPropertyDescription("最高出价") String topBid,
-        @JsonPropertyDescription("名称") String name, @JsonPropertyDescription("规格") String specifications,
-        @JsonPropertyDescription("段位")
-        Integer masteryRank,
-        @JsonPropertyDescription("极性")
-        String polarity,
-        @JsonPropertyDescription("词条") List<AuctionStatVO> attributes) {
+        @JsonPropertyDescription("起拍") String startingPrice, @JsonPropertyDescription("一口价") String buyoutPrice,
+        @JsonPropertyDescription("最高出价") String topBid, @JsonPropertyDescription("名称") String name,
+        @JsonPropertyDescription("规格") String specifications, @JsonPropertyDescription("段位") Integer masteryRank,
+        @JsonPropertyDescription("极性") String polarity, @JsonPropertyDescription("词条") List<AuctionStatVO> attributes) {
 
         /**
          * 将输入对象转换为当前业务数据对象。
@@ -100,13 +91,16 @@ public record WarframeMarketAuctionVO(@JsonPropertyDescription("武器") String 
                 if (CharSequenceUtil.isNotBlank(auctionItem.quirk()))
                     specs.add("怪癖 " + auctionItem.quirk());
                 if (review == null)
-                    stats = auctionItem.attributes().stream().map(attribute -> new AuctionStatVO(
-                        AuctionStatVO.normalizeName(attributeName.apply(attribute.urlName())), attribute.value(), null,
-                        !attribute.positive(), null, null, false)).toList();
+                    stats = auctionItem.attributes().stream()
+                        .map(attribute -> new AuctionStatVO(
+                            AuctionStatVO.normalizeName(attributeName.apply(attribute.urlName())), attribute.value(),
+                            null, !attribute.positive(), null, null, false))
+                        .toList();
             }
-            return new AuctionVO(auction.userName(), auction.statusText(), auction.reputation(), price(auction.startingPrice()),
-                price(auction.buyoutPrice()), price(auction.topBid()), auctionItem == null ? null : auctionItem.name(),
-                String.join("，", specs), auctionItem == null ? null : auctionItem.masteryLevel(),
+            return new AuctionVO(auction.userName(), auction.statusText(), auction.reputation(),
+                price(auction.startingPrice()), price(auction.buyoutPrice()), price(auction.topBid()),
+                auctionItem == null ? null : auctionItem.name(), String.join("，", specs),
+                auctionItem == null ? null : auctionItem.masteryLevel(),
                 auctionItem == null ? null : auctionItem.polarity(), stats);
         }
 
@@ -128,10 +122,10 @@ public record WarframeMarketAuctionVO(@JsonPropertyDescription("武器") String 
     /** 紫卡挂牌原值以及同一套卡面规则算出的参考偏差和等级。 */
     @CommandTextInline
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    public record AuctionStatVO(@JsonPropertyDescription("词条") String name, @JsonPropertyDescription("挂牌值") Double value,
-        @JsonPropertyDescription("单位") String unit, @JsonPropertyDescription("负面") boolean negative,
-        @JsonPropertyDescription("偏差百分比") Double deviationPercent, @JsonPropertyDescription("评级") String grade,
-        @JsonPropertyDescription("区间外") boolean outsideRange) {
+    public record AuctionStatVO(@JsonPropertyDescription("词条") String name,
+        @JsonPropertyDescription("挂牌值") Double value, @JsonPropertyDescription("单位") String unit,
+        @JsonPropertyDescription("负面") boolean negative, @JsonPropertyDescription("偏差百分比") Double deviationPercent,
+        @JsonPropertyDescription("评级") String grade, @JsonPropertyDescription("区间外") boolean outsideRange) {
         private static final Pattern LEADING_SIGN = Pattern.compile("^[+＋−-]\\s*");
 
         /** 正负向由挂牌标记单独展示，名称沿用不带符号的词条。 */

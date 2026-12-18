@@ -137,7 +137,8 @@ final class WarframeRivenMarketOrder {
         long recentChallenger = challenger.stream().filter(row -> !row.createdAt().isBefore(recentSince)).count();
         long recentIncumbent = incumbent.stream().filter(row -> !row.createdAt().isBefore(recentSince)).count();
         return recentChallenger >= MIN_RECENT_LISTINGS && recentChallenger > recentIncumbent
-            && WarframeRivenMarketPriceGroups.premium(medianOffer(challenger), medianOffer(incumbent)) >= MIN_LOG_PREMIUM;
+            && WarframeRivenMarketPriceGroups.premium(medianOffer(challenger),
+                medianOffer(incumbent)) >= MIN_LOG_PREMIUM;
     }
 
     /** @return 两份以上近期融合成品均达到常规候选报价，且中位数达到配置的溢价率时为真。 */
@@ -151,22 +152,23 @@ final class WarframeRivenMarketOrder {
             .filter(row -> !row.createdAt().isBefore(recentSince) && row.price() >= referencePrice).toList();
         if (comparable.size() < MIN_RECENT_FUSION_OFFERS)
             return false;
-        double cap = WarframeRivenMarketPriceGroups.priceCap(
-            listings.stream().map(row -> (double)row.price()).sorted().toList());
-        double recentMedian = WarframeRivenMarketPriceGroups.medianSorted(
-            comparable.stream().map(row -> Math.min(row.price(), cap)).sorted().toList());
+        double cap = WarframeRivenMarketPriceGroups
+            .priceCap(listings.stream().map(row -> (double)row.price()).sorted().toList());
+        double recentMedian = WarframeRivenMarketPriceGroups
+            .medianSorted(comparable.stream().map(row -> Math.min(row.price(), cap)).sorted().toList());
         return recentMedian >= referencePrice * (1 + premium);
     }
 
     /** @return 含该正词条的挂牌。 */
-    private static List<WarframeRivenMarketListingDTO> offers(List<WarframeRivenMarketListingDTO> listings, String code) {
+    private static List<WarframeRivenMarketListingDTO> offers(List<WarframeRivenMarketListingDTO> listings,
+        String code) {
         return listings.stream().filter(row -> row.positive().contains(code)).toList();
     }
 
     /** @return 非空挂牌样本的报价中位数，避免单笔极端报价决定普通词条排名。 */
     private static double medianOffer(List<WarframeRivenMarketListingDTO> offers) {
-        return WarframeRivenMarketPriceGroups.medianSorted(offers.stream().map(row -> (double)row.price())
-            .sorted().toList());
+        return WarframeRivenMarketPriceGroups
+            .medianSorted(offers.stream().map(row -> (double)row.price()).sorted().toList());
     }
 
     /**

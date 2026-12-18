@@ -180,7 +180,8 @@ public class WarframeRivenSharedCache {
         RBatch batch = cacheRedisClient.createBatch();
         Map<String, RFuture<String>> reads = new HashMap<>();
         for (String name : Set.copyOf(names))
-            reads.put(name, batch.<String, String>getMap(publishedKey(name), StringCodec.INSTANCE).getAsync(PRICE_SUMMARY));
+            reads.put(name,
+                batch.<String, String>getMap(publishedKey(name), StringCodec.INSTANCE).getAsync(PRICE_SUMMARY));
         batch.execute();
         Map<String, WarframeRivenPriceSummaryDTO> summaries = new HashMap<>();
         reads.forEach((name, read) -> {
@@ -280,8 +281,8 @@ public class WarframeRivenSharedCache {
         Map<String, RFuture<Map<String, String>>> current = new HashMap<>();
         Map<String, RFuture<Map<String, String>>> previous = new HashMap<>();
         for (String name : names) {
-            current.put(name, read.<String, String>getMap(publishedKey(name), StringCodec.INSTANCE)
-                .getAllAsync(PUBLICATION_FIELDS));
+            current.put(name,
+                read.<String, String>getMap(publishedKey(name), StringCodec.INSTANCE).getAllAsync(PUBLICATION_FIELDS));
             previous.put(name, read.<String, String>getMap(previousPublishedKey(name), StringCodec.INSTANCE)
                 .getAllAsync(PUBLICATION_FIELDS));
         }
@@ -297,13 +298,17 @@ public class WarframeRivenSharedCache {
             }
             PublishedSnapshot snapshot = PublishedSnapshot.from(fields);
             if (!fields.containsKey(CARRYOVER_DONE))
-                snapshot = combine(name, snapshot, PublishedSnapshot.from(previous.get(name).toCompletableFuture().join()));
+                snapshot =
+                    combine(name, snapshot, PublishedSnapshot.from(previous.get(name).toCompletableFuture().join()));
             if (snapshot != null) {
-                String priceSummary = isPriceKey(name) ? jsonCodec.write(summarize(
-                    jsonCodec.read(snapshot.payload(), PRICE_SERIES.getType()), LocalDate.parse(snapshot.round()))) : "";
-                commits.put(name, scripts.evalAsync(RScript.Mode.READ_WRITE, CARRY_FORWARD, RScript.ReturnType.VALUE,
-                    List.of(publishedKey(name)), fields.getOrDefault(ROUND, ""), snapshot.round(), snapshot.payload(),
-                    priceSummary));
+                String priceSummary = isPriceKey(name)
+                    ? jsonCodec.write(summarize(jsonCodec.read(snapshot.payload(), PRICE_SERIES.getType()),
+                        LocalDate.parse(snapshot.round())))
+                    : "";
+                commits.put(name,
+                    scripts.evalAsync(RScript.Mode.READ_WRITE, CARRY_FORWARD, RScript.ReturnType.VALUE,
+                        List.of(publishedKey(name)), fields.getOrDefault(ROUND, ""), snapshot.round(),
+                        snapshot.payload(), priceSummary));
             }
         }
         if (!commits.isEmpty()) {
@@ -444,15 +449,14 @@ public class WarframeRivenSharedCache {
         }
         long ttl = remaining(day).toMillis();
         String target = storage == Storage.LATEST ? publishedKey(name) : workKey(day, name);
-        List<Object> scriptKeys = new ArrayList<>(List.of(claim.fence().assignmentKey(), claim.fence().permitKey(),
-            claim.key(), target));
+        List<Object> scriptKeys =
+            new ArrayList<>(List.of(claim.fence().assignmentKey(), claim.fence().permitKey(), claim.key(), target));
         supersededNames.stream().filter(superseded -> !name.equals(superseded)).map(this::publishedKey)
             .forEach(scriptKeys::add);
         consumedInputs.stream().map(input -> workKey(day, input)).forEach(scriptKeys::add);
         return ttl > 0 && cacheRedisClient.getScript(StringCodec.INSTANCE).<Boolean>eval(RScript.Mode.READ_WRITE,
-            PUBLISH, RScript.ReturnType.BOOLEAN, scriptKeys,
-            claim.fence().epoch(), claim.token(), day.toString(), storage.name(), ttl, jsonCodec.write(value),
-            priceSummary, marketTrend);
+            PUBLISH, RScript.ReturnType.BOOLEAN, scriptKeys, claim.fence().epoch(), claim.token(), day.toString(),
+            storage.name(), ttl, jsonCodec.write(value), priceSummary, marketTrend);
     }
 
     /**
@@ -521,11 +525,12 @@ public class WarframeRivenSharedCache {
     }
 
     /** 按发布轮次结算价格榜均值，交易走势继续保留窗口内已计算的日中位数。 */
-    private static WarframeRivenPriceSummaryDTO summarize(Map<LocalDate, WarframeRivenPriceDayDTO> series, LocalDate day) {
+    private static WarframeRivenPriceSummaryDTO summarize(Map<LocalDate, WarframeRivenPriceDayDTO> series,
+        LocalDate day) {
         LocalDate windowStart = day.minusDays(PRICE_HISTORY_DAYS - 1);
-        List<BigDecimal> medians = series.entrySet().stream()
-            .filter(row -> !row.getKey().isBefore(windowStart) && !row.getKey().isAfter(day))
-            .map(row -> row.getValue().price()).filter(Objects::nonNull).toList();
+        List<BigDecimal> medians =
+            series.entrySet().stream().filter(row -> !row.getKey().isBefore(windowStart) && !row.getKey().isAfter(day))
+                .map(row -> row.getValue().price()).filter(Objects::nonNull).toList();
         BigDecimal average = medians.isEmpty() ? null : medians.stream().reduce(BigDecimal.ZERO, BigDecimal::add)
             .divide(BigDecimal.valueOf(medians.size()), 2, RoundingMode.HALF_UP);
         WarframeRivenPriceDayDTO latest = series.get(day);

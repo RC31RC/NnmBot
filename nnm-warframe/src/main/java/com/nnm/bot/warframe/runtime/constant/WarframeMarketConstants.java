@@ -204,14 +204,12 @@ public final class WarframeMarketConstants {
         RIVEN_NEGATIVE_ATTRIBUTE_EMPTY(400161, "负面词条不能为空", HttpStatus.BAD_REQUEST),
         RIVEN_AUCTION_ATTRIBUTE_UNKNOWN(400162, "无法识别词条，请检查或在管理端维护别名", HttpStatus.BAD_REQUEST),
         RIVEN_AUCTION_ATTRIBUTE_AMBIGUOUS(409161, "词条存在多个候选，请使用完整词条名称", HttpStatus.CONFLICT),
-        RIVEN_AUCTION_ATTRIBUTES_INVALID(400163, "紫卡最多指定三个不同正面词条和一个负面词条，正负词条不能重复",
-            HttpStatus.BAD_REQUEST),
+        RIVEN_AUCTION_ATTRIBUTES_INVALID(400163, "紫卡最多指定三个不同正面词条和一个负面词条，正负词条不能重复", HttpStatus.BAD_REQUEST),
         BATCH_PRICE_IMAGE_UNREADABLE(400164, "截图中没有读到物品名称，请裁剪物品区域或改用文字查价", HttpStatus.BAD_REQUEST),
         BATCH_PRICE_ITEMS_TOO_MANY(400165, "一次最多查询 30 个不同名称，请分批查询", HttpStatus.BAD_REQUEST);
 
         private static final int MAX_ATTRIBUTE_HINT_LENGTH = 48;
-        private static final Pattern NON_ATTRIBUTE_HINT =
-            Pattern.compile("[^\\p{L}\\p{N}_/,+-]");
+        private static final Pattern NON_ATTRIBUTE_HINT = Pattern.compile("[^\\p{L}\\p{N}_/,+-]");
 
         private final int code;
         private final String message;
@@ -224,8 +222,8 @@ public final class WarframeMarketConstants {
          * @return 可直接展示的错误文案
          */
         public String describeRivenAuctionCondition(String attributeToken) {
-            String sourceHint = CharSequenceUtil.subPre(CharSequenceUtil.nullToEmpty(attributeToken),
-                MAX_ATTRIBUTE_HINT_LENGTH);
+            String sourceHint =
+                CharSequenceUtil.subPre(CharSequenceUtil.nullToEmpty(attributeToken), MAX_ATTRIBUTE_HINT_LENGTH);
             String safeHint = NON_ATTRIBUTE_HINT.matcher(sourceHint).replaceAll("");
             return safeHint.isEmpty() ? message : message + "：" + safeHint;
         }

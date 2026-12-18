@@ -164,5 +164,7 @@ public class OfficialRelicStatesEntriesUnresolvedDropRewardsItems extends Offici
     private OfficialRelicStatesEntries parent;
 
     @OneToMany(mappedBy = "parent", cascade = CascadeType.ALL, orphanRemoval = true)
-    private List<OfficialRelicStatesEntriesUnresolvedDropRewardsItemsGroupsItems> officialRelicStatesEntriesUnresolvedDropRewardsItemsGroupsItemsRows = new ArrayList<>();
+    private List<
+        OfficialRelicStatesEntriesUnresolvedDropRewardsItemsGroupsItems> officialRelicStatesEntriesUnresolvedDropRewardsItemsGroupsItemsRows =
+            new ArrayList<>();
 }

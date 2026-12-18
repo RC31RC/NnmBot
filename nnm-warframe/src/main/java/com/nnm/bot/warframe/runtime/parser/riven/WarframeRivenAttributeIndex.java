@@ -37,7 +37,8 @@ record WarframeRivenAttributeIndex(Map<Pattern, List<AttributeMapping>> byAlias,
             if (CharSequenceUtil.isNotBlank(details.suffix()))
                 suffixes.add(normalize(details.suffix()));
             addMapping(result, details.code(), details.code(), details.effect());
-            addMapping(result, WarframeRivenAttributeText.unsignedEffectName(details.effect()), details.code(), details.effect());
+            addMapping(result, WarframeRivenAttributeText.unsignedEffectName(details.effect()), details.code(),
+                details.effect());
             addMapping(result, details.effectEn(), details.code(), details.effect());
             // 卡面可能换行显示弓类倍率说明，射速本身仍是完整词条名。
             if (WarframeRivenAttributeText.SHARED_FIRE_RATE.equals(details.code())) {
@@ -58,16 +59,15 @@ record WarframeRivenAttributeIndex(Map<Pattern, List<AttributeMapping>> byAlias,
         }
         Map<Pattern, List<AttributeMapping>> compiled = new LinkedHashMap<>();
         result.forEach((alias, mappings) -> compiled.put(aliasPattern(alias), List.copyOf(mappings)));
-        return new WarframeRivenAttributeIndex(Collections.unmodifiableMap(compiled), Collections.unmodifiableMap(byCode),
-            Set.copyOf(prefixes), Set.copyOf(suffixes));
+        return new WarframeRivenAttributeIndex(Collections.unmodifiableMap(compiled),
+            Collections.unmodifiableMap(byCode), Set.copyOf(prefixes), Set.copyOf(suffixes));
     }
 
     /** 英文简称按单词匹配，允许 OCR 在别名词间省略空格。 */
     private static Pattern aliasPattern(String alias) {
         String start = asciiLetter(alias.charAt(0)) ? "(?<![a-z_])" : "";
         String end = asciiLetter(alias.charAt(alias.length() - 1)) ? "(?![a-z_])" : "";
-        String expression =
-            Arrays.stream(alias.split("\\s+")).map(Pattern::quote).collect(Collectors.joining("\\s*"));
+        String expression = Arrays.stream(alias.split("\\s+")).map(Pattern::quote).collect(Collectors.joining("\\s*"));
         return Pattern.compile(start + expression + end);
     }
 

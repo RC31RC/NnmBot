@@ -235,9 +235,9 @@ public class OfficialWorldStateMapper {
             result.add(new WorldStateDTO.InvasionDTO(invasion.getId(), invasion.getNode(),
                 invasionRewardSummary(invasion.getAttackerReward(), attacker),
                 invasionRewardSummary(invasion.getDefenderReward(), defender),
-                completion == null ? null : (float)Math.clamp(completion, 0, 100),
-                invasion.getActivation(), BooleanUtil.isTrue(invasion.getCompleted()), attacker, defender,
-                invasion.getAttackerFaction(), invasion.getDefenderFaction(), List.of(), List.of()));
+                completion == null ? null : (float)Math.clamp(completion, 0, 100), invasion.getActivation(),
+                BooleanUtil.isTrue(invasion.getCompleted()), attacker, defender, invasion.getAttackerFaction(),
+                invasion.getDefenderFaction(), List.of(), List.of()));
         }
         return List.copyOf(result);
     }
@@ -362,8 +362,8 @@ public class OfficialWorldStateMapper {
             List<WorldStateDTO.WorldEventRewardDTO> rewards = eventRewards(event.getReward());
             return new WorldStateDTO.WorldEventDTO(event.getId(), event.getDescription(), event.getTooltip(),
                 event.getActivation(), event.getExpiry(), event.getCategory(), event.getNode(), event.getVictimNode(),
-                event.getCurrentScore(),
-                event.getMaximumScore(), rewards, event.getReward() == null ? null : event.getReward().getCredits());
+                event.getCurrentScore(), event.getMaximumScore(), rewards,
+                event.getReward() == null ? null : event.getReward().getCredits());
         }).toList();
     }
 
@@ -564,8 +564,8 @@ public class OfficialWorldStateMapper {
         if (base == null && elite == null)
             base = first(difficulties);
         List<String> baseRisks = base == null ? values(mission.getRisks()) : values(base.getRisks());
-        List<String> eliteOnlyRisks = elite == null ? List.of() : values(elite.getRisks()).stream()
-            .filter(risk -> !baseRisks.contains(risk)).distinct().toList();
+        List<String> eliteOnlyRisks = elite == null ? List.of()
+            : values(elite.getRisks()).stream().filter(risk -> !baseRisks.contains(risk)).distinct().toList();
         List<String> displayedRisks = new ArrayList<>(baseRisks);
         displayedRisks.addAll(eliteOnlyRisks);
         String deviation = base != null ? base.getDeviation() : mission.getDeviation();
@@ -582,8 +582,8 @@ public class OfficialWorldStateMapper {
      */
     private static ConquestDifficultyRawData conquestDifficulty(List<ConquestDifficultyRawData> difficulties,
         String type) {
-        return difficulties.stream().filter(difficulty -> type.equalsIgnoreCase(difficulty.getType()))
-            .findFirst().orElse(null);
+        return difficulties.stream().filter(difficulty -> type.equalsIgnoreCase(difficulty.getType())).findFirst()
+            .orElse(null);
     }
 
     /**

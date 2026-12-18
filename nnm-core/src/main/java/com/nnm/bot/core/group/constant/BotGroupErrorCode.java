@@ -19,7 +19,8 @@ public enum BotGroupErrorCode implements ErrorCode {
     MEMBER_MERGE_IDENTITY_CONFLICT(409601, "成员存在冲突的平台身份，不能自动合并", HttpStatus.CONFLICT),
     QQ_ID_ALREADY_BOUND(409602, "QQ号已经绑定其他 QQ 官方成员身份", HttpStatus.CONFLICT),
     PLATFORM_ID_ALREADY_BOUND(409603, "当前平台身份已经绑定其他 QQ 号", HttpStatus.CONFLICT),
-    MEMBER_RECORD_REQUIRED(409605, "当前群组没有可用的成员记录", HttpStatus.CONFLICT),
+    MEMBER_RECORD_REQUIRED(409605, "当前群组没有可用的成员记录，请联系管理员核对群成员信息", HttpStatus.CONFLICT),
+    QQ_BINDING_REQUIRED(409607, "请先在本群发送「绑定 你的QQ号」完成绑定。需要积分可发送「签到」。", HttpStatus.CONFLICT),
     MEMBER_DISABLED(409606, "当前群组成员身份已停用，请联系管理员", HttpStatus.CONFLICT),
     MEMBER_IDENTITY_CONFLICT(409604, "成员已有冲突的其他平台身份，不能自动合并", HttpStatus.CONFLICT);
 

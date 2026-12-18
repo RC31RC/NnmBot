@@ -8,7 +8,7 @@ import com.nnm.bot.core.plugin.constant.SystemCommandCodes;
 import com.nnm.bot.core.group.service.GroupCommandService;
 import com.nnm.bot.core.group.pojo.dto.GroupCommandOutcomeDTO;
 import com.nnm.bot.core.group.pojo.dto.PointBalanceDTO;
-import com.nnm.bot.core.group.pojo.vo.PointCommandVO;
+import com.nnm.bot.core.group.provider.SignInCardProvider;
 import jakarta.annotation.Resource;
 
 /**
@@ -16,6 +16,10 @@ import jakarta.annotation.Resource;
  */
 @BotPluginCommand(code = SystemCommandCodes.SIGN_IN)
 public class SignInPlugin extends BotPlugin<Void> {
+
+    /** 仅组装图文，积分结算由命令守卫负责。 */
+    @Resource
+    private SignInCardProvider signInCardProvider;
 
     @Resource
     private GroupCommandService groupCommandService;
@@ -33,8 +37,7 @@ public class SignInPlugin extends BotPlugin<Void> {
         if (outcome.rejected())
             return CommandResult.rejected(outcome.text());
         PointBalanceDTO balance = outcome.balance();
-        return CommandResult.html(outcome.text(),
-            new PointCommandVO(balance.points(), balance.totalEarned(), balance.totalSpent()));
+        return CommandResult.htmlWithFallback(signInCardProvider.card(balance, invocation.context()), outcome.text());
     }
 
 }

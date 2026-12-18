@@ -75,7 +75,8 @@ final class WarframeRivenAttributeParser {
     }
 
     /** 已识别的卡名和词缀单独保留，其余行独立解析词条及数值。 */
-    static ParsedAttributes parseAttributes(List<String> lines, List<TitleDTO> titles, WarframeRivenAttributeIndex index) {
+    static ParsedAttributes parseAttributes(List<String> lines, List<TitleDTO> titles,
+        WarframeRivenAttributeIndex index) {
         List<AttributeDTO> result = new ArrayList<>();
         List<LineDTO> evidence = new ArrayList<>();
         boolean ambiguous = false;
@@ -91,8 +92,8 @@ final class WarframeRivenAttributeParser {
                 if (HAN_CONTINUATION.matcher(continuation).matches()) {
                     String joined = normalize(line) + continuation;
                     int split = joined.length() - continuation.length();
-                    if (occurrences(joined, index).stream().anyMatch(match -> match.mapping() != null
-                        && match.start() < split && match.end() == joined.length())) {
+                    if (occurrences(joined, index).stream().anyMatch(
+                        match -> match.mapping() != null && match.start() < split && match.end() == joined.length())) {
                         line = line.stripTrailing() + continuation;
                         lineIndex++;
                     }
@@ -128,21 +129,19 @@ final class WarframeRivenAttributeParser {
             int previousEnd = position == 0 ? 0 : occurrences.get(position - 1).end();
             String prefix = CARD_DECORATION.matcher(text.substring(previousEnd, occurrence.start())).replaceAll("");
             if (token == null && !NEGATIVE_PREFIX_PATTERN.matcher(prefix).find()
-                && !CARD_VALUE_SIGN.matcher(prefix).find()
-                && mapping.codes().stream().map(index.byCode()::get)
+                && !CARD_VALUE_SIGN.matcher(prefix).find() && mapping.codes().stream().map(index.byCode()::get)
                     .anyMatch(definition -> definition == null || !BooleanUtil.isTrue(definition.negativeOnly()))) {
                 ambiguous = true;
             }
-            result.add(new AttributeDTO(String.join(",", mapping.codes()), mapping.displayName(),
-                value, isNegative(mapping, index, prefix, token), mapping.codes().size() > 1, line,
+            result.add(new AttributeDTO(String.join(",", mapping.codes()), mapping.displayName(), value,
+                isNegative(mapping, index, prefix, token), mapping.codes().size() > 1, line,
                 value == null ? "UNKNOWN" : "OCR_ONLY", token == null ? "unknown" : token.unit()));
             codes.addAll(mapping.codes());
             partial |= value == null;
         }
         if (CollUtil.isNotEmpty(codes) || ambiguous) {
-            evidence
-                .add(new LineDTO(line, ambiguous ? "ATTRIBUTE_AMBIGUOUS" : "ATTRIBUTE",
-                    List.copyOf(codes), ambiguous ? "AMBIGUOUS" : partial ? "PARTIAL" : "OCR_ONLY"));
+            evidence.add(new LineDTO(line, ambiguous ? "ATTRIBUTE_AMBIGUOUS" : "ATTRIBUTE", List.copyOf(codes),
+                ambiguous ? "AMBIGUOUS" : partial ? "PARTIAL" : "OCR_ONLY"));
         }
         return ambiguous;
     }
@@ -225,7 +224,8 @@ final class WarframeRivenAttributeParser {
     }
 
     /** 正负效果按定义解释。减少后坐力的数学负数可以是正面属性。 */
-    private static boolean isNegative(AttributeMapping mapping, WarframeRivenAttributeIndex index, String prefix, ValueToken token) {
+    private static boolean isNegative(AttributeMapping mapping, WarframeRivenAttributeIndex index, String prefix,
+        ValueToken token) {
         List<WarframeRivenAttributeDTO> definitions =
             mapping.codes().stream().map(index.byCode()::get).filter(Objects::nonNull).toList();
         boolean allDefined = definitions.size() == mapping.codes().size();

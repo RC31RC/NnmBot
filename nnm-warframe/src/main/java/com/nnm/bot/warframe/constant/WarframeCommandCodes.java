@@ -93,8 +93,7 @@ public final class WarframeCommandCodes {
     public enum Definition implements CommandSpecification {
         MARKET(WarframeCommandCodes.MARKET, "市场", 20),
         MARKET_BATCH_PRICE(WarframeCommandCodes.MARKET_BATCH_PRICE, "查价", 20),
-        WIKI(WarframeCommandCodes.WIKI, "Wiki", 20),
-        FORUM_LOADOUT(WarframeCommandCodes.FORUM_LOADOUT, "wf配装", 21),
+        WIKI(WarframeCommandCodes.WIKI, "Wiki", 20), FORUM_LOADOUT(WarframeCommandCodes.FORUM_LOADOUT, "wf配装", 21),
         ARBITRATION(WarframeCommandCodes.ARBITRATION, "仲裁", 30), ALERTS(WarframeCommandCodes.ALERTS, "警报", 40),
         SORTIES(WarframeCommandCodes.SORTIES, "突击", 41), ARCHON_HUNTS(WarframeCommandCodes.ARCHON_HUNTS, "执刑官猎杀", 42),
         VOID_TRADER(WarframeCommandCodes.VOID_TRADER, "奸商", 43),
@@ -113,9 +112,8 @@ public final class WarframeCommandCodes {
         HEX_BOUNTIES(WarframeCommandCodes.HEX_BOUNTIES, "1999赏金", 63),
         TAU_BOUNTIES(WarframeCommandCodes.TAU_BOUNTIES, "Tau 赏金", 63),
         RIVEN_PRICE_TREND(WarframeCommandCodes.RIVEN_PRICE_TREND, "紫卡价格走势", 63),
-        RANKING(WarframeCommandCodes.RANKING, "排行", 64),
-        TRANSLATION(WarframeCommandCodes.TRANSLATION, "翻译", 63), EVENTS(WarframeCommandCodes.EVENTS, "活动", 64),
-        MARKET_RIVEN(WarframeCommandCodes.MARKET_RIVEN, "紫卡市场", 64),
+        RANKING(WarframeCommandCodes.RANKING, "排行", 64), TRANSLATION(WarframeCommandCodes.TRANSLATION, "翻译", 63),
+        EVENTS(WarframeCommandCodes.EVENTS, "活动", 64), MARKET_RIVEN(WarframeCommandCodes.MARKET_RIVEN, "紫卡市场", 64),
         MARKET_LICH(WarframeCommandCodes.MARKET_LICH, "玄骸拍卖", 65),
         GLOBAL_UPGRADES(WarframeCommandCodes.GLOBAL_UPGRADES, "全局增益", 65), NEWS(WarframeCommandCodes.NEWS, "新闻", 65),
         TWITCH_DROPS(WarframeCommandCodes.TWITCH_DROPS, "Twitch 掉宝", 66),
@@ -161,13 +159,14 @@ public final class WarframeCommandCodes {
         @Override
         public String helpSection() {
             return switch (this) {
-                case MARKET, MARKET_BATCH_PRICE, MARKET_RIVEN, MARKET_LICH, RIVEN_PRICE_TREND, GOLD_TRASH,
-                    SILVER_TRASH, VOID_TRADER, VAULT_TRADER, DAILY_DEALS, IN_GAME_MARKET, FLASH_SALES -> "市场交易";
-                case OSTRONS, ENTRATI, SOLARIS, CAVIA, HOLDFASTS, HEX_BOUNTIES, TAU_BOUNTIES, SYNDICATE_MISSIONS -> "赏金任务";
+                case MARKET, MARKET_BATCH_PRICE, MARKET_RIVEN, MARKET_LICH, RIVEN_PRICE_TREND, GOLD_TRASH, SILVER_TRASH,
+                    VOID_TRADER, VAULT_TRADER, DAILY_DEALS, IN_GAME_MARKET, FLASH_SALES -> "市场交易";
+                case OSTRONS, ENTRATI, SOLARIS, CAVIA, HOLDFASTS, HEX_BOUNTIES, TAU_BOUNTIES, SYNDICATE_MISSIONS ->
+                    "赏金任务";
                 case SORTIES, ARCHON_HUNTS, NIGHTWAVE, DEEP_ARCHIMEDEAS, HEX_ARCHIMEDEAS, DESCENTS, CALENDAR_1999,
                     CLAN_INITIATIVE, CIRCUIT, WEEKLY_REWARDS, STEEL_PATH, STEEL_INCURSIONS -> "日常与周常";
-                case WIKI, FORUM_LOADOUT, RELICS, RIVEN_ANALYSE, RIVEN_SPLICE, RANKING, TRANSLATION,
-                    WEAPON_VENDORS -> "装备与资料";
+                case WIKI, FORUM_LOADOUT, RELICS, RIVEN_ANALYSE, RIVEN_SPLICE, RANKING, TRANSLATION, WEAPON_VENDORS ->
+                    "装备与资料";
                 case SUBSCRIBE, UNSUBSCRIBE, WATCH_LIST -> "订阅提醒";
                 default -> "世界状态";
             };
@@ -183,8 +182,7 @@ public final class WarframeCommandCodes {
             return switch (this) {
                 case MARKET -> List.of(Common.USAGE, Common.PRIMARY, ReplyScene.PRODUCT_TREND);
                 case FORUM_LOADOUT, RIVEN_PRICE_TREND, RIVEN_SPLICE, MARKET_RIVEN, MARKET_LICH, MARKET_BATCH_PRICE,
-                    RANKING, RIVEN_ANALYSE, TRANSLATION ->
-                    List.of(Common.USAGE, Common.PRIMARY);
+                    RANKING, RIVEN_ANALYSE, TRANSLATION -> List.of(Common.USAGE, Common.PRIMARY);
                 case SUBSCRIBE -> List.of(Common.USAGE, SubscriptionTemplateScene.NOTIFICATION);
                 case WIKI, UNSUBSCRIBE -> List.of(Common.USAGE);
                 default -> CommandSpecification.super.templateScenes();

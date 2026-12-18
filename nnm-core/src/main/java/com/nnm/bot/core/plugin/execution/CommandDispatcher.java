@@ -49,7 +49,6 @@ public class CommandDispatcher {
     @Autowired(required = false)
     private MeterRegistry meterRegistry;
 
-
     /** 执行前重新读取命令配置，避免排队中的任务继续使用过期规则。 */
     @Resource
     private CommandRegistry commandRegistry;
@@ -189,7 +188,7 @@ public class CommandDispatcher {
      */
     private HtmlData<?> missingInputUsage(CommandCall<?> call, CommandMatch match) {
         if (call.input().mode() != CommandInputMode.TEXT || match.command().descriptor().matchType() != MatchType.PREFIX
-            || StrUtil.isNotBlank(match.invocation().arguments()))
+            || StrUtil.isNotBlank(match.invocation().arguments()) || match.command().plugin().handlesEmptyArguments())
             return null;
         if (match.command().plugin().acceptsImageInput()
             && (match.invocation().attachments().stream().anyMatch(BotIncomingAttachment::isImage)

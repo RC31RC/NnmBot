@@ -184,8 +184,11 @@ public class OfficialRelicUnresolvedDropRowsItems extends OfficialChildRow {
     private OfficialRelicRoot parent;
 
     @OneToMany(mappedBy = "parent", cascade = CascadeType.ALL, orphanRemoval = true)
-    private List<OfficialRelicUnresolvedDropRowsItemsCandidateRelicIdsItems> officialRelicUnresolvedDropRowsItemsCandidateRelicIdsItemsRows = new ArrayList<>();
+    private List<
+        OfficialRelicUnresolvedDropRowsItemsCandidateRelicIdsItems> officialRelicUnresolvedDropRowsItemsCandidateRelicIdsItemsRows =
+            new ArrayList<>();
 
     @OneToMany(mappedBy = "parent", cascade = CascadeType.ALL, orphanRemoval = true)
-    private List<OfficialRelicUnresolvedDropRowsItemsGroupsItems> officialRelicUnresolvedDropRowsItemsGroupsItemsRows = new ArrayList<>();
+    private List<OfficialRelicUnresolvedDropRowsItemsGroupsItems> officialRelicUnresolvedDropRowsItemsGroupsItemsRows =
+        new ArrayList<>();
 }

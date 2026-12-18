@@ -45,7 +45,8 @@ public class WarframeRecipeServiceImpl implements WarframeRecipeService {
         return Stream.of(WarframeOfficialDataDomain.RECIPE, WarframeOfficialDataDomain.DOJO_RECIPE)
             .flatMap(domain -> warframeDatasetCache.snapshot(WarframeDatasetCacheNames.official(domain), RECIPE_VIEW,
                 () -> warframeOfficialRecordReadService.records(domain).stream().map(officialRecipeMapper::map)
-                    .filter(Objects::nonNull).toList()).stream())
+                    .filter(Objects::nonNull).toList())
+                .stream())
             .filter(row -> CharSequenceUtil.isBlank(query)
                 || (row.name() + " " + row.productName()).toLowerCase(Locale.ROOT).contains(query))
             .filter(row -> CharSequenceUtil.isBlank(kind) || kind.equalsIgnoreCase(row.recipeKind()))

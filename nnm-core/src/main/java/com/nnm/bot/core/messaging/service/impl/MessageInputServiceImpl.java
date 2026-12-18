@@ -40,8 +40,8 @@ public class MessageInputServiceImpl implements MessageInputService {
             .isLocalOwner(new BotChannelKey(botMessageContext.platform(), botMessageContext.botAccountId()))) {
             throw new BusinessException(BotChannelErrorCode.INSTANCE_DISABLED);
         }
-        return findImage(invocation, botMessageContext)
-            .map(image -> provider(botMessageContext).readImage(botMessageContext, image, ocrProperties.getMaxInputBytes()));
+        return findImage(invocation, botMessageContext).map(
+            image -> provider(botMessageContext).readImage(botMessageContext, image, ocrProperties.getMaxInputBytes()));
     }
 
     /**

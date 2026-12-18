@@ -12,7 +12,5 @@ import java.util.Map;
  * @param camps 帐篷标识到任务定义路径
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record CetusCampBountiesRawData(Long expiry,
-    @JsonProperty("CetusSyndicate")
-    Map<String, List<String>> camps) {
+public record CetusCampBountiesRawData(Long expiry, @JsonProperty("CetusSyndicate") Map<String, List<String>> camps) {
 }

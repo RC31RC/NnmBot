@@ -23,8 +23,7 @@ public interface BotGroupMemberIdentityAdapter {
      * @param platformUserId 平台用户标识
      * @return 匹配到的结果，找不到时为空
      */
-    Optional<BotGroupMember> find(BotGroupMemberService botGroupMemberService, long groupId,
-        String platformUserId);
+    Optional<BotGroupMember> find(BotGroupMemberService botGroupMemberService, long groupId, String platformUserId);
 
     /**
      * 提供用于识别同一对象的业务身份。

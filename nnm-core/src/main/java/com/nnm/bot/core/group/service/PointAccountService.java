@@ -37,6 +37,9 @@ public interface PointAccountService {
     PointChangeResultDTO adjust(long groupId, long memberId, long targetPoints, String idempotencyKey,
         String description);
 
+    /** 按群成员统计已结算的签到天数。 */
+    long countSignInDays(long groupId, long memberId);
+
     /**
      * 返回余额。
      *

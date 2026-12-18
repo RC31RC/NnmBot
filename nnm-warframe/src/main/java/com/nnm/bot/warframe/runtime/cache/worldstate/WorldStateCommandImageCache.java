@@ -14,7 +14,6 @@ import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 import com.nnm.bot.core.plugin.response.CommandImageCache;
 import com.nnm.bot.warframe.constant.WarframeCacheNames;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
-import com.nnm.bot.warframe.runtime.config.cache.WarframeCacheProperties;
 import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateErrorCode;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
@@ -22,8 +21,6 @@ import jakarta.annotation.Resource;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.Collection;
 import java.util.HexFormat;
 import java.util.Locale;
@@ -31,7 +28,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 import org.cache2k.operation.CacheInfo;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
@@ -51,9 +47,9 @@ public class WorldStateCommandImageCache implements CommandImageCache {
     @Autowired(required = false)
     private MeterRegistry meterRegistry;
 
-    private static final ZoneId CHINA_ZONE = ZoneId.of("Asia/Shanghai");
-    private static final Set<String> DAILY_COMMANDS =
-        Set.of(WarframeCommandCodes.ARBITRATION);
+    /** 仅允许静态内容复用成图。新增命令、行情和世界状态默认每次渲染。 */
+    private static final Set<String> STATIC_COMMANDS =
+        Set.of(SystemCommandCodes.HELP, WarframeCommandCodes.TRANSLATION, WarframeCommandCodes.RIVEN_SPLICE);
 
     @Resource
     private CacheManager cacheManager;
@@ -81,13 +77,16 @@ public class WorldStateCommandImageCache implements CommandImageCache {
     @Override
     public Optional<RenderedCommandImage> renderIfSupported(RuntimeCommand command, CommandTemplateDTO template,
         Map<String, Object> data, BotImageRenderer botImageRenderer) {
+        String code = CharSequenceUtil.trim(command.descriptor().code()).toLowerCase(Locale.ROOT);
+        if (!STATIC_COMMANDS.contains(code) || containsTimeField(data))
+            return Optional.empty();
         RenderInput input;
         try {
             input = botImageRenderer.snapshot(data);
         } catch (BotImageRenderException failure) {
             throw new SystemException(WarframeWorldStateErrorCode.IMAGE_CACHE_SERIALIZATION_FAILED, failure);
         }
-        ImageCacheKey key = cacheKey(command.descriptor().code(), template.html(), data, input);
+        ImageCacheKey key = cacheKey(code, template.html(), input);
         Cache cache = requireCache();
         RenderedCommandImage cached = cache.get(key, RenderedCommandImage.class);
         if (cached != null) {
@@ -131,17 +130,15 @@ public class WorldStateCommandImageCache implements CommandImageCache {
      *
      * @param commandCode 命令代码。
      * @param templateHtml 模板页面。
-     * @param data 当前操作的数据。
+     * @param input 渲染快照。
      * @return 图片缓存键对象。
      */
-    private ImageCacheKey cacheKey(String commandCode, String templateHtml, Map<String, Object> data,
-        RenderInput input) {
-        String normalizedCode = CharSequenceUtil.trim(commandCode).toLowerCase(Locale.ROOT);
-        String dayBucket = DAILY_COMMANDS.contains(normalizedCode) ? LocalDate.now(CHINA_ZONE).toString() : "";
+    private ImageCacheKey cacheKey(String commandCode, String templateHtml, RenderInput input) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            String templateHash = HexFormat.of().formatHex(digest.digest(templateHtml.getBytes(StandardCharsets.UTF_8)));
-            return new ImageCacheKey(normalizedCode, templateHash, input.digest(digest), dayBucket, precision(data));
+            String templateHash =
+                HexFormat.of().formatHex(digest.digest(templateHtml.getBytes(StandardCharsets.UTF_8)));
+            return new ImageCacheKey(commandCode, templateHash, input.digest(digest));
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 is unavailable", exception);
         }
@@ -154,48 +151,24 @@ public class WorldStateCommandImageCache implements CommandImageCache {
             meterRegistry.counter("nnm.image.requests", "command", key.commandCode(), "event", event).increment();
     }
 
-    /** 数据始终先查，成图只复用完全相同的展示快照。动态卡片默认保留一个世界状态轮询周期。 */
-    public static long expiryTime(Object key, long startMillis, WarframeCacheProperties warframeCacheProperties) {
-        long ceiling = warframeCacheProperties.getWorldStateImages().getExpireAfterWrite().toMillis();
-        if (!(key instanceof ImageCacheKey image))
-            return startMillis + ceiling;
-        long lifetime = switch (image.commandCode()) {
-            case WarframeCommandCodes.MARKET, WarframeCommandCodes.MARKET_BATCH_PRICE ->
-                warframeCacheProperties.getMarketOrders().getExpireAfterWrite().toMillis();
-            case WarframeCommandCodes.MARKET_RIVEN, WarframeCommandCodes.MARKET_LICH ->
-                warframeCacheProperties.getMarketAuctions().getExpireAfterWrite().toMillis();
-            case WarframeCommandCodes.ARBITRATION, WarframeCommandCodes.EFFICIENT_ARBITRATION,
-                WarframeCommandCodes.WEEKLY_REWARDS, WarframeCommandCodes.CALENDAR_1999,
-                WarframeCommandCodes.CIRCUIT, WarframeCommandCodes.CLAN_INITIATIVE,
-                WarframeCommandCodes.DESCENTS, WarframeCommandCodes.WEAPON_VENDORS,
-                WarframeCommandCodes.RANKING, WarframeCommandCodes.RIVEN_PRICE_TREND,
-                WarframeCommandCodes.WIKI, SystemCommandCodes.HELP -> TimeUnit.HOURS.toMillis(1);
-            default -> TimeUnit.MINUTES.toMillis(2);
-        };
-        return startMillis + Math.min(ceiling, Math.min(lifetime, image.tickMillis()));
-    }
-
-    /** 倒计时原文始终参与摘要。精度只控制旧图回收，不向下取整任何业务时间。 */
-    private static long precision(Object value) {
-        long tick = Long.MAX_VALUE;
-        if (value instanceof Map<?, ?> map) {
-            for (Map.Entry<?, ?> entry : map.entrySet()) {
-                Object field = entry.getValue();
-                if (("remaining".equals(entry.getKey()) || "countdown".equals(entry.getKey()))
-                    && field instanceof String text && !text.isBlank()) {
-                    tick = Math.min(tick, text.contains("秒") ? TimeUnit.SECONDS.toMillis(1) : TimeUnit.MINUTES.toMillis(1));
-                } else {
-                    tick = Math.min(tick, precision(field));
-                }
+    /** 静态命令若附带动态展示字段，同样交给调用方即时渲染。 */
+    private static boolean containsTimeField(Object value) {
+        if (value instanceof Map<?, ?> fields) {
+            for (Map.Entry<?, ?> entry : fields.entrySet()) {
+                String key = String.valueOf(entry.getKey()).toLowerCase(Locale.ROOT);
+                if (key.contains("remaining") || key.contains("countdown") || key.contains("expiry")
+                    || key.contains("activation") || key.endsWith("time") || key.endsWith("timestamp")
+                    || key.endsWith("updatedat") || key.endsWith("refreshedat") || containsTimeField(entry.getValue()))
+                    return true;
             }
         } else if (value instanceof Collection<?> values) {
-            for (Object field : values)
-                tick = Math.min(tick, precision(field));
+            return values.stream().anyMatch(WorldStateCommandImageCache::containsTimeField);
         } else if (value instanceof Object[] values) {
             for (Object field : values)
-                tick = Math.min(tick, precision(field));
+                if (containsTimeField(field))
+                    return true;
         }
-        return tick;
+        return false;
     }
 
     /** 缓存独占原始字节；每次交付给发送计划时返回防御性副本。 */
@@ -203,7 +176,6 @@ public class WorldStateCommandImageCache implements CommandImageCache {
         return new RenderedCommandImage(image.content().clone(), image.assetsComplete());
     }
 
-    private record ImageCacheKey(String commandCode, String templateDigest, String dataDigest, String dayBucket,
-        long tickMillis) {
+    private record ImageCacheKey(String commandCode, String templateDigest, String dataDigest) {
     }
 }

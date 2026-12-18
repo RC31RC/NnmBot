@@ -108,8 +108,8 @@ class JmComicArchiveAssembler {
         try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(target))) {
             out.setLevel(Deflater.NO_COMPRESSION);
             for (int index = 0; index < pages.size(); index++) {
-                BufferedImage image = JmComicPageImages.read(pages.get(index), jmComicProperties.getMaxImagePixels(),
-                    Integer.MAX_VALUE);
+                BufferedImage image =
+                    JmComicPageImages.read(pages.get(index), jmComicProperties.getMaxImagePixels(), Integer.MAX_VALUE);
                 try {
                     ZipEntry entry = new ZipEntry(String.format(Locale.ROOT, "001-jm-%s/%04d.png", chapter, index + 1));
                     out.putNextEntry(entry);
@@ -127,8 +127,8 @@ class JmComicArchiveAssembler {
 
     /** 发布或缓存前统一检查成品大小。 */
     private void validateOutput(Path target, JmComicFormat format) throws IOException {
-        long maxBytes = format == JmComicFormat.PDF ? jmComicProperties.getMaxPdfBytes()
-            : jmComicProperties.getMaxDownloadBytes();
+        long maxBytes =
+            format == JmComicFormat.PDF ? jmComicProperties.getMaxPdfBytes() : jmComicProperties.getMaxDownloadBytes();
         long size = Files.size(target);
         if (size > maxBytes) {
             JmComicErrorCode error = format == JmComicFormat.PDF ? JmComicErrorCode.PDF_OUTPUT_TOO_LARGE

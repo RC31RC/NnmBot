@@ -19,6 +19,11 @@ public abstract class BotPlugin<A> {
         return true;
     }
 
+    /** 无参数时是否需要执行插件来组装个性化说明或交互菜单。 */
+    public boolean handlesEmptyArguments() {
+        return false;
+    }
+
     /** @return 是否可以用直接发送或引用的图片作为命令输入 */
     public boolean acceptsImageInput() {
         return false;
@@ -58,11 +63,12 @@ public abstract class BotPlugin<A> {
     /**
      * 将同一回复的分页或其他关联操作组合成一个导航块。
      *
+     * @param columns 本组每行按钮数，范围 1 至 5
      * @param commands 按展示顺序排列的目标命令及参数
      * @return 由回复层按渠道编译的导航块
      */
-    protected final ReplyBlock.Navigation navigation(List<RelatedCommand> commands) {
-        return new ReplyBlock.Navigation(commands);
+    protected final ReplyBlock.Navigation navigation(int columns, List<RelatedCommand> commands) {
+        return new ReplyBlock.Navigation(columns, commands);
     }
 
     /**

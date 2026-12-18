@@ -33,8 +33,8 @@ public class WarframeMarketRankingCache {
     public Map<String, WarframeMarketPriceSampleDTO> prices(String platform, Set<String> slugs) {
         Map<String, WarframeMarketPriceSampleDTO> prices = new LinkedHashMap<>();
         if (!slugs.isEmpty())
-            map(platform).getAll(slugs).forEach((slug, data) ->
-                prices.put(slug, jsonCodec.read(data, WarframeMarketPriceSampleDTO.class)));
+            map(platform).getAll(slugs)
+                .forEach((slug, data) -> prices.put(slug, jsonCodec.read(data, WarframeMarketPriceSampleDTO.class)));
         return prices;
     }
 
@@ -48,17 +48,16 @@ public class WarframeMarketRankingCache {
         RMap<String, String> prices = map(platform);
         String encoded = jsonCodec.write(sample);
         String previous = prices.putIfAbsent(slug, encoded);
-        WarframeMarketPriceSampleDTO previousSample = previous == null ? null
-            : jsonCodec.read(previous, WarframeMarketPriceSampleDTO.class);
+        WarframeMarketPriceSampleDTO previousSample =
+            previous == null ? null : jsonCodec.read(previous, WarframeMarketPriceSampleDTO.class);
         if (previousSample != null && previousSample.windowEnd() != null && sample.windowEnd() != null
             && sample.windowEnd().isBefore(previousSample.windowEnd()))
             return;
         if (previousSample != null && previousSample.attemptedAt().isBefore(sample.attemptedAt())) {
-            WarframeMarketPriceSampleDTO next = sample.windowEnd() == null
-                ? new WarframeMarketPriceSampleDTO(sample.attemptedAt(), previousSample.sampledAt(), previousSample.windowEnd(),
-                    previousSample.base(), previousSample.max(), previousSample.tradeDate(),
-                    previousSample.todayBase(), previousSample.todayMax())
-                : sample;
+            WarframeMarketPriceSampleDTO next =
+                sample.windowEnd() == null ? new WarframeMarketPriceSampleDTO(sample.attemptedAt(),
+                    previousSample.sampledAt(), previousSample.windowEnd(), previousSample.base(), previousSample.max(),
+                    previousSample.tradeDate(), previousSample.todayBase(), previousSample.todayMax()) : sample;
             prices.replace(slug, previous, next == sample ? encoded : jsonCodec.write(next));
         }
     }

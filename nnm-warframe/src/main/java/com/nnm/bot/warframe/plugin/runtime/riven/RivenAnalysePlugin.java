@@ -97,8 +97,9 @@ public final class RivenAnalysePlugin extends BotPlugin<OcrTextResult> {
         if (ocrTextResult == null || CharSequenceUtil.isBlank(ocrTextResult.text()))
             return null;
         WarframeRivenAnalysisVO warframeRivenAnalysis = warframeRivenAnalysisService.analyze(ocrTextResult);
-        if (CharSequenceUtil.isBlank(warframeRivenAnalysis.weaponName()) && warframeRivenAnalysis.weaponCandidates().isEmpty()
-            && warframeRivenAnalysis.attributes().isEmpty() && !warframeRivenAnalysis.negativeAny())
+        if (CharSequenceUtil.isBlank(warframeRivenAnalysis.weaponName())
+            && warframeRivenAnalysis.weaponCandidates().isEmpty() && warframeRivenAnalysis.attributes().isEmpty()
+            && !warframeRivenAnalysis.negativeAny())
             return null;
         return CommandResult.htmlWithFallback(warframeRivenAnalysis, formatTextFallback(warframeRivenAnalysis));
     }
@@ -154,8 +155,8 @@ public final class RivenAnalysePlugin extends BotPlugin<OcrTextResult> {
                         case "multiplier" -> "×";
                         default -> "";
                     };
-                    text.append(String.format(Locale.ROOT, "%.2f%s，满级范围 %.2f ~ %.2f%s，偏差 %+.2f%%",
-                        range.maxRankValue(), unit, range.lower(), range.upper(), unit, range.deviationPercent()))
+                    text.append(String.format(Locale.ROOT, "%.2f%s，满级范围 %.2f ~ %.2f%s，偏差 %+.2f%%", range.maxRankValue(),
+                        unit, range.lower(), range.upper(), unit, range.deviationPercent()))
                         .append(range.status() == ReferenceRangeStatus.IN_RANGE ? "（参考范围内）" : "（参考范围外）");
                     if (range.grade() != null) {
                         text.append(" ").append(range.grade());
@@ -201,15 +202,17 @@ public final class RivenAnalysePlugin extends BotPlugin<OcrTextResult> {
         }
         DpsVO dps = insights.dps();
         if (dps != null) {
-            text.append("\nWFSim 第一名：").append(dps.weapon()).append(" · ").append(dps.mode())
-                .append(" · ").append(dps.benchmark()).append(" · ").append(dps.score());
+            text.append("\nWFSim 第一名：").append(dps.weapon()).append(" · ").append(dps.mode()).append(" · ")
+                .append(dps.benchmark()).append(" · ").append(dps.score());
             text.append("\n正面：").append(String.join("、", dps.bonuses()));
             if (dps.malus() != null)
                 text.append(" · 负面：").append(dps.malus());
             if (dps.sampleCount() > 1) {
                 text.append("\n高分配装词条频次（").append(dps.sampleCount()).append(" 套样本）");
-                dps.positive().forEach(stat -> text.append("\n+ ").append(stat.name()).append(" · ").append(stat.appearances()).append(" 次"));
-                dps.negative().forEach(stat -> text.append("\n− ").append(stat.name()).append(" · ").append(stat.appearances()).append(" 次"));
+                dps.positive().forEach(stat -> text.append("\n+ ").append(stat.name()).append(" · ")
+                    .append(stat.appearances()).append(" 次"));
+                dps.negative().forEach(stat -> text.append("\n− ").append(stat.name()).append(" · ")
+                    .append(stat.appearances()).append(" 次"));
             }
         }
     }

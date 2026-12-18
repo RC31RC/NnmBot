@@ -73,19 +73,20 @@ public final class RivenSplicePlugin extends BotPlugin<WarframeRivenSpliceQuery>
     @Override
     public CommandResult handle(CommandInvocation invocation, WarframeRivenSpliceQuery warframeRivenSpliceQuery) {
         WarframeRivenSpliceVO fusion = warframeRivenSpliceService.find(warframeRivenSpliceQuery);
-        String directions = fusion.directions().stream().map(RivenSplicePlugin::direction)
-            .collect(Collectors.joining("\n"));
-        return CommandResult.htmlWithFallback(fusion, fusion.weaponName() + " · 紫卡融合 · " + fusion.layout() + " 满级正词条\n"
-            + (directions.isEmpty() ? "暂无该武器类别的已收录配方" : directions)
-            + "\n\n" + market(fusion.references().guidance()) + "\n\n" + dps(fusion.references().dps()));
+        String directions =
+            fusion.directions().stream().map(RivenSplicePlugin::direction).collect(Collectors.joining("\n"));
+        return CommandResult.htmlWithFallback(fusion,
+            fusion.weaponName() + " · 紫卡融合 · " + fusion.layout() + " 满级正词条\n"
+                + (directions.isEmpty() ? "暂无该武器类别的已收录配方" : directions) + "\n\n"
+                + market(fusion.references().guidance()) + "\n\n" + dps(fusion.references().dps()));
     }
 
     /** 和图片使用同一组已解析的原料、结果和数值范围。 */
     private static String direction(DirectionVO direction) {
         String separator = direction.recipes().size() > 1 ? "\n  " : " ";
-        return stat(direction.source()) + separator + direction.recipes().stream()
-            .map(recipe -> "+ " + stat(recipe.partner()) + " → " + stat(recipe.result()))
-            .collect(Collectors.joining(separator));
+        return stat(direction.source()) + separator
+            + direction.recipes().stream().map(recipe -> "+ " + stat(recipe.partner()) + " → " + stat(recipe.result()))
+                .collect(Collectors.joining(separator));
     }
 
     /** 词条没有可核实的参考值时仅显示名称。 */
@@ -109,9 +110,8 @@ public final class RivenSplicePlugin extends BotPlugin<WarframeRivenSpliceQuery>
         String heading = "DPS 词条（WFSim）";
         if (dps == null)
             return heading + "\n暂无该武器的 DPS 推荐";
-        String winner = heading + "\n" + String.join(" · ", dps.weapon(), dps.benchmark(), dps.mode())
-            + "\n榜首 正：" + String.join("、", dps.bonuses())
-            + " ｜ 负：" + CharSequenceUtil.blankToDefault(dps.malus(), "无");
+        String winner = heading + "\n" + String.join(" · ", dps.weapon(), dps.benchmark(), dps.mode()) + "\n榜首 正："
+            + String.join("、", dps.bonuses()) + " ｜ 负：" + CharSequenceUtil.blankToDefault(dps.malus(), "无");
         if (dps.positive().isEmpty() && dps.negative().isEmpty())
             return winner;
         return winner + "\n高分配装频次（" + dps.sampleCount() + " 套）"

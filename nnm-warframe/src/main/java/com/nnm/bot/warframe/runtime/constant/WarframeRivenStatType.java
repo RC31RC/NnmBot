@@ -10,18 +10,14 @@ import java.util.stream.Collectors;
 
 /** 紫卡参数类别。评级、融合、推荐和排行共用，市场原始记录保持不变。 */
 public enum WarframeRivenStatType {
-    RIFLE("rifle", "LotusRifleRandomModRare"),
-    SHOTGUN("shotgun", "LotusShotgunRandomModRare"),
-    PISTOL("pistol", "LotusPistolRandomModRare"),
-    ARCHGUN("archgun", "LotusArchgunRandomModRare"),
-    MELEE("melee", "PlayerMeleeWeaponRandomModRare"),
-    ZAW("zaw", "LotusModularMeleeRandomModRare"),
-    KITGUN("kitgun", "LotusModularPistolRandomModRare"),
-    UNKNOWN("", "");
+    RIFLE("rifle", "LotusRifleRandomModRare"), SHOTGUN("shotgun", "LotusShotgunRandomModRare"),
+    PISTOL("pistol", "LotusPistolRandomModRare"), ARCHGUN("archgun", "LotusArchgunRandomModRare"),
+    MELEE("melee", "PlayerMeleeWeaponRandomModRare"), ZAW("zaw", "LotusModularMeleeRandomModRare"),
+    KITGUN("kitgun", "LotusModularPistolRandomModRare"), UNKNOWN("", "");
 
     private static final String SECONDARY_GROUP = "secondary";
-    private static final Map<String, WarframeRivenStatType> BY_CODE = Arrays.stream(values())
-        .collect(Collectors.toUnmodifiableMap(WarframeRivenStatType::code, Function.identity()));
+    private static final Map<String, WarframeRivenStatType> BY_CODE =
+        Arrays.stream(values()).collect(Collectors.toUnmodifiableMap(WarframeRivenStatType::code, Function.identity()));
 
     private final String code;
     private final String modPath;
@@ -58,8 +54,7 @@ public enum WarframeRivenStatType {
     }
 
     /**
-     * 以审核过的市场族映射为先，存在冲突时停止推断。WM 的空战枪归在步枪，部分副武器
-     * 按射击方式归在霰弹枪。守护武器可使用多种紫卡，保留其具体分类。
+     * 以审核过的市场族映射为先，存在冲突时停止推断。WM 的空战枪归在步枪，部分副武器 按射击方式归在霰弹枪。守护武器可使用多种紫卡，保留其具体分类。
      */
     public static WarframeRivenStatType resolve(WarframeRivenFamilyDTO family,
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {

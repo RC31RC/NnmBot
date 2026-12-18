@@ -121,8 +121,8 @@ public final class WarframeTwitchDropsMapper {
 
     /** @return 在卡片内可识别的 Twitch 频道名称。 */
     private static String channelName(ChannelRawData channel) {
-        return CharSequenceUtil.trimToNull(CharSequenceUtil.firstNonBlank(channel.displayName(), channel.login(),
-            channel.name()));
+        return CharSequenceUtil
+            .trimToNull(CharSequenceUtil.firstNonBlank(channel.displayName(), channel.login(), channel.name()));
     }
 
     /** @return 掉宝规则中有具体身份的奖励。 */

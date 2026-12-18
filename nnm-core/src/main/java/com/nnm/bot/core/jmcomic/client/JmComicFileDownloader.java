@@ -76,7 +76,7 @@ public class JmComicFileDownloader {
     /** 仅重试发生中断或临时服务错误的单页。每次从头覆盖私有临时文件，已读字节不退回。 */
     public void downloadPage(HttpUrl url, Path target, Budget budget) throws IOException {
         Request request = new Request.Builder().url(url).build();
-        for (int attempt = 1; ; attempt++) {
+        for (int attempt = 1;; attempt++) {
             try (Response response = pageHttp.newCall(request).execute()) {
                 int code = response.code();
                 if (code == HttpURLConnection.HTTP_OK) {

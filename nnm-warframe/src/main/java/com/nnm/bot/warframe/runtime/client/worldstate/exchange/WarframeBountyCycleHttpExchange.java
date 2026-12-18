@@ -17,6 +17,7 @@ public interface WarframeBountyCycleHttpExchange {
      */
     @GetExchange
     ResponseEntity<String> fetch();
+
     /**
      * @param source 已校验的小帐篷接口地址
      * @return 上游小帐篷赏金 JSON

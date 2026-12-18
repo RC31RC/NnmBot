@@ -51,10 +51,9 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
     private static final String WORLD_STATE_CARD = "<meta name=\"nnm-card-layout\" content=\"worldstate\">";
     private static final String OROKIN_CARD = "<meta name=\"nnm-card-layout\" content=\"orokin\">";
     private static final int MATERIAL_VIEWPORT_WIDTH = 960;
-    private static final Pattern TEMPLATE_ASSET_REFERENCE = Pattern.compile(
-        "((?:\\b(?:src|href|poster)\\s*=|\\burl\\()\\s*(?:[\"']|&quot;|&apos;|&#(?:34|39);)?)"
-            + "(" + TemplateAssetConstants.PUBLIC_ASSET_URI_PATTERN + ")(?=[\"'&\\s)>]|$)",
-        Pattern.CASE_INSENSITIVE);
+    private static final Pattern TEMPLATE_ASSET_REFERENCE =
+        Pattern.compile("((?:\\b(?:src|href|poster)\\s*=|\\burl\\()\\s*(?:[\"']|&quot;|&apos;|&#(?:34|39);)?)" + "("
+            + TemplateAssetConstants.PUBLIC_ASSET_URI_PATTERN + ")(?=[\"'&\\s)>]|$)", Pattern.CASE_INSENSITIVE);
     /** 内置命令卡片共用 Chromium 的字库、素材缓存和长图重排。 */
     private final List<PlaywrightEngine> workers = new ArrayList<>();
     private LinkedBlockingDeque<PlaywrightEngine> idle;
@@ -222,9 +221,8 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
             }
             RenderedCommandImage image = html.contains(MATERIAL_CARD) || html.contains(APPLE_CARD)
                 || html.contains(WORLD_STATE_CARD) || html.contains(OROKIN_CARD)
-                ? renderCard(rendered,
-                    options.toBuilder().width(MATERIAL_VIEWPORT_WIDTH).build())
-                : new RenderedCommandImage(renderEngine.renderHtmlToImage(rendered, options), true);
+                    ? renderCard(rendered, options.toBuilder().width(MATERIAL_VIEWPORT_WIDTH).build())
+                    : new RenderedCommandImage(renderEngine.renderHtmlToImage(rendered, options), true);
             if (image.content().length > renderProperties.getLimits().getMaxResultBytes())
                 throw new BusinessException(ComputationErrorCode.RESULT_TOO_LARGE);
             return image;

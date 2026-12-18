@@ -3,10 +3,13 @@ package com.nnm.bot.warframe.persistent.curated.service.watch;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /** 管理群成员所配置的订阅规则。 */
 public interface WarframeGroupWatchRuleService {
+    /** 仅停用本群当前成员拥有的指定规则，已取消或他人的规则返回空。 */
+    Optional<WarframeGroupWatchRuleDTO> disableOwnedRule(long groupId, long memberId, long ruleId);
 
     /**
      * 创建新的业务记录。
@@ -63,7 +66,6 @@ public interface WarframeGroupWatchRuleService {
      * @return 按当前条件筛选或转换后的数据集合。
      */
     List<WarframeGroupWatchRuleDTO> findEnabledRules(long groupId, long memberId);
-
 
     /** 群组删除前清理其全部订阅规则。 */
     void deleteGroupRules(long groupId);

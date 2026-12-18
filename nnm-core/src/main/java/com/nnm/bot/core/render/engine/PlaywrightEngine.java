@@ -75,6 +75,7 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
         worker.metrics = metrics;
         return worker;
     }
+
     private Playwright playwright;
     private Browser browser;
     /** 与浏览器生命周期共用锁，避免已排队的预热任务在销毁后重启进程。 */
@@ -242,8 +243,8 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
         closeBrowser();
         playwright = PlaywrightDriver.open();
         // 截图使用预装完整 Chromium 的无头模式。
-        browser = playwright.chromium().launch(new BrowserType.LaunchOptions()
-            .setChannel("chromium").setHeadless(true).setArgs(chromiumArgs));
+        browser = playwright.chromium()
+            .launch(new BrowserType.LaunchOptions().setChannel("chromium").setHeadless(true).setArgs(chromiumArgs));
         return browser;
     }
 
@@ -389,7 +390,8 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
             options.add("clip", clip);
             options.addProperty("captureBeyondViewport", true);
             options.addProperty("format", "png");
-            return Base64.getDecoder().decode(session.send("Page.captureScreenshot", options).get("data").getAsString());
+            return Base64.getDecoder()
+                .decode(session.send("Page.captureScreenshot", options).get("data").getAsString());
         } finally {
             session.detach();
         }

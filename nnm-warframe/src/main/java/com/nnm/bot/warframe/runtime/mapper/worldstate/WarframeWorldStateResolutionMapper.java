@@ -35,8 +35,9 @@ public final class WarframeWorldStateResolutionMapper {
     /** 判断已标为待核对的值或模板的备用名称能否当作玩家标签。 */
     static boolean isProtocolLabel(String value) {
         String label = value.strip();
-        return label.startsWith("/") || INTERNAL_CODE.matcher(label).matches() || TECHNICAL_NAME.matcher(label).matches()
-            || label.endsWith("Reference") || label.matches("[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+");
+        return label.startsWith("/") || INTERNAL_CODE.matcher(label).matches()
+            || TECHNICAL_NAME.matcher(label).matches() || label.endsWith("Reference")
+            || label.matches("[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+");
     }
 
     /**

@@ -365,8 +365,8 @@ final class WarframeWorldStateActivityProjection {
             }
             if (variant != null && variant.description() != null)
                 display.put("deviationDescription", variant.description());
-            Collection<?> eliteOnlyRisks = original.get("eliteOnlyRisks") instanceof Collection<?> risks
-                ? risks : List.of();
+            Collection<?> eliteOnlyRisks =
+                original.get("eliteOnlyRisks") instanceof Collection<?> risks ? risks : List.of();
             applyList(display, "risks", CONQUEST_CONDITIONS, original.get("risks"), eliteOnlyRisks, activities, path,
                 handledReferenceFields);
             applyList(display, "personalModifiers", CONQUEST_MODIFIERS, original.get("personalModifiers"), List.of(),

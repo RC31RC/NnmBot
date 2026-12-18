@@ -79,8 +79,17 @@ public class BotGroupMemberIdentityResolver {
      * @return 可使用成员功能的逻辑群组成员
      */
     public Optional<BotGroupMember> findEligibleMember(long groupId, BotMessageContext context) {
-        return findByPlatformIdentity(groupId, context.platform(), context.senderId()).filter(BotGroupMember::isEnabled)
-            .filter(member -> context.platform() != BotPlatform.QQ_OFFICIAL || member.hasQqBinding());
+        return findByPlatformIdentity(groupId, context.platform(), context.senderId())
+            .filter(member -> memberAccessError(context.platform(), member).isEmpty());
+    }
+
+    /** 统一判定成员门槛。QQ 官方只有 OpenID 时仍需引导绑定，停用成员不得重新绑定。 */
+    public static Optional<BotGroupErrorCode> memberAccessError(BotPlatform platform, BotGroupMember member) {
+        if (member != null && !member.isEnabled())
+            return Optional.of(BotGroupErrorCode.MEMBER_DISABLED);
+        if (platform == BotPlatform.QQ_OFFICIAL && (member == null || !member.hasQqBinding()))
+            return Optional.of(BotGroupErrorCode.QQ_BINDING_REQUIRED);
+        return member == null ? Optional.of(BotGroupErrorCode.MEMBER_RECORD_REQUIRED) : Optional.empty();
     }
 
     /**
@@ -92,8 +101,11 @@ public class BotGroupMemberIdentityResolver {
      * @throws BusinessException 当前没有可用的成员绑定信息
      */
     public BotGroupMember requireMember(long groupId, BotMessageContext context) {
-        return findEligibleMember(groupId, context)
-            .orElseThrow(() -> new BusinessException(BotGroupErrorCode.MEMBER_RECORD_REQUIRED));
+        BotGroupMember member = findByPlatformIdentity(groupId, context.platform(), context.senderId()).orElse(null);
+        Optional<BotGroupErrorCode> error = memberAccessError(context.platform(), member);
+        if (error.isPresent())
+            throw new BusinessException(error.get());
+        return member;
     }
 
     /**

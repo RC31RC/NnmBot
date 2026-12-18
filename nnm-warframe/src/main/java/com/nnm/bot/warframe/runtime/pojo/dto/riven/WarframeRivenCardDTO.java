@@ -16,7 +16,7 @@ public record WarframeRivenCardDTO(String rawText, List<String> rawLines, List<T
 
     /** 用实际读到的数值数比较多轮 OCR 结果。 */
     public int valueCount() {
-        return (int) attributes.stream().filter(row -> row.value() != null).count();
+        return (int)attributes.stream().filter(row -> row.value() != null).count();
     }
 
     /** 卡型有效且每条都有数值时，才允许提前结束复读。 */

@@ -58,7 +58,8 @@ final class WarframeRivenCardRules {
     }
 
     /** Market 共用编码按已确认的近战类别显示该类武器的卡面名称。 */
-    static String displayName(String code, WarframeRivenStatType type, String fallback, WarframeRivenAttributeDTO definition) {
+    static String displayName(String code, WarframeRivenStatType type, String fallback,
+        WarframeRivenAttributeDTO definition) {
         if (definition == null || !type.melee()
             || !(SHARED_DAMAGE.equals(code) || WarframeRivenAttributeText.SHARED_FIRE_RATE.equals(code)))
             return WarframeRivenAttributeText.unsignedEffectName(fallback);
@@ -69,8 +70,7 @@ final class WarframeRivenCardRules {
     }
 
     /**
-     * 以至少两条独立词条的交集确定候选等级。单条数值在所有等级均超界时，保留它用于展示，
-     * 等级由其余词条确认。支持不同等级的词条冲突时维持待确认。
+     * 以至少两条独立词条的交集确定候选等级。单条数值在所有等级均超界时，保留它用于展示， 等级由其余词条确认。支持不同等级的词条冲突时维持待确认。
      *
      * @param rows 带卡面观测数值和单位的词条
      * @param definitions 已采纳的词条基准
@@ -101,8 +101,9 @@ final class WarframeRivenCardRules {
     }
 
     /** 将可核实的词条转换为兼容强化等级的数值约束。 */
-    private static List<StatScale> rankEvidence(List<AttributeDTO> rows, Map<String, WarframeRivenAttributeDTO> definitions,
-        LayoutDTO card, WarframeRivenStatType type, Double disposition) {
+    private static List<StatScale> rankEvidence(List<AttributeDTO> rows,
+        Map<String, WarframeRivenAttributeDTO> definitions, LayoutDTO card, WarframeRivenStatType type,
+        Double disposition) {
         return rows.stream().map(row -> statScale(row, definitions.get(row.code()), card, type, disposition))
             .filter(Objects::nonNull).toList();
     }
@@ -144,19 +145,19 @@ final class WarframeRivenCardRules {
             double deviation = qualityDeviation(maxRankValue, stat.neutral(), stat.center(MAX_RANK), row.negative());
             boolean inRange = stat.includesObserved(rank);
             return new ReferenceRangeVO(row.code(), display, unit, maxRankValue, stat.lower(MAX_RANK),
-                stat.upper(MAX_RANK), deviation * 100, inRange ? ReferenceRangeStatus.IN_RANGE
-                    : ReferenceRangeStatus.OUT_OF_RANGE, "", RULE, weaponKey, "RIVEN_WEAPON", "PUBLIC_EXPORT",
-                position(deviation), grade(Math.clamp(deviation, -0.1, 0.1)));
+                stat.upper(MAX_RANK), deviation * 100,
+                inRange ? ReferenceRangeStatus.IN_RANGE : ReferenceRangeStatus.OUT_OF_RANGE, "", RULE, weaponKey,
+                "RIVEN_WEAPON", "PUBLIC_EXPORT", position(deviation), grade(Math.clamp(deviation, -0.1, 0.1)));
         }).toList();
     }
 
     /** 同时用于反推等级和计算满级范围，避免卡型系数、符号或舍入容差在两个阶段不一致。 */
-    private static StatScale statScale(AttributeDTO row, WarframeRivenAttributeDTO definition,
-        LayoutDTO card, WarframeRivenStatType type, Double disposition) {
+    private static StatScale statScale(AttributeDTO row, WarframeRivenAttributeDTO definition, LayoutDTO card,
+        WarframeRivenStatType type, Double disposition) {
         String unit = unit(definition);
         Double rankZeroBase = base(definition, type, disposition, 0);
-        if (rankZeroBase == null || row.value() == null || !Double.isFinite(row.value())
-            || "unknown".equals(unit) || !unit.equals(row.observedUnit()))
+        if (rankZeroBase == null || row.value() == null || !Double.isFinite(row.value()) || "unknown".equals(unit)
+            || !unit.equals(row.observedUnit()))
             return null;
         return new StatScale(row.value(), neutral(unit), rankZeroBase * factor(card, row.negative()),
             "multiplier".equals(unit) ? MULTIPLIER_TOLERANCE : NUMBER_TOLERANCE);
@@ -215,8 +216,8 @@ final class WarframeRivenCardRules {
                     partner = recipe.firstAttribute();
                 else
                     continue;
-                AttributeDTO partnerRow = rows.stream().filter(other -> partner.equals(other.code()))
-                    .findFirst().orElse(null);
+                AttributeDTO partnerRow =
+                    rows.stream().filter(other -> partner.equals(other.code())).findFirst().orElse(null);
                 String output = recipe.resultAttribute();
                 WarframeRivenAttributeDTO target = definitions.get(output);
                 if (!hasParameter(target, type) || (partnerRow != null && !paired.add(recipe)))
@@ -243,8 +244,8 @@ final class WarframeRivenCardRules {
     }
 
     /** 负面词条按自身系数还原原始浮动，只有卡面评级才按惩罚越小越好反转偏差。 */
-    private static Double spliceRoll(AttributeDTO row, WarframeRivenAttributeDTO definition,
-        LayoutDTO card, WarframeRivenStatType type, Double disposition) {
+    private static Double spliceRoll(AttributeDTO row, WarframeRivenAttributeDTO definition, LayoutDTO card,
+        WarframeRivenStatType type, Double disposition) {
         if (!card.hasLayout() || card.rank() == null)
             return null;
         StatScale stat = statScale(row, definition, card, type, disposition);
@@ -286,7 +287,8 @@ final class WarframeRivenCardRules {
      * @param rank 排名
      * @return 计算采用的基准值
      */
-    private static Double base(WarframeRivenAttributeDTO definition, WarframeRivenStatType type, Double disposition, Integer rank) {
+    private static Double base(WarframeRivenAttributeDTO definition, WarframeRivenStatType type, Double disposition,
+        Integer rank) {
         // 官方未标明招架参数与实测角度之间的换算，卡面评级不使用这个参数。
         if (definition != null && "parry_angle".equals(definition.code()))
             return null;
@@ -294,7 +296,8 @@ final class WarframeRivenCardRules {
     }
 
     /** 按类别、等级和倾向换算官方参数；无单位的数值保留标量语义。 */
-    private static Double parameterBase(WarframeRivenAttributeDTO definition, WarframeRivenStatType type, Double disposition, Integer rank) {
+    private static Double parameterBase(WarframeRivenAttributeDTO definition, WarframeRivenStatType type,
+        Double disposition, Integer rank) {
         if (definition == null || type == WarframeRivenStatType.UNKNOWN || disposition == null
             || !Double.isFinite(disposition) || disposition <= 0 || rank == null || rank < 0 || rank > MAX_RANK)
             return null;
@@ -372,7 +375,8 @@ final class WarframeRivenCardRules {
     }
 
     /** 按目标卡型计算满级正词条上下限，复用卡面分析的系数。 */
-    static String positiveRange(WarframeRivenAttributeDTO definition, WarframeRivenStatType type, Double disposition, SpliceLayout layout) {
+    static String positiveRange(WarframeRivenAttributeDTO definition, WarframeRivenStatType type, Double disposition,
+        SpliceLayout layout) {
         Double baseValue = parameterBase(definition, type, disposition, MAX_RANK);
         String unit = unit(definition);
         if (baseValue == null || "unknown".equals(unit) || Boolean.TRUE.equals(definition.negativeOnly()))

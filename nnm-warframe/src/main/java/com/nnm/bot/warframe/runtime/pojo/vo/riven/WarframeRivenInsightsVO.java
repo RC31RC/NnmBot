@@ -30,8 +30,8 @@ public record WarframeRivenInsightsVO(String englishName, String layout, Double 
     }
 
     /** WFSim 在同一测试基准下公布的代表变体第一名。 */
-    public record DpsVO(String weapon, String benchmark, String mode, double score, List<String> bonuses,
-        String malus, String url, int sampleCount, List<DpsStatVO> positive, List<DpsStatVO> negative) {
+    public record DpsVO(String weapon, String benchmark, String mode, double score, List<String> bonuses, String malus,
+        String url, int sampleCount, List<DpsStatVO> positive, List<DpsStatVO> negative) {
     }
 
     /** 对应词条在高分配装中的出现次数。 */

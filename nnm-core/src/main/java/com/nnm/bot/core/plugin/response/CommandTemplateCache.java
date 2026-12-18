@@ -67,5 +67,6 @@ public class CommandTemplateCache implements CommandTemplateProvider {
     }
 
     /** 模板唯一身份。 */
-    private record Key(long themeId, String commandCode, String scene) {}
+    private record Key(long themeId, String commandCode, String scene) {
+    }
 }

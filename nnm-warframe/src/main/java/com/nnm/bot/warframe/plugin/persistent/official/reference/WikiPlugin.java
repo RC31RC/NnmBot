@@ -41,8 +41,7 @@ public class WikiPlugin extends BotPlugin<WarframeWikiQuery> {
     @Override
     public ReplyBlock.HtmlData<?> usage(CommandInvocation commandInvocation) {
         String matchedCommandAlias = commandInvocation.matchedAlias();
-        return ReplyBlock.HtmlData
-            .usage("输入关键词和可选的候选序号，例如「%s 暗影福马 2」。".formatted(matchedCommandAlias));
+        return ReplyBlock.HtmlData.usage("输入关键词和可选的候选序号，例如「%s 暗影福马 2」。".formatted(matchedCommandAlias));
     }
 
     /**

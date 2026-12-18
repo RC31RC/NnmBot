@@ -33,15 +33,18 @@ public final class WarframeRankingPlugin extends AbstractMarketPlugin<WarframeRa
     private static final String ALL = "全";
     private static final String TODAY_ALIAS = "新";
     private static final String HISTORY_ALIAS = "七日均价";
-    private static final Pattern TOKEN = Pattern.compile("\\G\\s*(" + Stream.of(
-        Arrays.stream(WarframeRankingCategory.values()).flatMap(category -> category.keywords().stream()),
-        Arrays.stream(Rank.values()).map(Rank::label),
-        Arrays.stream(Metric.values()).map(Metric::label),
-        Arrays.stream(Period.values()).map(Period::label),
-        Stream.of(ASCENDING, "反序", ALL, "零级", TODAY_ALIAS, HISTORY_ALIAS))
-        .flatMap(stream -> stream).distinct().sorted(Comparator.comparingInt(String::length).reversed())
-        .map(Pattern::quote).collect(Collectors.joining("|")) + "|[0-9]+)",
-        Pattern.UNICODE_CHARACTER_CLASS | Pattern.CASE_INSENSITIVE);
+    private static final Pattern TOKEN =
+        Pattern
+            .compile(
+                "\\G\\s*(" + Stream
+                    .of(Arrays.stream(WarframeRankingCategory.values()).flatMap(
+                        category -> category.keywords().stream()), Arrays.stream(Rank.values()).map(Rank::label),
+                        Arrays.stream(Metric.values()).map(Metric::label),
+                        Arrays.stream(Period.values()).map(Period::label),
+                        Stream.of(ASCENDING, "反序", ALL, "零级", TODAY_ALIAS, HISTORY_ALIAS))
+                    .flatMap(stream -> stream).distinct().sorted(Comparator.comparingInt(String::length).reversed())
+                    .map(Pattern::quote).collect(Collectors.joining("|")) + "|[0-9]+)",
+                Pattern.UNICODE_CHARACTER_CLASS | Pattern.CASE_INSENSITIVE);
 
     /** 已发布的排行榜查询。 */
     @Resource
@@ -155,14 +158,15 @@ public final class WarframeRankingPlugin extends AbstractMarketPlugin<WarframeRa
         if (warframeRankingQuery.page() > ranking.totalPages())
             return null;
         return CommandResult.of(List.of(new ReplyBlock.HtmlData<>(ranking),
-            navigation(categoryLinks(invocation.commandCode(), warframeRankingQuery))));
+            navigation(3, categoryLinks(invocation.commandCode(), warframeRankingQuery))));
     }
 
     /** 当前分类以外的入口沿用排序、强化等级和方向，从该分类第一名开始显示。 */
     private static List<RelatedCommand> categoryLinks(String code, WarframeRankingQuery warframeRankingQuery) {
         Stream<WarframeRankingCategory> categories = warframeRankingQuery.category().riven()
-            ? Stream.concat(Stream.of(WarframeRankingCategory.WARFRAME, WarframeRankingCategory.ARCANE,
-                WarframeRankingCategory.MOD, WarframeRankingCategory.OVERVIEW),
+            ? Stream.concat(
+                Stream.of(WarframeRankingCategory.WARFRAME, WarframeRankingCategory.ARCANE, WarframeRankingCategory.MOD,
+                    WarframeRankingCategory.OVERVIEW),
                 Arrays.stream(WarframeRankingCategory.values()).filter(WarframeRankingCategory::riven))
             : Stream.concat(Stream.concat(Stream.of(WarframeRankingCategory.OVERVIEW),
                 WarframeRankingCategory.OVERVIEW_GROUPS.stream()), Stream.of(WarframeRankingCategory.RIVEN));

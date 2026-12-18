@@ -28,8 +28,7 @@ public class PerformanceProperties {
     @PostConstruct
     public void validate() {
         Duration interval = Duration.ofSeconds(REPORT_SECONDS);
-        if (databaseConnectionBudget < 0
-            || ttl == null || ttl.compareTo(interval.multipliedBy(2)) < 0
+        if (databaseConnectionBudget < 0 || ttl == null || ttl.compareTo(interval.multipliedBy(2)) < 0
             || readTimeout == null || readTimeout.toMillis() < 1 || readInterval == null
             || readInterval.compareTo(readTimeout) < 0 || readInterval.compareTo(interval) > 0)
             throw new IllegalArgumentException("Invalid nnm.admin.performance configuration");

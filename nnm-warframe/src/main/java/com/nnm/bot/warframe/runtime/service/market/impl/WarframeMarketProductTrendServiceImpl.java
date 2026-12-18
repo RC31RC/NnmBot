@@ -69,8 +69,9 @@ public class WarframeMarketProductTrendServiceImpl implements WarframeMarketProd
             : CharSequenceUtil.blankToDefault(item.name(), warframeMarketProductTrendQuery.slug());
         String description = item == null ? null : item.description();
         String icon = item == null ? null : item.icon();
-        return Optional.of(new WarframeMarketProductTrendVO(name, description, icon, warframeMarketStatistics.platform(),
-            rank, warframeMarketProductTrendQuery.window(), summary(hours), summary(days), points));
+        return Optional
+            .of(new WarframeMarketProductTrendVO(name, description, icon, warframeMarketStatistics.platform(), rank,
+                warframeMarketProductTrendQuery.window(), summary(hours), summary(days), points));
     }
 
     /**
@@ -118,6 +119,7 @@ public class WarframeMarketProductTrendServiceImpl implements WarframeMarketProd
         BigDecimal turnover = rows.stream().map(row -> row.average().multiply(BigDecimal.valueOf(row.volume())))
             .reduce(BigDecimal.ZERO, BigDecimal::add);
         return new SummaryVO(count, turnover.setScale(0, RoundingMode.HALF_UP),
-            turnover.divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_UP), MarketPriceStatistics.weightedMedian(rows, count));
+            turnover.divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_UP),
+            MarketPriceStatistics.weightedMedian(rows, count));
     }
 }

@@ -36,7 +36,8 @@ import static com.nnm.bot.warframe.runtime.service.worldstate.impl.WarframeWorld
 @Component
 final class WarframeOpenWorldBountyProjection {
     /** 完整目录和档位共同确定对照组，仅轮换字母可变。 */
-    private static final Pattern ROTATION_POOL = Pattern.compile("^(/.+/[^/]+Table)[A-Z]Rewards$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern ROTATION_POOL =
+        Pattern.compile("^(/.+/[^/]+Table)[A-Z]Rewards$", Pattern.CASE_INSENSITIVE);
 
     /** 按完整任务路径批量取得已采纳的赏金和阶段定义。 */
     @Resource
@@ -222,11 +223,10 @@ final class WarframeOpenWorldBountyProjection {
     }
 
     /**
-     * 核对同档各轮的物品交集。标记卡片和管理页可省略的项，原始阶段和奖励明细仍可核查。
-     * 隔离库各轮分别使用已核实的完成分组，缺池、缺组或身份不完整时保留全表。
+     * 核对同档各轮的物品交集。标记卡片和管理页可省略的项，原始阶段和奖励明细仍可核查。 隔离库各轮分别使用已核实的完成分组，缺池、缺组或身份不完整时保留全表。
      */
-    private static void markFixedRewards(Map<String, Object> job, List<String> rotations, Map<String, List<EntryVO>> pools,
-        Map<WarframeCommunityMappingScope, Map<String, List<String>>> vaults) {
+    private static void markFixedRewards(Map<String, Object> job, List<String> rotations,
+        Map<String, List<EntryVO>> pools, Map<WarframeCommunityMappingScope, Map<String, List<String>>> vaults) {
         if (rotations.size() < 2)
             return;
         boolean vault = Boolean.TRUE.equals(job.get("isVault"));
@@ -263,7 +263,8 @@ final class WarframeOpenWorldBountyProjection {
     }
 
     /** 读取受管映射中的普通隔离库完成分组下标。 */
-    private static Integer completionBucket(String key, Map<WarframeCommunityMappingScope, Map<String, List<String>>> vaults) {
+    private static Integer completionBucket(String key,
+        Map<WarframeCommunityMappingScope, Map<String, List<String>>> vaults) {
         return WarframeCommunityMappingScope.ISOLATION_VAULT_REWARD.target(vaults, key).filter(NumberUtil::isInteger)
             .map(Integer::valueOf).orElse(null);
     }

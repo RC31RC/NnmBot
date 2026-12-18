@@ -72,14 +72,15 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
         addDescendia(groups, floors, icons);
         for (VendorVO vendor : warframeVendorRotationService.weapons().vendors()) {
             if (vendor.expiry().isAfter(now))
-                add(groups, vendor.label() + " · 四日轮换", vendor.weapons().stream()
-                    .map(WarframeWeeklyRewardsServiceImpl::weapon).toList());
+                add(groups, vendor.label() + " · 四日轮换",
+                    vendor.weapons().stream().map(WarframeWeeklyRewardsServiceImpl::weapon).toList());
         }
         if (state != null) {
             calendarDays = calendarRewards(state, now);
             addClanRewards(groups, state);
             WarframeWorldStateCommandVO circuit = warframeReferenceProjectionEnrichmentService.enrichCommand(state,
-                WarframeWorldStateProjector.circuit(state, (track, current) -> List.of()), WarframeCommandCodes.CIRCUIT);
+                WarframeWorldStateProjector.circuit(state, (track, current) -> List.of()),
+                WarframeCommandCodes.CIRCUIT);
             List<Map<?, ?>> current = rows(circuit.data().get("items")).stream()
                 .filter(row -> Boolean.FALSE.equals(row.get("next")) && active(row, now)).toList();
             add(groups, "回廊 · 战甲", route(current, false));
@@ -129,8 +130,9 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
 
     /** 在分组前只保留本周已确认的奖励或单一固定奖励。 */
     private static List<Map<?, ?>> activeFloors(WarframeWorldStateCommandVO projection, Instant now) {
-        return WarframeWorldStateDisplayMapper.from(WarframeCommandCodes.DESCENTS, projection.data(),
-            projection.unresolvedReferences()).visualItems().stream().filter(week -> active(week, now))
+        return WarframeWorldStateDisplayMapper
+            .from(WarframeCommandCodes.DESCENTS, projection.data(), projection.unresolvedReferences(), now)
+            .visualItems().stream().filter(week -> active(week, now))
             .flatMap(week -> rows(week.get("challenges")).stream()).toList();
     }
 
@@ -146,8 +148,8 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
         if (icons.isEmpty())
             return Map.of();
         List<Map<String, String>> items = icons.keySet().stream().map(key -> Map.of("itemKey", key)).toList();
-        WarframeWorldStateCommandVO projection = warframeReferenceProjectionEnrichmentService.enrich(
-            new WarframeWorldStateCommandVO("", Map.of("title", "本期奖励", "items", items)));
+        WarframeWorldStateCommandVO projection = warframeReferenceProjectionEnrichmentService
+            .enrich(new WarframeWorldStateCommandVO("", Map.of("title", "本期奖励", "items", items)));
         for (Map<?, ?> row : rows(projection.data().get("items")))
             if (row.get("itemKey") instanceof String key && row.get("imageUrl") instanceof String url)
                 icons.replace(key, url);
@@ -193,7 +195,7 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
     /** 复用氏族命令选择的当前周，按官方积分门槛展示。 */
     private void addClanRewards(List<GroupVO> groups, WorldStateDTO state) {
         for (Map<?, ?> week : enrichedRows(state, WarframeWorldStateProjector.clanInitiatives(state),
-                WarframeCommandCodes.CLAN_INITIATIVE)) {
+            WarframeCommandCodes.CLAN_INITIATIVE)) {
             List<RewardVO> rewards = new ArrayList<>();
             for (Map<?, ?> item : rows(week.get("rewards"))) {
                 String points = item.get("points") == null ? "" : item.get("points") + " 积分";
@@ -246,9 +248,11 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
 
     /** 仅保留截止时间仍有效的已生效快照条目。 */
     private static boolean active(Map<?, ?> row, Instant now) {
-        if (row.get("activationInstant") instanceof String start && !start.isBlank() && Instant.parse(start).isAfter(now))
+        if (row.get("activationInstant") instanceof String start && !start.isBlank()
+            && Instant.parse(start).isAfter(now))
             return false;
-        return row.get("expiryInstant") instanceof String expiry && !expiry.isBlank() && Instant.parse(expiry).isAfter(now);
+        return row.get("expiryInstant") instanceof String expiry && !expiry.isBlank()
+            && Instant.parse(expiry).isAfter(now);
     }
 
     /** 显式区分战甲与灵化路线。 */
@@ -269,7 +273,8 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
 
     /** 提取已解析名称与图标。 */
     private static RewardVO reward(Map<?, ?> row, String key, String detail) {
-        return new RewardVO(Objects.toString(row.get(key), ""), Objects.toString(row.get("imageUrl"), null), detail, null);
+        return new RewardVO(Objects.toString(row.get(key), ""), Objects.toString(row.get("imageUrl"), null), detail,
+            null);
     }
 
     /** 仅接受列表中的结构化行。 */

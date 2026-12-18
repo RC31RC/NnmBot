@@ -176,8 +176,8 @@ class CommandReplyRenderer {
     }
 
     /** 将插件已有的用法说明加入支持该变量的结果模板。 */
-    private Map<String, Object> renderData(CommandInvocation invocation, RuntimeCommand command, CommandTemplateDTO template,
-        ReplyBlock.HtmlData<?> block) {
+    private Map<String, Object> renderData(CommandInvocation invocation, RuntimeCommand command,
+        CommandTemplateDTO template, ReplyBlock.HtmlData<?> block) {
         Map<String, Object> data = TemplateVariables.from(objectMapper, block.data());
         if (command.descriptor().matchType() != MatchType.PREFIX || Common.USAGE.code().equals(block.scene().code())
             || !template.html().contains(CommandTemplateConstants.COMMAND_USAGE_VARIABLE))

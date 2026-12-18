@@ -30,13 +30,13 @@ class WikiPluginTest {
 
     @Test
     void returnsOnlyArticleButtonsWithOneCandidatePerRow() {
-        when(wikiSearch.search("候选")).thenReturn(List.of(
-            new WarframeWikiPageDTO("Excalibur/Prime"), new WarframeWikiPageDTO("行动代号：雪藏的恩怨")));
+        when(wikiSearch.search("候选"))
+            .thenReturn(List.of(new WarframeWikiPageDTO("Excalibur/Prime"), new WarframeWikiPageDTO("行动代号：雪藏的恩怨")));
 
         CommandResult result = plugin.handle(invocation("候选"), plugin.parse(invocation("候选")));
 
-        assertThat(result.blocks()).singleElement().isInstanceOfSatisfying(ReplyBlock.Markdown.class, block ->
-            assertThat(block.message().buttons()).containsExactly(
+        assertThat(result.blocks()).singleElement().isInstanceOfSatisfying(ReplyBlock.Markdown.class,
+            block -> assertThat(block.message().buttons()).containsExactly(
                 new BotMarkdownMessage.Button("Excalibur/Prime", "https://warframe.huijiwiki.com/wiki/Excalibur/Prime",
                     true, 0),
                 new BotMarkdownMessage.Button("行动代号：雪藏的恩怨",
@@ -47,23 +47,22 @@ class WikiPluginTest {
 
     @Test
     void pagesAtFiveButtonsAndKeepsTheRequestedCandidateFirst() {
-        when(wikiSearch.search("候选")).thenReturn(List.of(
-            new WarframeWikiPageDTO("Forma"), new WarframeWikiPageDTO("Umbra Forma"),
-            new WarframeWikiPageDTO("Excalibur"), new WarframeWikiPageDTO("Excalibur/Prime"),
-            new WarframeWikiPageDTO("Excalibur/Umbra"), new WarframeWikiPageDTO("Dante"),
-            new WarframeWikiPageDTO("夜枭（武器）")));
+        when(wikiSearch.search("候选")).thenReturn(List.of(new WarframeWikiPageDTO("Forma"),
+            new WarframeWikiPageDTO("Umbra Forma"), new WarframeWikiPageDTO("Excalibur"),
+            new WarframeWikiPageDTO("Excalibur/Prime"), new WarframeWikiPageDTO("Excalibur/Umbra"),
+            new WarframeWikiPageDTO("Dante"), new WarframeWikiPageDTO("夜枭（武器）")));
 
         CommandResult first = plugin.handle(invocation("候选"), plugin.parse(invocation("候选")));
         ReplyBlock.Markdown firstBlock = (ReplyBlock.Markdown)first.blocks().getFirst();
         assertThat(firstBlock.message().content()).contains("第 1–5 项，共 7 项", "wk 候选 6");
-        assertThat(firstBlock.message().buttons()).extracting(BotMarkdownMessage.Button::row)
-            .containsExactly(0, 1, 2, 3, 4);
+        assertThat(firstBlock.message().buttons()).extracting(BotMarkdownMessage.Button::row).containsExactly(0, 1, 2,
+            3, 4);
 
         CommandResult next = plugin.handle(invocation("候选 7"), plugin.parse(invocation("候选 7")));
         ReplyBlock.Markdown nextBlock = (ReplyBlock.Markdown)next.blocks().getFirst();
         assertThat(nextBlock.message().content()).contains("第 6–7 项，共 7 项");
-        assertThat(nextBlock.message().buttons()).extracting(BotMarkdownMessage.Button::label)
-            .containsExactly("夜枭（武器）", "Dante");
+        assertThat(nextBlock.message().buttons()).extracting(BotMarkdownMessage.Button::label).containsExactly("夜枭（武器）",
+            "Dante");
     }
 
     @Test
@@ -79,8 +78,7 @@ class WikiPluginTest {
 
     @Test
     void rejectsAnInvalidCandidateNumber() {
-        when(wikiSearch.search("暗影福马"))
-            .thenReturn(List.of(new WarframeWikiPageDTO("Umbra Forma")));
+        when(wikiSearch.search("暗影福马")).thenReturn(List.of(new WarframeWikiPageDTO("Umbra Forma")));
 
         assertThat(plugin.handle(invocation("暗影福马 2"), plugin.parse(invocation("暗影福马 2")))).isNull();
     }

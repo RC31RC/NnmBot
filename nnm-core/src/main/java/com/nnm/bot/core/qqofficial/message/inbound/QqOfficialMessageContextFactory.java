@@ -221,7 +221,6 @@ public final class QqOfficialMessageContextFactory {
         return CharSequenceUtil.isBlank(value) ? null : value;
     }
 
-
     /**
      * 将 QQ 正文里的成员提及替换成分隔空格，保留原始事件供引用与诊断。
      *

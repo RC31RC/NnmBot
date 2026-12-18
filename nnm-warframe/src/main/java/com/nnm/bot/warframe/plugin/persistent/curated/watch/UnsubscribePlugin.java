@@ -17,13 +17,16 @@ import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeSubscriptionUsageVO;
 import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeGroupWatchRuleService;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionCommandDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
 import jakarta.annotation.Resource;
+import java.util.List;
 
 /** 取消 Warframe 事件订阅。 */
 @BotPluginCommand(code = WarframeCommandCodes.UNSUBSCRIBE, matchType = MatchType.PREFIX, readOnly = false)
 // bot_group_bot、bot_group 校验当前群和机器人绑定；bot_group_member 定位调用者；
 // wf_group_watch_rule 查找并停用匹配订阅规则。渠道实例身份由 Provider 在内存边界解析。
-public final class UnsubscribePlugin extends BotPlugin<WarframeSubscriptionSpecDTO> {
+public final class UnsubscribePlugin extends BotPlugin<WarframeSubscriptionCommandDTO> {
     /**
      * 提供命令的使用说明回复块。
      *
@@ -44,8 +47,14 @@ public final class UnsubscribePlugin extends BotPlugin<WarframeSubscriptionSpecD
      * @return 已规范化的命令参数
      */
     @Override
-    public WarframeSubscriptionSpecDTO parse(CommandInvocation invocation) {
-        return WarframeSubscriptionSpecDTO.parse(invocation.arguments());
+    public WarframeSubscriptionCommandDTO parse(CommandInvocation invocation) {
+        return WarframeSubscriptionCommandDTO.parse(invocation.arguments(), true);
+    }
+
+    /** 无参也需要执行菜单逻辑，不能只发送静态说明。 */
+    @Override
+    public boolean handlesEmptyArguments() {
+        return true;
     }
 
     @Resource
@@ -62,19 +71,25 @@ public final class UnsubscribePlugin extends BotPlugin<WarframeSubscriptionSpecD
      * @return 命令处理结果，包含文本、展示对象或明确的输入错误。
      */
     @Override
-    public CommandResult handle(CommandInvocation invocation, WarframeSubscriptionSpecDTO parsed) {
-        if (parsed == null) {
-            return CommandResult.rejected(usage(invocation));
-        }
+    public CommandResult handle(CommandInvocation invocation, WarframeSubscriptionCommandDTO input) {
+        WarframeSubscriptionSpecDTO parsed = input.spec();
         Optional<BotGroupCommandContext> group = botGroupCommandContextResolver.resolve(invocation.context());
         if (group.isEmpty()) {
             return CommandResult.rejected("取消订阅只能在已绑定逻辑群组的群聊中使用");
         }
         BotGroupMember member =
             botGroupMemberIdentityResolver.requireMember(group.get().group().getId(), invocation.context());
-        boolean disabled = warframeGroupWatchRuleService.disable(group.get().group().getId(), member.getId(),
-            parsed.type(), parsed.key(), parsed.value());
-        return CommandResult.text(disabled ? "订阅已取消" : "没有找到匹配的启用订阅");
+        long groupId = group.get().group().getId();
+        String title = "取消订阅说明";
+        if (input.ruleId() != null) {
+            title = warframeGroupWatchRuleService.disableOwnedRule(groupId, member.getId(), input.ruleId())
+                .map(rule -> "已取消 · " + SubscriptionMenu.label(rule)).orElse("未找到该项启用订阅");
+        } else if (parsed != null) {
+            boolean disabled = warframeGroupWatchRuleService.disable(groupId, member.getId(), parsed.type(),
+                parsed.key(), parsed.value());
+            title = disabled ? "订阅已取消" : "没有找到匹配的启用订阅";
+        }
+        return SubscriptionMenu.current(title, warframeGroupWatchRuleService.findEnabledRules(groupId, member.getId()),
+            input.page(), invocation.matchedAlias());
     }
-
 }

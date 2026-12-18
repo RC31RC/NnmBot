@@ -435,11 +435,10 @@ public class RbacManagementServiceImpl implements RbacManagementService {
         if (userSaveDTO.qqNumber() != null) {
             String number = trimToNull(userSaveDTO.qqNumber());
             if (number != null) {
-                BusinessAssert
-                    .isTrue(
-                        sysUserRepository.findWithRolesByQqNumber(number)
-                            .filter(other -> !other.getId().equals(user.getId())).isEmpty(),
-                        AdminAuthErrorCode.QQ_IDENTITY_ALREADY_BOUND);
+                BusinessAssert.isTrue(
+                    sysUserRepository.findWithRolesByQqNumber(number)
+                        .filter(other -> !other.getId().equals(user.getId())).isEmpty(),
+                    AdminAuthErrorCode.QQ_IDENTITY_ALREADY_BOUND);
             }
             user.setQqNumber(number);
         }

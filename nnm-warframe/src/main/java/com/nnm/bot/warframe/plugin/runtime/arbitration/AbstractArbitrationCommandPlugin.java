@@ -59,8 +59,8 @@ public abstract class AbstractArbitrationCommandPlugin extends BotPlugin<Void> {
         row.put("faction", entry.enemy());
         row.put("essenceAmount", entry.essenceAmount());
         row.put("efficiencyGrade", entry.efficiencyGrade());
-        row.put("status", !entry.activation().isAfter(evaluatedAt) && entry.expiry().isAfter(evaluatedAt)
-            ? "进行中" : null);
+        row.put("status",
+            !entry.activation().isAfter(evaluatedAt) && entry.expiry().isAfter(evaluatedAt) ? "进行中" : null);
         row.put("countdown", countdown);
         row.put("activation", WarframeTimeDisplay.format(entry.activation()));
         row.put("expiry", WarframeTimeDisplay.format(entry.expiry()));
@@ -73,8 +73,7 @@ public abstract class AbstractArbitrationCommandPlugin extends BotPlugin<Void> {
      * @param detail 本次筛选的附加说明
      * @return 主要图片场景及同内容的文字回退
      */
-    protected CommandResult result(ArbitrationScheduleDTO schedule, List<Map<String, Object>> rows,
-        String detail) {
+    protected CommandResult result(ArbitrationScheduleDTO schedule, List<Map<String, Object>> rows, String detail) {
         String notice = Stream.of(schedule.notice(), detail).filter(text -> text != null && !text.isBlank())
             .collect(Collectors.joining(" "));
         Map<String, Object> display = new LinkedHashMap<>();

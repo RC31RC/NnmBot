@@ -63,8 +63,8 @@ public class WarframeRotationWikiSource {
         String repository = warframeRotationWikiProperties.getRepository();
         String api = warframeOfficialImportProperties.getApiBaseUrl() + "/repos/" + repository;
         try {
-            GithubVersionRawData[] tags = read(URI.create(api + "/tags?per_page=1"), githubHeaders(JSON),
-                GithubVersionRawData[].class);
+            GithubVersionRawData[] tags =
+                read(URI.create(api + "/tags?per_page=1"), githubHeaders(JSON), GithubVersionRawData[].class);
             if (tags.length != 1 || tags[0].getName() == null || !tags[0].getName().matches("rotation-[0-9]{14}")
                 || tags[0].getCommit() == null || tags[0].getCommit().getSha() == null
                 || !tags[0].getCommit().getSha().matches("[0-9a-f]{40}"))
@@ -79,8 +79,9 @@ public class WarframeRotationWikiSource {
             mirrors.add(contents);
             for (URI endpoint : mirrors) {
                 try {
-                    WikiSnapshotRawData snapshot = read(endpoint, endpoint.equals(contents)
-                        ? githubHeaders(RAW) : Map.of("Accept", JSON), WikiSnapshotRawData.class);
+                    WikiSnapshotRawData snapshot =
+                        read(endpoint, endpoint.equals(contents) ? githubHeaders(RAW) : Map.of("Accept", JSON),
+                            WikiSnapshotRawData.class);
                     apply(snapshot);
                     lastTag = tags[0].getName();
                     log.info("轮换数据已刷新，版本={}，来源={}", lastTag, endpoint.getHost());

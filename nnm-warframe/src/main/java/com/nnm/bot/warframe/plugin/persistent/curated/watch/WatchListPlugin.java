@@ -44,8 +44,8 @@ public final class WatchListPlugin extends BotPlugin<Void> {
             botGroupMemberIdentityResolver.requireMember(group.get().group().getId(), invocation.context());
         List<WarframeGroupWatchRuleDTO> rules =
             warframeGroupWatchRuleService.findEnabledRules(group.get().group().getId(), member.getId());
-        List<RuleVO> entries = rules.stream()
-            .map(rule -> new RuleVO(rule.getWatchType(), rule.getWatchKey(), rule.getWatchValue())).toList();
+        List<RuleVO> entries = rules.stream().map(rule -> new RuleVO(SubscriptionMenu.label(rule),
+            rule.isNotifyEnabled() ? "提醒已开启" : "通知已暂停", "取消订阅 #" + rule.getId())).toList();
         StringBuilder text = new StringBuilder(entries.isEmpty() ? "当前没有启用的蹲任务" : "当前蹲任务");
         entries.forEach(rule -> text.append("\n- ").append(rule.type()).append(" / ").append(rule.key()).append(" / ")
             .append(rule.value()));

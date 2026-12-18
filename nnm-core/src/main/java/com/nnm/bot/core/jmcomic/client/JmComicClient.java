@@ -133,7 +133,8 @@ public class JmComicClient {
     public List<JmComicPageDTO> readerPages(String chapterId) {
         JsonNode images = chapterMetadata(chapterId).path("images");
         BusinessAssert.isTrue(images.isArray() && !images.isEmpty(), JmComicErrorCode.PAGE_LIST_INVALID);
-        BusinessAssert.isTrue(images.size() <= jmComicProperties.getMaxChapterPages(), JmComicErrorCode.CHAPTER_PAGE_LIMIT);
+        BusinessAssert.isTrue(images.size() <= jmComicProperties.getMaxChapterPages(),
+            JmComicErrorCode.CHAPTER_PAGE_LIMIT);
         Set<String> names = new HashSet<>();
         for (JsonNode image : images) {
             String filename = image.asText("");
@@ -197,8 +198,8 @@ public class JmComicClient {
 
     /** 页面图片使用独立时限，复用连接池，不向图片域名发送登录 Cookie。 */
     OkHttpClient pageHttp() {
-        return http.newBuilder().cookieJar(CookieJar.NO_COOKIES)
-            .callTimeout(jmComicProperties.getPageTimeout()).readTimeout(jmComicProperties.getPageTimeout()).build();
+        return http.newBuilder().cookieJar(CookieJar.NO_COOKIES).callTimeout(jmComicProperties.getPageTimeout())
+            .readTimeout(jmComicProperties.getPageTimeout()).build();
     }
 
     /**
@@ -345,9 +346,8 @@ public class JmComicClient {
             ResponseBody responseBody = response.body();
             MediaType contentType = responseBody == null ? null : responseBody.contentType();
             if (!response.isSuccessful() && (form != null || absent == JmComicErrorCode.ARCHIVE_UNAVAILABLE)) {
-                log.warn("JM 上游请求失败 阶段={} HTTP={} HTML={} 登录版本={}", form == null ? "地址签发" : "登录",
-                    response.code(), contentType != null && "html".equals(contentType.subtype()),
-                    form == null ? "无" : version);
+                log.warn("JM 上游请求失败 阶段={} HTTP={} HTML={} 登录版本={}", form == null ? "地址签发" : "登录", response.code(),
+                    contentType != null && "html".equals(contentType.subtype()), form == null ? "无" : version);
             }
             if (!response.isSuccessful() && contentType != null && "html".equals(contentType.subtype())) {
                 // 镜像网关错误页与 JM 的账号及资源状态无关，交给镜像切换。
@@ -362,8 +362,8 @@ public class JmComicClient {
             if (!response.isSuccessful() || responseBody == null) {
                 throw new IOException("JM metadata HTTP " + response.code());
             }
-            JsonNode envelope = objectMapper
-                .readTree(JmComicHttp.readBytes(responseBody, JmComicMobileProtocol.MAX_METADATA_BYTES));
+            JsonNode envelope =
+                objectMapper.readTree(JmComicHttp.readBytes(responseBody, JmComicMobileProtocol.MAX_METADATA_BYTES));
             if (envelope == null || !envelope.isObject()) {
                 throw new IOException("JM metadata envelope is missing");
             }
