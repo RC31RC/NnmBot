@@ -1,6 +1,5 @@
 package com.nnm.bot.admin.service.system.impl;
 
-import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.core.util.ObjUtil;
@@ -22,6 +21,7 @@ import com.nnm.bot.admin.repository.system.SysMenuRepository;
 import com.nnm.bot.admin.repository.system.SysPermissionRepository;
 import com.nnm.bot.admin.repository.system.SysRoleRepository;
 import com.nnm.bot.admin.repository.system.SysUserRepository;
+import com.nnm.bot.admin.service.auth.AuthService;
 import com.nnm.bot.admin.service.system.OperationAuditService;
 import com.nnm.bot.admin.service.system.RbacHierarchyService;
 import com.nnm.bot.admin.service.system.RbacManagementService;
@@ -64,6 +64,9 @@ public class RbacManagementServiceImpl implements RbacManagementService {
     /** 在用户的修改提交后撤销登录会话。 */
     @Resource
     private AfterCommitExecutor afterCommitExecutor;
+    /** 账号安全属性变更后撤销所有设备的登录。 */
+    @Resource
+    private AuthService authService;
 
     /**
      * 创建用户。
@@ -162,7 +165,7 @@ public class RbacManagementServiceImpl implements RbacManagementService {
      * @param userId 后台用户标识
      */
     private void revokeSessionsAfterCommit(long userId) {
-        afterCommitExecutor.execute(() -> StpUtil.getStpLogic().logout(userId));
+        afterCommitExecutor.execute(() -> authService.revokeAll(userId));
     }
 
     /**

@@ -78,8 +78,9 @@ public record WarframeWorldStateVO(@JsonPropertyDescription("项目") List<?> it
         @JsonPropertyDescription("星球") String planet, @JsonPropertyDescription("时段") String label,
         @JsonPropertyDescription("倒计时") String countdown, @JsonPropertyDescription("任务") String missionType,
         @JsonPropertyDescription("阵营") String faction, @JsonPropertyDescription("预估精华/小时") String essenceAmount,
-        @JsonPropertyDescription("效率等级") String efficiencyGrade, @JsonPropertyDescription("状态") String status,
-        @JsonPropertyDescription("开始") String activation, @JsonPropertyDescription("结束") String expiry) {
+        @JsonPropertyDescription("效率等级") String efficiencyGrade, @CommandTextHidden String essenceImageUrl,
+        @JsonPropertyDescription("状态") String status, @JsonPropertyDescription("开始") String activation,
+        @JsonPropertyDescription("结束") String expiry) {
     }
 
     @CommandTextInline

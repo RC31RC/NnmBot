@@ -8,6 +8,8 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.market.OfficialMarketIt
 public final class WarframeMarketImages {
     private static final String MARKET_ASSETS = "https://warframe.market/static/assets/";
 
+    private static final String UNKNOWN_ICON = "items/unknown.png";
+
     /** 仅提供无状态的图片映射。 */
     private WarframeMarketImages() {}
 
@@ -26,7 +28,7 @@ public final class WarframeMarketImages {
 
     /** 市场 v2 可用相对资源路径表示图标，将其补为可渲染的地址。 */
     public static String imageUrl(String path) {
-        if (CharSequenceUtil.isBlank(path))
+        if (CharSequenceUtil.isBlank(path) || UNKNOWN_ICON.equals(path) || (MARKET_ASSETS + UNKNOWN_ICON).equals(path))
             return null;
         if (path.startsWith("https://"))
             return path;

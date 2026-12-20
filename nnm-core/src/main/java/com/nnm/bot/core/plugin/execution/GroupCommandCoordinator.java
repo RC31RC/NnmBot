@@ -1,5 +1,7 @@
 package com.nnm.bot.core.plugin.execution;
 
+import com.nnm.bot.core.plugin.api.PagedCommand;
+import com.nnm.bot.core.plugin.api.CommandPage;
 import cn.hutool.core.util.StrUtil;
 import com.nnm.bot.common.digest.Sha256;
 import com.nnm.bot.core.channel.constant.BotPlatform;
@@ -162,8 +164,14 @@ public class GroupCommandCoordinator {
         String sender =
             !SystemCommandCodes.BIND.equals(command) && member != null && member.isEnabled() && member.hasQqBinding()
                 ? "member:" + member.getId() : "native:" + context.platform().name() + ":" + context.senderId();
-        return Sha256.hex(encodeComponents(Long.toString(group.group().getId()), sender, command,
-            StrUtil.trimToEmpty(match.invocation().arguments())));
+        // 同一筛选条件的不同页是独立请求，跨渠道去重不能吞掉紧接着的翻页。
+        String arguments = StrUtil.trimToEmpty(match.invocation().arguments());
+        if (match.command().plugin() instanceof PagedCommand) {
+            int page = CommandPage.requested(match.invocation());
+            if (page > 1)
+                arguments += " 第" + page + "页";
+        }
+        return Sha256.hex(encodeComponents(Long.toString(group.group().getId()), sender, command, arguments));
     }
 
     /**

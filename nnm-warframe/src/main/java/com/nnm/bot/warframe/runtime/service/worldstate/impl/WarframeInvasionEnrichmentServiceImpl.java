@@ -19,11 +19,14 @@ import com.nnm.bot.warframe.runtime.service.worldstate.WarframeInvasionEnrichmen
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
 import java.io.IOException;
+import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -33,7 +36,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class WarframeInvasionEnrichmentServiceImpl implements WarframeInvasionEnrichmentService {
     private static final int MAX_INVASIONS = 256;
-    private static final int MAX_MISSIONS_PER_SIDE = 10;
+    private static final int MAX_MISSIONS_PER_SIDE = 2;
     private static final long MAX_ROTATION_SECONDS = 3_600L;
     @Resource
     private WarframeInvasionClient warframeInvasionClient;
@@ -44,7 +47,34 @@ public class WarframeInvasionEnrichmentServiceImpl implements WarframeInvasionEn
     /** Oracle 简称和官方任务代码的受管对应关系。 */
     @Resource
     private WarframeCommunityCatalogService warframeCommunityCatalogService;
+    /** 与世界状态使用同一时钟校验 Oracle 的秒级窗口。 */
+    @Resource
+    private Clock warframeClock;
     private ObjectReader inputReader;
+    /** 缓存只持有当轮已核验的任务代码，进度和名称映射随官方刷新重新组装。 */
+    private final Map<InvasionIdentity, MissionCodes> missionsByInvasion = new HashMap<>();
+    private long rotationStart;
+    private long rotationEnd;
+
+    /** 双方奖励独立核对，允许多次收到的同轮数据互相补齐。 */
+    private record MissionCodes(List<String> attack, List<String> defense) {
+        /** 无报酬的一方没有可核对的奖励身份，不因此反复补查。 */
+        boolean completeFor(InvasionIdentity identity) {
+            return (identity.attackerRewards().isEmpty() || !attack.isEmpty())
+                && (identity.defenderRewards().isEmpty() || !defense.isEmpty());
+        }
+    }
+
+    /** 进度变动不影响任务类型，身份或奖励变动则需要重新核对补充源。 */
+    private record InvasionIdentity(String id, String node, Instant activation, String attacker, String defender,
+        List<InvasionRewardDTO> attackerRewards, List<InvasionRewardDTO> defenderRewards) {
+        /** 从官方记录提取补查身份。 */
+        static InvasionIdentity of(InvasionDTO invasion) {
+            return new InvasionIdentity(invasion.id(), invasion.node(), invasion.activation(),
+                invasion.attackerFaction(), invasion.defenderFaction(), invasion.attackerRewards(),
+                invasion.defenderRewards());
+        }
+    }
 
     /** 在启动时创建严格协议读入器。 */
     @PostConstruct
@@ -54,33 +84,78 @@ public class WarframeInvasionEnrichmentServiceImpl implements WarframeInvasionEn
 
     /** @param official 官方入侵快照；@return 补充源失败时仍返回完整官方数据。 */
     @Override
-    public WorldStateDTO enrich(WorldStateDTO official) {
+    public synchronized WorldStateDTO enrich(WorldStateDTO official) {
         if (!warframeInvasionProperties.isEnabled() || official.invasions().isEmpty())
             return official;
         try {
-            OracleInvasionsRawData oracleInvasionsRawData = inputReader.readValue(warframeInvasionClient.fetch());
-            Instant now = Instant.now();
-            if (oracleInvasionsRawData == null || oracleInvasionsRawData.activation() == null
-                || oracleInvasionsRawData.expiry() == null || oracleInvasionsRawData.invasions() == null
-                || oracleInvasionsRawData.invasions().size() > MAX_INVASIONS
-                || oracleInvasionsRawData.activation() > now.getEpochSecond()
-                || oracleInvasionsRawData.expiry() <= now.getEpochSecond()
-                || oracleInvasionsRawData.expiry() - oracleInvasionsRawData.activation() > MAX_ROTATION_SECONDS)
+            Set<InvasionIdentity> active = official.invasions().stream().filter(row -> !row.completed())
+                .map(InvasionIdentity::of).collect(Collectors.toSet());
+            missionsByInvasion.keySet().retainAll(active);
+            if (active.isEmpty())
+                return official;
+            if (!isCachedRotationActive())
+                missionsByInvasion.clear();
+            // 本次刷新最多拉取一次，失败和未补齐的阵营由下一次官方刷新继续尝试。
+            if (active.stream().anyMatch(this::needsSupplement))
+                refreshRotation(active);
+            // 拉取期间可能跨轮，旧数据不得附加到新快照。
+            if (!isCachedRotationActive() || missionsByInvasion.isEmpty())
                 return official;
             Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings = missionMappings();
-            List<InvasionDTO> updated = official.invasions().stream()
-                .map(row -> merge(row, oracleInvasionsRawData.invasions(), mappings)).toList();
+            List<InvasionDTO> updated = official.invasions().stream().map(row -> {
+                MissionCodes codes = row.completed() ? null : missionsByInvasion.get(InvasionIdentity.of(row));
+                if (codes == null || (codes.attack().isEmpty() && codes.defense().isEmpty()))
+                    return row;
+                return row.withMissions(codes.attack().stream().map(code -> missionCode(mappings, code)).toList(),
+                    codes.defense().stream().map(code -> missionCode(mappings, code)).toList());
+            }).toList();
             return updated.equals(official.invasions()) ? official : official.withInvasions(updated);
-        } catch (ExternalHttpException exception) {
-            // HTTP 客户端已经记录每次失败及底层原因，这里只记录本轮的降级结果。
-            log.warn("Invasion mission source unavailable; retaining official invasion data (status={})",
-                exception.getStatusCode());
-            return official;
-        } catch (IOException | RuntimeException exception) {
-            // 补充任务不是官方主数据；禁止让社区源异常阻断官方快照发布。
-            log.warn("Invasion mission source unavailable; retaining official invasion data", exception);
+        } catch (RuntimeException exception) {
+            log.warn("入侵任务解析失败，保留官方数据", exception);
             return official;
         }
+    }
+
+    /** 首次出现或任一有奖励的阵营缺少任务时，需要补查。 */
+    private boolean needsSupplement(InvasionIdentity identity) {
+        MissionCodes known = missionsByInvasion.get(identity);
+        return known == null || !known.completeFor(identity);
+    }
+
+    /** 按秒级有效窗口隔离轮次。错误或空响应保留同轮已核验的任务。 */
+    private void refreshRotation(Set<InvasionIdentity> active) {
+        try {
+            OracleInvasionsRawData source = inputReader.readValue(warframeInvasionClient.fetch());
+            if (!isCurrent(source, warframeClock.instant()) || source.invasions().isEmpty())
+                return;
+            if (rotationStart != source.activation() || rotationEnd != source.expiry()) {
+                missionsByInvasion.clear();
+                rotationStart = source.activation();
+                rotationEnd = source.expiry();
+            }
+            for (InvasionIdentity identity : active) {
+                if (needsSupplement(identity))
+                    missionsByInvasion.put(identity,
+                        matchMissions(identity, source.invasions(), missionsByInvasion.get(identity)));
+            }
+        } catch (ExternalHttpException exception) {
+            log.warn("入侵任务补充请求失败，保留官方数据 (status={})", exception.getStatusCode(), exception);
+        } catch (IOException | RuntimeException exception) {
+            log.warn("入侵任务补充失败，保留官方数据", exception);
+        }
+    }
+
+    /** 与来源校验采用相同的左闭右开时间窗口。 */
+    private boolean isCachedRotationActive() {
+        long now = warframeClock.instant().getEpochSecond();
+        return rotationStart <= now && now < rotationEnd;
+    }
+
+    /** 仅接受当前有效、跨度不超过一小时的秒级窗口。 */
+    private static boolean isCurrent(OracleInvasionsRawData source, Instant now) {
+        return source != null && source.activation() != null && source.expiry() != null && source.invasions() != null
+            && source.invasions().size() <= MAX_INVASIONS && source.activation() <= now.getEpochSecond()
+            && source.expiry() > now.getEpochSecond() && source.activation() >= source.expiry() - MAX_ROTATION_SECONDS;
     }
 
     /**
@@ -97,36 +172,32 @@ public class WarframeInvasionEnrichmentServiceImpl implements WarframeInvasionEn
         }
     }
 
-    /**
-     * 对齐官方入侵及补充增量，匹配成功后才应用受管任务简称。
-     *
-     * @param official 当前入侵。
-     * @param entries 同轮次的增量。
-     * @param mappings 本轮查询的简称索引。
-     * @return 身份匹配后逐方补齐的入侵。
-     */
-    private static InvasionDTO merge(InvasionDTO official, List<Invasion> entries,
-        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
-        if (StrUtil.hasBlank(official.id(), official.node()))
-            return official;
-        List<String> attack = new ArrayList<>();
-        List<String> defense = new ArrayList<>();
+    /** 核对双方阵营和奖励，只用新结果填补同轮尚未取得的任务。 */
+    private static MissionCodes matchMissions(InvasionIdentity official, List<Invasion> entries, MissionCodes known) {
+        Set<String> attack = new HashSet<>();
+        Set<String> defense = new HashSet<>();
+        // Oracle 按时间排列：首项为当轮，第二项是 15 分钟后的预告。首项缺失时不能用预告补位。
         for (Invasion row : entries) {
-            if (row == null || !StrUtil.equals(official.id(), row.id()) || !StrUtil.equals(official.node(), row.node())
-                || CollUtil.isEmpty(row.missions()) || row.missions().size() > MAX_MISSIONS_PER_SIDE
-                || row.missions().stream().anyMatch(Objects::isNull))
+            if (row == null || StrUtil.hasBlank(row.id(), row.node()) || !row.id().equals(official.id())
+                || !row.node().equals(official.node()) || CollUtil.isEmpty(row.missions())
+                || row.missions().size() > MAX_MISSIONS_PER_SIDE || StrUtil.isBlank(row.missions().getFirst()))
                 continue;
-            if (StrUtil.isNotBlank(row.ally()) && StrUtil.equals(official.attackerFaction(), row.ally())
+            if (StrUtil.isNotBlank(row.ally()) && StrUtil.equals(official.attacker(), row.ally())
                 && sameRewards(official.attackerRewards(), row))
-                attack.addAll(row.missions());
-            if (StrUtil.isNotBlank(row.ally()) && StrUtil.equals(official.defenderFaction(), row.ally())
+                attack.add(row.missions().getFirst());
+            if (StrUtil.isNotBlank(row.ally()) && StrUtil.equals(official.defender(), row.ally())
                 && sameRewards(official.defenderRewards(), row))
-                defense.addAll(row.missions());
+                defense.add(row.missions().getFirst());
         }
-        if (attack.isEmpty() && defense.isEmpty())
-            return official;
-        return official.withMissions(attack.stream().map(code -> missionCode(mappings, code)).toList(),
-            defense.stream().map(code -> missionCode(mappings, code)).toList());
+        return new MissionCodes(currentMission(known == null ? List.of() : known.attack(), attack),
+            currentMission(known == null ? List.of() : known.defense(), defense));
+    }
+
+    /** 同轮已核验的任务优先。重复记录须指向唯一当前任务，冲突时只保留官方奖励和进度。 */
+    private static List<String> currentMission(List<String> known, Set<String> candidates) {
+        if (!known.isEmpty())
+            return known;
+        return candidates.size() == 1 ? List.copyOf(candidates) : List.of();
     }
 
     /**

@@ -21,6 +21,8 @@ public record BotCommandSaveDTO(
     Long cooldownSeconds,
     /** 是否在支持的平台回复中提及命令触发者。 */
     @NotNull Boolean mentionInvoker,
+    /** 本命令名称与全部自定义触发词共用此开关。 */
+    @NotNull Boolean leadingArgumentsEnabled,
     /** 覆盖权限码。 */
     String permissionOverride,
     /** 群组内最低角色要求：OWNER、ADMIN、MEMBER。 */

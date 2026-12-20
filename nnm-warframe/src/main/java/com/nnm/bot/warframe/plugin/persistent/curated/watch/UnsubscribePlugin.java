@@ -83,7 +83,7 @@ public final class UnsubscribePlugin extends BotPlugin<WarframeSubscriptionComma
         String title = "取消订阅说明";
         if (input.ruleId() != null) {
             title = warframeGroupWatchRuleService.disableOwnedRule(groupId, member.getId(), input.ruleId())
-                .map(rule -> "已取消 · " + SubscriptionMenu.label(rule)).orElse("未找到该项启用订阅");
+                .map(rule -> "已取消 · " + WarframeSubscriptionUsageVO.ruleLabel(rule)).orElse("未找到该项启用订阅");
         } else if (parsed != null) {
             boolean disabled = warframeGroupWatchRuleService.disable(groupId, member.getId(), parsed.type(),
                 parsed.key(), parsed.value());

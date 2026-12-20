@@ -7,12 +7,17 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface WarframeOfficialImportBatchRepository extends JpaRepository<WarframeOfficialImportBatch, String> {
+    /** 站内待办批量核实候选批次，只读取状态和期限均有效的标识。 */
+    @Query("select b.id from WarframeOfficialImportBatch b where b.id in :ids and b.status = :status and b.expiresAt > :now")
+    Set<String> findActiveIds(Collection<String> ids, String status, Instant now);
+
     /**
      * 按批次标识获取带写锁的官方资料导入批次。
      *

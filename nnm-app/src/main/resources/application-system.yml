@@ -4,6 +4,14 @@
 # 需要调整时直接覆盖对应 nnm.cache.bot.*、nnm.bot.routing.*、nnm.cluster.*，
 # 不再通过 nnm.cache.shared.* 中转，也不会同步修改 rdt.instance.*。
 nnm:
+  sign-in:
+    # 仅在后台补充内存插画池。目录与 JPEG 下载分别计时，不占用签到消息线程。
+    catalog-read-timeout: 5s
+    image-read-timeout: 30s
+    # 首选新候选，每张至多重试一次。整批最多追加两次请求，0 关闭重试。
+    max-retries-per-batch: 2
+    # 已有可用插画时连续失败的退避上限。空池在下次本地调度时重试。
+    max-backoff: 15m
   bot:
     channels:
       onebot:
@@ -118,7 +126,7 @@ nnm:
       retry-backoff: 500ms
       retry-max-backoff: 5s
       # HttpExchange 按实际请求的主机在各实例间共享出站间隔，包含每次重试。
-      exchange-rate-limit-wait: 1s
+      exchange-rate-limit-wait: 2s
       exchange-rate-limits:
         "[api.warframe.market]": 350ms
         "[browse.wf]": 500ms
@@ -174,6 +182,10 @@ nnm:
       allowed-origins: ${NNM_WEB_CORS_ALLOWED_ORIGINS:http://localhost:3006,http://127.0.0.1:3006}
       allowed-origin-patterns: ${NNM_WEB_CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:[*],http://127.0.0.1:[*],http://10.*:[*],http://192.168.*:[*],http://172.16.*:[*],http://172.17.*:[*],http://172.18.*:[*],http://172.19.*:[*],http://172.20.*:[*],http://172.21.*:[*],http://172.22.*:[*],http://172.23.*:[*],http://172.24.*:[*],http://172.25.*:[*],http://172.26.*:[*],http://172.27.*:[*],http://172.28.*:[*],http://172.29.*:[*],http://172.30.*:[*],http://172.31.*:[*]}
   admin:
+    session:
+      # 普通登录与记住我的最长有效期，从首次登录起计算。
+      refresh-lifetime: 7d
+      remember-lifetime: 30d
     performance:
       # 当前本机 PostgreSQL 为 100 个连接，保留 3 个管理连接。按集群总预算告警，不改变每个池的上限。
       database-connection-budget: ${NNM_DB_CLUSTER_BUDGET:97}
@@ -195,8 +207,7 @@ nnm:
     platform:
       task:
         # 渲染独立排队，排队超时后及时释放队列容量。
-        core-size: 2
-        max-size: 2
+        # 工作线程与浏览器默认按处理器和堆预算计算，可用 core-size、max-size 显式限制。
         queue-capacity: 4
         keep-alive: 60s
       scheduler:

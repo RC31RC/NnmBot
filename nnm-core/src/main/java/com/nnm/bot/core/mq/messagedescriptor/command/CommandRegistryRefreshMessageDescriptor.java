@@ -35,7 +35,7 @@ public abstract class CommandRegistryRefreshMessageDescriptor extends MessageDes
      */
     @Override
     public QueueMode mode() {
-        return QueueMode.RELIABLE_BROADCAST;
+        return QueueMode.BROADCAST;
     }
 
     /**

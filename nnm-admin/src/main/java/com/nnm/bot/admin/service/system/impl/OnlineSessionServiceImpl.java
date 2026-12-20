@@ -1,26 +1,23 @@
 package com.nnm.bot.admin.service.system.impl;
 
-import com.nnm.bot.admin.constant.rbac.RbacErrorCode;
-import cn.hutool.core.util.ObjUtil;
-
 import cn.dev33.satoken.session.SaSession;
 import cn.dev33.satoken.session.SaTerminalInfo;
 import cn.dev33.satoken.stp.StpLogic;
 import cn.dev33.satoken.stp.StpUtil;
-import com.nnm.bot.admin.pojo.entity.system.SysUser;
+import cn.hutool.core.util.ObjUtil;
 import com.nnm.bot.admin.pojo.dto.system.SessionDTO;
+import com.nnm.bot.admin.pojo.entity.system.SysUser;
 import com.nnm.bot.admin.repository.system.SysUserRepository;
+import com.nnm.bot.admin.service.auth.AuthService;
 import com.nnm.bot.admin.service.system.OnlineSessionService;
 import com.nnm.bot.admin.service.system.OperationAuditService;
-import com.nnm.bot.common.error.BusinessException;
 import jakarta.annotation.Resource;
-import org.springframework.stereotype.Service;
-
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
+import org.springframework.stereotype.Service;
 
 /** 从 Sa-Token 会话存储枚举在线账号并执行会话下线。 */
 @Service
@@ -30,6 +27,9 @@ public class OnlineSessionServiceImpl implements OnlineSessionService {
     private SysUserRepository sysUserRepository;
     @Resource
     private OperationAuditService operationAuditService;
+    /** 统一撤销访问和刷新凭据。 */
+    @Resource
+    private AuthService authService;
 
     /**
      * 返回符合当前条件的{@code sessions}集合。
@@ -53,12 +53,7 @@ public class OnlineSessionServiceImpl implements OnlineSessionService {
      */
     @Override
     public void kickout(String token) {
-        StpLogic logic = StpUtil.getStpLogic();
-        Object loginId = logic.getLoginIdByToken(token);
-        if (ObjUtil.isNull(loginId)) {
-            throw new BusinessException(RbacErrorCode.ONLINE_SESSION_NOT_FOUND);
-        }
-        logic.kickoutByTokenValue(token);
+        long loginId = authService.kickout(token);
         operationAuditService.record("SESSION_KICKOUT", "SESSION", loginId, "强制下线指定会话");
     }
 

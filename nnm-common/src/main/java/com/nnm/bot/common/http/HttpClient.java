@@ -167,7 +167,16 @@ public class HttpClient {
      * @return 成功响应。
      */
     public HttpResult executeGetOrThrow(String requestUrl, Supplier<ResponseEntity<String>> request) {
-        HttpResult httpResult = executeGet(requestUrl, request);
+        return requireSuccess(requestUrl, executeGet(requestUrl, request));
+    }
+
+    /** 短时限的可选来源由下次轮询重试，不在本轮耗尽其他分区的等待预算。 */
+    public HttpResult executeGetOnceOrThrow(String requestUrl, Supplier<ResponseEntity<String>> request) {
+        return requireSuccess(requestUrl, executeGetOnce(requestUrl, request));
+    }
+
+    /** 保留状态码、响应头及原始传输失败原因。 */
+    private HttpResult requireSuccess(String requestUrl, HttpResult httpResult) {
         if (!httpResult.isSuccess()) {
             throw new ExternalHttpException("GET", sanitizeUrl(requireUrl(requestUrl)), httpResult.statusCode(),
                 httpResult.body(), httpResult.headers(), httpResult.error());

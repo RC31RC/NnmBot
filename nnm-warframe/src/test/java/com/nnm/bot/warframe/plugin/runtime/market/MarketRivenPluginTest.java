@@ -266,6 +266,32 @@ class MarketRivenPluginTest {
         assertThat(CommandReplyTestData.data(result)).isInstanceOf(WarframeMarketAuctionVO.class);
     }
 
+    /** 默认无在线卖家时只提供明确的离线入口。 */
+    @Test
+    void offersOfflineSearchKeepingStats() throws Exception {
+        when(service.fetchAuctionWeapons("riven")).thenReturn(List.of(item("latron", "Latron")));
+        doAnswer(invocation -> {
+            WarframeMarketAuctionQuery query = invocation.getArgument(0);
+            return Optional.of(new WarframeMarketAuctionPageDTO(query.type(), query.weaponName(), query.weaponSlug(),
+                query.positiveStats(), query.negativeStats(), PageResult.of(List.of(), 1, 6, 0),
+                query.requireNegative()));
+        }).when(service).queryAuctions(any());
+        CommandResult result = runCommand(invocation("latron 暴击 负任意"));
+        assertThat(captureQuery().offlineOnly()).isFalse();
+        assertThat(links(result)).extracting(RelatedCommand::title).containsExactly("查看离线");
+        assertThat(links(result).getFirst().arguments().getFirst().value()).isEqualTo("latron critical_chance 负任意 离线");
+    }
+
+    /** 翻页保持显式的离线选择。 */
+    @Test
+    void retainsOfflineModeOnNextPage() throws Exception {
+        when(service.fetchAuctionWeapons("riven")).thenReturn(List.of(item("latron", "Latron")));
+        CommandResult result = runCommand(invocation("latron critical_chance 负任意 离线 2"));
+        assertThat(captureQuery().offlineOnly()).isTrue();
+        assertThat(links(result)).extracting(link -> link.arguments().getFirst().value())
+            .contains("latron critical_chance 负任意 离线 3");
+    }
+
     @Test
     void combinesOneImageWithFirstBuyoutWhisperAndNavigation() throws Exception {
         when(service.fetchAuctionWeapons("riven")).thenReturn(List.of(item("latron", "Latron")));

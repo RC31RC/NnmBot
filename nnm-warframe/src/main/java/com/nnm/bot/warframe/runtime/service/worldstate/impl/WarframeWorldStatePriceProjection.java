@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.runtime.service.worldstate.impl;
 
+import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.CREDITS_CURRENCY_KEY;
 import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.DUCATS_CURRENCY_KEY;
 import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY;
 import static com.nnm.bot.warframe.runtime.service.worldstate.impl.WarframeWorldStateProjectionFields.normalize;
@@ -43,7 +44,7 @@ record WarframeWorldStatePriceProjection(String creditsIcon, String platinumIcon
             return;
         List<WarframeWorldPriceVO> prices = new ArrayList<>();
         if (WarframeFlashSaleConstants.SECTION_TITLE.equals(section)) {
-            addPrice(prices, display.remove(CREDITS_OVERRIDE), "credits", creditsIcon, "游戏现金", null);
+            addPrice(prices, display.remove(CREDITS_OVERRIDE), CREDITS_CURRENCY_KEY, creditsIcon, "游戏现金", null);
             Object override = display.remove(PREMIUM_OVERRIDE);
             BigDecimal steamQuote = itemKey instanceof String key ? steamQuotes.get(key) : null;
             // 描述里的署名只用于查价。只有实际报价或明确的工坊路径能覆盖商城白金字段。
@@ -61,7 +62,7 @@ record WarframeWorldStatePriceProjection(String creditsIcon, String platinumIcon
             addPrice(prices, display.get(ORIGINAL_PRICE), PLATINUM_CURRENCY_KEY, platinumIcon, "白金（原价）", "原价");
             addPrice(prices, display.get(SALE_PRICE), PLATINUM_CURRENCY_KEY, platinumIcon, "白金（特惠价）", "特惠价");
         } else {
-            addPrice(prices, display.get("credits"), "credits", creditsIcon, "游戏现金", null);
+            addPrice(prices, display.get("credits"), CREDITS_CURRENCY_KEY, creditsIcon, "游戏现金", null);
             addPrice(prices, display.get("platinum"), PLATINUM_CURRENCY_KEY, platinumIcon, "白金", null);
             addPrice(prices, display.get("ducats"), DUCATS_CURRENCY_KEY, display.get("ducatsImageUrl"), "杜卡特", null);
             addPrice(prices, display.get("ayaPrice"), "aya", display.get("ayaImageUrl"), "阿耶精华", null);

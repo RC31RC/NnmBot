@@ -33,6 +33,7 @@ import java.util.Optional;
 @BotPluginCommand(code = WarframeCommandCodes.MARKET_RIVEN, matchType = MatchType.PREFIX)
 // 拍卖目录来自 Warframe Market API；属性取官方定义，组合别名取人工紫卡别名白名单。
 public final class MarketRivenPlugin extends AbstractMarketPlugin<WarframeMarketAuctionInputDTO> {
+    private static final String OFFLINE = "离线";
     private static final int MAX_RIVEN_QUERY_LENGTH = 500;
 
     /**
@@ -44,7 +45,7 @@ public final class MarketRivenPlugin extends AbstractMarketPlugin<WarframeMarket
     @Override
     public ReplyBlock.HtmlData<?> usage(CommandInvocation invocation) {
         return ReplyBlock.HtmlData
-            .usage("「%s 武器名 [词条] [页码]」最多筛选三个正面和一个负面词条，页码放在最后。".formatted(invocation.matchedAlias()));
+            .usage("「%s 武器名 [词条] [离线] [页码]」默认仅看在线或游戏中的卖家。最多筛选三个正面和一个负面词条，页码放在最后。".formatted(invocation.matchedAlias()));
     }
 
     /** {@inheritDoc} 命令结果头部只保留一个带词条及页码的简短示例。 */
@@ -93,20 +94,38 @@ public final class MarketRivenPlugin extends AbstractMarketPlugin<WarframeMarket
         if (CollUtil.isEmpty(weapons)) {
             return CommandResult.rejected("暂时无法获取拍卖武器目录，请稍后再试");
         }
-        if (!(warframeRivenAuctionInputService.parse(parsed.tokens(), weapons) instanceof ResolvedDTO criteria))
+        boolean offlineOnly = OFFLINE.equals(parsed.tokens().getLast());
+        List<String> tokens = offlineOnly ? parsed.tokens().subList(0, parsed.tokens().size() - 1) : parsed.tokens();
+        if (tokens.isEmpty()
+            || !(warframeRivenAuctionInputService.parse(tokens, weapons) instanceof ResolvedDTO criteria))
             return null;
         WarframeMarketAuctionWeaponDTO weapon = criteria.weapon();
         List<String> positive = criteria.positiveStats();
         List<String> negative = criteria.negativeStats();
         boolean requireNegative = criteria.requireNegative();
         WarframeMarketAuctionQuery query = new WarframeMarketAuctionQuery(type, weapon.displayName(), weapon.slug(),
-            positive, negative, parsed.page(), requireNegative);
+            positive, negative, parsed.page(), requireNegative, offlineOnly);
         Optional<WarframeMarketAuctionPageDTO> auctions = warframeMarketService.queryAuctions(query);
         if (auctions.isEmpty())
             return CommandResult.rejected("暂时无法获取市场拍卖数据，请稍后再试");
         WarframeMarketAuctionPageDTO warframeMarketAuctionPage = auctions.get();
-        if (warframeMarketAuctionPage.auctions().records().isEmpty())
-            return CommandResult.rejected(parsed.page() > 1 ? "此页没有挂牌，请查询前面的页码" : "当前未查到符合条件的紫卡挂牌");
+        List<String> filters = new ArrayList<>();
+        filters.add(weapon.slug());
+        filters.addAll(positive);
+        negative.forEach(code -> filters.add("负" + code));
+        if (requireNegative)
+            filters.add("负任意");
+        String arguments = String.join(" ", filters);
+        if (warframeMarketAuctionPage.auctions().records().isEmpty()) {
+            if (parsed.page() > 1)
+                return CommandResult.rejected("此页没有挂牌，请查询前面的页码");
+            if (offlineOnly)
+                return CommandResult.rejected("当前未查到符合条件的离线紫卡挂牌");
+            return CommandResult.of(List.of(new ReplyBlock.Text("本次未查到符合条件的在线或游戏中卖家。"),
+                navigation(1, List.of(relatedQuery(invocation.commandCode(), "查看离线", arguments + " " + OFFLINE)))));
+        }
+        if (offlineOnly)
+            arguments += " " + OFFLINE;
         // Service 保留完整分页结果；命令出口选择交易字段，词条名称优先使用社区中文。
         Map<String, String> attributeNames = new LinkedHashMap<>();
         criteria.attributeDefinitions().forEach(details -> {
@@ -131,13 +150,7 @@ public final class MarketRivenPlugin extends AbstractMarketPlugin<WarframeMarket
             .ifPresent(auction -> blocks.add(new ReplyBlock.Text(MarketTradeWhisper.riven(weapon, auction), true)));
         int totalPages = Math.max(1, (int)Math.ceil((double)warframeMarketAuctionPage.auctions().total()
             / Math.max(1, warframeMarketAuctionPage.auctions().size())));
-        List<String> filters = new ArrayList<>();
-        filters.add(weapon.slug());
-        filters.addAll(positive);
-        negative.forEach(code -> filters.add("负" + code));
-        if (requireNegative)
-            filters.add("负任意");
-        List<RelatedCommand> links = auctionPages(invocation.commandCode(), String.join(" ", filters),
+        List<RelatedCommand> links = auctionPages(invocation.commandCode(), arguments,
             warframeMarketAuctionPage.auctions().current(), totalPages);
         links.add(relatedQuery(WarframeCommandCodes.RIVEN_PRICE_TREND, "紫卡价格走势", weapon.slug()));
         blocks.add(navigation(2, links));

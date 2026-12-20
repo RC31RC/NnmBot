@@ -101,7 +101,7 @@ public class RenderProperties {
             || playwright.templateArtTimeout == null || playwright.templateArtTimeout.toMillis() < 1
             || playwright.assetCacheTtl == null || playwright.assetCacheTtl.toMillis() < 1
             || playwright.assetCacheDirectory == null || playwright.assetCacheDirectory.toString().isBlank()
-            || playwright.maxDiskAssetCacheBytes < 0 || playwright.workers < 1 || playwright.workers > 2
+            || playwright.maxDiskAssetCacheBytes < 0 || playwright.workers < 1 || playwright.workers > 32
             || playwright.maxAssetCacheBytes < 0) {
             throw new IllegalArgumentException("Invalid render resource limits");
         }
@@ -136,11 +136,16 @@ public class RenderProperties {
     @Getter
     @Setter
     public static class Playwright {
-        /** 独立 Chromium 上限，默认仅在至少四个处理器且最大堆达到 2 GiB 时启用第二个。 */
-        private int workers = Runtime.getRuntime().availableProcessors() >= 4
-            && Runtime.getRuntime().maxMemory() >= 2L * 1024 * 1024 * 1024 ? 2 : 1;
+        /** 按可用处理器和 JVM 最大堆估算截图并行度，显式配置允许 1 到 32。 */
+        private int workers =
+            recommendedWorkers(Runtime.getRuntime().availableProcessors(), Runtime.getRuntime().maxMemory());
 
-        /** 双工作实例预算下，在应用就绪后异步启动首个浏览器。 */
+        /** 每四个可用处理器、每 2 GiB 最大堆增加一个槽位，自动最多六个，浏览器按需启动。 */
+        public static int recommendedWorkers(int processors, long heapBytes) {
+            return 1 + (int)Math.min(5L, Math.min(processors / 4, heapBytes / (2L << 30)));
+        }
+
+        /** 多工作实例预算下，在应用就绪后异步启动首个浏览器。 */
         private boolean warmup = true;
 
         /** 传给 Chromium 的命令行参数。 */

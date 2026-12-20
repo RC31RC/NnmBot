@@ -1,5 +1,7 @@
 package com.nnm.bot.warframe.persistent.curated.service.watch.impl;
 
+import org.springframework.core.task.AsyncTaskExecutor;
+import java.util.concurrent.CompletableFuture;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.WarframeBountyDefinitionDetailsDTO;
@@ -33,6 +35,8 @@ import com.nnm.bot.warframe.persistent.curated.constant.WarframeArbitrationEffic
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionSpecDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionCommandDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeSubscriptionUsageVO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeWatchMatchDTO;
 import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeGroupWatchRuleService;
 import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeSubscriptionNotificationImageProvider;
@@ -94,6 +98,12 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
     @Resource
     private WarframeBountyDefinitionService warframeBountyDefinitionService;
 
+    /** 一个条件占订阅、取消两行，原生键盘的五行不能拆散同一对操作。 */
+    private static final int KEYBOARD_ROWS = 5;
+    private static final int ROWS_PER_CONDITION = 2;
+    /** 无键盘渠道保持原有单批容量，避免增加群消息。 */
+    private static final int CONDITIONS_PER_NOTICE = 5;
+    private static final int MAX_BUTTON_LABEL = 80;
     private static final int MAX_LOG_VALUE_LENGTH = 160;
     @Resource
     private WarframeGroupWatchRuleService warframeGroupWatchRuleService;
@@ -130,6 +140,9 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
     private WarframeVendorRotationService warframeVendorRotationService;
     @Resource
     private Clock warframeClock;
+    /** 群与群之间受限并行，不占用刷新调度器。 */
+    @Resource
+    private AsyncTaskExecutor watchDeliveryExecutor;
 
     /**
      * 根据最新世界状态匹配订阅并向可路由的群组发送通知。
@@ -151,6 +164,9 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
         if (candidates.isEmpty()) {
             return;
         }
+        Map<String, List<WatchCandidate>> byType =
+            candidates.stream().collect(Collectors.groupingBy(candidate -> candidate.type().getType()));
+        List<WatchCandidate> fissures = candidates.stream().filter(candidate -> candidate.type().isFissure()).toList();
         NotificationRoutes routes = notificationRoutes(rules);
         List<MatchedSubscription> notifications = new ArrayList<>();
         for (WarframeGroupWatchRuleDTO rule : rules) {
@@ -159,8 +175,13 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                 // 远端可发送或状态未知时，保留认领机会给实际持有连接的实例。
                 if (rule.isNotifyEnabled() && !local && !routes.unavailable().contains(rule.getGroupId()))
                     continue;
-                List<WatchCandidate> matches =
-                    candidates.stream().filter(candidate -> matches(rule, candidate)).toList();
+                String type = normalizeType(rule.getWatchType());
+                List<WatchCandidate> relevant = "*".equals(type) || CharSequenceUtil.isBlank(type) ? candidates
+                    : byType.getOrDefault(type, List.of());
+                if (WarframeSubscriptionTopic.FISSURES.getType().equals(type)
+                    && WarframeSubscriptionSpecDTO.FILTER.equals(rule.getWatchKey()))
+                    relevant = fissures;
+                List<WatchCandidate> matches = relevant.stream().filter(candidate -> matches(rule, candidate)).toList();
                 if (CollUtil.isEmpty(matches)) {
                     continue;
                 }
@@ -192,8 +213,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
             for (MatchedSubscription notification : notifications) {
                 WarframeGroupWatchRuleDTO rule = notification.rule();
                 if (activeRules.contains(rule.getId())) {
-                    groups.computeIfAbsent(rule.getGroupId(), GroupNotification::new).add(rule.getMemberId(),
-                        notification.matches());
+                    groups.computeIfAbsent(rule.getGroupId(), GroupNotification::new).add(notification);
                 }
             }
             sendNotifications(groups.values());
@@ -687,6 +707,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
             .collect(Collectors.groupingBy(BotGroupBot::getGroupId, LinkedHashMap::new, Collectors.toList()));
         Map<Long, BotChannelInstanceRecord> instances = loadInstancesByDatabaseId();
 
+        List<CompletableFuture<Void>> deliveries = new ArrayList<>();
         for (GroupNotification notification : notifications) {
             try {
                 List<Long> activeMembers = notification.memberIds().stream().filter(id -> {
@@ -703,35 +724,113 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                     continue;
                 }
                 SelectedChannel channel = selected.get();
-                List<String> mentions =
-                    activeMembers.stream().map(members::get).map(member -> switch (channel.platform()) {
+                Map<Long, String> mentions = new LinkedHashMap<>();
+                for (Long id : activeMembers) {
+                    BotGroupMember member = members.get(id);
+                    String identity = switch (channel.platform()) {
                         case ONEBOT -> member.getQqId();
                         case QQ_OFFICIAL -> member.getMemberOpenid();
-                    }).filter(CharSequenceUtil::isNotBlank).distinct().toList();
+                    };
+                    if (CharSequenceUtil.isNotBlank(identity))
+                        mentions.put(id, identity);
+                }
                 BotProactiveTarget target = new BotProactiveTarget(channel.platform(),
-                    channel.instance().botAccountId(), channel.binding().getScopeKey(), mentions);
-                List<WatchCandidate> candidates = notification.candidates(activeMembers);
-                sendNotification(target, notification.groupId(), candidates);
+                    channel.instance().botAccountId(), channel.binding().getScopeKey(), List.of());
+                List<MatchedSubscription> subscriptions = notification.subscriptions(activeMembers);
+                deliveries.add(watchDeliveryExecutor.submitCompletable(() -> {
+                    try {
+                        Instant now = warframeClock.instant();
+                        sendMatches(target, notification.groupId(), subscriptions, mentions, now);
+                    } catch (RuntimeException failure) {
+                        log.warn("订阅推送失败，保留本次认领 groupId={}", notification.groupId(), failure);
+                    }
+                }));
             } catch (RuntimeException exception) {
                 log.warn("Warframe watch notification failed and will not be retried: groupId={}",
                     notification.groupId(), exception);
             }
         }
+        CompletableFuture.allOf(deliveries.toArray(CompletableFuture[]::new)).join();
     }
 
-    /**
-     * 在提交前准备图片和提醒。缺少模板、渲染或图片素材准备失败时，保留完整文字和同一批被提醒成员。
-     *
-     * @param target 已选定的群组与被提醒成员
-     * @param groupId 被通知的逻辑群组标识
-     * @param candidates 去重后的命中事件
-     */
-    private void sendNotification(BotProactiveTarget target, long groupId, List<WatchCandidate> candidates) {
-        List<Map<String, Object>> rows = candidates.stream().map(WatchCandidate::displayRow).toList();
-        // 一条群提醒可能对应多名成员，点击后按当前成员身份打开取消列表。
-        BotMessagePart.Keyboard keyboard =
-            new BotMessagePart.Keyboard(List.of(new BotMessagePart.Button("取消订阅", "取消订阅", false, 0)));
-        boolean buttons = botProactiveMessageSenderRouter.target(target).supports(BotChannelCapability.NATIVE_KEYBOARD);
+    /** 先过滤失效事件，再按原始条件合并不同成员。每批保留事件与条件的对应关系。 */
+    private void sendMatches(BotProactiveTarget target, long groupId, List<MatchedSubscription> subscriptions,
+        Map<Long, String> mentions, Instant now) {
+        Map<ReminderAction, Set<String>> recipients = new LinkedHashMap<>();
+        Map<ReminderAction, Map<String, WatchCandidate>> grouped = new LinkedHashMap<>();
+        for (MatchedSubscription subscription : subscriptions) {
+            WarframeGroupWatchRuleDTO rule = subscription.rule();
+            ReminderAction action = new ReminderAction(WarframeSubscriptionUsageVO.ruleLabel(rule),
+                WarframeSubscriptionCommandDTO.commandArguments(rule));
+            for (WatchCandidate candidate : subscription.matches()) {
+                Instant expiry = candidate.expiry();
+                if (expiry != null && !expiry.isAfter(now))
+                    continue;
+                String mention = mentions.get(rule.getMemberId());
+                if (mention != null)
+                    recipients.computeIfAbsent(action, ignored -> new LinkedHashSet<>()).add(mention);
+                grouped.computeIfAbsent(action, ignored -> new LinkedHashMap<>()).putIfAbsent(candidate.stableKey(),
+                    candidate);
+            }
+        }
+        List<ReminderAction> actions = List.copyOf(grouped.keySet());
+        if (actions.isEmpty())
+            return;
+        boolean nativeKeyboard =
+            botProactiveMessageSenderRouter.target(target).supports(BotChannelCapability.NATIVE_KEYBOARD);
+        int batchSize = nativeKeyboard ? KEYBOARD_ROWS / ROWS_PER_CONDITION : CONDITIONS_PER_NOTICE;
+        for (int first = 0; first < actions.size(); first += batchSize) {
+            List<ReminderAction> page = actions.subList(first, Math.min(first + batchSize, actions.size()));
+            Map<String, WatchCandidate> unique = new LinkedHashMap<>();
+            page.forEach(action -> unique.putAll(grouped.get(action)));
+            List<Map<String, Object>> rows = new ArrayList<>();
+            unique.forEach((key, candidate) -> {
+                List<String> conditions = new ArrayList<>();
+                for (int index = 0; index < page.size(); index++) {
+                    ReminderAction action = page.get(index);
+                    if (grouped.get(action).containsKey(key))
+                        conditions.add(action.label(index));
+                }
+                rows.add(candidate.displayRow(now, String.join("；", conditions)));
+            });
+            // 多批键盘只提及本批命中者，单批发送失败不重试，也不阻断后续批次。
+            List<String> batchMentions =
+                page.stream().flatMap(action -> recipients.getOrDefault(action, Set.of()).stream()).distinct().toList();
+            BotProactiveTarget batchTarget = new BotProactiveTarget(target.platform(), target.botAccountId(),
+                target.conversationId(), batchMentions);
+            try {
+                sendNotification(batchTarget, groupId, rows, nativeKeyboard ? page : List.of());
+            } catch (RuntimeException failure) {
+                log.warn("订阅批次推送失败，保留本次认领 groupId={} first={}", groupId, first, failure);
+            }
+        }
+    }
+
+    /** 共享群消息不能携带他人的规则编号。超出渠道标签上限时，按钮编号对应卡片中的完整原条件。 */
+    private record ReminderAction(String condition, String arguments) {
+        /** 卡片中的条件序号与本批按钮对一一对应。 */
+        private String label(int index) {
+            return (index + 1) + " · " + condition;
+        }
+
+        /** 同一对按钮只改变动作，成员和群由点击时的消息上下文解析。 */
+        private void addButtons(List<BotMessagePart.Button> buttons, int index) {
+            if (arguments == null)
+                return;
+            String subject =
+                condition.length() + "取消订阅 · ".length() <= MAX_BUTTON_LABEL ? condition : "条件 " + (index + 1);
+            buttons.add(new BotMessagePart.Button("订阅 · " + subject, "订阅 " + arguments, false, buttons.size()));
+            buttons.add(new BotMessagePart.Button("取消订阅 · " + subject, "取消订阅 " + arguments, false, buttons.size()));
+        }
+    }
+
+    /** 图片、文字共用同一组操作。只在发送前降级，避免渠道已受理后重复投递。 */
+    private void sendNotification(BotProactiveTarget target, long groupId, List<Map<String, Object>> rows,
+        List<ReminderAction> actions) {
+        List<BotMessagePart.Button> options = new ArrayList<>();
+        for (int index = 0; index < actions.size(); index++)
+            actions.get(index).addButtons(options, index);
+        BotMessagePart.Keyboard keyboard = options.isEmpty() ? null : new BotMessagePart.Keyboard(options);
         PreparedBotMessage preparedImage = null;
         if (botProactiveMessageSenderRouter.target(target).supportsComposition(List.of(PartKind.IMAGE))) {
             try {
@@ -739,7 +838,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                     warframeSubscriptionNotificationImageProvider.render(groupId, rows);
                 if (image.isPresent())
                     preparedImage = botProactiveMessageSenderRouter.prepare(target,
-                        buttons && botProactiveMessageSenderRouter.target(target)
+                        keyboard != null && botProactiveMessageSenderRouter.target(target)
                             .supportsComposition(List.of(PartKind.IMAGE, PartKind.KEYBOARD))
                                 ? List.of(image.get(), keyboard) : List.of(image.get()));
             } catch (RuntimeException exception) {
@@ -753,7 +852,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
             return;
         }
         String text = rows.stream().map(WatchCandidate::messageLine).collect(Collectors.joining("\n"));
-        if (buttons && botProactiveMessageSenderRouter.target(target)
+        if (keyboard != null && botProactiveMessageSenderRouter.target(target)
             .supportsComposition(List.of(PartKind.TEXT, PartKind.KEYBOARD))) {
             try (PreparedBotMessage message = botProactiveMessageSenderRouter.prepare(target,
                 List.of(new BotMessagePart.Text(text, false), keyboard))) {
@@ -1078,7 +1177,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
         }
 
         /** @return 同时供主动图片和文字回退使用的事件标题、名称和可读字段。 */
-        private Map<String, Object> displayRow() {
+        private Map<String, Object> displayRow(Instant now, String conditions) {
             Map<String, Object> fields = new LinkedHashMap<>();
             for (Entry<String, String> field : List.of(Map.entry("missionType", "任务"), Map.entry("planet", "星球"),
                 Map.entry("faction", "阵营"), Map.entry("tier", type.isFissure() ? "遗物纪元" : "档位"),
@@ -1098,8 +1197,12 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                 if (baseFaction != null && !fields.containsKey("阵营"))
                     fields.put("节点阵营", baseFaction);
             }
-            if (values.get("activationInstant") instanceof String instant && CharSequenceUtil.isNotBlank(instant))
-                fields.put("开始", WarframeTimeDisplay.format(Instant.parse(instant)));
+            if (values.get("activationInstant") instanceof String instant && CharSequenceUtil.isNotBlank(instant)) {
+                Instant activation = Instant.parse(instant);
+                fields.put("开始", WarframeTimeDisplay.format(activation));
+                if (activation.isAfter(now))
+                    fields.put("开始提示", WarframeTimeDisplay.commandCountdown(now, activation) + "后开始");
+            }
             Instant expiry = expiry();
             if (expiry != null)
                 fields.put("截止", WarframeTimeDisplay.format(expiry));
@@ -1118,7 +1221,15 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
             }
             Object node = values.getOrDefault("nodeName", values.get("node"));
             String event = CharSequenceUtil.blankToDefault(Objects.toString(node, ""), type.getNotificationLabel());
-            return Map.of("topic", type.getNotificationLabel(), "event", event, "details", fields);
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("topic", type.getNotificationLabel());
+            row.put("topicCode", type.getType());
+            row.put("event", event);
+            fields.put("订阅条件", conditions);
+            row.put("details", fields);
+            if (type == WarframeSubscriptionTopic.ARBITRATION && values.get("essenceAmount") instanceof Number amount)
+                row.put("essenceAmount", amount);
+            return row;
         }
 
         /**
@@ -1139,7 +1250,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
     private record TypedProjection(WarframeSubscriptionTopic type, WarframeWorldStateCommandVO output) {
     }
 
-    private record MatchedSubscription(WarframeGroupWatchRuleDTO rule, List<WatchCandidate> matches) {
+    record MatchedSubscription(WarframeGroupWatchRuleDTO rule, List<WatchCandidate> matches) {
     }
 
     private record NotificationRoutes(Set<Long> local, Set<Long> unavailable) {
@@ -1151,7 +1262,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
     private static final class GroupNotification {
 
         private final long groupId;
-        private final Map<Long, List<WatchCandidate>> matchesByMember = new LinkedHashMap<>();
+        private final Map<Long, List<MatchedSubscription>> matchesByMember = new LinkedHashMap<>();
 
         /**
          * 构造分组通知，并保存初始化参数。
@@ -1162,14 +1273,10 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
             this.groupId = groupId;
         }
 
-        /**
-         * 加入一条数据并维护当前容器。
-         *
-         * @param memberId 订阅所属群成员的本地主键。
-         * @param matches 匹配集合。
-         */
-        private void add(long memberId, List<WatchCandidate> matches) {
-            matchesByMember.computeIfAbsent(memberId, ignored -> new ArrayList<>()).addAll(matches);
+        /** 保留认领时的规则快照，发送时无需再次逐项查询。 */
+        private void add(MatchedSubscription subscription) {
+            matchesByMember.computeIfAbsent(subscription.rule().getMemberId(), ignored -> new ArrayList<>())
+                .add(subscription);
         }
 
         /**
@@ -1190,17 +1297,9 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
             return matchesByMember.keySet();
         }
 
-        /**
-         * 组装仍启用的成员对应的通知消息。
-         *
-         * @param activeMembers 发送前仍启用的成员主键。
-         * @return 保留原顺序的去重事件。
-         */
-        private List<WatchCandidate> candidates(List<Long> activeMembers) {
-            Map<String, WatchCandidate> unique = new LinkedHashMap<>();
-            activeMembers.stream().flatMap(id -> matchesByMember.get(id).stream())
-                .forEach(candidate -> unique.putIfAbsent(candidate.stableKey(), candidate));
-            return List.copyOf(unique.values());
+        /** 只汇集发送时仍启用成员的规则及其已认领事件。 */
+        private List<MatchedSubscription> subscriptions(List<Long> activeMembers) {
+            return activeMembers.stream().flatMap(id -> matchesByMember.get(id).stream()).toList();
         }
     }
 }

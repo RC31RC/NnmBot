@@ -19,7 +19,7 @@ public final class AdminAuthViewAssembler {
     public static LoginTokenVO toLoginTokenVO(LoginTokenDTO loginToken) {
         if (loginToken == null)
             return null;
-        return new LoginTokenVO(loginToken.token(), loginToken.expiresInSeconds());
+        return new LoginTokenVO(loginToken.token(), loginToken.expiresInSeconds(), loginToken.sessionId());
     }
 
     /**

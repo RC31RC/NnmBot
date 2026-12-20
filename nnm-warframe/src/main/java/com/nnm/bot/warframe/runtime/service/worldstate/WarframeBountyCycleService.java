@@ -10,5 +10,11 @@ public interface WarframeBountyCycleService {
      * @param state 已经解析的当前世界状态。
      * @return 已经解析并校验的世界状态快照。
      */
-    WorldStateDTO enrich(WorldStateDTO state);
+    WorldStateDTO enrichOracleSyndicates(WorldStateDTO state);
+
+    /** 仅补充同轮的希图斯营地。 */
+    WorldStateDTO enrichCetusCamps(WorldStateDTO state);
+
+    /** 仅补充熔城任务，同轮资料以 Wiki 响应为准。 */
+    WorldStateDTO enrichFornax(WorldStateDTO state);
 }

@@ -60,11 +60,11 @@ SELECT parent.id, seed.name, seed.path, seed.component, seed.title, seed.icon, s
        seed.link, seed.active_path, seed.text_badge, seed.visible, seed.enabled
 FROM (
     VALUES
-        ('Dashboard', 'Console', 'console', '/dashboard/console', 'menus.dashboard.console', 'ri:home-smile-2-line', 11,
-            TRUE, TRUE, FALSE, FALSE, FALSE, NULL, NULL, NULL, TRUE, TRUE),
-        ('Dashboard', 'Analysis', 'analysis', '/dashboard/analysis', 'menus.dashboard.analysis', 'ri:align-item-bottom-line', 12,
+        ('Template', 'Console', 'console', '/dashboard/console', 'menus.dashboard.console', 'ri:home-smile-2-line', 301,
+            TRUE, FALSE, FALSE, FALSE, FALSE, NULL, NULL, NULL, TRUE, TRUE),
+        ('Template', 'Analysis', 'analysis', '/dashboard/analysis', 'menus.dashboard.analysis', 'ri:align-item-bottom-line', 302,
             FALSE, FALSE, FALSE, FALSE, FALSE, NULL, NULL, NULL, TRUE, TRUE),
-        ('Dashboard', 'Ecommerce', 'ecommerce', '/dashboard/ecommerce', 'menus.dashboard.ecommerce', 'ri:bar-chart-box-line', 13,
+        ('Template', 'Ecommerce', 'ecommerce', '/dashboard/ecommerce', 'menus.dashboard.ecommerce', 'ri:bar-chart-box-line', 303,
             FALSE, FALSE, FALSE, FALSE, FALSE, NULL, NULL, NULL, TRUE, TRUE),
         ('System', 'User', 'user', '/system/user', 'menus.system.user', 'ri:user-line', 21,
             TRUE, FALSE, FALSE, FALSE, FALSE, NULL, NULL, NULL, TRUE, TRUE),
@@ -74,8 +74,8 @@ FROM (
             TRUE, FALSE, TRUE, FALSE, FALSE, NULL, NULL, NULL, FALSE, TRUE),
         ('System', 'Menus', 'menu', '/system/menu', 'menus.system.menu', 'ri:menu-line', 24,
             TRUE, FALSE, FALSE, FALSE, FALSE, NULL, NULL, NULL, TRUE, TRUE),
-        ('System', 'SystemPerformance', 'performance', '/system/performance', '性能监控', 'ri:pulse-line', 95,
-            TRUE, FALSE, FALSE, FALSE, FALSE, NULL, NULL, NULL, TRUE, TRUE),
+        ('Dashboard', 'SystemPerformance', 'performance', '/dashboard/performance', '性能监控', 'ri:pulse-line', 11,
+            TRUE, TRUE, FALSE, FALSE, FALSE, NULL, NULL, NULL, TRUE, TRUE),
         ('System', 'OperationLog', 'audit', '/system/audit', 'menus.system.audit', 'ri:file-list-3-line', 25,
             TRUE, FALSE, FALSE, FALSE, FALSE, NULL, NULL, NULL, TRUE, TRUE),
         ('System', 'OnlineSession', 'session', '/system/session', 'menus.system.session', 'ri:computer-line', 26,
@@ -180,6 +180,7 @@ FROM (
         ('system:audit:view', '查看操作日志', 'OperationLog'),
         ('system:session:view', '查看在线会话', 'OnlineSession'),
         ('system:session:kickout', '强制下线', 'OnlineSession'),
+        ('warframe:game:view', '查看官方预览', 'AdminNoticePublisher'),
         ('system:notification:view', '查看个人管理通知', 'AdminNoticePublisher'),
         ('system:notification:publish', '发布管理通知', 'AdminNoticePublisher'),
         ('add', '新增', 'PermissionButtonAuth'),
@@ -225,6 +226,7 @@ WHERE role.code = 'R_ADMIN'
           AND permission.code NOT LIKE 'system:audit:%'
           AND permission.code <> 'system:performance:view'
           AND permission.code NOT LIKE 'system:session:%'
+          AND permission.code <> 'warframe:game:view'
           AND permission.code <> 'system:notification:publish'
       )
   );

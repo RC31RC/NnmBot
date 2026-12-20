@@ -656,6 +656,7 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
      * @param node 节点名称
      * @param activation 开始时间
      * @param expiry 结束时间
+     * @param seed 官方集团轮次种子，未提供时为空
      * @param jobs 赏金列表，每份赏金包含自己的声望阶段
      * @param nodes 官方任务节点列表
      * @param supplementalJobs 补充数据源给出的当前赏金任务
@@ -665,7 +666,7 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
      * @param siteBounties 同轮按据点分组的赏金任务
      */
     public record SyndicateMissionDTO(String id, String syndicate, String node, Instant activation, Instant expiry,
-        List<SyndicateJobDTO> jobs, List<String> nodes, List<BountyCycleJobDTO> supplementalJobs,
+        Long seed, List<SyndicateJobDTO> jobs, List<String> nodes, List<BountyCycleJobDTO> supplementalJobs,
         List<BountyStaticPoolDTO> staticRewardPools, WarframeBountySupplementStatus supplementStatus,
         List<BountyCampDTO> campBounties, List<BountySiteDTO> siteBounties) {
         /**
@@ -676,6 +677,7 @@ public record WorldStateDTO(List<AlertDTO> alerts, List<FissureDTO> fissures, Li
          * @param node 节点。
          * @param activation 开始时间。
          * @param expiry 到期。
+         * @param seed 官方集团轮次种子。
          * @param jobs 任务集合。
          * @param nodes 节点集合。
          * @param supplementalJobs 补充任务集合。

@@ -21,6 +21,8 @@ public class NotificationJobProperties {
     private Duration historyRetention = Duration.ofDays(7);
     /** 单个用户可同时拥有的待处理预约上限。 */
     private int maxPendingPerUser = 20;
+    /** 单次群发中同时占用消息队列并等待回执的目标上限。 */
+    private int maxInFlightTargets = 8;
 
     /**
      * 校验任务保留时间及单用户积压上限。
@@ -32,7 +34,7 @@ public class NotificationJobProperties {
         if (dispatchGrace == null || dispatchGrace.toSeconds() < 1 || dispatchGrace.compareTo(Duration.ofDays(1)) > 0
             || staleTimeout == null || staleTimeout.toMinutes() < 2 || staleTimeout.compareTo(Duration.ofDays(1)) > 0
             || historyRetention == null || historyRetention.toDays() < 1 || historyRetention.toDays() > 90
-            || maxPendingPerUser < 1 || maxPendingPerUser > 200) {
+            || maxInFlightTargets < 1 || maxInFlightTargets > 200 || maxPendingPerUser < 1 || maxPendingPerUser > 200) {
             throw new IllegalArgumentException("Invalid notification job lifecycle configuration");
         }
     }

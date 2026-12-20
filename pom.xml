@@ -32,11 +32,17 @@
         <profile>
             <id>local-rdt</id>
             <activation>
-                <file><exists>../redis-distributed-toolkit/rdt-spring-boot-starter/pom.xml</exists></file>
+                <file><exists>../redis-distributed-toolkit/rdt-queue-spring-boot-starter/pom.xml</exists></file>
             </activation>
             <modules>
                 <module>../redis-distributed-toolkit/rdt-core</module>
+                <module>../redis-distributed-toolkit/rdt-redisson</module>
+                <module>../redis-distributed-toolkit/rdt-queue</module>
+                <module>../redis-distributed-toolkit/rdt-scheduler</module>
                 <module>../redis-distributed-toolkit/rdt-spring-boot-starter</module>
+                <module>../redis-distributed-toolkit/rdt-queue-spring-boot-starter</module>
+                <module>../redis-distributed-toolkit/rdt-scheduler-spring-boot-starter</module>
+                <module>../redis-distributed-toolkit/rdt-consistency-jdbc-starter</module>
             </modules>
         </profile>
     </profiles>
@@ -92,7 +98,17 @@
         <dependencies>
             <dependency>
                 <groupId>io.github.rdt</groupId>
-                <artifactId>rdt-spring-boot-starter</artifactId>
+                <artifactId>rdt-queue-spring-boot-starter</artifactId>
+                <version>${rdt.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.rdt</groupId>
+                <artifactId>rdt-scheduler-spring-boot-starter</artifactId>
+                <version>${rdt.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.rdt</groupId>
+                <artifactId>rdt-consistency-jdbc-starter</artifactId>
                 <version>${rdt.version}</version>
             </dependency>
             <!-- 内部模块 -->

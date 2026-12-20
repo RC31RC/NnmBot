@@ -50,9 +50,10 @@ public final class WarframeRivenCardParser {
     private static final Pattern WRAPPED_CARD_SUFFIX = Pattern.compile(CARD_SUFFIX_START + "\\n[a-z]{2,}$");
     /** 两条正面属性的词缀可能连成一词，OCR 也可能省略它和中文武器名之间的空格。 */
     private static final Pattern COMPACT_CARD_SUFFIX = Pattern.compile("(?i)(?<=[\\p{IsHan}\\s])([a-z]+)$");
-    /** 循环界面的赤毒余额与费用属于卡片外的界面文字。 */
-    private static final Pattern REROLL_INTERFACE_LINE = Pattern.compile(
-        "^(?:剩\\h*余\\h*赤\\h*毒|remaining\\h+kuva|kuva\\h+remaining)(?:\\h|:|\\d|$)" + "|^用\\h*[\\d,]+\\h*来\\h*循\\h*环$");
+    /** 仅按循环界面的固定提示识别卡片外文字。拍屏可能在“需要”和金额之间换行，不可把“赤毒”中的“毒”当作词条。 */
+    private static final Pattern REROLL_INTERFACE_LINE =
+        Pattern.compile("^(?:剩\\h*余\\h*赤\\h*毒|remaining\\h+kuva|kuva\\h+remaining)(?:\\h|:|\\d|$)"
+            + "|^用\\h*[\\d,]+\\h*来\\h*循\\h*环$" + "|^赤\\h*毒\\h*不\\h*足(?:\\h*[:(]?\\h*(?:需\\h*要)?\\h*[\\d,\\h]*\\)?)$");
 
     private final WarframeRivenAttributeIndex attributes;
     private final Predicate<String> knownWeaponName;

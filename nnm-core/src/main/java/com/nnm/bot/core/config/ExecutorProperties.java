@@ -79,10 +79,10 @@ public class ExecutorProperties {
      */
     public void validate() {
         Task task = platform.task;
-        if (task.coreSize < 1) {
+        if (task.getCoreSize() < 1) {
             throw new IllegalArgumentException("nnm.executor.platform.task.core-size must be at least 1");
         }
-        if (task.maxSize < task.coreSize) {
+        if (task.maxSize < task.getCoreSize()) {
             throw new IllegalArgumentException(
                 "nnm.executor.platform.task.max-size must be greater than or equal to core-size");
         }
@@ -107,6 +107,8 @@ public class ExecutorProperties {
         if (virtual.applicationConcurrency < 1) {
             throw new IllegalArgumentException("nnm.executor.virtual.application-concurrency must be at least 1");
         }
+        if (virtual.watchDeliveryConcurrency < 1 || virtual.snapshotConcurrency < 1)
+            throw new IllegalArgumentException("Watch delivery and snapshot concurrency must be positive");
         if (virtual.connectionConcurrency < 1) {
             throw new IllegalArgumentException("nnm.executor.virtual.connection-concurrency must be at least 1");
         }
@@ -129,6 +131,11 @@ public class ExecutorProperties {
     @Setter
     public static class Virtual {
         private int applicationConcurrency = 64;
+        /** 每实例同时推送的群数，队列在订阅匹配线程施加背压。 */
+        private int watchDeliveryConcurrency = 2;
+        /** 单实例跨数据集重建并发。同一数据集仍串行。 */
+        private int snapshotConcurrency = Runtime.getRuntime().availableProcessors() >= 8
+            && Runtime.getRuntime().maxMemory() >= 4L * 1024 * 1024 * 1024 ? 2 : 1;
         private int connectionConcurrency = 4;
         private int statusSseConcurrency = 32;
     }
@@ -165,9 +172,11 @@ public class ExecutorProperties {
     /** CPU 密集型通用任务池参数。 */
     public static class Task {
 
-        // 与下载、渲染共用 4GB 预算，默认不随开发机核心数无限放大。
-        private int coreSize = Math.max(1, Math.min(2, Runtime.getRuntime().availableProcessors()));
-        private int maxSize = coreSize;
+        // 默认覆盖所有浏览器工作槽，避免只有等队列占满才开始利用额外的处理器。
+        private Integer coreSize;
+        private int maxSize =
+            Math.max(Math.min(2, Runtime.getRuntime().availableProcessors()), RenderProperties.Playwright
+                .recommendedWorkers(Runtime.getRuntime().availableProcessors(), Runtime.getRuntime().maxMemory()));
         private int queueCapacity = 4;
         private Duration keepAlive = Duration.ofSeconds(60);
 
@@ -187,7 +196,7 @@ public class ExecutorProperties {
          * @return {@code Core}大小
          */
         public int getCoreSize() {
-            return coreSize;
+            return coreSize == null ? maxSize : coreSize;
         }
 
         /**

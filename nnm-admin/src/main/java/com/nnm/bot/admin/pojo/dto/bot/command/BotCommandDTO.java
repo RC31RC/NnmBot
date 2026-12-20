@@ -29,6 +29,10 @@ public record BotCommandDTO(
     long cooldownSeconds,
     /** 是否在支持的平台回复中提及命令触发者。 */
     boolean mentionInvoker,
+    /** 插件是否支持安全的前置参数匹配。 */
+    boolean supportsLeadingArguments,
+    /** 管理员是否为本命令开启前置参数。 */
+    boolean leadingArgumentsEnabled,
     /** 覆盖权限码。 */
     String permissionOverride,
     /** 命令配置的系统角色，空列表表示无系统角色限制。 */

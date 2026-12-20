@@ -32,6 +32,6 @@ public class WarframeRivenInsightsServiceImpl implements WarframeRivenInsightsSe
         if (CharSequenceUtil.isBlank(warframeRivenInsightsQuery.weaponEnglishName()))
             return new WarframeRivenReferencesVO(null, null);
         return new WarframeRivenReferencesVO(warframeRivenMarketGuidance.guidance(warframeRivenInsightsQuery, names),
-            warframeRivenDpsGuidance.dps(dpsRepresentativeName, names));
+            warframeRivenDpsGuidance.dps(dpsRepresentativeName, warframeRivenInsightsQuery.statType(), names));
     }
 }

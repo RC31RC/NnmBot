@@ -88,7 +88,7 @@ public final class MarketLichPlugin extends AbstractMarketPlugin<WarframeMarketA
         WarframeMarketAuctionWeaponDTO weapon = candidates.getFirst();
         Optional<WarframeMarketAuctionPageDTO> auctions =
             warframeMarketService.queryAuctions(new WarframeMarketAuctionQuery(AUCTION_TYPE, weapon.displayName(),
-                weapon.slug(), List.of(), List.of(), parsed.page()));
+                weapon.slug(), List.of(), List.of(), parsed.page(), false, false));
         if (auctions.isEmpty())
             return CommandResult.rejected("暂时无法获取玄骸拍卖数据，请稍后再试");
         WarframeMarketAuctionPageDTO warframeMarketAuctionPage = auctions.get();

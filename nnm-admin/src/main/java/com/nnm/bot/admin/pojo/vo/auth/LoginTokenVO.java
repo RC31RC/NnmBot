@@ -1,9 +1,5 @@
 package com.nnm.bot.admin.pojo.vo.auth;
 
-/** 登录成功或续签后返回的令牌。 */
-public record LoginTokenVO(
-    /** 访问令牌。 */
-    String token,
-    /** 以秒表示的剩余有效期，-1 表示永久有效。 */
-    long expiresInSeconds) {
+/** 登录返回访问令牌和同一浏览器登录周期内稳定的会话标识，不含刷新凭据。 */
+public record LoginTokenVO(String token, long expiresInSeconds, String sessionId) {
 }

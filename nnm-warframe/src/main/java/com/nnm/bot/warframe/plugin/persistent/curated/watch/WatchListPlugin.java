@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.plugin.persistent.curated.watch;
 
+import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeSubscriptionUsageVO;
 import com.nnm.bot.core.group.domain.BotGroupMember;
 import com.nnm.bot.core.group.service.BotGroupCommandContext;
 import java.util.Optional;
@@ -44,7 +45,7 @@ public final class WatchListPlugin extends BotPlugin<Void> {
             botGroupMemberIdentityResolver.requireMember(group.get().group().getId(), invocation.context());
         List<WarframeGroupWatchRuleDTO> rules =
             warframeGroupWatchRuleService.findEnabledRules(group.get().group().getId(), member.getId());
-        List<RuleVO> entries = rules.stream().map(rule -> new RuleVO(SubscriptionMenu.label(rule),
+        List<RuleVO> entries = rules.stream().map(rule -> new RuleVO(WarframeSubscriptionUsageVO.ruleLabel(rule),
             rule.isNotifyEnabled() ? "提醒已开启" : "通知已暂停", "取消订阅 #" + rule.getId())).toList();
         StringBuilder text = new StringBuilder(entries.isEmpty() ? "当前没有启用的蹲任务" : "当前蹲任务");
         entries.forEach(rule -> text.append("\n- ").append(rule.type()).append(" / ").append(rule.key()).append(" / ")

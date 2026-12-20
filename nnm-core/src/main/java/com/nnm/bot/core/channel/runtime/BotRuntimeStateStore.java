@@ -1,6 +1,7 @@
 package com.nnm.bot.core.channel.runtime;
 
 import com.nnm.bot.core.channel.model.BotChannelKey;
+import com.nnm.bot.core.channel.constant.BotChannelStatus;
 import com.nnm.bot.core.channel.model.BotChannelInstanceMetadata;
 import com.nnm.bot.core.channel.model.BotChannelSnapshot;
 import com.nnm.bot.core.channel.runtime.ClusterBotRuntime.SharedStatus;
@@ -91,7 +92,7 @@ public class BotRuntimeStateStore {
      */
     private State read(Map<BotChannelKey, String> requested, Map<String, String> desired) {
         if (requested.isEmpty())
-            return new State(desired, Map.of(), Map.of());
+            return new State(desired, Map.of(), Map.of(), Map.of());
         Map<String, SharedStatus> statuses = sharedStateStore
             .getAll(requested.keySet().stream().map(this::statusKey).toList(), ClusterBotRuntime.SharedStatus.class);
         List<String> ids = requested.values().stream().filter(id -> id != null).toList();
@@ -109,27 +110,31 @@ public class BotRuntimeStateStore {
             : redisOwnerLeaseService.findAll(expected.stream().map(Lease::name).distinct().toList());
         Map<BotChannelKey, BotChannelSnapshot> snapshots = new HashMap<>();
         Map<String, BotChannelSnapshot> failures = new HashMap<>();
+        Map<BotChannelKey, String> connectedOwners = new HashMap<>();
         requested.forEach((key, id) -> {
             SharedStatus status = statuses.get(statusKey(key));
-            if (status != null && valid(status.lease(), status.affinity(), current))
+            if (status != null && valid(status.lease(), status.affinity(), current)) {
                 snapshots.put(key, status.snapshot());
+                if (status.snapshot().status() == BotChannelStatus.CONNECTED)
+                    connectedOwners.put(key, status.lease().owner());
+            }
             StartFailure failure = id == null ? null : errors.get(failureKey(id));
             if (failure != null && validFailure(failure, current))
                 failures.put(id, failure.snapshot());
         });
-        return new State(desired, snapshots, failures);
+        return new State(desired, snapshots, failures, connectedOwners);
     }
 
     /**
      * 返回快照集合。
      *
      * @param requested 请求的
-     * @return 按键组织的机器人渠道快照映射
+     * @return 渠道快照和同一租约代次的在线节点
      */
-    public Map<BotChannelKey, BotChannelSnapshot> snapshots(Collection<BotChannelKey> requested) {
+    public State channels(Collection<BotChannelKey> requested) {
         Map<BotChannelKey, String> keys = new HashMap<>();
         requested.forEach(key -> keys.put(key, null));
-        return read(keys, Map.of()).snapshots();
+        return read(keys, Map.of());
     }
 
     /**
@@ -222,11 +227,12 @@ public class BotRuntimeStateStore {
     }
 
     public record State(Map<String, String> desiredStates, Map<BotChannelKey, BotChannelSnapshot> snapshots,
-        Map<String, BotChannelSnapshot> startFailures) {
+        Map<String, BotChannelSnapshot> startFailures, Map<BotChannelKey, String> connectedOwners) {
         /**
          * 初始化机器人运行时状态存储状态持有的状态与依赖。
          *
          * @param desiredStates 预期{@code States}
+         * @param connectedOwners 通过当前租约校验的在线节点
          * @param snapshots 快照集合
          * @param startFailures 起点失败记录
          */
@@ -234,6 +240,7 @@ public class BotRuntimeStateStore {
             desiredStates = Map.copyOf(desiredStates);
             snapshots = Map.copyOf(snapshots);
             startFailures = Map.copyOf(startFailures);
+            connectedOwners = Map.copyOf(connectedOwners);
         }
     }
 

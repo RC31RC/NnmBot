@@ -7,8 +7,10 @@ import com.nnm.bot.admin.pojo.dto.system.UserProfileDTO;
 import com.nnm.bot.admin.pojo.dto.system.UserProfileSnapshotDTO;
 import com.nnm.bot.admin.pojo.entity.system.SysUser;
 import com.nnm.bot.admin.repository.system.SysUserRepository;
+import com.nnm.bot.admin.service.auth.AuthService;
 import com.nnm.bot.admin.service.system.UserProfileService;
 import com.nnm.bot.common.error.BusinessException;
+import com.nnm.bot.common.transaction.AfterCommitExecutor;
 import com.nnm.bot.common.validation.BusinessAssert;
 import jakarta.annotation.Resource;
 import java.nio.charset.StandardCharsets;
@@ -26,6 +28,12 @@ public class UserProfileServiceImpl implements UserProfileService {
     private SysUserRepository sysUserRepository;
     @Resource
     private PasswordEncoder passwordEncoder;
+    /** 改密提交后注销账号的所有会话。 */
+    @Resource
+    private AuthService authService;
+    /** 回滚时保留原登录。 */
+    @Resource
+    private AfterCommitExecutor afterCommitExecutor;
 
     /**
      * 返回个人资料。
@@ -76,6 +84,7 @@ public class UserProfileServiceImpl implements UserProfileService {
         BusinessAssert.isTrue(userPassword.newPassword().getBytes(StandardCharsets.UTF_8).length <= PASSWORD_MAX_BYTES,
             AdminAuthErrorCode.PASSWORD_TOO_LONG);
         user.setPassword(passwordEncoder.encode(userPassword.newPassword()));
+        afterCommitExecutor.execute(() -> authService.revokeAll(userId));
     }
 
     /**

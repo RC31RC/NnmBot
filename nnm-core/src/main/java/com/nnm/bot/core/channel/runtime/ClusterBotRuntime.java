@@ -490,7 +490,7 @@ public class ClusterBotRuntime implements NodeIdentityListener {
      * @return 匹配到的结果，找不到时为空
      */
     public Optional<BotChannelSnapshot> snapshot(BotChannelKey key) {
-        return Optional.ofNullable(botRuntimeStateStore.snapshots(List.of(key)).get(key));
+        return Optional.ofNullable(botRuntimeStateStore.channels(List.of(key)).snapshots().get(key));
     }
 
     /**
@@ -510,7 +510,12 @@ public class ClusterBotRuntime implements NodeIdentityListener {
      * @return 按键组织的机器人渠道快照映射
      */
     public Map<BotChannelKey, BotChannelSnapshot> snapshots(List<BotChannelKey> keys) {
-        return botRuntimeStateStore.snapshots(keys);
+        return botRuntimeStateStore.channels(keys).snapshots();
+    }
+
+    /** 批量解析持有有效连接租约的 RDT 节点，用于把请求路由至唯一执行者。 */
+    public Map<BotChannelKey, String> connectedOwners(List<BotChannelKey> keys) {
+        return botRuntimeStateStore.channels(keys).connectedOwners();
     }
 
     /**

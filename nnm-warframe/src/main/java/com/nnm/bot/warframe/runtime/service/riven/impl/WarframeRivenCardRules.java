@@ -33,6 +33,8 @@ import static com.nnm.bot.warframe.runtime.constant.WarframeRivenAnalysisConstan
 final class WarframeRivenCardRules {
     private static final Pattern DAMAGE_ICON = Pattern.compile("<(DT_[A-Z_]+)>");
     static final int MIN_RANK_EVIDENCE = 2;
+    private static final String PARRY_ANGLE = "parry_angle";
+    private static final double HUNDRED_BASED_SCALE = 100;
     private static final double EXPORT_PARAMETER_SCALE = 10;
     private static final double NUMBER_TOLERANCE = 0.051;
     private static final double MULTIPLIER_TOLERANCE = 0.0051;
@@ -155,7 +157,7 @@ final class WarframeRivenCardRules {
     private static StatScale statScale(AttributeDTO row, WarframeRivenAttributeDTO definition, LayoutDTO card,
         WarframeRivenStatType type, Double disposition) {
         String unit = unit(definition);
-        Double rankZeroBase = base(definition, type, disposition, 0);
+        Double rankZeroBase = parameterBase(definition, type, disposition, 0);
         if (rankZeroBase == null || row.value() == null || !Double.isFinite(row.value()) || "unknown".equals(unit)
             || !unit.equals(row.observedUnit()))
             return null;
@@ -227,7 +229,7 @@ final class WarframeRivenCardRules {
                     Double partnerRoll = spliceRoll(partnerRow, definitions.get(partner), card, type, disposition);
                     roll = sourceRoll == null || partnerRoll == null ? null : Math.max(sourceRoll, partnerRoll);
                 }
-                Double targetBase = base(target, type, disposition, card.rank());
+                Double targetBase = parameterBase(target, type, disposition, card.rank());
                 String outputUnit = unit(target);
                 Double estimate = null;
                 String grade = null;
@@ -278,24 +280,7 @@ final class WarframeRivenCardRules {
             .anyMatch(parameter -> type.modPath().equals(parameter.rivenUniqueName()));
     }
 
-    /**
-     * 提供计算采用的基准值。
-     *
-     * @param definition 定义
-     * @param type 类型
-     * @param disposition 倾向
-     * @param rank 排名
-     * @return 计算采用的基准值
-     */
-    private static Double base(WarframeRivenAttributeDTO definition, WarframeRivenStatType type, Double disposition,
-        Integer rank) {
-        // 官方未标明招架参数与实测角度之间的换算，卡面评级不使用这个参数。
-        if (definition != null && "parry_angle".equals(definition.code()))
-            return null;
-        return parameterBase(definition, type, disposition, rank);
-    }
-
-    /** 按类别、等级和倾向换算官方参数；无单位的数值保留标量语义。 */
+    /** 按已采纳的武器类别参数、等级与倾向换算卡面基准值。 */
     private static Double parameterBase(WarframeRivenAttributeDTO definition, WarframeRivenStatType type,
         Double disposition, Integer rank) {
         if (definition == null || type == WarframeRivenStatType.UNKNOWN || disposition == null
@@ -307,7 +292,10 @@ final class WarframeRivenCardRules {
                 && "signed_per_class_upgrade_parameters".equals(parameter.semantics())).findFirst().orElse(null);
         if (first == null || first.value() == null || first.value().signum() == 0)
             return null;
-        double scale = "percent".equals(unit(definition)) ? 100 : 1;
+        // 招架参数以比例导出，卡面以百点数值显示且不带单位。这里只估计卡面读数，不推算武器的实际格挡角度。
+        String unit = unit(definition);
+        boolean parryPoints = PARRY_ANGLE.equals(definition.code()) && "scalar".equals(unit);
+        double scale = "percent".equals(unit) || parryPoints ? HUNDRED_BASED_SCALE : 1;
         return Math.abs(first.value().doubleValue()) * EXPORT_PARAMETER_SCALE * (rank + 1) * disposition * scale;
     }
 
@@ -389,7 +377,7 @@ final class WarframeRivenCardRules {
             case "percent" -> "%.1f–%.1f%%";
             case "multiplier" -> "×%.2f–%.2f";
             case "seconds" -> "%.2f–%.2f 秒";
-            default -> "参数 %.2f–%.2f";
+            default -> PARRY_ANGLE.equals(definition.code()) ? "%.1f–%.1f" : "参数 %.2f–%.2f";
         };
         return String.format(Locale.ROOT, format, Math.min(low, high), Math.max(low, high));
     }

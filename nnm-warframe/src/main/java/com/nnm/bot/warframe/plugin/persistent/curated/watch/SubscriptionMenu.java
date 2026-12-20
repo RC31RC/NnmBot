@@ -215,22 +215,14 @@ final class SubscriptionMenu {
     /** 回执始终列出本群本人所有启用项，取消按钮按主键定位，避免按序号误删。 */
     static CommandResult current(String title, List<WarframeGroupWatchRuleDTO> rules, int page, String cancelAlias) {
         List<ExampleVO> rows = rules.stream().sorted(Comparator.comparing(WarframeGroupWatchRuleDTO::getId))
-            .map(rule -> new ExampleVO(label(rule), cancelAlias + " #" + rule.getId(),
+            .map(rule -> new ExampleVO(WarframeSubscriptionUsageVO.ruleLabel(rule), cancelAlias + " #" + rule.getId(),
                 rule.isNotifyEnabled() ? "提醒已开启" : "通知已暂停"))
             .toList();
         String hint = rows.isEmpty() ? "本群暂无启用的订阅。发送「订阅」添加，发送「取消订阅」查看并取消。"
             : "点击按钮只取消对应的一项，也可发送「" + cancelAlias + " 主题 [原条件]」，例如「" + cancelAlias + " 六人组箱 生存」。";
         WarframeSubscriptionUsageVO card =
             new WarframeSubscriptionUsageVO(title, hint, rows, List.of(), "本群我的订阅 · " + rows.size() + " 项");
-        return page(card, rows, page, cancelAlias, "点击取消对应订阅", true, 2);
-    }
-
-    /** 将规则翻译为玩家可读条件，区分默认筛选、单级和最低评级。 */
-    static String label(WarframeGroupWatchRuleDTO rule) {
-        WarframeSubscriptionTopic topic = WarframeSubscriptionTopic.find(rule.getWatchType());
-        String name = topic == null ? rule.getWatchType() : topic.getNotificationLabel();
-        String condition = WarframeSubscriptionUsageVO.condition(rule);
-        return condition.isBlank() ? name : name + " · " + condition;
+        return page(card, rows, page, cancelAlias, "点击取消对应订阅", true, 1);
     }
 
     /** 半角字符和分隔符按一个单位计算。 */

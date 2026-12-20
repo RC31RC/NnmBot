@@ -1,5 +1,8 @@
 package com.nnm.bot.admin.service.bot.notification.impl;
 
+import com.nnm.bot.admin.config.NotificationJobProperties;
+import com.nnm.bot.core.config.ClusterProperties;
+import java.time.Duration;
 import com.nnm.bot.admin.constant.bot.BotManagementErrorCode;
 import com.nnm.bot.admin.constant.bot.notification.BotNotificationConstants.GroupDeliveryStatus;
 import com.nnm.bot.admin.pojo.dto.bot.notification.BotGroupNotificationDTO;
@@ -11,9 +14,7 @@ import com.nnm.bot.admin.repository.bot.channel.BotChannelInstanceRepository;
 import com.nnm.bot.admin.service.bot.notification.BotGroupNotificationService;
 import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.common.validation.BusinessAssert;
-import com.nnm.bot.core.channel.constant.BotChannelStatus;
 import com.nnm.bot.core.channel.model.BotChannelKey;
-import com.nnm.bot.core.channel.model.BotChannelSnapshot;
 import com.nnm.bot.core.channel.notification.constant.NotificationConstants.GroupResultStatus;
 import com.nnm.bot.core.channel.notification.store.GroupNotificationResultStore;
 import com.nnm.bot.core.channel.notification.store.NotificationCancellationStore;
@@ -37,8 +38,11 @@ import com.nnm.bot.core.plugin.response.DeliveryReport;
 import com.nnm.bot.core.plugin.response.ProactiveReplyDispatcher;
 import com.nnm.bot.core.plugin.response.ResponsePlan;
 import com.nnm.bot.core.task.service.TaskProgressReporter;
+import io.github.rdt.consistency.OutboxStore;
+import io.github.rdt.exception.RdtErrorCode;
 import io.github.rdt.exception.RdtQueueException;
 import io.github.rdt.queue.RdtMessageSendManager;
+import io.github.rdt.queue.PublishMode;
 import jakarta.annotation.Resource;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -53,7 +57,11 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 解析群发目标和资源并投递通知，隔离单条投递故障。 */
 @Slf4j
@@ -67,10 +75,22 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
     private BotChannelInstanceRepository botChannelInstanceRepository;
     @Resource
     private RdtMessageSendManager rdtMessageSendManager;
+    /** 只有显式启用 JDBC 中继且队列确认未接收时，才启用持久化补偿。 */
+    @Resource
+    private ObjectProvider<OutboxStore> outboxStoreProvider;
+    /** 单个目标独立提交，等待渠道回执时释放数据库连接。 */
+    @Resource
+    private PlatformTransactionManager platformTransactionManager;
     @Resource
     private GroupNotificationResultStore groupNotificationResultStore;
     @Resource
     private BotNotificationProperties botNotificationProperties;
+    /** 预约任务进入未知状态前的处理时限及单次群发窗口。 */
+    @Resource
+    private NotificationJobProperties notificationJobProperties;
+    /** 发送操作不可超过管理任务的总时限。 */
+    @Resource
+    private ClusterProperties clusterProperties;
     @Resource
     private ReplyProperties replyProperties;
     @Resource
@@ -129,47 +149,86 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
         NotificationResourceManifest manifest, TaskProgressReporter reporter) throws InterruptedException {
         botGroupNotificationDTO.content().validate(replyProperties);
         List<DeliveryDTO> deliveries = new ArrayList<>();
-        Map<UUID, DeliveryDTO> waiting = new LinkedHashMap<>();
-        Instant expires = Instant.now().plus(botNotificationProperties.responseTimeout());
-        for (Target selected : targets(botGroupNotificationDTO, manifest)) {
-            DeliveryDTO delivery = new DeliveryDTO(selected.group().getId(), selected.group().getName(),
-                selected.platform(), selected.conversationId(), GroupDeliveryStatus.IN_PROGRESS, "", null);
-            if (notificationCancellationStore.cancelled(manifest.submissionId())) {
-                deliveries.add(outcome(delivery, GroupDeliveryStatus.CANCELLED, "通知已取消，未入队", null));
-                continue;
+        // 目标先按群及渠道去重。只为本次真正入队的目标启动回执计时，并为最终报告预留时间。
+        Duration budget = notificationJobProperties.getStaleTimeout();
+        if (clusterProperties.taskTimeout().compareTo(budget) < 0)
+            budget = clusterProperties.taskTimeout();
+        Instant deadline = Instant.now().plus(budget).minus(budget.dividedBy(20));
+        if (manifest.expiresAt().isBefore(deadline))
+            deadline = manifest.expiresAt();
+        List<Target> destinations = targets(botGroupNotificationDTO, manifest);
+        int total = destinations.size();
+        int next = 0;
+        int window = notificationJobProperties.getMaxInFlightTargets();
+        Map<UUID, PendingDelivery> waiting = new LinkedHashMap<>();
+        while (next < total || !waiting.isEmpty()) {
+            boolean cancelled = next < total && waiting.size() < window
+                && notificationCancellationStore.cancelled(manifest.submissionId());
+            while (next < total && waiting.size() < window) {
+                Target selected = destinations.get(next++);
+                DeliveryDTO delivery = new DeliveryDTO(selected.group().getId(), selected.group().getName(),
+                    selected.platform(), selected.conversationId(), GroupDeliveryStatus.IN_PROGRESS, "", null);
+                if (cancelled) {
+                    deliveries.add(outcome(delivery, GroupDeliveryStatus.CANCELLED, "通知已取消，未入队", null));
+                    continue;
+                }
+                if (selected.plans().isEmpty()) {
+                    deliveries.add(outcome(delivery, GroupDeliveryStatus.SKIPPED, selected.reason(), null));
+                    continue;
+                }
+                Instant now = Instant.now();
+                if (!now.isBefore(deadline)) {
+                    deliveries.add(outcome(delivery, GroupDeliveryStatus.FAILED, "任务已超时，未入队", null));
+                    continue;
+                }
+                Instant expires = now.plus(botNotificationProperties.responseTimeout());
+                if (expires.isAfter(deadline))
+                    expires = deadline;
+                UUID id = UUID.nameUUIDFromBytes(
+                    (manifest.submissionId() + ":" + selected.target().identity()).getBytes(StandardCharsets.UTF_8));
+                GroupNotificationDTO notification = new GroupNotificationDTO(id, selected.target(),
+                    botGroupNotificationDTO.content(), manifest, expires);
+                GroupNotificationMessage message = new GroupNotificationMessage(notification);
+                try {
+                    rdtMessageSendManager.sendToInstance(message, selected.owner(), PublishMode.DIRECT);
+                } catch (RdtQueueException rejected) {
+                    // 仅对确认未写入的容量拒绝补偿。网络超时等结果不明的错误仍向上传递。
+                    if (rejected.code() != RdtErrorCode.QUEUE_CAPACITY
+                        || outboxStoreProvider.getIfAvailable() == null) {
+                        String reason = switch (rejected.code()) {
+                            case QUEUE_CAPACITY -> "通知队列已满";
+                            case MESSAGE_TOO_LARGE -> "通知内容超过队列载荷限制";
+                            default -> "通知入队失败";
+                        };
+                        deliveries.add(outcome(delivery, GroupDeliveryStatus.FAILED, reason, null));
+                        log.warn("Notification enqueue rejected submission={} target={} code={}",
+                            botGroupNotificationDTO.submissionId(), id, rejected.code());
+                        continue;
+                    }
+                    TransactionTemplate transactionTemplate = new TransactionTemplate(platformTransactionManager);
+                    transactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                    transactionTemplate.executeWithoutResult(
+                        status -> rdtMessageSendManager.sendToInstance(message, selected.owner(), PublishMode.OUTBOX));
+                }
+                waiting.put(id, new PendingDelivery(delivery, expires));
             }
-            if (selected.plans().isEmpty()) {
-                deliveries.add(outcome(delivery, GroupDeliveryStatus.SKIPPED, selected.reason(), null));
-                continue;
-            }
-            UUID id = UUID.nameUUIDFromBytes(
-                (manifest.submissionId() + ":" + selected.target().identity()).getBytes(StandardCharsets.UTF_8));
-            try {
-                rdtMessageSendManager.send(new GroupNotificationMessage(new GroupNotificationDTO(id, selected.target(),
-                    botGroupNotificationDTO.content(), manifest, expires)));
-                waiting.put(id, delivery);
-            } catch (RdtQueueException rejected) {
-                String reason = switch (rejected.code()) {
-                    case QUEUE_CAPACITY -> "通知队列已满";
-                    case MESSAGE_TOO_LARGE -> "通知内容超过队列载荷限制";
-                    default -> "通知入队失败";
-                };
-                deliveries.add(outcome(delivery, GroupDeliveryStatus.FAILED, reason, null));
-                log.warn("Notification enqueue rejected submission={} target={} code={}",
-                    botGroupNotificationDTO.submissionId(), id, rejected.code());
-            }
-        }
-        int total = deliveries.size() + waiting.size();
-        long deadline = System.nanoTime() + botNotificationProperties.responseTimeout().toNanos();
-        while (!waiting.isEmpty() && System.nanoTime() < deadline) {
-            groupNotificationResultStore.findAll(waiting.keySet()).forEach((id, result) -> deliveries
-                .add(outcome(waiting.remove(id), deliveryStatus(result.status()), result.message(), result.report())));
+            if (waiting.isEmpty())
+                break;
+            // 一次批量收齐可用回执。到期但已入队的目标保留未知状态，不自动重发。
+            groupNotificationResultStore.findAll(waiting.keySet())
+                .forEach((id, result) -> deliveries.add(outcome(waiting.remove(id).delivery(),
+                    deliveryStatus(result.status()), result.message(), result.report())));
+            Instant checkedAt = Instant.now();
+            waiting.values().removeIf(pending -> {
+                if (checkedAt.isBefore(pending.expiresAt()))
+                    return false;
+                deliveries.add(outcome(pending.delivery(), GroupDeliveryStatus.UNKNOWN, "未取得最终结果，请核实后决定是否重试", null));
+                return true;
+            });
             reporter.report("SENDING", "等待各目标逐条发送结果", deliveries.size(), total);
-            if (!waiting.isEmpty())
+            if (!waiting.isEmpty() && (next == total || waiting.size() == window))
                 Thread.sleep(botNotificationProperties.pollInterval());
         }
-        waiting.values().forEach(
-            target -> deliveries.add(outcome(target, GroupDeliveryStatus.UNKNOWN, "未取得最终结果，请核实后决定是否重试", null)));
         int succeeded = (int)deliveries.stream().filter(item -> item.status() == GroupDeliveryStatus.SUCCEEDED).count();
         int skipped = (int)deliveries.stream()
             .filter(
@@ -200,7 +259,7 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
             BotChannelInstance> bots = botChannelInstanceRepository
                 .findAllById(candidates.stream().map(BotGroupBot::getBotInstanceId).distinct().toList()).stream()
                 .collect(Collectors.toMap(BotChannelInstance::getId, Function.identity()));
-        Map<BotChannelKey, BotChannelSnapshot> snapshots = clusterBotRuntime.snapshots(bots.values().stream()
+        Map<BotChannelKey, String> connectedOwners = clusterBotRuntime.connectedOwners(bots.values().stream()
             .map(bot -> new BotChannelKey(bot.getPlatform(), bot.getBotAccountId())).distinct().toList());
         Map<String, Target> destinations = new LinkedHashMap<>();
         HashSet<Long> represented = new HashSet<Long>();
@@ -215,20 +274,18 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
             Target existing = destinations.get(botProactiveTarget.identity());
             if (existing != null && !existing.plans().isEmpty())
                 continue;
-            BotChannelSnapshot botChannelSnapshot =
-                snapshots.get(new BotChannelKey(bot.getPlatform(), bot.getBotAccountId()));
-            List<ResponsePlan> plans =
-                botChannelSnapshot != null && botChannelSnapshot.status() == BotChannelStatus.CONNECTED
-                    ? proactiveReplyDispatcher.preview(botProactiveTarget, botGroupNotificationDTO.content(), manifest)
-                    : List.of();
+            String owner = connectedOwners.get(new BotChannelKey(bot.getPlatform(), bot.getBotAccountId()));
+            List<ResponsePlan> plans = owner != null
+                ? proactiveReplyDispatcher.preview(botProactiveTarget, botGroupNotificationDTO.content(), manifest)
+                : List.of();
             destinations.put(botProactiveTarget.identity(), new Target(group, bot.getPlatform().name(),
-                binding.getScopeKey(), botProactiveTarget, plans, plans.isEmpty() ? "没有在线且满足完整展示方案的机器人" : ""));
+                binding.getScopeKey(), botProactiveTarget, owner, plans, plans.isEmpty() ? "没有在线且满足完整展示方案的机器人" : ""));
         }
         List<Target> result = new ArrayList<>(destinations.values());
         for (Long id : ids) {
             BotGroup group = selected.get(id);
             if (!represented.contains(id))
-                result.add(new Target(group, "", "", null, List.of(), group.isEnabled() ? "没有可用群组绑定" : "群组已停用"));
+                result.add(new Target(group, "", "", null, null, List.of(), group.isEnabled() ? "没有可用群组绑定" : "群组已停用"));
         }
         return List.copyOf(result);
     }
@@ -266,7 +323,12 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
         };
     }
 
+    /** 等待单个目标的回执，仅在本次群发期间持有。 */
+    private record PendingDelivery(DeliveryDTO delivery, Instant expiresAt) {
+    }
+
+    /** 去重后允许发送的目标或跳过原因。 */
     private record Target(BotGroup group, String platform, String conversationId, BotProactiveTarget target,
-        List<ResponsePlan> plans, String reason) {
+        String owner, List<ResponsePlan> plans, String reason) {
     }
 }

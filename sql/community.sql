@@ -5510,20 +5510,10 @@ FROM (VALUES
 ) AS mapping(scope, source, target)
 ON CONFLICT (record_key) DO NOTHING;
 
--- TauFornax 的 Docks、Junkyard、Casino 使用同一套四档 ChallengeMissionDifficultyTiers。
--- 普通 70–75 起，每档加 10 级。钢铁额外加 100 级，声望为普通的 150%。
-INSERT INTO nnmbot.wf_community_reference_mapping
-    (record_key, mapping_scope, source_key, target_key, updated_at, version)
-SELECT 'bounty-difficulty:' || 'TauFornaxSyndicate/' || tier || '/' || difficulty,
-    'bounty-difficulty', 'TauFornaxSyndicate/' || tier || '/' || difficulty,
-    profile, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-    (1, 'normal', '70-75/1000'), (1, 'steel-path', '170-175/1500'),
-    (2, 'normal', '80-85/2000'), (2, 'steel-path', '180-185/3000'),
-    (3, 'normal', '90-95/3000'), (3, 'steel-path', '190-195/4500'),
-    (4, 'normal', '100-105/4000'), (4, 'steel-path', '200-205/6000')
-) AS profiles(tier, difficulty, profile)
-ON CONFLICT (record_key) DO NOTHING;
+-- 熔城难度映射原占用 116～123 号。保留空号以对齐已有库的后续主键，重放时不回拨序列。
+SELECT pg_catalog.setval('nnmbot.wf_community_reference_mapping_id_seq', 123, true)
+FROM nnmbot.wf_community_reference_mapping_id_seq
+WHERE last_value < 123;
 
 -- 命令标题使用已核验的 Warframe 图标纹理，熔城使用官网发布的图片。
 INSERT INTO nnmbot.wf_community_reference_mapping
@@ -10585,5 +10575,12 @@ FROM (VALUES
     ('Stolen Chips Decoration', '被盗的筹码装饰')
 ) AS translations(source, translation)
 ON CONFLICT (record_key) DO NOTHING;
+
+-- WFSim 的滑行暴击原码与官方词条编码不同，命中后统一从已采纳的词条表取展示名。
+INSERT INTO nnmbot.wf_community_reference_mapping
+    (record_key, mapping_scope, source_key, target_key, updated_at, version)
+VALUES ('riven-wfsim:critical_chance_on_slide_attack', 'riven-wfsim', 'critical_chance_on_slide_attack',
+        'critical_chance_for_slide_attack', CURRENT_TIMESTAMP, 0)
+ON CONFLICT DO NOTHING;
 
 COMMIT;

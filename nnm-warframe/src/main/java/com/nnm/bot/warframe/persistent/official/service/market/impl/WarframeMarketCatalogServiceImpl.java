@@ -44,7 +44,8 @@ public class WarframeMarketCatalogServiceImpl implements WarframeMarketCatalogSe
                 ProductDTO product = new ProductDTO(item.getSlug(),
                     CharSequenceUtil.firstNonBlank(record.localizedName(), record.officialName(), item.getSlug()),
                     CharSequenceUtil.firstNonBlank(record.officialName(), item.getNameEn()),
-                    WarframeMarketImages.adoptedIcon(item), Set.copyOf(CollUtil.emptyIfNull(item.getTags())),
+                    WarframeMarketImages.adoptedIcon(item), item.getGameItemUniqueName(),
+                    Set.copyOf(CollUtil.emptyIfNull(item.getTags())),
                     List.copyOf(CollUtil.emptyIfNull(item.getSubtypes())), item.getMaxRank());
                 products.add(product);
                 if (CharSequenceUtil.isNotBlank(item.getId()))

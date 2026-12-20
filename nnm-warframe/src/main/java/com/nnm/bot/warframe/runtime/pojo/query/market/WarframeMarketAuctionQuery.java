@@ -11,7 +11,7 @@ import java.util.Objects;
 
 /** 已完成武器和正负词条解析的拍卖查询，服务层负责分页。 */
 public record WarframeMarketAuctionQuery(String type, String weaponName, String weaponSlug, List<String> positiveStats,
-    List<String> negativeStats, int page, boolean requireNegative) {
+    List<String> negativeStats, int page, boolean requireNegative, boolean offlineOnly) {
 
     /**
      * 构造市场拍卖查询，并保存初始化参数。
@@ -22,22 +22,8 @@ public record WarframeMarketAuctionQuery(String type, String weaponName, String 
      * @param positiveStats 正面词条统计集合。
      * @param negativeStats 负面词条统计集合。
      * @param page 从一开始的页码。
-     */
-    public WarframeMarketAuctionQuery(String type, String weaponName, String weaponSlug, List<String> positiveStats,
-        List<String> negativeStats, int page) {
-        this(type, weaponName, weaponSlug, positiveStats, negativeStats, page, false);
-    }
-
-    /**
-     * 构造市场拍卖查询，并保存初始化参数。
-     *
-     * @param type 目标业务类型。
-     * @param weaponName 武器名称。
-     * @param weaponSlug 武器地址标识。
-     * @param positiveStats 正面词条统计集合。
-     * @param negativeStats 负面词条统计集合。
-     * @param page 从一开始的页码。
-     * @param requireNegative 取得负面。
+     * @param requireNegative 是否必须含负词条。
+     * @param offlineOnly 是否显式查看离线紫卡挂牌。
      */
     public WarframeMarketAuctionQuery {
         type = CharSequenceUtil.trim(Objects.requireNonNullElse(type, AuctionType.RIVEN.getCode()))

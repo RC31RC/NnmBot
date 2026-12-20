@@ -1,5 +1,6 @@
 package com.nnm.bot.core.qqofficial.api;
 
+import java.util.concurrent.atomic.AtomicBoolean;
 import com.nnm.bot.core.messaging.model.BotFile;
 import com.nnm.bot.core.metrics.BotMetrics;
 import com.nnm.bot.core.qqofficial.config.QqMediaUploadProperties;
@@ -65,15 +66,30 @@ public final class QqOfficialMediaCache implements AutoCloseable {
      */
     public String fileInfo(Key key, Supplier<FileUploadDTO> upload) {
         BotMetrics.event(meterRegistry, "qqMedia.request");
-        return uploads.computeIfAbsent(key, ignored -> {
+        long requested = System.nanoTime();
+        AtomicBoolean loading = new AtomicBoolean();
+        FileUploadDTO resolved = uploads.computeIfAbsent(key, ignored -> {
+            loading.set(true);
             BotMetrics.event(meterRegistry, "qqMedia.load");
             long start = System.nanoTime();
             try {
-                return upload.get();
+                FileUploadDTO uploaded = upload.get();
+                if (uploaded.ttl() == null || uploaded.ttl() < 0 || uploaded.ttl() == 1L)
+                    BotMetrics.event(meterRegistry, "qqMedia.nonReusable");
+                return uploaded;
+            } catch (RuntimeException failure) {
+                BotMetrics.event(meterRegistry, "qqMedia.failed");
+                throw failure;
             } finally {
                 BotMetrics.duration(meterRegistry, "qqMediaLoad", System.nanoTime() - start);
             }
-        }).fileInfo();
+        });
+        // 包含同键并发等待后的复用。独立计时可区分等待首次上传和实际上传耗时。
+        if (!loading.get()) {
+            BotMetrics.event(meterRegistry, "qqMedia.reused");
+            BotMetrics.duration(meterRegistry, "qqMediaReuse", System.nanoTime() - requested);
+        }
+        return resolved.fileInfo();
     }
 
     /**

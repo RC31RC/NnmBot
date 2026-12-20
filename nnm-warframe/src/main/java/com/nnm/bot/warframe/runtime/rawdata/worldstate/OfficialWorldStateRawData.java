@@ -815,6 +815,11 @@ public class OfficialWorldStateRawData {
         @JsonAlias({"tag", "syndicate"})
         private String tag;
 
+        /** 官方赏金轮次种子，同轮不同集团可能共用。 */
+        @JsonProperty("Seed")
+        @JsonAlias("seed")
+        private Long seed;
+
         /** 可执行节点。 */
         @JsonProperty("Nodes")
         @JsonAlias({"nodes"})

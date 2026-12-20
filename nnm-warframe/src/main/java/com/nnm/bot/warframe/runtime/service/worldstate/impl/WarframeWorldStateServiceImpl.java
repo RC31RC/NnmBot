@@ -1,5 +1,10 @@
 package com.nnm.bot.warframe.runtime.service.worldstate.impl;
 
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.ArrayList;
+import java.util.List;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.SyndicateMissionDTO;
 import com.nnm.bot.core.metrics.BotMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,6 +51,8 @@ public class WarframeWorldStateServiceImpl implements WarframeWorldStateService 
     private MeterRegistry meterRegistry;
 
     private final ReentrantLock refreshLock = new ReentrantLock();
+    /** 上游若不响应取消，直到实际退出才允许同一来源再次请求，避免占完其他来源的执行槽。 */
+    private final Set<String> runningSources = ConcurrentHashMap.newKeySet();
 
     /** 发布单实例内的世界状态更新事件，不承担 MQ 投递。 */
     @Resource
@@ -68,7 +75,7 @@ public class WarframeWorldStateServiceImpl implements WarframeWorldStateService 
     /** 只补全匹配官方轮次的双方入侵任务；失败仍发布官方结果。 */
     @Resource
     private WarframeInvasionEnrichmentService warframeInvasionEnrichmentService;
-    /** 独立运行入侵读取，避免刷新从自己的执行器提交再阻塞等待。 */
+    /** 独立运行各路补充读取，避免占用世界状态刷新线程。 */
     @Resource(name = "worldStateSupplementExecutor")
     private AsyncTaskExecutor supplementExecutor;
     /** 可选来源的共同截止时间。 */
@@ -150,37 +157,75 @@ public class WarframeWorldStateServiceImpl implements WarframeWorldStateService 
         }
     }
 
-    /** 两个补充任务使用相同的官方快照与截止时间，互不覆盖，独立降级。 */
+    /** 各来源只替换自己负责的集团，保留官方顺序。即使首个任务超时也接收其余已经完成的结果。 */
     private WorldStateDTO enrich(WorldStateDTO official) {
         long deadline = System.nanoTime() + warframeBountyCycleProperties.getSupplementTimeout().toNanos();
-        Future<WorldStateDTO> bounty = submit("bounty", () -> warframeBountyCycleService.enrich(official));
-        Future<WorldStateDTO> invasion = official.invasions().isEmpty() ? null
-            : submit("invasion", () -> warframeInvasionEnrichmentService.enrich(official));
+        List<Future<WorldStateDTO>> tasks = new ArrayList<>();
         try {
-            WorldStateDTO updated = await(bounty, official, deadline, "bounty");
+            Future<WorldStateDTO> bounty =
+                submit("bounty", () -> warframeBountyCycleService.enrichOracleSyndicates(official));
+            tasks.add(bounty);
+            Future<WorldStateDTO> camps = submit("camps", () -> warframeBountyCycleService.enrichCetusCamps(official));
+            tasks.add(camps);
+            Future<WorldStateDTO> fornax = submit("fornax", () -> warframeBountyCycleService.enrichFornax(official));
+            tasks.add(fornax);
+            Future<WorldStateDTO> invasion = official.invasions().isEmpty() ? null
+                : submit("invasion", () -> warframeInvasionEnrichmentService.enrich(official));
+            tasks.add(invasion);
+            // 三个赏金来源只补自己的任务，对照同一份官方快照校验列表、身份及轮次。
+            List<SyndicateMissionDTO> originals = official.syndicateMissions();
+            List<SyndicateMissionDTO> merged = new ArrayList<>(originals);
+            boolean changed = false;
+            for (WorldStateDTO extra : List.of(await(bounty, official, deadline, "bounty"),
+                await(camps, official, deadline, "camps"), await(fornax, official, deadline, "fornax"))) {
+                if (extra == official || extra.syndicateMissions().size() != originals.size())
+                    continue;
+                for (int i = 0; i < originals.size(); i++) {
+                    SyndicateMissionDTO original = originals.get(i);
+                    SyndicateMissionDTO replacement = extra.syndicateMissions().get(i);
+                    if (original != null && replacement != null && replacement != original && merged.get(i) == original
+                        && Objects.equals(original.id(), replacement.id())
+                        && Objects.equals(original.syndicate(), replacement.syndicate())
+                        && Objects.equals(original.activation(), replacement.activation())
+                        && Objects.equals(original.expiry(), replacement.expiry())
+                        && Objects.equals(original.seed(), replacement.seed())) {
+                        merged.set(i, replacement);
+                        changed = true;
+                    }
+                }
+            }
+            WorldStateDTO updated = changed ? official.withSyndicateMissions(merged) : official;
             WorldStateDTO extra = await(invasion, official, deadline, "invasion");
             return extra == official ? updated : updated.withInvasions(extra.invasions());
         } finally {
-            if (bounty != null && !bounty.isDone())
-                bounty.cancel(true);
-            if (invasion != null && !invasion.isDone())
-                invasion.cancel(true);
+            for (Future<WorldStateDTO> task : tasks)
+                if (task != null && !task.isDone())
+                    task.cancel(true);
         }
     }
 
     /** 上一轮任务未退出时跳过饱和的补充源，不能让刷新线程接手网络请求。 */
     private Future<WorldStateDTO> submit(String section, Supplier<WorldStateDTO> loader) {
+        if (runningSources.contains(section)) {
+            BotMetrics.event(meterRegistry, section + ".busy");
+            return null;
+        }
         try {
             return supplementExecutor.submit(() -> {
+                // 取消发生在任务开始前时不会进入此处，也不会留下未释放的标记。
+                if (!runningSources.add(section))
+                    return null;
                 long started = System.nanoTime();
                 try {
                     return loader.get();
                 } finally {
+                    runningSources.remove(section);
                     BotMetrics.duration(meterRegistry, section, System.nanoTime() - started);
                 }
             });
         } catch (TaskRejectedException rejected) {
             BotMetrics.event(meterRegistry, section + ".rejected");
+            log.warn("世界状态分区 {} 补充任务被拒绝，保留本轮官方结果", section, rejected);
             return null;
         }
     }
@@ -190,7 +235,8 @@ public class WarframeWorldStateServiceImpl implements WarframeWorldStateService 
         if (task == null)
             return official;
         try {
-            return task.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+            long remaining = Math.max(0, deadline - System.nanoTime());
+            return Objects.requireNonNullElse(task.get(remaining, TimeUnit.NANOSECONDS), official);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new SystemException(WarframeManagementErrorCode.WORLD_STATE_REFRESH_FAILED, "等待世界状态补充时被中断",

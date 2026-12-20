@@ -108,11 +108,19 @@ RDT 执行策略和 Warframe 拉取周期分别放在对应配置文件。
 sh mvnw -pl nnm-app -am -Dmaven.test.skip=true spring-boot:run
 ```
 
-When `../redis-distributed-toolkit/rdt-spring-boot-starter/pom.xml` exists, the
-`local-rdt` Maven profile includes the sibling core and starter sources. The standard
-`-pl nnm-app -am` commands then use the same scheduler API without installing a JAR.
-Use `-P!local-rdt` (quoted in interactive shells) to use a published snapshot with
-`ScheduledTaskTemplate.wakeAt` instead.
+When `../redis-distributed-toolkit/rdt-queue-spring-boot-starter/pom.xml` exists, the
+`local-rdt` Maven profile includes the RDT modules used by NnmBot. Run the two
+repositories' Maven commands sequentially because they share RDT output directories.
+The default queue and scheduler paths require Redis. Optional JDBC compensation for
+capacity-rejected group notifications is off by default. To enable it, use
+`outbox.sql` and `inbox.sql` from the matching RDT version under
+`rdt-consistency-jdbc-starter/src/main/resources/sql/postgresql/`.
+Qualify the table references with the `nnmbot` schema and run both scripts
+in the application database. Then set `NNM_RDT_OUTBOX_ENABLED=true` and restart
+the participating nodes.
+The relay stores the original envelope, including notification content, and keeps
+published rows for one hour. Inspect exhausted deliveries separately. Do not
+automatically resend unknown outcomes.
 
 Scheduled notifications store the request in PostgreSQL before advancing the shared
 `bot-notification-jobs` deadline. Each execution rechecks database eligibility under

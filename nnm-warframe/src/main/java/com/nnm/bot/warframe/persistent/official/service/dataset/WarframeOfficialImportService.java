@@ -8,8 +8,12 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.WarframeOffici
 import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.WarframeOfficialVersionDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.snapshot.WarframeOfficialApplyDTO;
 import java.util.List;
+import java.util.Set;
 
 public interface WarframeOfficialImportService {
+    /** 从候选批次中筛出仍可审核且未过期的标识，不反序列化差异明细。 */
+    Set<String> pendingPreviewIds(Set<String> previewIds);
+
     /**
      * 列出可选的官方数据版本。
      *

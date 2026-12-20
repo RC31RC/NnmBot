@@ -64,7 +64,7 @@ public class ExecutorConfig {
         // 热线程数和并发上限均受浏览器预算约束。业务在途上限仍由门面统一控制。
         int workers = task.renderWorkers(renderProperties);
         // 热池会先入队再唤醒空闲线程，物理队列需能短暂容纳全部已获许可的任务。
-        return fixedBudget(executorProperties, "nnm-renderProperties-", Math.min(task.getCoreSize(), workers), workers,
+        return fixedBudget(executorProperties, "nnm-render-", Math.min(task.getCoreSize(), workers), workers,
             task.imageCapacity());
     }
 
@@ -154,8 +154,38 @@ public class ExecutorConfig {
             executorProperties);
     }
 
+    /** 保持本机快照通知顺序，有限等待队列避免滞留任意数量的历史世界快照。 */
+    @Bean
+    public ThreadPoolTaskExecutor watchEventExecutor(ExecutorProperties executorProperties) {
+        return fixedBudget(executorProperties, "nnm-watch-event-", 1, 1, 8);
+    }
+
+    /** 只允许不同群并发发送，同批结束才进入下一轮。 */
+    @Bean(destroyMethod = "close")
+    public AsyncTaskExecutor watchDeliveryExecutor(ExecutorProperties executorProperties) {
+        return virtualExecutor("nnm-watch-send-", executorProperties.getVirtual().getWatchDeliveryConcurrency(),
+            executorProperties);
+    }
+
+    /** 签到插画的目录与下载仅占用独立的两条虚拟线程，单批内不排队。 */
+    @Bean(destroyMethod = "close")
+    public AsyncTaskExecutor signInArtworkExecutor(ExecutorProperties executorProperties) {
+        SimpleAsyncTaskExecutor executor = virtualExecutor("nnm-artwork-", 2, executorProperties);
+        executor.setRejectTasksWhenLimitReached(true);
+        return executor;
+    }
+
+    /** 每实例最多并发两个紫卡段位补查。满载时保留首查结果，不阻塞命令线程等待执行槽。 */
+    @Bean(destroyMethod = "close")
+    public AsyncTaskExecutor rivenSearchWindowExecutor(ExecutorProperties executorProperties) {
+        executorProperties.validate();
+        SimpleAsyncTaskExecutor executor = virtualExecutor("nnm-riven-window-", 2, executorProperties);
+        executor.setRejectTasksWhenLimitReached(true);
+        return executor;
+    }
+
     /**
-     * 赏金与入侵各占一个虚拟线程，刷新线程只在共同预算内等待。
+     * 集团赏金、营地、熔城、入侵分开执行，共用绝对截止时间。
      *
      * @param executorProperties 应用的执行器关闭预算
      * @return 不排队的分区补充执行器
@@ -164,7 +194,7 @@ public class ExecutorConfig {
     public AsyncTaskExecutor worldStateSupplementExecutor(ExecutorProperties executorProperties) {
         executorProperties.validate();
         SimpleAsyncTaskExecutor simpleAsyncTaskExecutor =
-            virtualExecutor("nnm-world-supplement-", 2, executorProperties);
+            virtualExecutor("nnm-world-supplement-", 4, executorProperties);
         simpleAsyncTaskExecutor.setRejectTasksWhenLimitReached(true);
         return simpleAsyncTaskExecutor;
     }
@@ -172,7 +202,8 @@ public class ExecutorConfig {
     /** 静态数据集已有单次重建保护，独立执行避免在提交时等待命令额度。 */
     @Bean(destroyMethod = "close")
     public AsyncTaskExecutor snapshotRebuildExecutor(ExecutorProperties executorProperties) {
-        SimpleAsyncTaskExecutor executor = virtualExecutor("nnm-snapshot-", 1, executorProperties);
+        SimpleAsyncTaskExecutor executor = virtualExecutor("nnm-snapshot-",
+            executorProperties.getVirtual().getSnapshotConcurrency(), executorProperties);
         executor.setRejectTasksWhenLimitReached(true);
         return executor;
     }
@@ -201,8 +232,11 @@ public class ExecutorConfig {
     /** 网络刷新仍由调度线程同步执行，保留完成后延时的语义。 */
     @Bean
     public ThreadPoolTaskScheduler refreshScheduler(ExecutorProperties executorProperties) {
-        return scheduler(executorProperties, "nnm-refresh-",
+        ThreadPoolTaskScheduler refreshScheduler = scheduler(executorProperties, "nnm-refresh-",
             executorProperties.getPlatform().getScheduler().getRefreshSize());
+        // 允许正在执行的刷新收尾。未来的刷新由下次启动重新注册，关机时不再等待下一轮。
+        refreshScheduler.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+        return refreshScheduler;
     }
 
     /** 官方文件按顺序应用，每个节点仅运行一个轮询循环。 */

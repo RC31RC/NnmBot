@@ -41,7 +41,6 @@ public class UserProfileController {
     public ApiResponse<Void> updatePassword(@Valid @RequestBody UserPasswordDTO request) {
         long userId = StpUtil.getLoginIdAsLong();
         userProfileService.updatePassword(userId, request);
-        StpUtil.getStpLogic().logout(userId);
         return ApiResponse.ok();
     }
 

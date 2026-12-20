@@ -12,7 +12,7 @@ import java.time.Duration;
 @Setter
 @ConfigurationProperties(prefix = "warframe.pull.bounty-cycle")
 public class WarframeBountyCycleProperties {
-    /** 两个可选分区共享的等待预算，默认十二秒。 */
+    /** 世界状态各补充分区共享的等待预算，默认十二秒。 */
     private Duration supplementTimeout = Duration.ofSeconds(12);
     /** 每次单独请求的读取上限。 */
     private Duration readTimeout = Duration.ofSeconds(5);

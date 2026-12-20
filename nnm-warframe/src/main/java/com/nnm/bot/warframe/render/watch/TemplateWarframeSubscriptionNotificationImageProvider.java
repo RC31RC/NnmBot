@@ -8,7 +8,9 @@ import com.nnm.bot.core.plugin.api.CommandTemplateProvider;
 import com.nnm.bot.warframe.constant.SubscriptionTemplateScene;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeSubscriptionNotificationImageProvider;
+import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateRecordEnrichmentService;
 import jakarta.annotation.Resource;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -19,6 +21,9 @@ import org.springframework.stereotype.Component;
 public class TemplateWarframeSubscriptionNotificationImageProvider
     implements WarframeSubscriptionNotificationImageProvider {
 
+    /** 仲裁精华图标与主动查询共用同一份已采纳资源。 */
+    @Resource
+    private WarframeWorldStateRecordEnrichmentService warframeWorldStateRecordEnrichmentService;
     /** 查找当前群主题启用的订阅模板。 */
     @Resource
     private CommandTemplateProvider commandTemplateProvider;
@@ -32,8 +37,12 @@ public class TemplateWarframeSubscriptionNotificationImageProvider
         return commandTemplateProvider
             .findForGroup(groupId, WarframeCommandCodes.SUBSCRIBE, SubscriptionTemplateScene.NOTIFICATION)
             .map(template -> {
+                Map<String, Object> variables = new LinkedHashMap<>();
+                variables.put("items", events);
+                if (events.stream().anyMatch(row -> row.containsKey("essenceAmount")))
+                    variables.put("essenceImageUrl", warframeWorldStateRecordEnrichmentService.vitusEssenceImage());
                 RenderedCommandImage image =
-                    botImageRenderer.renderHtml(template.html(), botImageRenderer.snapshot(Map.of("items", events)));
+                    botImageRenderer.renderHtml(template.html(), botImageRenderer.snapshot(variables));
                 return new Image(new BotFile("warframe-subscription.png", "image/png", image.content()));
             });
     }

@@ -4,6 +4,7 @@ import cn.dev33.satoken.fun.SaParamFunction;
 import cn.dev33.satoken.interceptor.SaInterceptor;
 import cn.dev33.satoken.stp.StpUtil;
 import com.nnm.bot.admin.config.properties.AdminBootstrapProperties;
+import com.nnm.bot.admin.config.properties.AdminSessionProperties;
 import com.nnm.bot.admin.config.properties.WebCorsProperties;
 import com.nnm.bot.admin.service.auth.RbacAccountService;
 import jakarta.annotation.Resource;
@@ -21,7 +22,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /** 配置管理端 Sa-Token 会话与 Web MVC 鉴权集成。 */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({AdminBootstrapProperties.class, WebCorsProperties.class})
+@EnableConfigurationProperties({AdminBootstrapProperties.class, WebCorsProperties.class, AdminSessionProperties.class})
 public class SaTokenConfig implements WebMvcConfigurer {
 
     @Resource
@@ -40,7 +41,8 @@ public class SaTokenConfig implements WebMvcConfigurer {
         interceptorRegistry.addInterceptor(new AdminSaInterceptor(handler -> {
             StpUtil.checkLogin();
             rbacAccountService.checkEnabled(StpUtil.getLoginIdAsLong());
-        })).addPathPatterns("/api/admin/**").excludePathPatterns("/api/admin/auth/login", "/api/admin/auth/refresh");
+        })).addPathPatterns("/api/admin/**").excludePathPatterns("/api/admin/auth/login", "/api/admin/auth/refresh",
+            "/api/admin/auth/logout");
     }
 
     /**
@@ -50,6 +52,11 @@ public class SaTokenConfig implements WebMvcConfigurer {
      */
     @Override
     public void addCorsMappings(CorsRegistry corsRegistry) {
+        // 刷新 Cookie 只允许明确配置的管理端来源携带，不继承宽泛的开发网段匹配。
+        corsRegistry.addMapping("/api/admin/auth/**")
+            .allowedOrigins(webCorsProperties.getAllowedOrigins().toArray(String[]::new))
+            .allowedMethods("POST", "OPTIONS").allowedHeaders("Content-Type", "X-Nnm-Session").allowCredentials(true)
+            .maxAge(webCorsProperties.getMaxAge());
         corsRegistry.addMapping("/**").allowedOrigins(webCorsProperties.getAllowedOrigins().toArray(String[]::new))
             .allowedOriginPatterns(webCorsProperties.getAllowedOriginPatterns().toArray(String[]::new))
             .allowedMethods(webCorsProperties.getAllowedMethods().toArray(String[]::new))

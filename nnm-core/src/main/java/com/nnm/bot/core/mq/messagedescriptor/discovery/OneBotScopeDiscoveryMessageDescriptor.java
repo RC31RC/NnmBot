@@ -4,7 +4,6 @@ import com.nnm.bot.core.mq.consumerdescriptor.discovery.OneBotScopeDiscoveryCons
 import com.nnm.bot.core.mq.message.discovery.OneBotScopeDiscoveryDTO;
 import io.github.rdt.queue.ConsumerDescriptor;
 import io.github.rdt.queue.MessageDescriptor;
-import io.github.rdt.queue.QueueMode;
 
 /** 主题与投递模式不依赖消息载荷或远端元数据。 */
 public abstract class OneBotScopeDiscoveryMessageDescriptor extends MessageDescriptor<OneBotScopeDiscoveryDTO> {
@@ -32,14 +31,10 @@ public abstract class OneBotScopeDiscoveryMessageDescriptor extends MessageDescr
         return TOPIC;
     }
 
-    /**
-     * 提供该消息主题使用的传输模式。
-     *
-     * @return 该消息主题使用的传输模式
-     */
+    /** 仅持有机器人连接的节点接收该请求。 */
     @Override
-    public QueueMode mode() {
-        return QueueMode.RELIABLE_BROADCAST;
+    public boolean instanceScoped() {
+        return true;
     }
 
     /**

@@ -1,5 +1,8 @@
 package com.nnm.bot.admin.pojo.query.system.notification;
 
-/** 当前管理员个人通知历史的分页位置。 */
-public record AdminNoticeQuery(Integer current, Integer size) {
+import com.nnm.bot.admin.constant.AdminNoticeChannel;
+import jakarta.validation.constraints.NotNull;
+
+/** 当前管理员查看的收件箱栏目与分页位置。 */
+public record AdminNoticeQuery(@NotNull AdminNoticeChannel channel, Integer current, Integer size) {
 }

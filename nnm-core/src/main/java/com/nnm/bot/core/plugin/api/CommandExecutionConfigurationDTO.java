@@ -12,7 +12,8 @@ import java.util.Objects;
 
 /** 数据库命令配置在核心层的只读投影。 */
 public record CommandExecutionConfigurationDTO(boolean enabled, List<CommandTrigger> triggers,
-    String permissionOverride, long cooldownSeconds, boolean mentionInvoker, CommandPolicyDTO policy) {
+    String permissionOverride, long cooldownSeconds, boolean mentionInvoker, boolean leadingArgumentsEnabled,
+    CommandPolicyDTO policy) {
 
     /**
      * 构造命令执行配置DTO，校验其输入约束。
@@ -22,6 +23,7 @@ public record CommandExecutionConfigurationDTO(boolean enabled, List<CommandTrig
      * @param permissionOverride 权限覆盖
      * @param cooldownSeconds 冷却秒数
      * @param mentionInvoker 提及{@code Invoker}
+     * @param leadingArgumentsEnabled 是否允许插件校验触发词前的参数
      * @param policy 策略
      */
     public CommandExecutionConfigurationDTO {
@@ -37,7 +39,8 @@ public record CommandExecutionConfigurationDTO(boolean enabled, List<CommandTrig
      * @return 命令执行配置
      */
     public static CommandExecutionConfigurationDTO defaults() {
-        return new CommandExecutionConfigurationDTO(true, List.of(), "", 0, false, CommandPolicyDTO.UNCONFIGURED);
+        return new CommandExecutionConfigurationDTO(true, List.of(), "", 0, false, false,
+            CommandPolicyDTO.UNCONFIGURED);
     }
 
     /**
@@ -46,7 +49,8 @@ public record CommandExecutionConfigurationDTO(boolean enabled, List<CommandTrig
      * @return 命令执行配置
      */
     public static CommandExecutionConfigurationDTO disabledDefaults() {
-        return new CommandExecutionConfigurationDTO(false, List.of(), "", 0, false, CommandPolicyDTO.UNCONFIGURED);
+        return new CommandExecutionConfigurationDTO(false, List.of(), "", 0, false, false,
+            CommandPolicyDTO.UNCONFIGURED);
     }
 
     /**

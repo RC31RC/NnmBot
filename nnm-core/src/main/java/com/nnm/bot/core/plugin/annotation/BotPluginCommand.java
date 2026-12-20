@@ -28,6 +28,9 @@ public @interface BotPluginCommand {
     /** 命令匹配方式。 */
     MatchType matchType() default MatchType.EXACT;
 
+    /** 插件能在入站阶段安全校验前置参数，仍需在管理端单独开启。 */
+    boolean supportsLeadingArguments() default false;
+
     /** 业务不写库，在命令积分事务之外执行。 */
     boolean readOnly() default true;
 

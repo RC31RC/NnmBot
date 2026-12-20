@@ -41,6 +41,7 @@ public final class WarframeCommandCodes {
     public static final String SENTIENT_OUTPOSTS = "sentient-outposts";
     public static final String CLAN_INITIATIVE = "clan-initiative";
     public static final String CIRCUIT = "circuit";
+    public static final String ACRITHIS = "acrithis";
     public static final String WEEKLY_REWARDS = "weekly-rewards";
     public static final String VAULT_TRADER = "vault-trader";
     public static final String CAVIA = "cavia";
@@ -129,7 +130,7 @@ public final class WarframeCommandCodes {
         CONSTRUCTION_PROGRESS(WarframeCommandCodes.CONSTRUCTION_PROGRESS, "舰队建造", 80),
         SENTIENT_OUTPOSTS(WarframeCommandCodes.SENTIENT_OUTPOSTS, "先遣舰", 82),
         CLAN_INITIATIVE(WarframeCommandCodes.CLAN_INITIATIVE, "氏族周任务", 83),
-        CIRCUIT(WarframeCommandCodes.CIRCUIT, "回廊", 84),
+        CIRCUIT(WarframeCommandCodes.CIRCUIT, "回廊", 84), ACRITHIS(WarframeCommandCodes.ACRITHIS, "言录使", 86),
         WEEKLY_REWARDS(WarframeCommandCodes.WEEKLY_REWARDS, "Tenno大学习", 85),
         VAULT_TRADER(WarframeCommandCodes.VAULT_TRADER, "宝库商人", 87),
         IN_GAME_MARKET(WarframeCommandCodes.IN_GAME_MARKET, "商城分类", 66),
@@ -160,7 +161,7 @@ public final class WarframeCommandCodes {
         public String helpSection() {
             return switch (this) {
                 case MARKET, MARKET_BATCH_PRICE, MARKET_RIVEN, MARKET_LICH, RIVEN_PRICE_TREND, GOLD_TRASH, SILVER_TRASH,
-                    VOID_TRADER, VAULT_TRADER, DAILY_DEALS, IN_GAME_MARKET, FLASH_SALES -> "市场交易";
+                    VOID_TRADER, VAULT_TRADER, ACRITHIS, DAILY_DEALS, IN_GAME_MARKET, FLASH_SALES -> "市场交易";
                 case OSTRONS, ENTRATI, SOLARIS, CAVIA, HOLDFASTS, HEX_BOUNTIES, TAU_BOUNTIES, SYNDICATE_MISSIONS ->
                     "赏金任务";
                 case SORTIES, ARCHON_HUNTS, NIGHTWAVE, DEEP_ARCHIMEDEAS, HEX_ARCHIMEDEAS, DESCENTS, CALENDAR_1999,

@@ -77,6 +77,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.RejectedExecutionException;
+import org.springframework.core.task.AsyncTaskExecutor;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -112,6 +116,9 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
     /** Warframe Market v1 搜索一次暴露的挂牌数量。 */
     private static final int RIVEN_LISTING_WINDOW_LIMIT = 100;
 
+    /** 补查独立于入站命令线程，实际 HTTP 请求仍由共享主机限流器放行。 */
+    @Resource
+    private AsyncTaskExecutor rivenSearchWindowExecutor;
     @Resource
     private WarframeMarketApiClient warframeMarketApiClient;
     @Resource
@@ -273,20 +280,16 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
         Optional<WarframeMarketAuctionSnapshotDTO> auctionSnapshot = searchAuctions(warframeMarketAuctionQuery.type(),
             warframeMarketAuctionQuery.weaponSlug(), warframeMarketAuctionQuery.positiveStats(), negativeFilter);
         return auctionSnapshot.map(snapshot -> {
-            List<WarframeMarketAuctionEntryDTO> matching = snapshot.auctions().stream()
-                // “负任意”不等于忽略条件，须在分页前筛出确实带负词条的紫卡。
-                .filter(auction -> !requireNegative
-                    || auction.item().attributes().stream().anyMatch(attribute -> !attribute.positive()))
+            boolean riven = AuctionType.RIVEN.getCode().equals(warframeMarketAuctionQuery.type());
+            // 在线和离线共用原始快照，先确定卖家范围和负词条，再排序分页。
+            List<WarframeMarketAuctionEntryDTO> auctions = snapshot.auctions().stream()
+                .filter(row -> !riven || (warframeMarketAuctionQuery.offlineOnly()
+                    ? PresenceStatus.fromCode(row.status()) == PresenceStatus.OFFLINE : onlineRiven(row)))
+                .filter(row -> !requireNegative || hasNegative(row))
                 .sorted(Comparator
                     .comparing(WarframeMarketServiceImpl::auctionPrice, Comparator.nullsLast(Integer::compareTo))
                     .thenComparing(WarframeMarketAuctionEntryDTO::id))
                 .toList();
-            // 按整份筛选结果决定是否展示离线单，不能在在线单翻完后混入另一套分页。
-            List<WarframeMarketAuctionEntryDTO> auctions =
-                matching.stream().filter(row -> PresenceStatus.fromCode(row.status()).isVisible()).toList();
-            boolean riven = AuctionType.RIVEN.getCode().equals(warframeMarketAuctionQuery.type());
-            if (riven && auctions.isEmpty())
-                auctions = matching;
             int pageSize = riven ? RIVEN_AUCTION_PAGE_SIZE : AUCTION_PAGE_SIZE;
             return new WarframeMarketAuctionPageDTO(warframeMarketAuctionQuery.type(),
                 warframeMarketAuctionQuery.weaponName(), warframeMarketAuctionQuery.weaponSlug(),
@@ -496,25 +499,38 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
         boolean riven = AuctionType.RIVEN.getCode().equals(key.type());
         List<WarframeMarketAuctionEntryDTO> auctions =
             first.stream().filter(row -> riven || online(row)).map(this::parseAuction).toList();
-        // WM 截断后再过滤离线卖家会漏掉较贵的在线单。仅截满且全离线时补查两个互斥窗口。
-        if (riven && first.size() == RIVEN_LISTING_WINDOW_LIMIT && first.stream().noneMatch(this::online)) {
+        // 窗口未截满时已取得全部结果。截满时按符合条件的不同挂牌计数，避免少量在线单阻止补查。
+        boolean requireNegative = key.negative().equals(List.of("has"));
+        if (riven && first.size() == RIVEN_LISTING_WINDOW_LIMIT
+            && auctions.stream().filter(WarframeMarketServiceImpl::onlineRiven)
+                .filter(row -> !requireNegative || hasNegative(row)).map(WarframeMarketAuctionEntryDTO::id).distinct()
+                .limit(RIVEN_AUCTION_PAGE_SIZE).count() < RIVEN_AUCTION_PAGE_SIZE) {
             Map<String, WarframeMarketAuctionEntryDTO> unique = new LinkedHashMap<>();
             auctions.forEach(row -> unique.putIfAbsent(row.id(), row));
+            // 先提交两个窗口，再按固定顺序合并。仅当前线程修改结果集，单个窗口失败不丢弃其他结果。
+            Map<RivenMasteryWindow, CompletableFuture<HttpResult>> windows = new LinkedHashMap<>();
             for (RivenMasteryWindow window : RivenMasteryWindow.values()) {
                 try {
-                    HttpResult extra = warframeMarketApiClient.fetchRivenSearchWindow(key.weapon(), key.positive(),
-                        key.negative(), window);
+                    windows.put(window, rivenSearchWindowExecutor.submitCompletable(() -> warframeMarketApiClient
+                        .fetchRivenSearchWindow(key.weapon(), key.positive(), key.negative(), window)));
+                } catch (RejectedExecutionException busy) {
+                    complete = false;
+                    log.debug("紫卡补查执行器已满 商品={} 窗口={}", key.weapon(), window);
+                }
+            }
+            for (Map.Entry<RivenMasteryWindow, CompletableFuture<HttpResult>> entry : windows.entrySet()) {
+                try {
+                    HttpResult extra = entry.getValue().join();
                     if (!success(extra)) {
                         complete = false;
                         continue;
                     }
                     for (AuctionRawData row : auctionRows(extra, key.weapon())) {
-                        if (online(row))
-                            unique.put(row.getId(), parseAuction(row));
+                        unique.put(row.getId(), parseAuction(row));
                     }
-                } catch (SystemException failure) {
+                } catch (CompletionException | SystemException failure) {
                     complete = false;
-                    log.warn("紫卡段位补查失败，保留其他窗口结果 商品={} 窗口={}", key.weapon(), window, failure);
+                    log.warn("紫卡段位补查失败，保留其他窗口结果 商品={} 窗口={}", key.weapon(), entry.getKey(), failure);
                 }
             }
             auctions = List.copyOf(unique.values());
@@ -536,7 +552,18 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
         return root.getPayload().getAuctions();
     }
 
-    /** 首次查询与补查使用相同的卖家状态过滤。 */
+    /** 紫卡只接受市场明确返回的在线、游戏中状态。 */
+    private static boolean onlineRiven(WarframeMarketAuctionEntryDTO auction) {
+        PresenceStatus status = PresenceStatus.fromCode(auction.status());
+        return status == PresenceStatus.ONLINE || status == PresenceStatus.IN_GAME;
+    }
+
+    /** 补查计数和展示都需要核实「负任意」。 */
+    private static boolean hasNegative(WarframeMarketAuctionEntryDTO auction) {
+        return auction.item().attributes().stream().anyMatch(attribute -> !attribute.positive());
+    }
+
+    /** 其他拍卖沿用原有可见性策略。 */
     private boolean online(AuctionRawData row) {
         return row.getOwner() == null || PresenceStatus.fromCode(row.getOwner().getStatus()).isVisible();
     }

@@ -1,9 +1,6 @@
 package com.nnm.bot.admin.pojo.dto.auth;
 
-/** 登录成功或续签后返回的令牌。 */
-public record LoginTokenDTO(
-    /** 访问令牌。 */
-    String token,
-    /** Sa-Token 的剩余有效期，单位为秒，-1 表示永久有效。 */
-    long expiresInSeconds) {
+/** 登录或轮换结果。刷新令牌只供控制器写入 HttpOnly Cookie，两项剩余期限均以秒计。 */
+public record LoginTokenDTO(String token, long expiresInSeconds, String sessionId, String refreshToken,
+    long refreshExpiresInSeconds) {
 }

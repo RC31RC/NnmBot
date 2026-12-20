@@ -62,6 +62,11 @@ public interface SysUserRepository extends JpaRepository<SysUser, Long> {
     @Query("select u from SysUser u where u.id = :id")
     Optional<SysUser> lockById(long id);
 
+    /** 登录和刷新共用账号行锁，防止并发签发覆盖同一账号的 Sa-Token 终端列表。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from SysUser u where lower(u.username) = lower(:username)")
+    Optional<SysUser> lockByUsername(String username);
+
     /**
      * 按QQ 号码查找包含角色。
      *

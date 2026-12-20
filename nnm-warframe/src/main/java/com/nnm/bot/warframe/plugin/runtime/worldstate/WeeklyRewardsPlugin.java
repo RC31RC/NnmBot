@@ -18,6 +18,7 @@ public final class WeeklyRewardsPlugin extends BotPlugin<Void> {
     /** 仅提供奖励卡片，不包含任务目标。 */
     @Override
     public CommandResult handle(CommandInvocation invocation, Void parsed) {
+        // 同一份快照包含全部来源和同日选项，交由模板按完整分组排列。
         return CommandResult.html(warframeWeeklyRewardsService.current());
     }
 }

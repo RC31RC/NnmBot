@@ -9,6 +9,14 @@ import java.util.List;
 public record WarframeSubscriptionUsageVO(String title, String usage, List<ExampleVO> chatExamples,
     List<ExampleVO> webExamples, String sectionTitle) {
 
+    /** 消息中的规则名称必须与订阅列表一致，不用当次命中的任务反推筛选条件。 */
+    public static String ruleLabel(WarframeGroupWatchRuleDTO rule) {
+        WarframeSubscriptionTopic topic = WarframeSubscriptionTopic.find(rule.getWatchType());
+        String name = topic == null ? rule.getWatchType() : topic.getNotificationLabel();
+        String condition = condition(rule);
+        return condition.isBlank() ? name : name + " · " + condition;
+    }
+
     /** 区分通配条件、武器加成、仲裁评级和任选条件。 */
     public static String condition(WarframeGroupWatchRuleDTO rule) {
         String value = rule.getWatchValue();

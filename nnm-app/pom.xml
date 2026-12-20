@@ -20,6 +20,11 @@
             <artifactId>sa-token-redis-template</artifactId>
             <version>${sa-token.version}</version>
         </dependency>
+        <!-- 群通知在队列明确拒收时可选用 JDBC Outbox，默认不启动中继。 -->
+        <dependency>
+            <groupId>io.github.rdt</groupId>
+            <artifactId>rdt-consistency-jdbc-starter</artifactId>
+        </dependency>
         <!-- 组装全部模块 -->
         <dependency>
             <groupId>com.nnm</groupId>

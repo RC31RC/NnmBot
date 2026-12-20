@@ -54,8 +54,9 @@ public class HttpExchangeRateLimitInterceptor implements ClientHttpRequestInterc
         }
         // 配额是 RDT 限流键的配置。应用统一调整间隔后使用新键，旧配额由 Redis 按闲置期限清理。
         String key = KEY_PREFIX + host + ":" + interval.toMillis();
+        Duration waitLimit = httpClientProperties.getExchangeRateLimitWait();
         try {
-            if (rateLimiter.tryAcquire(key, 1, interval, httpClientProperties.getExchangeRateLimitWait())) {
+            if (rateLimiter.tryAcquire(key, 1, interval, waitLimit)) {
                 return;
             }
         } catch (RdtException failure) {
@@ -63,7 +64,9 @@ public class HttpExchangeRateLimitInterceptor implements ClientHttpRequestInterc
         }
         HttpHeaders responseHeaders = new HttpHeaders();
         responseHeaders.set(HttpHeaders.RETRY_AFTER, Long.toString(Math.ceilDiv(interval.toMillis(), 1000)));
-        throw HttpClientErrorException.create("Local HTTP exchange rate limit reached for " + host,
-            HttpStatus.TOO_MANY_REQUESTS, HttpStatus.TOO_MANY_REQUESTS.getReasonPhrase(), responseHeaders, null, null);
+        String reason = "Local HTTP exchange rate limit reached for " + host + " (request not sent, intervalMs="
+            + interval.toMillis() + ", waitLimitMs=" + waitLimit.toMillis() + ")";
+        throw HttpClientErrorException.create(reason, HttpStatus.TOO_MANY_REQUESTS,
+            HttpStatus.TOO_MANY_REQUESTS.getReasonPhrase(), responseHeaders, null, null);
     }
 }

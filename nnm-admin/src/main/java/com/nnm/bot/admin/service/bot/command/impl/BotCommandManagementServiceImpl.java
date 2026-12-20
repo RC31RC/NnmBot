@@ -33,6 +33,8 @@ import com.nnm.bot.admin.repository.bot.command.BotCommandRoleRepository;
 import com.nnm.bot.admin.repository.system.SysRoleRepository;
 import com.nnm.bot.admin.service.bot.command.BotCommandManagementService;
 import com.nnm.bot.core.plugin.constant.CommandBoundaryPolicy;
+import com.nnm.bot.core.plugin.api.CommandTrigger;
+import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.core.plugin.api.CommandDescriptor;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandMetadataDTO;
@@ -52,6 +54,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.Set;
 import java.util.LinkedHashSet;
 import java.util.Comparator;
@@ -119,9 +122,19 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             return new CommandDescriptor(metadata.code(), metadata.name(), List.of(), "", "", metadata.matchType(),
                 metadata.order());
         });
+        boolean leading = Boolean.TRUE.equals(botCommandSaveDTO.leadingArgumentsEnabled());
+        if (leading && (descriptor.matchType() != MatchType.PREFIX
+            || !commandRegistry.metadata(plugin).supportsLeadingArguments()))
+            throw new BusinessException(BotManagementErrorCode.COMMAND_LEADING_UNSUPPORTED);
+        Map<String, BotCommandTriggerSaveDTO> triggers = normalizeTriggers(botCommandSaveDTO.triggers());
+        // 保存时从当前事务重新读取触发词，避免并发编辑使用尚未刷新的注册表快照。
+        botCommandRepository.findFirstByOrderByIdAsc();
         BotCommand botCommand = botCommandRepository.findByCodeIgnoreCase(code).orElseGet(BotCommand::new);
+        String name = valueOr(botCommandSaveDTO.name(), descriptor.name());
+        validateTriggerOwnership(plugin, descriptor.code(), name, triggers, leading);
+        botCommand.setLeadingArgumentsEnabled(leading);
         botCommand.setCode(descriptor.code());
-        botCommand.setName(valueOr(botCommandSaveDTO.name(), descriptor.name()));
+        botCommand.setName(name);
         botCommand.setGameCode(resolveGameCode(botCommand, descriptor.code(), botCommandSaveDTO.gameCode()));
         botCommand.setDescription(valueOr(botCommandSaveDTO.description(), descriptor.description()));
         botCommand.setEnabled(BooleanUtil.isTrue(botCommandSaveDTO.enabled()));
@@ -133,7 +146,6 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
         botCommand.setMemberRecordRequired(botCommandSaveDTO.memberRecordRequired());
         BotCommand saved = botCommandRepository.save(botCommand);
 
-        Map<String, BotCommandTriggerSaveDTO> triggers = normalizeTriggers(botCommandSaveDTO.triggers());
         synchronizeTriggers(saved.getId(), triggers);
         commandRegistryInvalidator.invalidateAfterCommit();
     }
@@ -329,6 +341,63 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
         commandRegistryInvalidator.invalidateAfterCommit();
     }
 
+    /** 自身同名别名可以单独指定边界。跨命令则同时检查显式名称和插件认可的前置组合。 */
+    private void validateTriggerOwnership(BotPlugin<?> plugin, String code, String name,
+        Map<String, BotCommandTriggerSaveDTO> triggers, boolean leading) {
+        Map<String, CommandTrigger> requested = new LinkedHashMap<>();
+        triggers.forEach((key, value) -> requested.put(key, new CommandTrigger(value.name(), value.boundaryPolicy())));
+        requested.putIfAbsent(normalize(name), new CommandTrigger(name, null));
+        if (leading) {
+            for (CommandTrigger trigger : requested.values()) {
+                if (requested.keySet().stream()
+                    .anyMatch(key -> CommandRegistry.matchesLeadingTrigger(plugin, trigger, key)))
+                    throw new BusinessException(BotManagementErrorCode.COMMAND_TRIGGER_CONFLICT);
+            }
+        }
+        Map<Long, List<BotCommandAlias>> aliases =
+            botCommandAliasRepository.findAll().stream().collect(Collectors.groupingBy(BotCommandAlias::getCommandId));
+        Map<String, BotPlugin<?>> plugins = new LinkedHashMap<>();
+        for (BotPlugin<?> registered : commandRegistry.allPlugins())
+            plugins.put(normalize(commandRegistry.metadata(registered).code()), registered);
+        plugins.remove(normalize(code));
+        for (BotCommand other : botCommandRepository.findAll()) {
+            String otherCode = normalize(other.getCode());
+            if (otherCode.equals(normalize(code)))
+                continue;
+            BotPlugin<?> otherPlugin = plugins.remove(otherCode);
+            Map<String, CommandTrigger> existing = new LinkedHashMap<>();
+            for (BotCommandAlias alias : aliases.getOrDefault(other.getId(), List.of()))
+                existing.put(normalize(alias.getAliasName()),
+                    new CommandTrigger(alias.getAliasName(), alias.getBoundaryPolicy()));
+            existing.putIfAbsent(normalize(other.getName()), new CommandTrigger(other.getName(), null));
+            checkTriggerOverlap(requested, leading ? plugin : null, existing,
+                other.isLeadingArgumentsEnabled() ? otherPlugin : null);
+        }
+        // 尚未落库的插件仍会以目录显示名注册。
+        for (BotPlugin<?> registered : plugins.values()) {
+            String displayName = commandRegistry.metadata(registered).name();
+            checkTriggerOverlap(requested, leading ? plugin : null,
+                Map.of(normalize(displayName), new CommandTrigger(displayName, null)), null);
+        }
+    }
+
+    /** 只拒绝明确占用，保留普通长短前缀共存的最长匹配规则。 */
+    private void checkTriggerOverlap(Map<String, CommandTrigger> requested, BotPlugin<?> leadingPlugin,
+        Map<String, CommandTrigger> existing, BotPlugin<?> existingLeadingPlugin) {
+        for (Entry<String, CommandTrigger> candidate : requested.entrySet()) {
+            if (existing.containsKey(candidate.getKey()))
+                throw new BusinessException(BotManagementErrorCode.COMMAND_TRIGGER_CONFLICT);
+            for (CommandTrigger trigger : existing.values()) {
+                boolean hidesExisting = existingLeadingPlugin != null
+                    && CommandRegistry.matchesLeadingTrigger(existingLeadingPlugin, trigger, candidate.getKey());
+                boolean hidesRequested = leadingPlugin != null
+                    && CommandRegistry.matchesLeadingTrigger(leadingPlugin, candidate.getValue(), trigger.name());
+                if (hidesExisting || hidesRequested)
+                    throw new BusinessException(BotManagementErrorCode.COMMAND_TRIGGER_CONFLICT);
+            }
+        }
+    }
+
     /**
      * 规范化触发词集合。
      *
@@ -347,8 +416,9 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             String value = CharSequenceUtil.trim(trigger.name());
             CommandBoundaryPolicy commandBoundaryPolicy =
                 ObjUtil.defaultIfNull(trigger.boundaryPolicy(), CommandBoundaryPolicy.defaultFor(value));
-            normalized.putIfAbsent(value.toLowerCase(Locale.ROOT),
-                new BotCommandTriggerSaveDTO(value, commandBoundaryPolicy));
+            if (normalized.putIfAbsent(normalize(value),
+                new BotCommandTriggerSaveDTO(value, commandBoundaryPolicy)) != null)
+                throw new BusinessException(BotManagementErrorCode.COMMAND_TRIGGER_CONFLICT);
         }
         return Collections.unmodifiableMap(normalized);
     }
@@ -395,6 +465,8 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             ObjUtil.isNotNull(command) && command.isEnabled(), triggers,
             ObjUtil.isNull(command) ? 0 : command.getCooldownSeconds(),
             ObjUtil.isNotNull(command) && command.isMentionInvoker(),
+            metadata != null && metadata.supportsLeadingArguments(),
+            command != null && command.isLeadingArgumentsEnabled(),
             ObjUtil.isNull(command) || ObjUtil.isNull(command.getPermissionOverride()) ? ""
                 : command.getPermissionOverride(),
             command == null ? List.of() : systemRolesByCommand.getOrDefault(command.getId(), List.of()),

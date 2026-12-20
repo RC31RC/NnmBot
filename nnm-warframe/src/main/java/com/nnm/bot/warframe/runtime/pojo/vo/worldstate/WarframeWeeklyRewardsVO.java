@@ -14,6 +14,8 @@ public record WarframeWeeklyRewardsVO(@JsonPropertyDescription("本期奖励") L
 
     /** 楼层按难度分列，其他奖励不指定列。 */
     public record RewardVO(@JsonPropertyDescription("物品") String name, @CommandTextHidden String imageUrl,
-        @JsonPropertyDescription("说明") String detail, @CommandTextHidden String difficulty) {
+        @JsonPropertyDescription("说明") String detail, @CommandTextHidden String difficulty,
+        @CommandTextHidden boolean weapon, @CommandTextHidden String elementIconUrl,
+        @JsonPropertyDescription("价格") List<WarframeWorldPriceVO> prices) {
     }
 }

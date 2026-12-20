@@ -18,6 +18,10 @@ public final class WarframeWorldStateDisplayConstants {
     private WarframeWorldStateDisplayConstants() {}
 
     private static final String CREDIT_CACHE_PREFIX = "/Lotus/Types/PickUps/Credits/";
+    /** 商城计价与大学习共用的游戏现金身份。 */
+    public static final String CREDITS_CURRENCY_KEY = "credits";
+    /** 虚空商人商品唯一命中的物品目录，供图片分组。 */
+    public static final String TRADER_ITEM_DOMAIN = "traderItemDomain";
     /** 世界数据公用的商城白金币种与受管图片角色。 */
     public static final String PLATINUM_CURRENCY_KEY = "platinum";
     /** 市场订单和紫卡拍卖共用的社区配图角色。 */

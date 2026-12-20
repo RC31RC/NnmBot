@@ -6,6 +6,8 @@ import cn.hutool.core.text.CharSequenceUtil;
 
 import cn.hutool.core.collection.CollUtil;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
+import com.nnm.bot.warframe.runtime.constant.WarframeTraderCategory;
+import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants;
 import com.nnm.bot.warframe.runtime.mapper.WarframeTimeDisplay;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateResolutionVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO;
@@ -48,9 +50,11 @@ import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.Vari
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.VaultProductVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.VaultTraderVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.WorldStateEntryVO;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -125,7 +129,8 @@ public final class WarframeWorldStateDisplayMapper {
                         readable(first(text(row, "missionType"), text(row, "type")),
                             text(row, "label") != null && text(row, "activation") == null ? null : "未知任务"),
                         readable(text(row, "faction"), null), text(row, "essenceAmount"), text(row, "efficiencyGrade"),
-                        text(row, "status"), text(row, "activation"), text(row, "expiry")));
+                        text(cleanData, "essenceImageUrl"), text(row, "status"), text(row, "activation"),
+                        text(row, "expiry")));
             case "fissures", "steel-fissures",
                 "void-storms" -> map(rows,
                     row -> new MissionVO(readable(text(row, "node"), "未知节点"),
@@ -235,6 +240,10 @@ public final class WarframeWorldStateDisplayMapper {
         List<? extends Map<?, ?>> visualItems =
             rows(WarframeWorldStateMarkupCleaner.cleanValue(playerData.get("items")));
         visualItems = switch (command) {
+            case WarframeCommandCodes.STEEL_PATH ->
+                visualItems.stream().map(WarframeWorldStateDisplayMapper::upcomingSteelRotation).toList();
+            case WarframeCommandCodes.VOID_TRADER ->
+                visualItems.stream().map(WarframeWorldStateDisplayMapper::groupTraderInventory).toList();
             case WarframeCommandCodes.OSTRONS, WarframeCommandCodes.SOLARIS, WarframeCommandCodes.ENTRATI,
                 WarframeCommandCodes.CAVIA, WarframeCommandCodes.HOLDFASTS, WarframeCommandCodes.HEX_BOUNTIES,
                 WarframeCommandCodes.SYNDICATE_MISSIONS ->
@@ -250,6 +259,42 @@ public final class WarframeWorldStateDisplayMapper {
         return new WarframeWorldStateVO((List<?>)items,
             first(text(cleanData, "notice"), Boolean.TRUE.equals(cleanData.get("stale")) ? "上游刷新暂未成功，当前为缓存数据" : null),
             (List<Map<?, ?>>)visualItems, text(cleanData, "headerImageUrl"));
+    }
+
+    /** 卡片从下周开始展示完整轮换，管理端和原始诊断仍使用商人顺位。 */
+    private static Map<?, ?> upcomingSteelRotation(Map<?, ?> current) {
+        if (!(current.get("expiryInstant") instanceof String expiry) || expiry.isBlank())
+            return current;
+        List<Map<?, ?>> cycle = rows(current.get("rotation"));
+        // 两个时刻均由商人服务以 Instant.toString() 输出。缺少唯一衔接的下期时不猜测。
+        List<Map<?, ?>> next = cycle.stream().filter(item -> expiry.equals(item.get("nextAppearanceInstant"))).toList();
+        if (next.size() != 1)
+            return current;
+
+        List<Map<?, ?>> upcoming = new ArrayList<>(cycle);
+        Collections.rotate(upcoming, -cycle.indexOf(next.getFirst()));
+        Map<Object, Object> first = new LinkedHashMap<>(upcoming.getFirst());
+        first.put("nextWeek", true);
+        upcoming.set(0, first);
+        Map<Object, Object> visual = new LinkedHashMap<>(current);
+        visual.put("rotation", upcoming);
+        return visual;
+    }
+
+    /** 仅在卡片投影分组。保留原有商品字段与组内顺序，文字回复和管理端仍按上游顺序读取。 */
+    private static Map<?, ?> groupTraderInventory(Map<?, ?> trader) {
+        Map<WarframeTraderCategory, List<Map<?, ?>>> categories = new EnumMap<>(WarframeTraderCategory.class);
+        for (Map<?, ?> product : rows(trader.get("inventory"))) {
+            String domain = text(product, WarframeWorldStateDisplayConstants.TRADER_ITEM_DOMAIN);
+            categories.computeIfAbsent(WarframeTraderCategory.fromDomain(domain), ignored -> new ArrayList<>())
+                .add(product);
+        }
+        Map<String, List<Map<?, ?>>> groups = new LinkedHashMap<>();
+        categories.forEach((category, goods) -> groups.put(category.label(), goods));
+        Map<Object, Object> visual = new LinkedHashMap<>(trader);
+        visual.remove("inventory");
+        visual.put("inventoryGroups", groups);
+        return visual;
     }
 
     /** 使用管理端同一批未完成引用精确定位字段，避免误删其他行的同名展示文本。 */
@@ -362,9 +407,21 @@ public final class WarframeWorldStateDisplayMapper {
      * @param row 数据行
      * @return 匹配到的Warframe世界价格VO列表
      */
-    private static List<WarframeWorldPriceVO> prices(Map<?, ?> row) {
-        return row.get("prices") instanceof List<?> prices ? prices.stream()
-            .filter(WarframeWorldPriceVO.class::isInstance).map(WarframeWorldPriceVO.class::cast).toList() : List.of();
+    public static List<WarframeWorldPriceVO> prices(Map<?, ?> row) {
+        return row.get("prices") instanceof List<?> prices
+            ? prices.stream().map(WarframeWorldStateDisplayMapper::worldPrice).filter(Objects::nonNull).toList()
+            : List.of();
+    }
+
+    /** 动态投影可直接携带计价对象，也可来自已序列化的快照。缺少金额时保留可读原文。 */
+    private static WarframeWorldPriceVO worldPrice(Object raw) {
+        if (raw instanceof WarframeWorldPriceVO price)
+            return price;
+        if (!(raw instanceof Map<?, ?> fields) || !(fields.get("displayText") instanceof String text) || text.isBlank())
+            return null;
+        BigDecimal amount = fields.get("amount") instanceof Number value ? new BigDecimal(value.toString()) : null;
+        return new WarframeWorldPriceVO(Objects.toString(fields.get("currencyKey"), null), amount,
+            Objects.toString(fields.get("iconUrl"), null), text, Objects.toString(fields.get("qualifier"), null));
     }
 
     /**

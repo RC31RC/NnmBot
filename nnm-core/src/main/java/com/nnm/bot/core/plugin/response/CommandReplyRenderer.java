@@ -100,30 +100,33 @@ class CommandReplyRenderer {
         long started = System.nanoTime();
         try {
             Map<String, Object> data = renderData(invocation, command, template, dataBlock);
-            RenderedCommandImage rendered = null;
-            for (CommandImageCache commandImageCache : commandImageCaches) {
-                Optional<RenderedCommandImage> cached =
-                    commandImageCache.renderIfSupported(command, template, data, renderer);
-                if (cached.isPresent()) {
-                    rendered = cached.get();
-                    break;
-                }
-            }
-            if (rendered == null)
-                rendered = renderer.renderHtml(template.html(), renderer.snapshot(data));
-            ReplyBlock.Image image = image(rendered.content());
+            // 查询型插件自行决定返回范围。渲染层完整保留正文、图标和插件提供的操作。
+            RenderedCommandImage rendered = renderCard(command, template, data, renderer);
+            Image image = image(rendered.content());
             resources.add(image.resource());
             replyResourceValidator.validate(image.resource(), true);
-            BotMetrics.duration(meterRegistry, "image", System.nanoTime() - started);
             log.info("回复图片就绪 trace={} 命令={} 模板={} 字节数={} 素材齐全={} 耗时ms={}", trace, code, template.code(),
                 rendered.content().length, rendered.assetsComplete(),
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+            BotMetrics.duration(meterRegistry, "image", System.nanoTime() - started);
             return replaceHtmlData(result, List.of(image));
         } catch (RuntimeException failure) {
             BotMetrics.event(meterRegistry, "image.fallback");
             log.warn("回复图片渲染失败，使用文字 trace={} 命令={} 模板={}", trace, code, template.code(), failure);
             return textFallback(result, dataBlock);
         }
+    }
+
+    /** 以插件提供的完整展示数据查找缓存或渲染一次。 */
+    private RenderedCommandImage renderCard(RuntimeCommand command, CommandTemplateDTO template,
+        Map<String, Object> data, BotImageRenderer renderer) {
+        for (CommandImageCache commandImageCache : commandImageCaches) {
+            Optional<RenderedCommandImage> cached =
+                commandImageCache.renderIfSupported(command, template, data, renderer);
+            if (cached.isPresent())
+                return cached.get();
+        }
+        return renderer.renderHtml(template.html(), renderer.snapshot(data));
     }
 
     /**
@@ -186,6 +189,11 @@ class CommandReplyRenderer {
         if (CharSequenceUtil.isBlank(usage))
             return data;
         Map<String, Object> enriched = new LinkedHashMap<>(data);
+        if (command.configuration().leadingArgumentsEnabled()) {
+            String example = command.plugin().leadingArgumentsExample(invocation);
+            if (CharSequenceUtil.isNotBlank(example))
+                usage += " · " + example;
+        }
         enriched.put(CommandTemplateConstants.COMMAND_USAGE_VARIABLE, usage);
         return enriched;
     }

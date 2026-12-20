@@ -11,6 +11,14 @@ public final class WarframeTimeDisplay {
     private static final DateTimeFormatter TIMESTAMP =
         DateTimeFormatter.ofPattern("MM-dd HH:mm:ss", Locale.ROOT).withZone(ZoneId.of("Asia/Shanghai"));
 
+    private static final DateTimeFormatter MINUTE =
+        DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.ROOT).withZone(TIMESTAMP.getZone());
+
+    /** 商人换货按分钟展示，轮次比较仍使用绝对时刻。 */
+    public static String formatMinute(Instant instant) {
+        return instant == null ? "" : MINUTE.format(instant);
+    }
+
     /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeTimeDisplay() {}
 

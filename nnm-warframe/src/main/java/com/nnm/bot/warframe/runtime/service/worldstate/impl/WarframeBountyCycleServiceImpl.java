@@ -32,15 +32,16 @@ import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.BountyStat
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.SyndicateMissionDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
 import com.nnm.bot.warframe.runtime.pojo.query.worldstate.WarframeFornaxRoundQuery;
+import com.nnm.bot.warframe.runtime.rawdata.bounty.FornaxWorldStatePageRawData.Group;
+import com.nnm.bot.warframe.runtime.rawdata.bounty.FornaxWorldStatePageRawData.Job;
 import com.nnm.bot.warframe.runtime.rawdata.bounty.BountyCycleRawData.JobRawData;
 import com.nnm.bot.warframe.runtime.rawdata.bounty.BountyCycleRawData;
 import com.nnm.bot.warframe.runtime.rawdata.bounty.CetusCampBountiesRawData;
-import com.nnm.bot.warframe.runtime.rawdata.bounty.FornaxWorldStatePageRawData.Group;
-import com.nnm.bot.warframe.runtime.rawdata.bounty.FornaxWorldStatePageRawData.Job;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeBountyCycleService;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
 import java.io.IOException;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -52,7 +53,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -65,15 +65,41 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
     private static final String ALLY_PLACEHOLDER = "|ALLY|";
     private static final String HEX_BOUNTY_DESCRIPTION_PREFIX = "的赏金任务";
     private static final String BOUNTY_POOL_KEY_PREFIX = "rewardPools/";
-    private static final String FORNAX_SITE_TAG_PREFIX = "TauFornax";
-    private static final String NORMAL_DIFFICULTY = "normal";
-    private static final String STEEL_PATH_DIFFICULTY = "steel-path";
     private static final Pattern FORNAX_POOL_SITE =
         Pattern.compile("^Level\\s+\\d+\\s*-\\s*\\d+\\s+Tau Fornax ([A-Za-z]+) Bounty$");
+    private static final String FORNAX_SITE_TAG_PREFIX = "TauFornax";
+    private static final Set<String> FORNAX_SITE_TAGS =
+        Set.of("TauFornaxDocks", "TauFornaxJunkyard", "TauFornaxCasino");
+    // 熔城三个据点共享四档难度，按 Wiki 返回顺序匹配，同一档的两种难度共用条件。
+    private static final List<BountyDifficultyDTO> FORNAX_NORMAL =
+        List.of(new BountyDifficultyDTO(70, 75, 1000), new BountyDifficultyDTO(80, 85, 2000),
+            new BountyDifficultyDTO(90, 95, 3000), new BountyDifficultyDTO(100, 105, 4000));
+    private static final List<BountyDifficultyDTO> FORNAX_STEEL_PATH =
+        List.of(new BountyDifficultyDTO(170, 175, 1500), new BountyDifficultyDTO(180, 185, 3000),
+            new BountyDifficultyDTO(190, 195, 4500), new BountyDifficultyDTO(200, 205, 6000));
+    private static final String STEEL_PATH_DIFFICULTY = "steel-path";
+    /** 只缓存当轮校验成功的外部任务，保留每次刷新重新关联本地资料的能力。 */
+    private final Map<BountyRound, BountyCycleRawData> oracleRounds = new LinkedHashMap<>();
+    /** 只串行保护同一来源的轮换状态，上一轮超时退出不阻塞其他来源。 */
+    private final Object campLock = new Object();
+    private BountyRound campRound;
+    private final Map<String, List<String>> campTasks = new LinkedHashMap<>();
+
+    /** 官方集团、起止时间及种子共同标识一轮。 */
+    private record BountyRound(String syndicate, Instant activation, Instant expiry, Long seed) {
+        /** 从官方任务提取身份，不将整份世界状态留在缓存里。 */
+        static BountyRound of(SyndicateMissionDTO mission) {
+            return new BountyRound(mission.syndicate(), mission.activation(), mission.expiry(), mission.seed());
+        }
+    }
+
+    /** 与主轮询使用同一时钟校验轮次。 */
+    @Resource
+    private Clock warframeClock;
     /** 拉取官方世界状态缺少节点和挑战的赏金轮换补充。 */
     @Resource
     private WarframeBountyCycleClient warframeBountyCycleClient;
-    /** 仅在官方缺少熔城任务时提供本轮据点内容。 */
+    /** 按官方轮次读取熔城路线和参考条件。 */
     @Resource
     private WarframeFornaxWikiSource warframeFornaxWikiSource;
     /** 派生专用严格绑定器，防止上游轮次字段被隐式转换。 */
@@ -115,18 +141,29 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
      * @return 保留官方字段，并在来源可用时附加任务明细或静态候选奖池的世界状态。
      */
     @Override
-    public WorldStateDTO enrich(WorldStateDTO state) {
-        state = enrichCetusCamps(state);
-        if (state.syndicateMissions().stream().noneMatch(mission -> Syndicate.supports(mission.syndicate()))) {
+    public synchronized WorldStateDTO enrichOracleSyndicates(WorldStateDTO state) {
+        Instant now = warframeClock.instant();
+        oracleRounds.keySet().removeIf(round -> !round.expiry().isAfter(now));
+        if (state.syndicateMissions().stream()
+            .noneMatch(mission -> Syndicate.supportsOracleJobs(mission.syndicate()))) {
             return state;
         }
         BountyCycleRawData cycle = null;
         WarframeBountySupplementStatus status = warframeBountyCycleProperties.isEnabled()
             ? WarframeBountySupplementStatus.UNAVAILABLE : WarframeBountySupplementStatus.DISABLED;
-        boolean needsRotation =
-            state.syndicateMissions().stream().anyMatch(mission -> Syndicate.supportsOracleJobs(mission.syndicate())
-                && CollUtil.isEmpty(mission.jobs()) && mission.expiry() != null);
-        if (warframeBountyCycleProperties.isEnabled() && needsRotation) {
+        List<SyndicateMissionDTO> pending = state.syndicateMissions().stream()
+            .filter(mission -> Syndicate.supportsOracleJobs(mission.syndicate()) && CollUtil.isEmpty(mission.jobs()))
+            .filter(mission -> mission.expiry() != null && mission.expiry().isAfter(now)
+                && (mission.activation() == null || !mission.activation().isAfter(now)))
+            .toList();
+        // 官方修订种子或起止时间时，立即淘汰该集团原先的记录。
+        for (SyndicateMissionDTO mission : pending) {
+            BountyRound current = BountyRound.of(mission);
+            oracleRounds.keySet().removeIf(key -> key.syndicate().equals(current.syndicate()) && !key.equals(current));
+        }
+        // 三个集团共用一次请求。只要仍有缺项，就在本次世界状态刷新中补查一次。
+        if (warframeBountyCycleProperties.isEnabled()
+            && pending.stream().anyMatch(mission -> !oracleRounds.containsKey(BountyRound.of(mission)))) {
             try {
                 cycle = inputReader.readValue(warframeBountyCycleClient.fetch());
                 if (cycle == null || cycle.getExpiry() == null || cycle.getBounties() == null) {
@@ -138,51 +175,38 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
                 log.warn("赏金补充数据与类型化输入合同不符", exception);
             } catch (ExternalHttpException exception) {
                 log.warn("Bounty cycle source unavailable; retaining official missions (status={})",
-                    exception.getStatusCode());
+                    exception.getStatusCode(), exception);
             } catch (RuntimeException exception) {
                 // 补充源失败不能导致 PHP 轮询失败，也不能沿用上一轮社区任务冒充本轮。
                 log.warn("Bounty cycle source unavailable; keeping official fields and static reward pools", exception);
             }
         }
+        Map<BountyRound, BountyCycleRawData> cycles = new LinkedHashMap<>();
+        if (warframeBountyCycleProperties.isEnabled()) {
+            for (SyndicateMissionDTO mission : pending) {
+                BountyRound round = BountyRound.of(mission);
+                if (!round.expiry().isAfter(warframeClock.instant()))
+                    continue;
+                if (matchesRound(mission, cycle)) {
+                    List<JobRawData> rows = rowsFor(mission.syndicate(), cycle);
+                    if (CollUtil.isNotEmpty(rows) && rows.stream().allMatch(WarframeBountyCycleServiceImpl::validJob))
+                        oracleRounds.putIfAbsent(round, cycle);
+                }
+                // 本次无效响应只供状态诊断，不写入跨刷新缓存。
+                cycles.put(round, oracleRounds.getOrDefault(round, cycle));
+            }
+        }
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings = readBountyMappings();
-        WarframeBountyReferenceQuery query = referencesFor(state.syndicateMissions(), cycle, mappings);
+        WarframeBountyReferenceQuery query = referencesFor(state.syndicateMissions(), cycles, mappings);
         WarframeBountySnapshotDTO index = lookupStatic(query);
         Map<String, List<String>> allyNames =
             CollUtil.isEmpty(query.nodes()) ? Map.of() : WarframeCommunityMappingScope.BOUNTY_ALLY.targets(mappings);
-        Map<String, String> fornaxSites = fornaxSiteNames(index, mappings);
         List<SyndicateMissionDTO> missions = new ArrayList<>();
         for (SyndicateMissionDTO mission : state.syndicateMissions()) {
-            missions.add(Syndicate.supports(mission.syndicate())
-                ? merge(mission, cycle, status, index, allyNames, fornaxSites, mappings) : mission);
+            missions.add(Syndicate.supportsOracleJobs(mission.syndicate())
+                ? merge(mission, cycles.get(BountyRound.of(mission)), status, index, allyNames, mappings) : mission);
         }
         return state.withSyndicateMissions(missions);
-    }
-
-    /**
-     * 一次读取熔城官方掉落表标题所引用的据点名称，供同一个快照内的候选池共用。
-     *
-     * @param index 当前采用的候选池
-     * @param mappings 据点原值到官方语言键的受管映射
-     * @return 据点代码和可展示的名称
-     */
-    private Map<String, String> fornaxSiteNames(WarframeBountySnapshotDTO index,
-        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
-        Map<String, String> languageKeys = new LinkedHashMap<>();
-        index.pools().getOrDefault(Syndicate.FORNAX.code(), List.of()).stream()
-            .map(pool -> fornaxSite(pool.sourceName())).filter(Objects::nonNull).distinct().forEach(
-                site -> WarframeCommunityMappingScope.BOUNTY_POOL.target(mappings, Syndicate.FORNAX.code() + "/" + site)
-                    .filter(key -> key.startsWith("/Lotus/Language/")).ifPresent(key -> languageKeys.put(site, key)));
-        if (languageKeys.isEmpty())
-            return Map.of();
-        try {
-            Map<String, String> labels =
-                warframeBountyReferenceService.language(new LinkedHashSet<>(languageKeys.values()));
-            languageKeys.replaceAll((site, key) -> labels.getOrDefault(key.toLowerCase(Locale.ROOT), site));
-            return languageKeys;
-        } catch (RuntimeException failure) {
-            log.warn("熔城据点名称读取失败，保留掉落表标识", failure);
-            return Map.of();
-        }
     }
 
     /** @param sourceName 官方掉落表标题；@return 标题明确标出的熔城据点代码，格式不匹配时为空。 */
@@ -204,7 +228,7 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
      */
     private static BountyStaticPoolDTO pool(BountyPoolDTO pool, Map<String, String> sites, String syndicate,
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
-        String site = fornaxSite(pool.sourceName());
+        String site = Syndicate.FORNAX.matches(syndicate) ? fornaxSite(pool.sourceName()) : null;
         BountyDifficultyDTO steelPath = pool.minLevel() != null && pool.maxLevel() != null ? difficulty(mappings,
             syndicate + "/" + pool.minLevel() + "-" + pool.maxLevel() + "/" + STEEL_PATH_DIFFICULTY) : null;
         return new BountyStaticPoolDTO(pool.id(), pool.name(), site == null ? null : FORNAX_SITE_TAG_PREFIX + site,
@@ -218,10 +242,22 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
      * @param state 当前官方世界状态
      * @return 本轮希图斯附加已核实任务名的快照
      */
-    private WorldStateDTO enrichCetusCamps(WorldStateDTO state) {
+    @Override
+    public WorldStateDTO enrichCetusCamps(WorldStateDTO state) {
+        synchronized (campLock) {
+            return enrichCurrentCetusRound(state);
+        }
+    }
+
+    /** 在营地锁内校验种子、补缺并只替换当前希图斯分区。 */
+    private WorldStateDTO enrichCurrentCetusRound(WorldStateDTO state) {
         if (!warframeBountyCycleProperties.isEnabled())
             return state;
-        Instant now = Instant.now();
+        Instant now = warframeClock.instant();
+        if (campRound != null && !campRound.expiry().isAfter(now)) {
+            campTasks.clear();
+            campRound = null;
+        }
         List<SyndicateMissionDTO> currentCetus = state.syndicateMissions().stream()
             .filter(mission -> WarframeOpenWorldSyndicate.CETUS.code().equals(mission.syndicate()))
             .filter(mission -> mission.activation() != null && !mission.activation().isAfter(now)
@@ -230,13 +266,32 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
         if (currentCetus.size() != 1)
             return state;
         SyndicateMissionDTO selected = currentCetus.getFirst();
+        BountyRound round = BountyRound.of(selected);
+        if (!round.equals(campRound)) {
+            campTasks.clear();
+            campRound = round;
+        }
+        if (campTasks.size() < CETUS_CAMPS.size()) {
+            try {
+                CetusCampBountiesRawData source = campReader.readValue(warframeBountyCycleClient.fetchCampBounties());
+                if (source != null && source.expiry() != null && source.expiry() == selected.expiry().toEpochMilli()
+                    && source.camps() != null) {
+                    for (String camp : CETUS_CAMPS) {
+                        List<String> paths = source.camps().get(camp);
+                        if (CollUtil.isNotEmpty(paths)
+                            && paths.stream().allMatch(path -> path != null && CETUS_JOB_PATH.matcher(path).matches()))
+                            campTasks.putIfAbsent(camp, List.copyOf(paths));
+                    }
+                }
+            } catch (IOException | RuntimeException unavailable) {
+                log.warn("希图斯营地补充失败，保留同轮已取得的帐篷任务", unavailable);
+            }
+        }
+        if (!round.expiry().isAfter(warframeClock.instant()))
+            return state;
         try {
-            CetusCampBountiesRawData source = campReader.readValue(warframeBountyCycleClient.fetchCampBounties());
-            if (source == null || source.expiry() == null || source.expiry() != selected.expiry().toEpochMilli()
-                || source.camps() == null)
-                return state;
-
-            List<String> keys = CETUS_CAMPS.stream().flatMap(camp -> campJobs(source, camp)).distinct().toList();
+            List<String> keys = CETUS_CAMPS.stream().flatMap(camp -> campTasks.getOrDefault(camp, List.of()).stream())
+                .distinct().toList();
             if (keys.isEmpty())
                 return state;
             Map<String, WarframeBountyDefinitionDetailsDTO> definitions = warframeBountyDefinitionService.findAll(keys);
@@ -244,7 +299,7 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
                 .map(WarframeBountyDefinitionDetailsDTO::nameKey).filter(StrUtil::isNotBlank).distinct().toList());
             List<BountyCampDTO> camps = CETUS_CAMPS.stream()
                 .map(camp -> new BountyCampDTO("小帐篷 " + camp.charAt(camp.length() - 1),
-                    campJobs(source, camp).map(definitions::get).filter(Objects::nonNull)
+                    campTasks.getOrDefault(camp, List.of()).stream().map(definitions::get).filter(Objects::nonNull)
                         .map(WarframeBountyDefinitionDetailsDTO::nameKey).filter(StrUtil::isNotBlank)
                         .map(key -> translations.getOrDefault(key.toLowerCase(Locale.ROOT), key))
                         .filter(WarframeNameNormalizer::isReadableDisplayName).toList()))
@@ -253,27 +308,13 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
                 return state;
             return state.withSyndicateMissions(state.syndicateMissions().stream().map(mission -> mission == selected
                 ? new SyndicateMissionDTO(selected.id(), selected.syndicate(), selected.node(), selected.activation(),
-                    selected.expiry(), selected.jobs(), selected.nodes(), selected.supplementalJobs(),
+                    selected.expiry(), selected.seed(), selected.jobs(), selected.nodes(), selected.supplementalJobs(),
                     selected.staticRewardPools(), selected.supplementStatus(), camps, selected.siteBounties())
                 : mission).toList());
-        } catch (ExternalHttpException unavailable) {
-            log.warn("希图斯营地赏金补充失败，保留官方赏金 status={}", unavailable.getStatusCode());
-            return state;
-        } catch (IOException | RuntimeException unavailable) {
-            log.warn("希图斯营地赏金补充无法解析，保留官方赏金", unavailable);
+        } catch (RuntimeException unavailable) {
+            log.warn("希图斯营地资料无法解析，保留官方赏金", unavailable);
             return state;
         }
-    }
-
-    /**
-     * @param source 同轮营地任务数据
-     * @param camp 希图斯营地代码
-     * @return 本营地符合官方定义路径格式的任务
-     */
-    private static Stream<String> campJobs(CetusCampBountiesRawData source, String camp) {
-        List<String> tasks = source.camps().get(camp);
-        return tasks == null ? Stream.empty()
-            : tasks.stream().filter(Objects::nonNull).filter(path -> CETUS_JOB_PATH.matcher(path).matches());
     }
 
     /**
@@ -310,23 +351,24 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
      * 只把通过毫秒级轮次校验的动态节点/挑战和明确配置的候选奖池交给数据库查询。
      *
      * @param missions 官方集团任务。
-     * @param cycle 外部增量，可能不可用。
+     * @param cycles 按官方轮次选取的外部增量。
      * @param mappings 社区候选奖池对应关系。
      * @return 同批查询需要的精确业务键。
      */
     private static WarframeBountyReferenceQuery referencesFor(List<SyndicateMissionDTO> missions,
-        BountyCycleRawData cycle, Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
+        Map<BountyRound, BountyCycleRawData> cycles,
+        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
         Set<String> nodes = new LinkedHashSet<>();
         Set<String> challenges = new LinkedHashSet<>();
         Map<String, String> pools = new LinkedHashMap<>();
         for (SyndicateMissionDTO mission : missions) {
             String group = mission.syndicate();
-            if (!Syndicate.supports(group))
+            if (!Syndicate.supportsOracleJobs(group))
                 continue;
             WarframeCommunityMappingScope.BOUNTY_POOL.target(mappings, group)
                 .filter(key -> StrUtil.startWith(key, BOUNTY_POOL_KEY_PREFIX)).ifPresent(key -> pools.put(group, key));
-            if (!Syndicate.supportsOracleJobs(group) || CollUtil.isNotEmpty(mission.jobs())
-                || !matchesRound(mission, cycle))
+            BountyCycleRawData cycle = cycles.get(BountyRound.of(mission));
+            if (CollUtil.isNotEmpty(mission.jobs()) || !matchesRound(mission, cycle))
                 continue;
             List<JobRawData> rows = rowsFor(group, cycle);
             if (CollUtil.isNotEmpty(rows) && rows.stream().allMatch(WarframeBountyCycleServiceImpl::validJob)) {
@@ -393,6 +435,24 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
         };
     }
 
+    /** 熔城与 Oracle 赏金的任务集合互斥，不等待 Oracle 请求或占用其轮次锁。 */
+    @Override
+    public WorldStateDTO enrichFornax(WorldStateDTO state) {
+        if (state.syndicateMissions().stream().noneMatch(mission -> Syndicate.FORNAX.matches(mission.syndicate())))
+            return state;
+        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings = readBountyMappings();
+        String syndicate = Syndicate.FORNAX.code();
+        WarframeBountySnapshotDTO index = WarframeCommunityMappingScope.BOUNTY_POOL.target(mappings, syndicate)
+            .filter(key -> key.startsWith(BOUNTY_POOL_KEY_PREFIX))
+            .map(key -> lookupStatic(new WarframeBountyReferenceQuery(Set.of(), Set.of(), Map.of(syndicate, key))))
+            .orElse(EMPTY_REFERENCES);
+        return state
+            .withSyndicateMissions(state.syndicateMissions().stream()
+                .map(mission -> Syndicate.FORNAX.matches(mission.syndicate()) ? merge(mission, null,
+                    WarframeBountySupplementStatus.OFFICIAL_ROTATION_ONLY, index, Map.of(), mappings) : mission)
+                .toList());
+    }
+
     /**
      * 按官方任务优先、轮次严格一致的规则组装单个集团的赏金信息。
      *
@@ -401,34 +461,30 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
      * @param fallbackStatus 补充源禁用、不可用或输入无效时的状态。
      * @param index 从已采纳静态资料建立的节点、挑战及奖池索引。
      * @param allyNames 本轮查库确认的友军名称。
-     * @param fornaxSites 已查库的熔城据点展示名称。
      * @param mappings 受管赏金资料映射。
      * @return 保留官方任务并携带本轮补充任务、静态奖池和状态的非受管 DTO。
      */
     private WorldStateDTO.SyndicateMissionDTO merge(SyndicateMissionDTO official, BountyCycleRawData cycle,
         WarframeBountySupplementStatus fallbackStatus, WarframeBountySnapshotDTO index,
-        Map<String, List<String>> allyNames, Map<String, String> fornaxSites,
-        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
+        Map<String, List<String>> allyNames, Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
+        // 熔城掉落表只区分据点和档位，没有本轮奖励标识。
+        boolean fornax = Syndicate.FORNAX.matches(official.syndicate());
+        Map<String, String> siteNames = fornax ? fornaxSiteNames(mappings) : Map.of();
         List<BountyStaticPoolDTO> pools = index.pools().getOrDefault(official.syndicate(), List.of()).stream()
-            .map(pool -> pool(pool, fornaxSites, official.syndicate(), mappings)).toList();
+            .map(pool -> pool(pool, siteNames, official.syndicate(), mappings)).toList();
         List<BountyCycleJobDTO> jobs = new ArrayList<>();
         List<BountySiteDTO> siteBounties = List.of();
         WarframeBountySupplementStatus status = fallbackStatus;
         if (CollUtil.isNotEmpty(official.jobs())) {
             status = WarframeBountySupplementStatus.OFFICIAL_JOBS_PROVIDED;
-        } else if (!Syndicate.supportsOracleJobs(official.syndicate())) {
-            // 同一据点有多个等级的奖池。只用已确认的身份校验本轮任务，翻译缺失不影响匹配。
-            Set<String> siteTags = new LinkedHashSet<>();
-            for (BountyStaticPoolDTO pool : pools) {
-                if (pool.siteKey() != null)
-                    siteTags.add(pool.siteKey());
-            }
-            WarframeFornaxRoundQuery warframeFornaxRoundQuery =
-                new WarframeFornaxRoundQuery(official.activation(), official.expiry(), siteTags);
-            siteBounties = warframeFornaxWikiSource.find(warframeFornaxRoundQuery, Instant.now()).stream()
-                .map(group -> fornaxSite(group, fornaxSites, mappings)).toList();
-            status = siteBounties.isEmpty() ? WarframeBountySupplementStatus.OFFICIAL_ROTATION_ONLY
-                : WarframeBountySupplementStatus.EXPIRY_MATCHES_OFFICIAL_PHP;
+        } else if (fornax) {
+            Instant now = warframeClock.instant();
+            WarframeFornaxRoundQuery round = new WarframeFornaxRoundQuery(official.activation(), official.expiry(),
+                official.seed(), FORNAX_SITE_TAGS);
+            List<Group> groups = warframeFornaxWikiSource.find(round, now);
+            FornaxRound resolved = resolveFornaxRound(groups, siteNames);
+            siteBounties = resolved.sites();
+            status = resolved.status();
         } else if (cycle != null) {
             // 官方 Mongo date 与 oracle expiry 都以毫秒表示，不能舍入到秒或只比较日期。
             if (!matchesRound(official, cycle)) {
@@ -469,23 +525,64 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
             }
         }
         return new WorldStateDTO.SyndicateMissionDTO(official.id(), official.syndicate(), official.node(),
-            official.activation(), official.expiry(), official.jobs(), official.nodes(), jobs, pools, status,
-            official.campBounties(), siteBounties);
+            official.activation(), official.expiry(), official.seed(), official.jobs(), official.nodes(), jobs, pools,
+            status, official.campBounties(), siteBounties);
     }
 
-    /** 据点任务顺序来自已验证的本轮快照，难度档位从独立的受管配置读取。 */
-    private static BountySiteDTO fornaxSite(Group group, Map<String, String> siteNames,
-        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
-        String site = group.tag().substring(FORNAX_SITE_TAG_PREFIX.length());
-        String name = siteNames.get(site);
-        List<BountySiteJobDTO> jobs = new ArrayList<>(group.jobs().size());
-        for (Job job : group.jobs()) {
-            int tier = jobs.size() + 1;
-            String key = Syndicate.FORNAX.code() + "/" + tier + "/";
-            jobs.add(new BountySiteJobDTO(tier, job.node(), job.mission(), job.challenge(),
-                difficulty(mappings, key + NORMAL_DIFFICULTY), difficulty(mappings, key + STEEL_PATH_DIFFICULTY)));
+    /** 任务和静态奖池共用同一批据点译名，Wiki 不可用时仍可显示奖池。 */
+    private Map<String, String>
+        fornaxSiteNames(Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
+        Map<String, String> siteNames = new LinkedHashMap<>();
+        Map<String, String> languageKeys = new LinkedHashMap<>();
+        for (String tag : FORNAX_SITE_TAGS) {
+            String site = tag.substring(FORNAX_SITE_TAG_PREFIX.length());
+            WarframeCommunityMappingScope.BOUNTY_POOL.target(mappings, Syndicate.FORNAX.code() + "/" + site)
+                .filter(key -> key.startsWith("/Lotus/Language/")).ifPresent(key -> languageKeys.put(site, key));
         }
-        return new BountySiteDTO(group.tag(), name == null || name.equals(site) ? group.name() : name, jobs);
+        if (!languageKeys.isEmpty()) {
+            try {
+                Map<String, String> labels =
+                    warframeBountyReferenceService.language(new LinkedHashSet<>(languageKeys.values()));
+                languageKeys.forEach((site, key) -> {
+                    String label = labels.get(key.toLowerCase(Locale.ROOT));
+                    if (StrUtil.isNotBlank(label))
+                        siteNames.put(site, label);
+                });
+            } catch (RuntimeException failure) {
+                log.warn("熔城据点名称读取失败，保留据点标识", failure);
+            }
+        }
+        return siteNames;
+    }
+
+    /** 将任务与核验状态一并交给世界状态快照，避免重复匹配条件。 */
+    record FornaxRound(List<BountySiteDTO> sites, WarframeBountySupplementStatus status) {
+    }
+
+    /** 仅使用已通过轮次校验的 Wiki 任务，来源不可用时保留官方轮换时间。 */
+    FornaxRound resolveFornaxRound(List<Group> groups, Map<String, String> siteNames) {
+        if (groups.isEmpty())
+            return new FornaxRound(List.of(), WarframeBountySupplementStatus.OFFICIAL_ROTATION_ONLY);
+        Map<String, List<BountySiteJobDTO>> jobsBySite = new LinkedHashMap<>();
+        Map<String, String> names = new LinkedHashMap<>(siteNames);
+        for (Group group : groups) {
+            String site = group.tag().substring(FORNAX_SITE_TAG_PREFIX.length());
+            names.putIfAbsent(site, group.name());
+            List<BountySiteJobDTO> jobs = new ArrayList<>();
+            for (Job job : group.jobs()) {
+                int index = jobs.size();
+                String challenge = job.challenge();
+                if (StrUtil.isBlank(challenge) || "$undefined".equals(challenge))
+                    challenge = "条件待核实";
+                jobs.add(new BountySiteJobDTO(index + 1, job.node(), job.mission(), challenge, FORNAX_NORMAL.get(index),
+                    FORNAX_STEEL_PATH.get(index)));
+            }
+            jobsBySite.put(site, jobs);
+        }
+        List<BountySiteDTO> sites =
+            jobsBySite.entrySet().stream().map(entry -> new BountySiteDTO(FORNAX_SITE_TAG_PREFIX + entry.getKey(),
+                names.getOrDefault(entry.getKey(), entry.getKey()), entry.getValue())).toList();
+        return new FornaxRound(sites, WarframeBountySupplementStatus.FORNAX_WIKI);
     }
 
     /** 将已审核的等级区间及可选声望转换为难度配置，缺项时保留已证实的任务。 */

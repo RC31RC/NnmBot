@@ -64,6 +64,10 @@ public class BotCommand {
     @Column(name = "mention_invoker", nullable = false)
     private boolean mentionInvoker;
 
+    /** 仅允许已声明并实现前置校验的插件启用。 */
+    @Column(name = "leading_arguments_enabled", nullable = false)
+    private boolean leadingArgumentsEnabled;
+
     /** 创建时间。 */
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;

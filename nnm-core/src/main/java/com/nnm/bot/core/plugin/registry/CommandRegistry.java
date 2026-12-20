@@ -1,5 +1,7 @@
 package com.nnm.bot.core.plugin.registry;
 
+import com.nnm.bot.core.plugin.api.PagedCommand;
+import com.nnm.bot.core.plugin.api.CommandPage;
 import cn.hutool.core.text.CharSequenceUtil;
 
 import java.util.Map.Entry;
@@ -37,6 +39,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -119,13 +122,53 @@ public class CommandRegistry {
         if (ObjUtil.isNotNull(exact)) {
             return Optional.of(toMatch(context, exact, ""));
         }
+        // 完整别名优先。只对声明支持翻页的查询移除后缀，普通插件仍接收完整参数。
+        String query = CommandPage.withoutSuffix(message);
+        if (!query.equals(message)) {
+            Lookup paged = current.exactCommands().get(query);
+            if (paged != null && paged.command().plugin() instanceof PagedCommand)
+                return Optional.of(toMatch(context, paged, ""));
+        }
         for (Lookup lookup : current.prefixCommands()) {
-            String arguments = prefixArguments(message, lookup.normalizedAlias(), lookup.boundaryPolicy());
+            String input = lookup.command().plugin() instanceof PagedCommand ? query : message;
+            String arguments = prefixArguments(input, lookup.normalizedAlias(), lookup.boundaryPolicy());
             if (arguments != null && acceptsArguments(lookup, arguments)) {
                 return Optional.of(toMatch(context, lookup, arguments));
             }
         }
+        // 精确和普通前缀优先。快照仅收录开关和插件能力同时开启的少量触发词。
+        for (Lookup lookup : current.leadingCommands()) {
+            try {
+                String arguments = leadingArguments(message, lookup.normalizedAlias(), lookup.boundaryPolicy(),
+                    lookup.command().plugin());
+                if (arguments != null)
+                    return Optional.of(toMatch(context, lookup, arguments));
+            } catch (RuntimeException failure) {
+                log.warn("前置参数校验失败 命令={}", lookup.command().descriptor().code(), failure);
+            }
+        }
         return Optional.empty();
+    }
+
+    /** 保存配置时复用实际匹配规则，避免新触发词截走已经有效的前置查询。 */
+    public static boolean matchesLeadingTrigger(BotPlugin<?> plugin, CommandTrigger trigger, String candidate) {
+        return leadingArguments(normalize(candidate), normalize(trigger.name()), trigger.boundaryPolicy(),
+            plugin) != null;
+    }
+
+    /** 字面查找避免用管理端输入拼接正则；两侧边界都通过才交给插件整串校验。 */
+    private static String leadingArguments(String message, String alias, CommandBoundaryPolicy boundary,
+        BotPlugin<?> plugin) {
+        int index = message.indexOf(alias);
+        if (index <= 0 || !allowsBoundary(boundary, message.codePointBefore(index)))
+            return null;
+        int end = index + alias.length();
+        if (end < message.length() && !allowsBoundary(boundary, message.codePointAt(end)))
+            return null;
+        String before = CharSequenceUtil.trim(message.substring(0, index));
+        String after = CharSequenceUtil.trim(message.substring(end));
+        String arguments = after.isEmpty() ? before : before + " " + after;
+        return plugin.acceptsLeadingArguments(alias, arguments) ? arguments : null;
     }
 
     /**
@@ -159,7 +202,7 @@ public class CommandRegistry {
      *
      * @return 匹配到的机器人插件列表
      */
-    public List<BotPlugin<?>> plugins() {
+    public List<? extends BotPlugin<?>> plugins() {
         return snapshot.commands().stream().map(RuntimeCommand::plugin).toList();
     }
 
@@ -206,7 +249,7 @@ public class CommandRegistry {
         validateScenes(code, annotation.matchType(), definition.templateScenes());
         return new CommandMetadataDTO(code, requireText(definition.displayName(), "plugin name"),
             requireText(owner.gameCode(), "plugin gameCode"), annotation.matchType(), definition.order(),
-            annotation.readOnly());
+            annotation.readOnly(), annotation.supportsLeadingArguments());
     }
 
     /**
@@ -333,6 +376,7 @@ public class CommandRegistry {
         Map<String, Lookup> allLookupNames = new HashMap<>();
         Map<String, Lookup> exactCommands = new HashMap<>();
         List<Lookup> prefixCommands = new ArrayList<>();
+        Set<String> leadingEnabled = new LinkedHashSet<>();
 
         for (Entry<String, BotPlugin<?>> entry : pluginsByCode.entrySet()) {
             BotPlugin<?> plugin = entry.getValue();
@@ -349,6 +393,9 @@ public class CommandRegistry {
                 configuration.triggers(), definition.description(), configuration.permissionOverride(),
                 metadata.matchType(), metadata.order());
             RuntimeCommand runtimeCommand = new RuntimeCommand(plugin, descriptor, configuration, metadata.readOnly());
+            if (metadata.supportsLeadingArguments() && configuration.enabled()
+                && configuration.leadingArgumentsEnabled() && metadata.matchType() == MatchType.PREFIX)
+                leadingEnabled.add(descriptor.code());
             commands.add(runtimeCommand);
             commandsByCode.put(entry.getKey(), runtimeCommand);
             for (CommandTrigger trigger : descriptor.lookupTriggers()) {
@@ -370,7 +417,9 @@ public class CommandRegistry {
             .thenComparingInt(lookup -> lookup.command().descriptor().order()).thenComparing(Lookup::normalizedAlias));
 
         return new Snapshot(loadedAtNanos, List.copyOf(commands), Map.copyOf(commandsByCode), Map.copyOf(exactCommands),
-            List.copyOf(prefixCommands), unbound);
+            List.copyOf(prefixCommands), prefixCommands.stream()
+                .filter(lookup -> leadingEnabled.contains(lookup.command().descriptor().code())).toList(),
+            unbound);
     }
 
     /**
@@ -512,7 +561,8 @@ public class CommandRegistry {
 
     private record Snapshot(long loadedAtNanos, List<RuntimeCommand> commands,
         Map<String, RuntimeCommand> commandsByCode, Map<String, Lookup> exactCommands, List<Lookup> prefixCommands,
-        Set<String> unboundDatabaseCommands) {
-        private static final Snapshot EMPTY = new Snapshot(0, List.of(), Map.of(), Map.of(), List.of(), Set.of());
+        List<Lookup> leadingCommands, Set<String> unboundDatabaseCommands) {
+        private static final Snapshot EMPTY =
+            new Snapshot(0, List.of(), Map.of(), Map.of(), List.of(), List.of(), Set.of());
     }
 }

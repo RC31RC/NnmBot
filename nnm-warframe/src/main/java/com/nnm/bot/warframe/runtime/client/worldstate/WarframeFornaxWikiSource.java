@@ -49,7 +49,7 @@ public class WarframeFornaxWikiSource {
     @Resource
     private ObjectMapper objectMapper;
     private ObjectReader inputReader;
-    private volatile Round currentRound;
+    private Round currentRound;
 
     /** 建立独立绑定器，防止错误的页面字段类型被隐式转换。 */
     @PostConstruct
@@ -60,7 +60,7 @@ public class WarframeFornaxWikiSource {
     }
 
     /** 仅在官方轮次和已采纳据点均未变化时复用任务，失败时交给下次世界状态刷新重试。 */
-    public List<Group> find(WarframeFornaxRoundQuery warframeFornaxRoundQuery, Instant now) {
+    public synchronized List<Group> find(WarframeFornaxRoundQuery warframeFornaxRoundQuery, Instant now) {
         Instant activation = warframeFornaxRoundQuery.activation();
         Instant expiry = warframeFornaxRoundQuery.expiry();
         if (!warframeBountyCycleProperties.isEnabled() || !warframeBountyCycleProperties.isFornaxWikiEnabled()
@@ -68,25 +68,29 @@ public class WarframeFornaxWikiSource {
             || activation.isAfter(now) || !expiry.isAfter(now)) {
             return List.of();
         }
-        Round cached = currentRound;
-        if (cached != null && cached.query().equals(warframeFornaxRoundQuery)) {
-            return cached.groups();
-        }
+        if (currentRound != null && !currentRound.query().equals(warframeFornaxRoundQuery))
+            currentRound = null;
+        if (currentRound != null && currentRound.complete())
+            return currentRound.groups();
+        List<Group> previous = currentRound == null ? List.of() : currentRound.groups();
         URI source = warframeBountyCycleProperties.getFornaxWikiUrl();
         try {
             HttpResult response = httpClient.executeGetOnce(source.toString(), this::fetchUtf8);
             if (!response.isSuccess()) {
-                log.warn("熔城补充任务请求失败，保留官方轮换 HTTP状态={}", response.statusCode());
-                return List.of();
+                log.warn("熔城补充任务请求失败，等待下次轮询 HTTP状态={}", response.statusCode());
+                return previous;
             }
             List<Group> groups = readRound(response.body(), warframeFornaxRoundQuery, now);
-            if (!groups.isEmpty()) {
-                currentRound = new Round(warframeFornaxRoundQuery, groups);
-            }
+            if (groups.isEmpty())
+                return previous;
+            // 路线完整但仍缺条件时允许展示，下一次主轮询继续补齐。
+            boolean complete = groups.stream().flatMap(group -> group.jobs().stream())
+                .allMatch(job -> StrUtil.isNotBlank(job.challenge()) && !"$undefined".equals(job.challenge()));
+            currentRound = new Round(warframeFornaxRoundQuery, groups, complete);
             return groups;
         } catch (IOException | RuntimeException failure) {
-            log.warn("熔城补充任务读取失败，保留官方轮换", failure);
-            return List.of();
+            log.warn("熔城补充任务读取失败，等待下次轮询", failure);
+            return previous;
         }
     }
 
@@ -121,7 +125,7 @@ public class WarframeFornaxWikiSource {
         return snapshot;
     }
 
-    /** 从页面的数据帧中绑定快照并核对国际服、语言、毫秒轮次及奖池所列的全部据点。 */
+    /** 从页面的数据帧中绑定快照并核对国际服、语言、毫秒轮次及全部指定据点。 */
     List<Group> readRound(String body, WarframeFornaxRoundQuery warframeFornaxRoundQuery, Instant now)
         throws IOException {
         Instant activation = warframeFornaxRoundQuery.activation();
@@ -150,16 +154,16 @@ public class WarframeFornaxWikiSource {
                 return List.of();
             }
         }
-        // 同页还包含其他集团的任务，只保留奖池确认的据点，并沿用页面顺序。
+        // 同页还包含其他集团的任务，只保留指定的据点，并沿用页面顺序。
         return groups.keySet().equals(warframeFornaxRoundQuery.siteTags()) ? List.copyOf(groups.values()) : List.of();
     }
 
-    /** 确认单条赏金具有可展示的任务和附加条件。 */
+    /** 条件允许缺失，路线和任务类型须完整。 */
     private static boolean validJob(Job job) {
-        return job != null && !StrUtil.hasBlank(job.node(), job.mission(), job.challenge());
+        return job != null && !StrUtil.hasBlank(job.node(), job.mission());
     }
 
     /** 单个有效轮次的本地快照，不跨官方轮换保留数据。 */
-    private record Round(WarframeFornaxRoundQuery query, List<Group> groups) {
+    private record Round(WarframeFornaxRoundQuery query, List<Group> groups, boolean complete) {
     }
 }

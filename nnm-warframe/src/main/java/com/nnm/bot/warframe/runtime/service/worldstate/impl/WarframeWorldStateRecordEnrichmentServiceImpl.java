@@ -18,6 +18,7 @@ import cn.hutool.core.util.StrUtil;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityMappingScope;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
 
+import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.crafting.OfficialRecipeDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.items.OfficialBundleDTO;
@@ -66,6 +67,8 @@ import java.util.Map.Entry;
 @Service
 @Slf4j
 public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWorldStateRecordEnrichmentService {
+    private static final String TRADER_TITLE =
+        WarframeWorldStateDisplayConstants.sectionTitle(WarframeCommandCodes.VOID_TRADER, null);
     private static final Set<String> ITEM_FIELDS = Set.of("item", "itemKey", "reward", "uniqueName");
     private static final Set<String> CIRCUIT_TITLES = Set.of("回廊", "普通回廊", "灵化轮换");
     private static final Set<String> NIGHTWAVE_TITLES = Set.of("电波", "午夜电波");
@@ -77,6 +80,7 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
             WarframeOfficialDataDomain.MISSION_TYPE, "modifier", WarframeOfficialDataDomain.FISSURE_MODIFIER, "tierKey",
             WarframeOfficialDataDomain.FISSURE_MODIFIER, "upgradeType", WarframeOfficialDataDomain.UPGRADE_TYPE);
     private static final String SYNDICATE_MISSIONS_TITLE = "集团任务";
+    private static final String VITUS_ESSENCE_KEY = "/Lotus/Types/Items/MiscItems/Elitium";
     private static final String COMMAND_IMAGE_ROLE_PREFIX = "command:";
     private static final String FISSURE_IMAGE_ROLE_PREFIX = "fissure-tier:";
     private static final String OMNIA_FISSURE_TIER = "VoidT6";
@@ -317,8 +321,8 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         List<String> omniaRelicIcons =
             fissureTiers.contains(OMNIA_FISSURE_TIER) && !fissureIcons.containsKey(OMNIA_FISSURE_TIER)
                 ? approvedOmniaRelicIcons(assetMappings, fissureIcons) : List.of();
-        PresentationAssets assets =
-            new PresentationAssets(presentations, fusionPoints, currencyIcons, fissureIcons, omniaRelicIcons, prices);
+        PresentationAssets assets = new PresentationAssets(presentations, matches, fusionPoints, currencyIcons,
+            fissureIcons, omniaRelicIcons, prices);
         List<WarframeWorldStateCommandVO> result = new ArrayList<>(displays.size());
         for (int index = 0; index < displays.size(); index++) {
             WarframeWorldStateCommandVO display = displays.get(index);
@@ -634,6 +638,15 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         return warframeCommunityCatalogService.imageUrl(readAssetMappings(), COMMAND_IMAGE_ROLE_PREFIX + commandCode);
     }
 
+    /** {@inheritDoc} 复用官方资料按业务键的本地缓存，一张排期只读取一次。 */
+    @Override
+    public String vitusEssenceImage() {
+        WarframeOfficialRecordReadDTO resource =
+            warframeOfficialLookupService.records(WarframeOfficialDataDomain.RESOURCES, List.of(VITUS_ESSENCE_KEY))
+                .get(normalize(VITUS_ESSENCE_KEY));
+        return resource == null ? null : adoptedIcon(resource);
+    }
+
     /** @param faction 官方星图阵营名称或语言键；@return 语言字典中的完整引用。 */
     private static String factionLanguageKey(String faction) {
         if (!StrUtil.startWith(faction, LANGUAGE_ROOT))
@@ -837,6 +850,15 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
                 "itemKey".equals(key) && copy.get(key) instanceof String pathKey && pathKey.startsWith("/")
                     ? copy.get(key) : original.get(key);
             if (identity instanceof String reference) {
+                // 复用已经按业务身份消歧的匹配结果。翻译可能先提供图标，不能据此推断商品目录。
+                if (TRADER_TITLE.equals(section) && "item".equals(key)) {
+                    List<String> domains = assets.itemsByReference().getOrDefault(reference, List.of()).stream()
+                        .map(WarframeOfficialNameDTO::domainCode)
+                        .filter(domain -> !WarframeOfficialDataDomain.ITEM_LOCALIZATION.domainCode().equals(domain))
+                        .distinct().toList();
+                    if (domains.size() == 1)
+                        copy.put(WarframeWorldStateDisplayConstants.TRADER_ITEM_DOMAIN, domains.getFirst());
+                }
                 RecordPresentation record = assets.items().get(reference);
                 if (record == null) {
                     continue;
@@ -1059,7 +1081,8 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
     private record CurrencyImage(String role, String outputField) {
     }
 
-    private record PresentationAssets(Map<String, RecordPresentation> items, Map<String, BigDecimal> fusionPoints,
+    private record PresentationAssets(Map<String, RecordPresentation> items,
+        Map<String, List<WarframeOfficialNameDTO>> itemsByReference, Map<String, BigDecimal> fusionPoints,
         Map<CurrencyImage, String> currencyIcons, Map<String, String> fissureIcons, List<String> omniaRelicIcons,
         WarframeWorldStatePriceProjection prices) {
     }

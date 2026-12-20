@@ -127,7 +127,7 @@ public final class SubscribePlugin extends BotPlugin<WarframeSubscriptionCommand
         long groupId = group.get().group().getId();
         WarframeGroupWatchRuleDTO rule =
             warframeGroupWatchRuleService.create(groupId, member.getId(), parsed.type(), parsed.key(), parsed.value());
-        return SubscriptionMenu.current("已订阅 · " + SubscriptionMenu.label(rule),
+        return SubscriptionMenu.current("已订阅 · " + WarframeSubscriptionUsageVO.ruleLabel(rule),
             warframeGroupWatchRuleService.findEnabledRules(groupId, member.getId()), 1, "取消订阅");
     }
 }

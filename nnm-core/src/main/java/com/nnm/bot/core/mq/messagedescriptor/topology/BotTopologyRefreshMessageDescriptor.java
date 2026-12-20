@@ -38,7 +38,7 @@ public abstract class BotTopologyRefreshMessageDescriptor extends MessageDescrip
      */
     @Override
     public QueueMode mode() {
-        return QueueMode.RELIABLE_BROADCAST;
+        return QueueMode.BROADCAST;
     }
 
     /**

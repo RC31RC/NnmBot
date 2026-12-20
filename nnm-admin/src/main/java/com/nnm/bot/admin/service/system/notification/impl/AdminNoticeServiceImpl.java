@@ -4,13 +4,18 @@ import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nnm.bot.admin.config.AdminNoticeProperties;
+import com.nnm.bot.admin.constant.AdminNoticeChannel;
 import com.nnm.bot.admin.constant.AdminNoticeErrorCode;
+import com.nnm.bot.admin.pojo.dto.system.notification.AdminNoticeIndexDTO;
 import com.nnm.bot.admin.pojo.dto.system.notification.AdminNoticePublishDTO;
 import com.nnm.bot.admin.pojo.dto.system.notification.AdminTaskPreviewMetadataDTO;
 import com.nnm.bot.admin.pojo.entity.system.AdminNotice;
+import com.nnm.bot.admin.pojo.query.system.notification.AdminNoticeQuery;
+import com.nnm.bot.admin.pojo.vo.system.notification.AdminNoticeInboxVO;
 import com.nnm.bot.admin.pojo.vo.system.notification.AdminNoticeVO;
 import com.nnm.bot.admin.repository.system.AdminNoticeRepository;
 import com.nnm.bot.admin.repository.system.SysUserRepository;
+import com.nnm.bot.admin.service.system.notification.AdminNoticePreviewProvider;
 import com.nnm.bot.admin.service.system.notification.AdminNoticeService;
 import com.nnm.bot.common.response.PageResult;
 import com.nnm.bot.common.validation.BusinessAssert;
@@ -20,9 +25,15 @@ import com.nnm.bot.core.task.pojo.dto.AdminTaskDTO;
 import jakarta.annotation.Resource;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
@@ -32,76 +43,123 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 @Service
 public class AdminNoticeServiceImpl implements AdminNoticeService {
+    private static final int INBOX_PAGE_SIZE = 20;
+    private static final String PREVIEW_PERMISSION = "warframe:game:view";
     private static final int MAX_HISTORY_PAGE_SIZE = 100;
     private static final String OFFICIAL_APPLY_TASK = "WARFRAME_OFFICIAL_APPLY:";
     private static final String OFFICIAL_REFRESH_ALL_TASK = "WARFRAME_OFFICIAL_REFRESH_ALL:";
     private static final String OFFICIAL_REFRESH_TASK = "WARFRAME_OFFICIAL_REFRESH:";
+
+    /** 收件人提醒的轻量索引与分页正文。 */
     @Resource
     private AdminNoticeRepository adminNoticeRepository;
+    /** 查询允许接收公告或任务信息的账号。 */
     @Resource
     private SysUserRepository sysUserRepository;
+    /** 管理公告与任务消息的保留期限。 */
     @Resource
     private AdminNoticeProperties adminNoticeProperties;
+    /** 提取异构任务结果中的预览元数据。 */
     @Resource
     private ObjectMapper objectMapper;
 
-    /**
-     * list后台通知。
-     *
-     * @param userId 后台用户标识
-     * @return 匹配到的后台通知VO列表
-     */
+    /** 批量核实预览是否仍可处理，避免仅凭任务完成时的状态判断待办。 */
+    @Resource
+    private AdminNoticePreviewProvider adminNoticePreviewProvider;
+
+    /** 分栏计数后各取一页，避免大量任务挤掉其他栏目的公告。 */
     @Override
     @Transactional(readOnly = true)
-    public List<AdminNoticeVO> list(long userId) {
-        return adminNoticeRepository.findTop100ByRecipientIdAndExpiresAtAfterOrderByCreatedAtDesc(userId, Instant.now())
-            .stream().filter(notice -> notice.getRequiredPermission() == null
-                || StpUtil.hasPermission(notice.getRequiredPermission()))
-            .map(this::view).toList();
+    public AdminNoticeInboxVO list(long userId) {
+        Map<AdminNoticeChannel, List<String>> inbox = visibleInbox(userId);
+        Map<AdminNoticeChannel, Integer> totals = new EnumMap<>(AdminNoticeChannel.class);
+        Map<String, AdminNoticeChannel> page = new LinkedHashMap<>();
+        inbox.forEach((channel, ids) -> {
+            totals.put(channel, ids.size());
+            ids.stream().limit(INBOX_PAGE_SIZE).forEach(id -> page.put(id, channel));
+        });
+        return new AdminNoticeInboxVO(readPage(page), totals);
     }
 
-    /**
-     * 提供匹配到的历史记录。
-     *
-     * @param userId 后台用户标识
-     * @param current 当前
-     * @param size 本次处理的数据规模
-     * @return 匹配到的历史记录
-     */
+    /** 历史分页与顶部摘要使用同一收件人、权限和待办判定。 */
     @Override
     @Transactional(readOnly = true)
-    public PageResult<AdminNoticeVO> history(long userId, int current, int size) {
+    public PageResult<AdminNoticeVO> history(long userId, AdminNoticeQuery query) {
+        int current = Objects.requireNonNullElse(query.current(), 1);
+        int size = Objects.requireNonNullElse(query.size(), INBOX_PAGE_SIZE);
         BusinessAssert.isTrue(current > 0 && size > 0 && size <= MAX_HISTORY_PAGE_SIZE,
             AdminNoticeErrorCode.HISTORY_PAGE_INVALID);
-        List<AdminNoticeVO> visible =
-            adminNoticeRepository.findByRecipientIdAndExpiresAtAfterOrderByCreatedAtDesc(userId, Instant.now()).stream()
-                .filter(notice -> notice.getRequiredPermission() == null
-                    || StpUtil.hasPermission(notice.getRequiredPermission()))
-                .map(this::view).toList();
-        return PageResult.slice(visible, current, size);
+        PageResult<String> ids = PageResult.slice(visibleInbox(userId).get(query.channel()), current, size);
+        Map<String, AdminNoticeChannel> page = new LinkedHashMap<>();
+        ids.records().forEach(id -> page.put(id, query.channel()));
+        return PageResult.of(readPage(page), current, size, ids.total());
+    }
+
+    /** 按来源分类，已处理的预览回归任务消息。单次请求内每个权限码只核实一次。 */
+    private Map<AdminNoticeChannel, List<String>> visibleInbox(long userId) {
+        Map<String, Boolean> permissions = new HashMap<>();
+        List<AdminNoticeIndexDTO> visible = adminNoticeRepository
+            .findAllProjectedByRecipientIdAndExpiresAtAfterOrderByCreatedAtDescIdDesc(userId, Instant.now()).stream()
+            .filter(item -> item.requiredPermission() == null
+                || permissions.computeIfAbsent(item.requiredPermission(), StpUtil::hasPermission))
+            .toList();
+        Set<String> candidates = visible.stream().filter(AdminNoticeServiceImpl::isPreviewResult)
+            .map(AdminNoticeIndexDTO::previewId).collect(Collectors.toSet());
+        Set<String> pending =
+            !candidates.isEmpty() && permissions.computeIfAbsent(PREVIEW_PERMISSION, StpUtil::hasPermission)
+                ? adminNoticePreviewProvider.pendingPreviewIds(candidates) : Set.of();
+        Map<AdminNoticeChannel, List<String>> inbox = new EnumMap<>(AdminNoticeChannel.class);
+        for (AdminNoticeChannel channel : AdminNoticeChannel.values())
+            inbox.put(channel, new ArrayList<>());
+        for (AdminNoticeIndexDTO item : visible) {
+            AdminNoticeChannel channel = AdminNoticeChannel.NOTICE;
+            if (item.taskId() != null)
+                channel = isPreviewResult(item) && pending.contains(item.previewId()) ? AdminNoticeChannel.TODO
+                    : AdminNoticeChannel.MESSAGE;
+            inbox.get(channel).add(item.id());
+        }
+        return inbox;
+    }
+
+    /** 仅刷新成功的任务可能产生待审核预览，采纳任务不会重复产生待办。 */
+    private static boolean isPreviewResult(AdminNoticeIndexDTO item) {
+        return item.previewId() != null && item.taskType() != null
+            && AdminTaskStatus.COMPLETED.name().equals(item.taskStatus())
+            && (item.taskType().startsWith(OFFICIAL_REFRESH_TASK)
+                || item.taskType().startsWith(OFFICIAL_REFRESH_ALL_TASK));
+    }
+
+    /** 批量读取当页正文，按索引顺序返回，忽略期间已被关闭的记录。 */
+    private List<AdminNoticeVO> readPage(Map<String, AdminNoticeChannel> page) {
+        if (page.isEmpty())
+            return List.of();
+        Map<String, AdminNotice> notices = new HashMap<>();
+        adminNoticeRepository.findAllById(page.keySet()).forEach(notice -> notices.put(notice.getId(), notice));
+        return page.keySet().stream().map(notices::get).filter(Objects::nonNull)
+            .map(notice -> view(notice, page.get(notice.getId()))).toList();
     }
 
     /**
      * 发布后台通知。
      *
      * @param publisherId 发布方标识
-     * @param adminNoticePublish 后台通知{@code Publish}
+     * @param adminNoticePublishDTO 公告内容和有效期
      */
     @Override
     @Transactional
-    public void publish(long publisherId, AdminNoticePublishDTO adminNoticePublish) {
+    public void publish(long publisherId, AdminNoticePublishDTO adminNoticePublishDTO) {
         Instant now = Instant.now();
         BusinessAssert.isTrue(
-            adminNoticePublish.expiresAt().isAfter(now)
-                && !adminNoticePublish.expiresAt().isAfter(now.plus(adminNoticeProperties.getMaxManualRetention())),
+            adminNoticePublishDTO.expiresAt().isAfter(now)
+                && !adminNoticePublishDTO.expiresAt().isAfter(now.plus(adminNoticeProperties.getMaxManualRetention())),
             AdminNoticeErrorCode.INVALID_EXPIRY);
-        String title = CharSequenceUtil.trim(adminNoticePublish.title());
-        String content = CharSequenceUtil.trim(adminNoticePublish.content());
+        String title = CharSequenceUtil.trim(adminNoticePublishDTO.title());
+        String content = CharSequenceUtil.trim(adminNoticePublishDTO.content());
         BusinessAssert.isTrue(CharSequenceUtil.isNotEmpty(title) && CharSequenceUtil.isNotEmpty(content),
             AdminNoticeErrorCode.CONTENT_REQUIRED);
         List<AdminNotice> batch = new ArrayList<>();
         for (Long recipientId : sysUserRepository.findNoticeRecipientIds(null)) {
-            AdminNotice notice = base(recipientId, title, content, now, adminNoticePublish.expiresAt());
+            AdminNotice notice = base(recipientId, title, content, now, adminNoticePublishDTO.expiresAt());
             notice.setPublisherId(publisherId);
             batch.add(notice);
         }
@@ -168,15 +226,13 @@ public class AdminNoticeServiceImpl implements AdminNoticeService {
         adminNoticeRepository.deleteByIdAndRecipientId(id, userId);
     }
 
-    /**
-     * 处理关闭全部相关状态。
-     *
-     * @param userId 后台用户标识
-     */
+    /** 关闭该栏全部可见提醒，不改变预览及任务本身。 */
     @Override
     @Transactional
-    public void dismissAll(long userId) {
-        adminNoticeRepository.deleteByRecipientId(userId);
+    public void dismissAll(long userId, AdminNoticeChannel channel) {
+        List<String> ids = visibleInbox(userId).get(channel);
+        if (!ids.isEmpty())
+            adminNoticeRepository.deleteRecipientNotices(userId, ids);
     }
 
     /**
@@ -194,10 +250,11 @@ public class AdminNoticeServiceImpl implements AdminNoticeService {
      * 返回展示视图。
      *
      * @param adminNotice 后台通知
+     * @param channel 本次查询所属栏目
      * @return 后台通知
      */
-    private AdminNoticeVO view(AdminNotice adminNotice) {
-        return new AdminNoticeVO(adminNotice.getId(), adminNotice.getTitle(), adminNotice.getContent(),
+    private AdminNoticeVO view(AdminNotice adminNotice, AdminNoticeChannel channel) {
+        return new AdminNoticeVO(adminNotice.getId(), channel, adminNotice.getTitle(), adminNotice.getContent(),
             adminNotice.getTaskId(), adminNotice.getTaskType(), adminNotice.getTaskStatus(), adminNotice.getPreviewId(),
             adminNotice.getPreviewDataset(), adminNotice.getCreatedAt(), adminNotice.getExpiresAt());
     }

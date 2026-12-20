@@ -52,8 +52,8 @@ public class HttpClientProperties {
     private boolean metricsEnabled = true;
     /** 声明式代理按小写主机名共享最小请求间隔，默认未设置。 */
     private Map<String, Duration> exchangeRateLimits = Map.of();
-    /** 声明式请求最多等待一次共享许可的时间，默认 1 秒。 */
-    private Duration exchangeRateLimitWait = Duration.ofSeconds(1);
+    /** 声明式请求最多等待一次共享许可的时间，默认 2 秒。 */
+    private Duration exchangeRateLimitWait = Duration.ofSeconds(2);
     /**
      * 是否跳过 SSL 证书校验。仅用于定位本地网络或代理证书问题， 正式环境必须保持关闭。
      */

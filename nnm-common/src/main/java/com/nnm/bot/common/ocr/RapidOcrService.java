@@ -23,6 +23,7 @@ import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
 import java.awt.Graphics2D;
@@ -95,12 +96,13 @@ public class RapidOcrService implements OcrService {
      * @return OCR文本结果
      */
     private OcrTextResult recognizeImage(byte[] image, OcrProfile profile) {
-        BufferedImage bufferedImage = this.decodeAndValidate(image);
+        DecodedImage decoded = decodeAndValidate(image);
+        BufferedImage bufferedImage = decoded.pixels();
         try (TemporaryImage temporary = new TemporaryImage(Files.createTempFile("nnmbot-ocr-", ".png"))) {
             OcrCandidate best = recognizeOriginal(bufferedImage, temporary.path(), profile);
             int bestScore = profile.score().applyAsInt(best.toTextResult());
             if (!ocrProperties.isEnhancedRecognition() || bestScore >= profile.acceptScore())
-                return checkedResult(best);
+                return checkedResult(best, decoded, 0);
 
             BufferedImage region = portraitRegion(bufferedImage, profile.portraitCropStart());
             try {
@@ -108,17 +110,19 @@ public class RapidOcrService implements OcrService {
                 OcrCandidate second =
                     region == bufferedImage ? recognizeEnhanced(createContrastVariant(bufferedImage), temporary.path())
                         : recognizeVariant(region, temporary.path());
+                int top = bufferedImage.getHeight() - region.getHeight();
                 int secondScore = profile.score().applyAsInt(second.toTextResult());
                 if (secondScore >= profile.acceptScore())
-                    return checkedResult(second);
+                    return checkedResult(second, decoded, top);
 
                 OcrCandidate third = recognizeEnhanced(createSharpenedVariant(region), temporary.path());
                 int thirdScore = profile.score().applyAsInt(third.toTextResult());
                 if (thirdScore >= profile.acceptScore())
-                    return checkedResult(third);
+                    return checkedResult(third, decoded, top);
 
                 OcrCandidate partial = preferred(best, bestScore, second, secondScore);
-                return checkedResult(preferred(partial, Math.max(bestScore, secondScore), third, thirdScore));
+                OcrCandidate selected = preferred(partial, Math.max(bestScore, secondScore), third, thirdScore);
+                return checkedResult(selected, decoded, selected == best ? 0 : top);
             } finally {
                 if (region != bufferedImage)
                     region.flush();
@@ -153,7 +157,7 @@ public class RapidOcrService implements OcrService {
         }
         try {
             return recognizeVariant(enlarged, temporaryFile).withOriginalCoordinates(image.getWidth() / (double)width,
-                image.getHeight() / (double)height);
+                image.getHeight() / (double)height, 0);
         } finally {
             enlarged.flush();
         }
@@ -210,10 +214,13 @@ public class RapidOcrService implements OcrService {
      * @param candidate 候选
      * @return OCR文本结果
      */
-    private OcrTextResult checkedResult(OcrCandidate candidate) {
+    private OcrTextResult checkedResult(OcrCandidate candidate, DecodedImage decoded, int top) {
         if (candidate.text().length() > ocrProperties.getMaxResultCharacters())
             throw new BusinessException(ComputationErrorCode.RESULT_TOO_LARGE);
-        return candidate.toTextResult();
+        if (top == 0 && decoded.width() == decoded.pixels().getWidth())
+            return candidate.toTextResult();
+        return candidate.withOriginalCoordinates(decoded.width() / (double)decoded.pixels().getWidth(),
+            decoded.height() / (double)decoded.pixels().getHeight(), top).toTextResult();
     }
 
     /**
@@ -222,31 +229,7 @@ public class RapidOcrService implements OcrService {
      * @param image 图像
      * @return 带缓冲的图像
      */
-    BufferedImage decodeAndValidate(byte[] image) {
-        ImageMetadata metadata = this.readMetadata(image);
-        long pixels = (long)metadata.width() * metadata.height();
-        if (pixels > this.ocrProperties.getMaxImagePixels()) {
-            throw new BusinessException(OcrErrorCode.IMAGE_PIXELS_TOO_LARGE,
-                OcrErrorCode.IMAGE_PIXELS_TOO_LARGE.formatLimit(pixels, this.ocrProperties.getMaxImagePixels()));
-        }
-        try {
-            BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(image));
-            if (ObjUtil.isNull(decoded)) {
-                throw new BusinessException(OcrErrorCode.INVALID_IMAGE);
-            }
-            return decoded;
-        } catch (IOException exception) {
-            throw new BusinessException(OcrErrorCode.INVALID_IMAGE, exception);
-        }
-    }
-
-    /**
-     * 从图像头读取尺寸，避免先分配完整像素缓冲区。
-     *
-     * @param image 图像
-     * @return 图像元数据
-     */
-    private ImageMetadata readMetadata(byte[] image) {
+    DecodedImage decodeAndValidate(byte[] image) {
         try (ImageInputStream imageInputStream = ImageIO.createImageInputStream(new ByteArrayInputStream(image))) {
             if (ObjUtil.isNull(imageInputStream)) {
                 throw new BusinessException(OcrErrorCode.INVALID_IMAGE);
@@ -263,7 +246,16 @@ public class RapidOcrService implements OcrService {
                 if (width <= 0 || height <= 0) {
                     throw new BusinessException(OcrErrorCode.INVALID_IMAGE);
                 }
-                return new ImageMetadata(width, height);
+                long pixels = (long)width * height;
+                if (pixels > ocrProperties.getMaxImagePixels())
+                    throw new BusinessException(OcrErrorCode.IMAGE_PIXELS_TOO_LARGE,
+                        OcrErrorCode.IMAGE_PIXELS_TOO_LARGE.formatLimit(pixels, ocrProperties.getMaxImagePixels()));
+                // 先校验原始像素数。为后续局部识别保留双倍线性分辨率，避免对整幅大图再建立多份 RGB 副本。
+                double side = 2.0 * ocrProperties.getMaxSideLength();
+                int stride = Math.max(1, (int)Math.ceil(Math.sqrt(pixels) / side));
+                ImageReadParam parameters = imageReader.getDefaultReadParam();
+                parameters.setSourceSubsampling(stride, stride, 0, 0);
+                return new DecodedImage(imageReader.read(0, parameters), width, height);
             } finally {
                 imageReader.dispose();
             }
@@ -376,7 +368,8 @@ public class RapidOcrService implements OcrService {
         }
     }
 
-    private record ImageMetadata(int width, int height) {
+    /** 原图尺寸用于把降采样和局部识别的文本框还原到输入图片。 */
+    record DecodedImage(BufferedImage pixels, int width, int height) {
     }
 
     private record OcrCandidate(String text, List<String> lines, List<TextRegion> regions, double confidence) {
@@ -478,11 +471,12 @@ public class RapidOcrService implements OcrService {
         }
 
         /** 对每个文本框恢复原图边界，便于业务按位置取回同一格。 */
-        private OcrCandidate withOriginalCoordinates(double horizontalScale, double verticalScale) {
+        private OcrCandidate withOriginalCoordinates(double horizontalScale, double verticalScale, int top) {
             List<TextRegion> mapped = regions.stream()
                 .map(region -> new TextRegion(region.text(), (int)Math.floor(region.left() * horizontalScale),
-                    (int)Math.floor(region.top() * verticalScale), (int)Math.ceil(region.right() * horizontalScale),
-                    (int)Math.ceil(region.bottom() * verticalScale)))
+                    (int)Math.floor((region.top() + top) * verticalScale),
+                    (int)Math.ceil(region.right() * horizontalScale),
+                    (int)Math.ceil((region.bottom() + top) * verticalScale)))
                 .toList();
             return new OcrCandidate(text, lines, mapped, confidence);
         }

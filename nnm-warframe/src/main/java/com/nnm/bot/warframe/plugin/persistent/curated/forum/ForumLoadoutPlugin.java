@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.plugin.persistent.curated.forum;
 
+import com.nnm.bot.core.plugin.api.PagedCommand;
 import cn.hutool.core.text.CharSequenceUtil;
 
 import cn.hutool.core.collection.CollUtil;
@@ -13,7 +14,9 @@ import com.nnm.bot.warframe.persistent.curated.config.forum.ForumProperties;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.persistent.curated.pojo.vo.forum.ForumArticleVO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.forum.ForumLoadoutCommandDTO;
-import com.nnm.bot.warframe.persistent.curated.pojo.vo.forum.ForumArticleLinkVO;
+import com.nnm.bot.core.messaging.model.BotMarkdownMessage;
+import com.nnm.bot.core.plugin.api.CommandPage;
+import com.nnm.bot.core.plugin.api.ReplyAction;
 import com.nnm.bot.warframe.persistent.curated.pojo.query.forum.ForumArticleSearchQuery;
 import com.nnm.bot.warframe.persistent.curated.service.forum.ForumArticleService;
 import jakarta.annotation.Resource;
@@ -26,7 +29,11 @@ import java.util.Locale;
  */
 @BotPluginCommand(code = WarframeCommandCodes.FORUM_LOADOUT, matchType = MatchType.PREFIX)
 // wf_forum_article：按标题、分类和标签检索文章 URL；正文只保留在文章页面，不作为机器人数据返回。
-public class ForumLoadoutPlugin extends BotPlugin<ForumLoadoutCommandDTO> {
+public class ForumLoadoutPlugin extends BotPlugin<ForumLoadoutCommandDTO> implements PagedCommand {
+
+    /** 原生键盘限五行，多页时最后一行留给上一页、下一页。 */
+    private static final int KEYBOARD_ROWS = 5;
+    private static final int MAX_LABEL_LENGTH = 80;
 
     /**
      * 提供命令的使用说明回复块。
@@ -58,9 +65,11 @@ public class ForumLoadoutPlugin extends BotPlugin<ForumLoadoutCommandDTO> {
         return CharSequenceUtil.isBlank(input) ? null : new ForumLoadoutCommandDTO(input, parseQuery(input));
     }
 
+    /** 按启用状态和搜索条件获取有序文章。 */
     @Resource
     private ForumArticleService forumArticleService;
 
+    /** 使用论坛配置构造公开文章链接。 */
     @Resource
     private ForumProperties forumProperties;
 
@@ -79,12 +88,32 @@ public class ForumLoadoutPlugin extends BotPlugin<ForumLoadoutCommandDTO> {
         if (CollUtil.isEmpty(articles)) {
             return null;
         }
-        return CommandResult.html("找到 " + articles.size() + " 篇相关配装文章",
-            articles.stream()
-                .map(article -> new ForumArticleLinkVO(article.title(),
-                    CharSequenceUtil.blankToDefault(article.category(), "未分类"),
-                    forumProperties.publicArticleUrl(article.id())))
-                .toList());
+        int pageSize = articles.size() > KEYBOARD_ROWS ? KEYBOARD_ROWS - 1 : KEYBOARD_ROWS;
+        CommandPage page = CommandPage.select(invocation, articles.size(), pageSize);
+        List<BotMarkdownMessage.Button> buttons = new ArrayList<>();
+        StringBuilder summary = new StringBuilder("找到 ").append(articles.size()).append(" 篇相关配装文章");
+        if (page.total() > 1)
+            summary.append(" · ").append(page.number()).append(" / ").append(page.total());
+        for (ForumArticleVO article : articles.subList(page.start(), page.end())) {
+            String category = CharSequenceUtil.blankToDefault(article.category(), "未分类");
+            String label = (article.title() + " · " + category).replaceAll("(?U)\s+", " ").strip();
+            if (label.length() > MAX_LABEL_LENGTH) {
+                summary.append("\n").append(page.start() + buttons.size() + 1).append(". ").append(label);
+                label = "打开第 " + (page.start() + buttons.size() + 1) + " 篇配装";
+            }
+            buttons.add(new BotMarkdownMessage.Button(label, forumProperties.publicArticleUrl(article.id()), true,
+                buttons.size()));
+        }
+        // 与 Wiki 共用渠道规划，QQ 保留链接按钮，OneBot 展开标题和可点击的 URL。
+        int row = buttons.size();
+        List<ReplyAction> navigation = page.navigation(invocation);
+        if (page.total() > 1 && navigation.isEmpty())
+            summary.append("\n翻页请在原命令后加「第N页」。");
+        for (ReplyAction action : navigation)
+            buttons.add(new BotMarkdownMessage.Button(action.label(), action.value(), false, row));
+        String text = summary.toString();
+        return CommandResult
+            .of(List.of(new ReplyBlock.Markdown(BotMarkdownMessage.content(text).withButtons(buttons), text)));
     }
 
     /**

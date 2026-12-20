@@ -19,6 +19,16 @@ public abstract class BotPlugin<A> {
         return true;
     }
 
+    /** 只校验触发词两侧合并后的完整参数。禁止查库或调用外部接口，默认拒绝。 */
+    public boolean acceptsLeadingArguments(String alias, String arguments) {
+        return false;
+    }
+
+    /** 开启前置匹配时追加的简短示例，使用当前生效的触发词。 */
+    public String leadingArgumentsExample(CommandInvocation invocation) {
+        return "";
+    }
+
     /** 无参数时是否需要执行插件来组装个性化说明或交互菜单。 */
     public boolean handlesEmptyArguments() {
         return false;

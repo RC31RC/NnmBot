@@ -1,5 +1,7 @@
 package com.nnm.bot.warframe.persistent.curated.event.watch;
 
+import org.springframework.core.task.TaskExecutor;
+import org.springframework.core.task.TaskRejectedException;
 import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeWorldStateWatchService;
 import com.nnm.bot.warframe.runtime.event.worldstate.WorldStateUpdatedEvent;
 import jakarta.annotation.Resource;
@@ -12,6 +14,10 @@ import org.springframework.stereotype.Component;
 @Component
 public class WorldStateWatchListener {
 
+    /** 在发布线程只入队，交由单个消费者按快照顺序处理。 */
+    @Resource
+    private TaskExecutor watchEventExecutor;
+
     @Resource
     private WarframeWorldStateWatchService warframeWorldStateWatchService;
 
@@ -22,13 +28,19 @@ public class WorldStateWatchListener {
      */
     @EventListener
     public void onWorldStateUpdated(WorldStateUpdatedEvent event) {
-        if (event != null && event.current() != null) {
-            try {
-                warframeWorldStateWatchService.notifyMatches(event.current());
-            } catch (RuntimeException failure) {
-                // 快照此时已经生效，通知依赖的故障不影响本次世界数据刷新。
-                log.warn("世界状态已更新，本轮订阅检查失败 observedAt={}", event.observedAt(), failure);
-            }
+        if (event == null || event.current() == null)
+            return;
+        try {
+            watchEventExecutor.execute(() -> {
+                try {
+                    warframeWorldStateWatchService.notifyMatches(event.current());
+                } catch (RuntimeException failure) {
+                    log.warn("世界状态已更新，本轮订阅检查失败 observedAt={}", event.observedAt(), failure);
+                }
+            });
+        } catch (TaskRejectedException rejected) {
+            // 尚未认领，下一次快照仍会匹配当时有效的事件。禁止回到刷新线程同步推送。
+            log.warn("订阅检查队列已满或正在退出，本轮未认领 observedAt={}", event.observedAt(), rejected);
         }
     }
 }

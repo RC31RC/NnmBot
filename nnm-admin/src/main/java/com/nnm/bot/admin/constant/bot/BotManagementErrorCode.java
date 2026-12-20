@@ -61,6 +61,8 @@ public enum BotManagementErrorCode implements ErrorCode {
     GROUP_SCOPE_NOT_FOUND(404407, "群组作用域不存在", HttpStatus.NOT_FOUND),
     TEMPLATE_NOT_FOUND(404408, "模板不存在", HttpStatus.NOT_FOUND),
     TEMPLATE_COMMAND_NOT_FOUND(404409, "所属命令不存在", HttpStatus.NOT_FOUND),
+    COMMAND_LEADING_UNSUPPORTED(400437, "该命令不支持前置参数", HttpStatus.BAD_REQUEST),
+    COMMAND_TRIGGER_CONFLICT(409423, "命令名称或触发词已被占用，请检查重复项和已有的前置参数写法", HttpStatus.CONFLICT),
     COMMAND_NOT_FOUND(404411, "命令不存在", HttpStatus.NOT_FOUND),
     TEMPLATE_THEME_NOT_FOUND(404413, "图片模板主题不存在", HttpStatus.NOT_FOUND),
     TEMPLATE_SCENE_INVALID(400430, "请选择命令声明的模板场景", HttpStatus.BAD_REQUEST),

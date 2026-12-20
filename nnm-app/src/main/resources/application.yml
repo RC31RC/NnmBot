@@ -68,7 +68,7 @@ spring:
 sa-token:
   token-name: Authorization
   token-prefix: Bearer
-  # 令牌 TTL。管理端在有请求时提前通过 /api/admin/auth/refresh 延长此期限。
+  # 访问令牌有效期（秒）。管理端以独立的刷新 Cookie 轮换两枚令牌。
   timeout: 7200
   # 独立的空闲会话冻结上限，不能延长令牌 TTL。
   active-timeout: 2592000
@@ -145,11 +145,15 @@ rdt:
           connectionPoolSize: 8
           subscriptionConnectionMinimumIdleSize: 1
           subscriptionConnectionPoolSize: 2
-  # Optional module is NOT enabled or added to this application in this iteration.
-  # consistency:
-  #   enabled: true
-  #   schema: nnmbot
-  #   inbox-enabled: false
+  # 可选的群通知队列拒收补偿。启用前按 RDT 的 PostgreSQL 模板在 nnmbot 下创建 rdt_outbox 和 rdt_inbox。
+  consistency:
+    enabled: ${NNM_RDT_OUTBOX_ENABLED:false}
+    schema: nnmbot
+    inbox-enabled: false
+    # 正常重试在通知回执窗口内完成，消费端仍校验原始截止时间。
+    max-attempts: 6
+    max-retry-delay: 8s
+    retention: 1h
   # 同一环境的所有节点必须一致；不同环境使用不同命名空间。
   namespace: nnmbot:${APP_ENV:dev}
   instance:

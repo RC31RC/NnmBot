@@ -370,9 +370,10 @@ public final class WarframeWorldStateProjector {
                     .distinct().count() == jobs.size();
         boolean pairRewards = matchByTier && pools.stream().noneMatch(pool -> pool.rewards().isEmpty());
         return item("id", mission.id(), "syndicateKey", mission.syndicate(), "syndicate", mission.syndicate(), "nodes",
-            mission.nodes(), "remaining", remaining(mission.expiry()), "jobs", bountyJobs(mission), "supplementStatus",
-            mission.supplementStatus().code(), "expiry", format(mission.expiry()), "expiryInstant",
-            mission.expiry() == null ? "" : mission.expiry().toString(), "supplementalJobs",
+            mission.nodes(), "seed", mission.seed(), "remaining", remaining(mission.expiry()), "jobs",
+            bountyJobs(mission), "supplementStatus", mission.supplementStatus().code(), "expiry",
+            format(mission.expiry()), "expiryInstant", mission.expiry() == null ? "" : mission.expiry().toString(),
+            "supplementalJobs",
             jobs.stream()
                 .map(job -> bountyCycleJob(job, pairRewards ? pools.get(job.tier() - 1) : null,
                     matchByTier ? pools.get(job.tier() - 1) : null))

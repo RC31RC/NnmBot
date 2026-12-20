@@ -23,7 +23,7 @@ public class WarframeInvasionClient {
      */
     public String fetch() {
         String body = httpClient
-            .executeGetOrThrow(warframeInvasionProperties.getUrl().toString(), warframeInvasionHttpExchange::fetch)
+            .executeGetOnceOrThrow(warframeInvasionProperties.getUrl().toString(), warframeInvasionHttpExchange::fetch)
             .body();
         return body == null ? "" : body;
     }

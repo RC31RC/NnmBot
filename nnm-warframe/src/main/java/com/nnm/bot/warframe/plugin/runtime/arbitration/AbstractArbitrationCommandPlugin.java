@@ -80,6 +80,8 @@ public abstract class AbstractArbitrationCommandPlugin extends BotPlugin<Void> {
         display.put("items", rows);
         display.put("notice", notice);
         if (warframeWorldStateRecordEnrichmentService != null) {
+            if (rows.stream().anyMatch(row -> row.get("essenceAmount") != null))
+                display.put("essenceImageUrl", warframeWorldStateRecordEnrichmentService.vitusEssenceImage());
             String image = warframeWorldStateRecordEnrichmentService.commandImage(WarframeCommandCodes.ARBITRATION);
             if (image != null)
                 display.put("headerImageUrl", image);

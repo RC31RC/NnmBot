@@ -176,7 +176,7 @@ public class WarframeMarketApiClient {
         return searchAuctions(type, weaponUrlName, positiveStats, negativeStats, AuctionPriceSort.LOWEST_FIRST, null);
     }
 
-    /** 首批低价挂牌全部离线时，在同平台按段位补查，保留原词条约束。 */
+    /** 首批低价挂牌截满且在线结果不足一页时，在同平台按段位补查，保留原词条约束。 */
     public HttpResult fetchRivenSearchWindow(String slug, List<String> positive, List<String> negative,
         RivenMasteryWindow window) {
         return searchAuctions(AuctionType.RIVEN.getCode(), slug, positive, negative, AuctionPriceSort.LOWEST_FIRST,

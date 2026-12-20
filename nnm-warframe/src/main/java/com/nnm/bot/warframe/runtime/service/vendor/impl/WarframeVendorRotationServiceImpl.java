@@ -217,8 +217,8 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
             .toList();
         Map<String, OfferVO> options = new LinkedHashMap<>();
         for (Product item : products)
-            options.put(item.key(),
-                new OfferVO(item.key(), item.name(), item.image(), item.quantity().intValueExact()));
+            options.put(item.key(), new OfferVO(item.key(), item.name(), item.image(), item.quantity().intValueExact(),
+                item.displayPrices()));
         AcrithisSelectionDTO manual = warframeRotationConfirmationCache.acrithis(expiry);
         List<String> selected = manual == null ? warframeRotationWikiSource.acrithis().stream()
             .flatMap(row -> row.offers().stream()).map(offer -> matchOffering(offer, products)).filter(Objects::nonNull)

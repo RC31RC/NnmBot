@@ -1,20 +1,22 @@
 package com.nnm.bot.warframe.runtime.service.worldstate.impl;
 
-import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldPriceVO;
-import java.math.BigDecimal;
-import java.util.LinkedHashMap;
-import java.util.stream.Collectors;
-import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateMarkupCleaner;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
+import com.nnm.bot.warframe.persistent.official.service.image.WarframeImageResolver;
 import com.nnm.bot.warframe.runtime.constant.WarframeValenceElement;
 import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateDisplayMapper;
+import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateMarkupCleaner;
 import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateProjector;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
+import com.nnm.bot.warframe.runtime.mapper.WarframeTimeDisplay;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.AcrithisCardVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.AcrithisVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.AcrithisVO.OfferVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO.VendorVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO.WeaponVO;
-import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWeeklyRewardsVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWeeklyRewardsVO.GroupVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWeeklyRewardsVO.RewardVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWeeklyRewardsVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldPriceVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateCommandVO;
 import com.nnm.bot.warframe.runtime.service.vendor.WarframeVendorRotationService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeDescendiaService;
@@ -22,14 +24,16 @@ import com.nnm.bot.warframe.runtime.service.worldstate.WarframeReferenceProjecti
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWeeklyRewardsService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateService;
 import jakarta.annotation.Resource;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
-import com.nnm.bot.warframe.runtime.pojo.vo.vendor.AcrithisVO;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 /** 各来源先校验自己的批次，再按白名单抽取奖项，避免任务和候选混入卡片。 */
@@ -37,6 +41,10 @@ import org.springframework.stereotype.Service;
 public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsService {
     private static final String NORMAL = "normal";
     private static final String STEEL = "steelPath";
+
+    /** 从官方文本图标索引解析武器元素。 */
+    @Resource
+    private WarframeImageResolver warframeImageResolver;
 
     /** 当前官方快照。 */
     @Resource
@@ -54,7 +62,19 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
     @Resource(name = "warframeClock")
     private Clock clock;
 
-    /** 即使世界状态尚未就绪，独立的商人轮换仍可用。 */
+    /** 言录使单查沿用周报的配方补图逻辑，不触发其他商人或世界状态的查询。 */
+    @Override
+    public AcrithisCardVO acrithisCard() {
+        AcrithisVO rotation = warframeVendorRotationService.acrithis();
+        Map<String, String> icons = missingIcons(rotation, List.of());
+        List<OfferVO> offers = rotation.selected().stream().map(item -> new OfferVO(item.key(), item.name(),
+            image(item.imageUrl(), item.key(), icons), item.count(), item.prices())).toList();
+        String source = rotation.manual() ? "人工确认" : "社区上报";
+        return new AcrithisCardVO(WarframeTimeDisplay.formatMinute(rotation.expiry()),
+            offers.isEmpty() ? "本周商品待确认" : source, rotation.limit(), offers);
+    }
+
+    /** 只汇总查询时仍有效的各来源奖励。 */
     @Override
     public WarframeWeeklyRewardsVO current() {
         List<GroupVO> groups = new ArrayList<>();
@@ -67,13 +87,12 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
         Map<String, String> icons = missingIcons(offerings, floors);
         if (offerings != null && offerings.expiry().isAfter(now))
             add(groups, offerings.manual() ? "言录使 · 人工确认" : "言录使",
-                offerings.selected().stream().map(item -> new RewardVO(item.name(),
-                    image(item.imageUrl(), item.key(), icons), quantity(item.count()), null)).toList());
+                offerings.selected().stream().map(item -> new RewardVO(countedName(item.name(), item.count()),
+                    image(item.imageUrl(), item.key(), icons), "", null, false, null, List.of())).toList());
         addDescendia(groups, floors, icons);
         for (VendorVO vendor : warframeVendorRotationService.weapons().vendors()) {
             if (vendor.expiry().isAfter(now))
-                add(groups, vendor.label() + " · 四日轮换",
-                    vendor.weapons().stream().map(WarframeWeeklyRewardsServiceImpl::weapon).toList());
+                add(groups, vendor.label() + " · 四日轮换", vendor.weapons().stream().map(this::weapon).toList());
         }
         if (state != null) {
             calendarDays = calendarRewards(state, now);
@@ -91,7 +110,10 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
                     .filter(row -> "每周固定".equals(row.get("offeringStatus"))
                         || ("本周轮换".equals(row.get("offeringStatus")) || row.get("offeringStatus") == null)
                             && active(row, now))
-                    .map(row -> reward(row, "reward", quantity(row.get("fusionPoints")))).toList());
+                    // 内融核心按礼包中的点数展示，赤毒、Forma 等使用商人物品份数。
+                    .map(row -> reward(row, "reward",
+                        row.get("fusionPoints") == null ? row.get("count") : row.get("fusionPoints"), ""))
+                    .toList());
             addSales(groups, state, now, WarframeWorldStateProjector.flashSales(state),
                 WarframeCommandCodes.FLASH_SALES);
             addSales(groups, state, now, WarframeWorldStateProjector.dailyDeals(state),
@@ -121,7 +143,8 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
                     continue;
                 if (option.get("fusionPoints") instanceof BigDecimal points)
                     name += " × " + points.stripTrailingZeros().toPlainString();
-                choices.add(new RewardVO(name, Objects.toString(option.get("imageUrl"), null), "", null));
+                choices.add(new RewardVO(name, Objects.toString(option.get("imageUrl"), null), "", null, false, null,
+                    List.of()));
             }
             add(days, date.startsWith("1999-") ? date.substring("1999-".length()) : date, choices);
         }
@@ -175,12 +198,11 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
         for (Map<?, ?> floor : floors) {
             for (String difficulty : List.of(NORMAL, STEEL)) {
                 for (Map<?, ?> option : options(floor, difficulty)) {
-                    String count = quantity(option.get("count"));
                     String detail = "第 " + floor.get("index") + " 层 · " + (NORMAL.equals(difficulty) ? "普通" : "钢铁之路")
-                        + (count.isEmpty() ? "" : " " + count)
                         + (Boolean.TRUE.equals(option.get("confirmed")) ? " · 人工确认" : "");
-                    rewards.add(new RewardVO(Objects.toString(option.get("name"), ""),
-                        image(option.get("imageUrl"), option.get("itemKey"), icons), detail, difficulty));
+                    rewards.add(new RewardVO(countedName(option.get("name"), option.get("count")),
+                        image(option.get("imageUrl"), option.get("itemKey"), icons), detail, difficulty, false, null,
+                        List.of()));
                 }
             }
         }
@@ -199,7 +221,7 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
             List<RewardVO> rewards = new ArrayList<>();
             for (Map<?, ?> item : rows(week.get("rewards"))) {
                 String points = item.get("points") == null ? "" : item.get("points") + " 积分";
-                rewards.add(reward(item, "item", join(points, quantity(item.get("count")))));
+                rewards.add(reward(item, "item", item.get("count"), points));
             }
             add(groups, "氏族奖励", rewards);
         }
@@ -213,17 +235,17 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
         for (Map<?, ?> row : enrichedRows(state, raw, code)) {
             if (!active(row, now))
                 continue;
-            String price = row.get("prices") instanceof List<?> prices ? prices.stream()
-                .map(value -> value instanceof WarframeWorldPriceVO quote ? quote.displayText()
-                    : value instanceof Map<?, ?> entry ? Objects.toString(entry.get("displayText"), "") : "")
-                .filter(text -> !text.isBlank()).collect(Collectors.joining(" → ")) : "";
+            // 保留原币、价格顺序和适用范围，模板按金额列对齐，缺图时显示报价全文。
+            List<WarframeWorldPriceVO> prices = WarframeWorldStateDisplayMapper.prices(row);
             String discount = Objects.toString(row.get("discount"), "");
             String stock = "";
             if (daily && row.get("stock") instanceof Number total && row.get("sold") instanceof Number sold) {
                 long left = total.longValue() - sold.longValue();
                 stock = left > 0 ? "剩余 " + left : "已售罄";
             }
-            offers.add(reward(row, "item", join(price, discount.isBlank() ? "" : "优惠 " + discount, stock)));
+            String note = join(discount.isBlank() ? "" : "优惠 " + discount, stock);
+            offers.add(new RewardVO(Objects.toString(row.get("item"), ""), Objects.toString(row.get("imageUrl"), null),
+                note, null, false, null, prices));
         }
         add(groups, daily ? "每日特惠" : "限时促销", offers);
     }
@@ -235,10 +257,12 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
         return rows(warframeReferenceProjectionEnrichmentService.enrichCommand(state, raw, code).data().get("items"));
     }
 
-    /** 仅在多件时标明数量。 */
-    private static String quantity(Object value) {
-        return value instanceof Number number && number.doubleValue() > 1
-            ? "×" + new BigDecimal(number.toString()).stripTrailingZeros().toPlainString() : "";
+    /** 多件奖励的数量紧跟物品，楼层、积分等获取条件单独展示。 */
+    private static String countedName(Object name, Object count) {
+        String displayName = Objects.toString(name, "");
+        if (count instanceof Number number && number.doubleValue() > 1)
+            return displayName + " ×" + new BigDecimal(number.toString()).stripTrailingZeros().toPlainString();
+        return displayName;
     }
 
     /** 缺少价格或库存字段时不留空分隔符。 */
@@ -258,23 +282,25 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
     /** 显式区分战甲与灵化路线。 */
     private static List<RewardVO> route(List<Map<?, ?>> current, boolean incarnon) {
         return current.stream().filter(row -> Boolean.valueOf(incarnon).equals(row.get("incarnon")))
-            .map(row -> reward(row, "item", "")).toList();
+            .map(row -> reward(row, "item", null, "")).toList();
     }
 
     /** 缺少实测值时仅展示能确定的商品。 */
-    private static RewardVO weapon(WeaponVO weaponVO) {
+    private RewardVO weapon(WeaponVO weaponVO) {
         WarframeValenceElement element =
             weaponVO.element() == null ? null : WarframeValenceElement.find(weaponVO.element());
         String detail = element == null || weaponVO.bonusPercent() == null ? ""
             : element.getLabel() + " " + weaponVO.bonusPercent().stripTrailingZeros().toPlainString() + "%"
                 + ("人工确认".equals(weaponVO.bonusSource()) ? " · 人工确认" : "");
-        return new RewardVO(weaponVO.name(), weaponVO.imageUrl(), detail, null);
+        String elementIconUrl =
+            detail.isEmpty() ? null : warframeImageResolver.resolveTextIcon(element.getIconToken(), null);
+        return new RewardVO(weaponVO.name(), weaponVO.imageUrl(), detail, null, true, elementIconUrl, List.of());
     }
 
     /** 提取已解析名称与图标。 */
-    private static RewardVO reward(Map<?, ?> row, String key, String detail) {
-        return new RewardVO(Objects.toString(row.get(key), ""), Objects.toString(row.get("imageUrl"), null), detail,
-            null);
+    private static RewardVO reward(Map<?, ?> row, String key, Object count, String detail) {
+        return new RewardVO(countedName(row.get(key), count), Objects.toString(row.get("imageUrl"), null), detail, null,
+            false, null, List.of());
     }
 
     /** 仅接受列表中的结构化行。 */

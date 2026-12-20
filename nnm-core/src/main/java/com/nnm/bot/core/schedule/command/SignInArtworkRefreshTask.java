@@ -12,9 +12,9 @@ public class SignInArtworkRefreshTask {
     @Resource
     private SignInCardProvider signInCardProvider;
 
-    /** 仅刷新小批量作品，保留仍可用的缓存。 */
-    @Scheduled(scheduler = "refreshScheduler", fixedDelayString = "1m")
+    /** 空池失败后最多等待 30 秒。满池、在途或退避中的实例只检查本地状态。 */
+    @Scheduled(scheduler = "refreshScheduler", fixedDelayString = "30s")
     public void refresh() {
-        signInCardProvider.refreshArtwork();
+        signInCardProvider.requestRefill();
     }
 }

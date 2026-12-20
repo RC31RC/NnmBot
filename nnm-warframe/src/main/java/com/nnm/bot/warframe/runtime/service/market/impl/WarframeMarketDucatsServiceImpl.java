@@ -91,10 +91,10 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
                 .toList();
             periods.add(new PeriodVO(period.name(), items));
         }
-        return Optional
-            .of(new WarframeDucatRankingVO(periods, page, "来源：Warframe Market 成交统计；按加权金币/铂金比值排序，成交均价不代表当前挂单价格。",
-                warframeCurrencyIconMapper.resolve(DUCATS_CURRENCY_KEY),
-                warframeCurrencyIconMapper.resolve(PLATINUM_CURRENCY_KEY)));
+        return Optional.of(new WarframeDucatRankingVO(completeRankingIcons(periods, catalog), page,
+            "来源：Warframe Market 成交统计；按加权金币/铂金比值排序，成交均价不代表当前挂单价格。",
+            warframeCurrencyIconMapper.resolve(DUCATS_CURRENCY_KEY),
+            warframeCurrencyIconMapper.resolve(PLATINUM_CURRENCY_KEY)));
     }
 
     /** {@inheritDoc} */
@@ -103,6 +103,44 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
         Map<String, ItemVO> byId = new LinkedHashMap<>();
         periods().ifPresent(snapshot -> snapshot.getLast().rows().forEach(row -> byId.putIfAbsent(row.itemId(), row)));
         return Map.copyOf(byId);
+    }
+
+    /** 两个统计周期先分页再合并缺图身份，只批量查一次配方，完整榜单不额外查库。 */
+    private List<PeriodVO> completeRankingIcons(List<PeriodVO> periods, Map<String, ProductDTO> catalog) {
+        Map<String, String> missing = new LinkedHashMap<>();
+        for (PeriodVO period : periods) {
+            for (ItemVO item : period.items()) {
+                ProductDTO product = catalog.get(item.itemId());
+                if (CharSequenceUtil.isBlank(item.iconUrl()) && product != null
+                    && CharSequenceUtil.isNotBlank(product.gameItemUniqueName()))
+                    missing.put(item.itemId(), product.gameItemUniqueName());
+            }
+        }
+        if (missing.isEmpty())
+            return periods;
+        List<String> keys = missing.values().stream()
+            .flatMap(key -> WarframeOfficialReferenceKeys.candidates(key).stream()).distinct().toList();
+        Map<String, WarframeOfficialRecordReadDTO> recipes =
+            warframeOfficialLookupService.records(WarframeOfficialDataDomain.RECIPE, keys);
+        return periods.stream().map(period -> new PeriodVO(period.name(), period.items().stream().map(item -> {
+            String key = missing.get(item.itemId());
+            if (key == null)
+                return item;
+            return new ItemVO(item.itemId(), item.name(), item.slug(), recipeIcon(recipes, key, item.iconUrl()),
+                item.ducats(), item.weightedPrice(), item.ducatsPerPlatinum(), item.volume(), item.statisticsAt());
+        }).toList())).toList();
+    }
+
+    /** 仅接受已采纳配方指向的产物图，未命中时保留原图。 */
+    private static String recipeIcon(Map<String, WarframeOfficialRecordReadDTO> recipes, String itemKey,
+        String original) {
+        for (String key : WarframeOfficialReferenceKeys.candidates(itemKey)) {
+            WarframeOfficialRecordReadDTO recipe = recipes.get(key.toLowerCase(Locale.ROOT));
+            if (recipe != null && recipe.data() instanceof OfficialRecipeDTO blueprint
+                && CharSequenceUtil.isNotBlank(blueprint.getResultItemIconUrl()))
+                return blueprint.getResultItemIconUrl();
+        }
+        return original;
     }
 
     /** 部分蓝图的市场图需要站点验证，优先展示官方配方所指向的产物。 */
@@ -151,16 +189,8 @@ public class WarframeMarketDucatsServiceImpl implements WarframeMarketDucatsServ
             String icon = item == null ? null : WarframeMarketImages.adoptedIcon(item);
             if (CharSequenceUtil.isBlank(icon))
                 icon = reward.iconUrl();
-            if (needsRecipe(icon)) {
-                for (String key : WarframeOfficialReferenceKeys.candidates(reward.itemKey())) {
-                    WarframeOfficialRecordReadDTO recipe = blueprints.get(key.toLowerCase(Locale.ROOT));
-                    if (recipe != null && recipe.data() instanceof OfficialRecipeDTO blueprint
-                        && CharSequenceUtil.isNotBlank(blueprint.getResultItemIconUrl())) {
-                        icon = blueprint.getResultItemIconUrl();
-                        break;
-                    }
-                }
-            }
+            if (needsRecipe(icon))
+                icon = recipeIcon(blueprints, reward.itemKey(), icon);
             quotes.put(reward, new WarframeRelicQuoteDTO(icon, ducats, price, ratio));
         }
         return quotes;

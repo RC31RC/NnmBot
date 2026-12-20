@@ -3,6 +3,8 @@ package com.nnm.bot.core.channel.runtime;
 import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.core.channel.constant.BotChannelErrorCode;
 import java.util.Optional;
+import java.util.List;
+import io.github.rdt.queue.PublishMode;
 import com.nnm.bot.core.channel.model.BotChannelInstanceRecord;
 import com.nnm.bot.core.channel.model.BotChannelKey;
 import com.nnm.bot.core.channel.model.BotScopeDiscoveryResult;
@@ -54,12 +56,14 @@ public class ClusterScopeDiscovery {
             return BotScopeDiscoveryResult.unsupported("渠道未注册本地发现服务");
         if (clusterBotRuntime.isLocalOwner(key))
             return botLocalScopeDiscoveryProvider.discoverLocal(instance.botAccountId());
-        if (clusterBotRuntime.snapshot(key).isEmpty())
+        String owner = clusterBotRuntime.connectedOwners(List.of(key)).get(key);
+        if (owner == null)
             return BotScopeDiscoveryResult.unsupported("机器人当前未连接");
         OneBotScopeDiscoveryDTO oneBotScopeDiscovery = new OneBotScopeDiscoveryDTO(UUID.randomUUID(),
             instance.platform(), instance.botAccountId(), Instant.now().plus(clusterProperties.discoveryTimeout()));
         try {
-            rdtMessageSendManager.send(new OneBotScopeDiscoveryMessage(oneBotScopeDiscovery));
+            rdtMessageSendManager.sendToInstance(new OneBotScopeDiscoveryMessage(oneBotScopeDiscovery), owner,
+                PublishMode.DIRECT);
         } catch (RdtQueueException rejected) {
             // 准入拒绝表示没有请求被接受，不能继续等待不存在的响应。
             if (rejected.code() == RdtErrorCode.QUEUE_CAPACITY)

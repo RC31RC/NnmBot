@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.runtime.cache.dataset;
 
+import org.springframework.core.task.TaskRejectedException;
 import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.warframe.constant.WarframeCacheErrorCode;
 import com.nnm.bot.warframe.constant.WarframeDatasetCacheNames;
@@ -40,10 +41,9 @@ public class WarframeDatasetCache {
     private AsyncTaskExecutor asyncTaskExecutor;
 
     private final Map<String, State> states = new ConcurrentHashMap<>();
-    // 一个实例同时只重建一份快照，避免旧快照、新快照与临时对象叠加放大内存。
-    private final ReentrantLock rebuildLock = new ReentrantLock();
+    // 冷加载跨目录串行且可重入。热更新由快照执行器限制并发，不持有嵌套的目录锁。
+    private final ReentrantLock coldLoadLock = new ReentrantLock();
     private final AtomicLong projectionVersion = new AtomicLong();
-    private final AtomicBoolean rebuildScheduled = new AtomicBoolean();
 
     /**
      * 记录单调递增的数据版本；重复、乱序广播不会撤销较新版本。
@@ -76,28 +76,33 @@ public class WarframeDatasetCache {
         Cache cache = region(dataset, WarframeDatasetCacheNames.SNAPSHOTS);
         Snapshot previous = cache.get(view, Snapshot.class);
         if (previous == null) {
-            state.snapshotLock.lock();
+            coldLoadLock.lock();
             try {
                 previous = cache.get(view, Snapshot.class);
                 if (previous == null)
                     return (T)buildSnapshot(dataset, view, cache, state, loader).value();
             } finally {
-                state.snapshotLock.unlock();
+                coldLoadLock.unlock();
             }
         }
-        if (previous.revision() != state.revision.get() && rebuildScheduled.compareAndSet(false, true)) {
+        if (previous.revision() != state.revision.get() && state.rebuildScheduled.compareAndSet(false, true)) {
             try {
                 asyncTaskExecutor.execute(() -> {
                     try {
-                        buildSnapshot(dataset, view, cache, state, loader);
+                        Snapshot cached = cache.get(view, Snapshot.class);
+                        if (cached != null && cached.revision() != state.revision.get())
+                            buildSnapshot(dataset, view, cache, state, loader);
                     } catch (RuntimeException exception) {
                         log.warn("数据集快照重建失败，保留有效快照 dataset={} view={}", dataset, view, exception);
                     } finally {
-                        rebuildScheduled.set(false);
+                        state.rebuildScheduled.set(false);
                     }
                 });
+            } catch (TaskRejectedException busy) {
+                // 其他目录正在刷新时按正常回压处理，保留旧快照，后续查询可重试。
+                state.rebuildScheduled.set(false);
             } catch (RuntimeException exception) {
-                rebuildScheduled.set(false);
+                state.rebuildScheduled.set(false);
                 log.warn("数据集重建提交失败，后续查询将重试 dataset={}", dataset, exception);
             }
         }
@@ -214,26 +219,21 @@ public class WarframeDatasetCache {
      * @return 已完成构建的有效快照。
      */
     private Snapshot buildSnapshot(String dataset, String view, Cache cache, State state, Supplier<?> loader) {
-        rebuildLock.lock();
-        try {
-            while (true) {
-                long revision = state.revision.get();
-                long started = System.nanoTime();
-                Object value = Objects.requireNonNull(loader.get(), "snapshot loader result");
-                if (revision != state.revision.get())
-                    continue;
-                Snapshot next = new Snapshot(revision, value);
-                cache.put(view, next);
-                projectionVersion.incrementAndGet();
-                long size = value instanceof DatasetSnapshotMetrics snapshot ? snapshot.entryCount()
-                    : value instanceof Map<?, ?> map ? map.size()
-                        : value instanceof Collection<?> collection ? collection.size() : -1;
-                log.debug("数据集快照构建 dataset={} view={} revision={} entries={} elapsedMs={}", dataset, view, revision,
-                    size, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
-                return next;
-            }
-        } finally {
-            rebuildLock.unlock();
+        while (true) {
+            long revision = state.revision.get();
+            long started = System.nanoTime();
+            Object value = Objects.requireNonNull(loader.get(), "snapshot loader result");
+            if (revision != state.revision.get())
+                continue;
+            Snapshot next = new Snapshot(revision, value);
+            cache.put(view, next);
+            projectionVersion.incrementAndGet();
+            long size = value instanceof DatasetSnapshotMetrics snapshot ? snapshot.entryCount()
+                : value instanceof Map<?, ?> map ? map.size()
+                    : value instanceof Collection<?> collection ? collection.size() : -1;
+            log.debug("数据集快照构建 dataset={} view={} revision={} entries={} elapsedMs={}", dataset, view, revision, size,
+                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+            return next;
         }
     }
 
@@ -252,7 +252,7 @@ public class WarframeDatasetCache {
 
     private static final class State {
         private final AtomicLong revision = new AtomicLong();
-        private final ReentrantLock snapshotLock = new ReentrantLock();
+        private final AtomicBoolean rebuildScheduled = new AtomicBoolean();
         private final ReentrantLock[] locks =
             Stream.generate(ReentrantLock::new).limit(16).toArray(ReentrantLock[]::new);
     }

@@ -69,9 +69,10 @@ public class DatabaseCommandConfigurationProvider implements CommandConfiguratio
         Map<String, CommandDefinitionDTO> definitions = new LinkedHashMap<>();
 
         for (BotCommand botCommand : commands) {
-            CommandExecutionConfigurationDTO configuration = new CommandExecutionConfigurationDTO(
-                botCommand.isEnabled(), triggersByCommand.get(botCommand.getId()), botCommand.getPermissionOverride(),
-                botCommand.getCooldownSeconds(), botCommand.isMentionInvoker(), policies.get(botCommand.getId()));
+            CommandExecutionConfigurationDTO configuration =
+                new CommandExecutionConfigurationDTO(botCommand.isEnabled(), triggersByCommand.get(botCommand.getId()),
+                    botCommand.getPermissionOverride(), botCommand.getCooldownSeconds(), botCommand.isMentionInvoker(),
+                    botCommand.isLeadingArgumentsEnabled(), policies.get(botCommand.getId()));
             CommandDefinitionDTO definition = new CommandDefinitionDTO(botCommand.getCode(), botCommand.getName(),
                 botCommand.getGameCode(), botCommand.getDescription(), configuration);
             definitions.put(StrUtil.trim(botCommand.getCode()).toLowerCase(Locale.ROOT), definition);

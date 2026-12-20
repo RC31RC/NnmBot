@@ -72,7 +72,8 @@ public class PerformanceMonitorServiceImpl implements PerformanceMonitorService 
         "nnm.command.ingress.dispatching", "nnm.command.ingress.pending.bytes", "nnm.render.active",
         "nnm.render.workers", "nnm.image.weight", "nnm.image.budget", PROCESS_CPU, "hikaricp.connections.active",
         "hikaricp.connections.idle", "hikaricp.connections.pending", DB_MAX, "rdt.queue.handlers.active",
-        "rdt.queue.buffer.size", "rdt.schedule.reservation", "rdt.schedule.lease.remaining.ms");
+        "rdt.queue.read.waiting", "rdt.queue.read.available", "rdt.queue.handler.available", "rdt.queue.buffer.size",
+        "rdt.schedule.reservation", "rdt.schedule.lease.remaining.ms");
     /** 本机 Actuator 仪表。 */
     @Resource
     private MeterRegistry meterRegistry;

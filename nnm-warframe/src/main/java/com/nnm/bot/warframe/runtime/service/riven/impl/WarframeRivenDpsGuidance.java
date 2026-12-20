@@ -65,7 +65,7 @@ class WarframeRivenDpsGuidance {
     private WarframeRivenSharedCache warframeRivenSharedCache;
 
     /** @return 该武器的领先组合与词条摘要，尚未生成摘要时仍可读旧第一名。 */
-    DpsVO dps(String name, Map<String, String> names) {
+    DpsVO dps(String name, WarframeRivenStatType type, Map<String, String> names) {
         if (!warframeRivenDpsProperties.isEnabled() || CharSequenceUtil.isBlank(name))
             return null;
         return warframeRivenSharedCache
@@ -73,11 +73,29 @@ class WarframeRivenDpsGuidance {
                 .latest(boardKey(name, FIRST_BUILD_ONLY), WarframeRivenDpsSnapshotDTO.class))
             .filter(snapshot -> snapshot.winner() != null).map(snapshot -> {
                 WinnerDTO winner = snapshot.winner();
+                Map<String, String> labels = displayNames(snapshot, type, names);
                 return new DpsVO(name, benchmarkName(), MODE_NAMES.getOrDefault(winner.mode(), winner.mode()),
-                    winner.score(), winner.bonuses().stream().map(code -> names.getOrDefault(code, code)).toList(),
-                    winner.malus() == null ? null : names.getOrDefault(winner.malus(), winner.malus()), winner.url(),
-                    snapshot.sampleCount(), display(snapshot.positive(), names), display(snapshot.negative(), names));
+                    winner.score(), winner.bonuses().stream().map(code -> labels.getOrDefault(code, code)).toList(),
+                    winner.malus() == null ? null : labels.getOrDefault(winner.malus(), winner.malus()), winner.url(),
+                    snapshot.sampleCount(), display(snapshot.positive(), labels), display(snapshot.negative(), labels));
             }).orElse(null);
+    }
+
+    /** 已发布的快照可能含有待采纳的上游编码。映射补齐后直接在读取时解析，无需等待下一次日榜。 */
+    private Map<String, String> displayNames(WarframeRivenDpsSnapshotDTO snapshot, WarframeRivenStatType type,
+        Map<String, String> names) {
+        WinnerDTO winner = snapshot.winner();
+        Stream<String> winnerCodes = Stream.concat(winner.bonuses().stream(), Stream.ofNullable(winner.malus()));
+        Stream<String> frequencyCodes =
+            Stream.concat(snapshot.positive().stream(), snapshot.negative().stream()).map(StatDTO::code);
+        if (Stream.concat(winnerCodes, frequencyCodes).allMatch(names::containsKey))
+            return names;
+        Map<String, String> labels = new HashMap<>(names);
+        officialCodes(type).forEach((external, code) -> {
+            if (names.containsKey(code))
+                labels.putIfAbsent(external, names.get(code));
+        });
+        return labels;
     }
 
     /** 将榜单中的官方词条编码解析为当前语言的名称。 */

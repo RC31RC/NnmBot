@@ -26,7 +26,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /** 从命令参数选择所需的市场价格榜。 */
-@BotPluginCommand(code = WarframeCommandCodes.RANKING, matchType = MatchType.PREFIX)
+@BotPluginCommand(code = WarframeCommandCodes.RANKING, matchType = MatchType.PREFIX, supportsLeadingArguments = true)
 public final class WarframeRankingPlugin extends AbstractMarketPlugin<WarframeRankingQuery> {
     private static final String RIVEN_ALIAS = "紫卡";
     private static final String ASCENDING = "反";
@@ -55,22 +55,43 @@ public final class WarframeRankingPlugin extends AbstractMarketPlugin<WarframeRa
     public String resultUsage(CommandInvocation invocation) {
         WarframeRankingQuery query = parse(invocation);
         WarframeRankingCategory category = query == null ? WarframeRankingCategory.OVERVIEW : query.category();
+        String trigger = invocation.matchedAlias();
+        String prefix = "排行".equals(trigger) ? trigger : trigger + " ";
         if (category.riven()) {
             String weaponType = category == WarframeRankingCategory.RIVEN ? ""
                 : category == WarframeRankingCategory.RIVEN_MELEE ? "近战" : category.label();
-            return "「紫卡" + weaponType + "新」看本轮 · 「紫卡" + weaponType + "七日反」看历史";
+            String queryPrefix = RIVEN_ALIAS.equals(trigger) ? trigger : prefix + RIVEN_ALIAS;
+            return "「" + queryPrefix + weaponType + "新」看本轮 · 「" + queryPrefix + weaponType + "七日反」看历史";
         }
         return switch (category) {
-            case OVERVIEW -> "「排行战甲」「排行赋能0级」「排行全成交量」";
-            case ARCANE, MOD, PRIME_MOD -> "「排行" + category.label() + "0级」「排行" + category.label() + "满级七日最低」";
-            default -> "「排行" + category.label() + "最低」「排行" + category.label() + "七日加权2」";
+            case OVERVIEW -> "「%1$s战甲」「%1$s赋能0级」「%1$s全成交量」".formatted(prefix);
+            case ARCANE, MOD, PRIME_MOD -> "「%1$s0级」「%1$s满级七日最低」".formatted(prefix + category.label());
+            default -> "「%1$s最低」「%1$s七日加权2」".formatted(prefix + category.label());
         };
     }
 
     /** {@inheritDoc} 连写的任意顺序参数按最长关键词读取，未知或重复参数静默拒绝。 */
     @Override
     public WarframeRankingQuery parse(CommandInvocation invocation) {
-        String arguments = invocation.arguments();
+        return parseRanking(invocation.matchedAlias(), invocation.arguments());
+    }
+
+    /** 前置形式必须包含有效分类或筛选词，单独的页码不能触发查询。 */
+    @Override
+    public boolean acceptsLeadingArguments(String alias, String arguments) {
+        return !arguments.isBlank() && arguments.length() <= WarframeCommandInputConstants.MAX_QUERY_LENGTH
+            && !PAGE_NUMBER.matcher(arguments).matches() && parseRanking(alias, arguments) != null;
+    }
+
+    /** 前置示例保留空格，兼容要求空白边界的自定义触发词。 */
+    @Override
+    public String leadingArgumentsExample(CommandInvocation invocation) {
+        String trigger = invocation.matchedAlias();
+        return RIVEN_ALIAS.equals(trigger) ? "" : "「战甲 " + trigger + "」「紫卡 " + trigger + "」";
+    }
+
+    /** 触发词前后的参数使用同一套无序解析，未知、互斥或重复条件返回空。 */
+    private static WarframeRankingQuery parseRanking(String alias, String arguments) {
         if (arguments.length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH)
             return null;
         Integer page = null;
@@ -80,7 +101,7 @@ public final class WarframeRankingPlugin extends AbstractMarketPlugin<WarframeRa
         Rank rank = null;
         boolean ascending = false;
         boolean all = false;
-        boolean riven = RIVEN_ALIAS.equals(invocation.matchedAlias());
+        boolean riven = RIVEN_ALIAS.equals(alias);
         int end = 0;
         Matcher matcher = TOKEN.matcher(arguments);
         while (matcher.find()) {

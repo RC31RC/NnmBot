@@ -298,6 +298,15 @@ public class WarframeOfficialImportServiceImpl implements WarframeOfficialImport
         }
     }
 
+    /** 只返回尚未开始采纳的有效预览，避免将失败审计和已处理批次列为待办。 */
+    @Override
+    public Set<String> pendingPreviewIds(Set<String> previewIds) {
+        if (previewIds.isEmpty())
+            return Set.of();
+        return warframeOfficialImportBatchRepository.findActiveIds(previewIds, ImportStatus.PENDING.name(),
+            Instant.now());
+    }
+
     /**
      * 列出有效待审核预览、采纳中批次及过期失败审计。
      *

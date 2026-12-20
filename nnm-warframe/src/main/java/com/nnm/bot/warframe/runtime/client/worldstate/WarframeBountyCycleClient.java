@@ -23,7 +23,7 @@ public class WarframeBountyCycleClient {
      * @return 有界读取的 JSON 文本。
      */
     public String fetch() {
-        String body = httpClient.executeGetOrThrow(warframeBountyCycleProperties.getUrl().toString(),
+        String body = httpClient.executeGetOnceOrThrow(warframeBountyCycleProperties.getUrl().toString(),
             warframeBountyCycleHttpExchange::fetch).body();
         return body == null ? "" : body;
     }
@@ -32,7 +32,7 @@ public class WarframeBountyCycleClient {
     public String fetchCampBounties() {
         URI source = warframeBountyCycleProperties.getCetusCampUrl();
         String body = httpClient
-            .executeGetOrThrow(source.toString(), () -> warframeBountyCycleHttpExchange.fetchCampBounties(source))
+            .executeGetOnceOrThrow(source.toString(), () -> warframeBountyCycleHttpExchange.fetchCampBounties(source))
             .body();
         return body == null ? "" : body;
     }

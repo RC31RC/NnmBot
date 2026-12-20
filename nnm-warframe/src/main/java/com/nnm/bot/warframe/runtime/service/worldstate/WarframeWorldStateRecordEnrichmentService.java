@@ -8,6 +8,9 @@ public interface WarframeWorldStateRecordEnrichmentService {
     /** @param commandCode 命令编码；@return 对应的受管标题图标地址，缺图时为空。 */
     String commandImage(String commandCode);
 
+    /** 从已采纳资源记录读取仲裁生息精华图标，缺图时由模板使用文字单位。 */
+    String vitusEssenceImage();
+
     /**
      * 按原始身份批量读取物品、星图和科研定义，只补展示字段，不修改运行时或原始快照。
      *

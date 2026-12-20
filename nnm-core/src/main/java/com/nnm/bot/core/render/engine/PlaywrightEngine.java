@@ -38,19 +38,28 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
     /** Chromium 单次位图截图的边长上限。 */
     private static final int MAX_BITMAP_EDGE = 16_000;
     private static final int MATERIAL_VIEWPORT_HEIGHT = 96;
-    /** 自适应扩展的 CSS 视口上限，输出仍按像素预算限制。 */
+    /** 常规自适应排版在这里停止，避免为少量换行缩小预览。 */
     private static final int MAX_ADAPTIVE_VIEWPORT_WIDTH = 1600;
+    /** 密集卡片最后一次重排的 CSS 宽度，实际截图仍受像素数、边长和高宽比限制。 */
+    private static final int DENSE_VIEWPORT_WIDTH = 2000;
     /** 每次给重排留出足够的横向空间，避免反复测量只相差几个像素的布局。 */
     private static final int MIN_VIEWPORT_GROWTH = 128;
     /** 扩展视口后让每行记录使用完整宽度，保留模板的阅读顺序。 */
     private static final String WIDE_COMMAND_LAYOUT = """
         main { max-width: 100%; }
         """;
-    /** 横向空间用尽后，再收紧容器间距。 */
+    /** 横向空间用尽后收紧间距。多条独立提醒按整张卡片分栏，保持标题与对应条件在一起。 */
     private static final String COMPACT_COMMAND_LAYOUT = """
         main { padding: 9px; }
         main > :not(:first-child) { margin-block-start: 8px; }
         main > .hero { padding: 10px 13px; }
+        main > .watch-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        main > .watch-cards > article { padding: 4px 10px; margin: 0; }
+        main > .watch-cards .hero { padding: 0; min-height: 0; }
+        main > .watch-cards .hero .command-icon { width: 48px; height: 48px; }
+        main > .watch-cards :is(.watch-main, .watch-facts, .watch-times, .watch-filter) {
+          margin-top: 4px; gap: 4px 12px; padding-block: 2px;
+        }
         """;
 
     /** 每个浏览器实例只允许一个线程调用 Playwright。 */
@@ -205,6 +214,12 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
                 }
                 if (RenderedCommandImage.exceedsReplyAspectRatio(documentSize.width(), documentSize.height())) {
                     page.addStyleTag(new Page.AddStyleTagOptions().setContent(COMPACT_COMMAND_LAYOUT));
+                    documentSize = measureDocument(page);
+                }
+                // 仅对紧凑布局仍超高的卡片再扩宽一次，沿用当前页面的字体和已解码素材。
+                if (viewportWidth < DENSE_VIEWPORT_WIDTH
+                    && RenderedCommandImage.exceedsReplyAspectRatio(documentSize.width(), documentSize.height())) {
+                    page.setViewportSize(DENSE_VIEWPORT_WIDTH, viewportHeight);
                     documentSize = measureDocument(page);
                 }
                 if (RenderedCommandImage.exceedsReplyAspectRatio(documentSize.width(), documentSize.height()))

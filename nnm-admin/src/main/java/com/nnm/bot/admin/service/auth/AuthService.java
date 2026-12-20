@@ -16,16 +16,17 @@ public interface AuthService {
      */
     LoginTokenDTO login(LoginDTO loginDTO);
 
-    /**
-     * 使用仍有效的访问令牌重新设置会话有效期。
-     *
-     * @param refreshTokenDTO 当前访问令牌
-     * @return 更新后的令牌信息
-     */
+    /** 验证独立的刷新会话并轮换两枚令牌，过期或已消费的刷新令牌不可重用。 */
     LoginTokenDTO refresh(RefreshTokenDTO refreshTokenDTO);
 
-    /** 注销当前会话。 */
-    void logout();
+    /** 即使访问令牌过期，仍可用刷新凭据注销当前设备。 */
+    void logout(RefreshTokenDTO refreshTokenDTO);
+
+    /** 密码变更或账号停用后注销全部设备。 */
+    void revokeAll(long userId);
+
+    /** 管理员强制下线指定访问令牌及其对应的刷新会话，返回所属账号。 */
+    long kickout(String token);
 
     /**
      * 查询指定用户的管理端资料及权限视图。
