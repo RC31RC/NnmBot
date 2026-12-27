@@ -33,8 +33,6 @@ final class WarframeRivenMarketOrder {
     private static final double MIN_REFERENCE_LEAD = .01;
     /** 已选热门的前两项继续由可比较报价定序。 */
     private static final int FIRST_REVIEWED_TAIL = 2;
-    /** 没有足够同配对照时，只有挂牌覆盖接近的基础词条才比较近期报价。 */
-    private static final double MIN_COMPARABLE_COVERAGE = .8;
     private static final int MIN_FUSION_VARIANTS = 2;
     private static final int MIN_RECENT_FUSION_OFFERS = 2;
 
@@ -79,6 +77,11 @@ final class WarframeRivenMarketOrder {
                 String challengerCode = candidate.code();
                 List<LayoutVote> votes =
                     samples.stream().map(layout -> layout.compare(leadingCode, challengerCode)).toList();
+                // 小样本溢价不能同时推翻选词阶段的明显分差和挂牌覆盖优势。两种卡型独立计组。
+                if (incumbent.score() - candidate.score() > WarframeRivenMarketRanking.MAX_TAIL_SCORE_GAP
+                    && candidate.count() < incumbent.count() * WarframeRivenMarketRanking.MIN_COMPARABLE_COVERAGE
+                    && votes.stream().mapToInt(LayoutVote::comparisonGroups).sum() < MIN_LEADING_PRICE_GROUPS)
+                    continue;
                 int price = pricePreference(votes, index == 0);
                 if (price > 0 || (price == 0 && index > 0
                     && nearTiePreference(incumbent, candidate, votes, reference, lensMaxWeight)))
@@ -132,7 +135,7 @@ final class WarframeRivenMarketOrder {
         List<WarframeRivenMarketListingDTO> challenger = offers(listings, next);
         if (incumbent.size() < WarframeRivenMarketSampler.MIN_LISTINGS
             || challenger.size() < WarframeRivenMarketSampler.MIN_LISTINGS
-            || challenger.size() < incumbent.size() * MIN_COMPARABLE_COVERAGE)
+            || challenger.size() < incumbent.size() * WarframeRivenMarketRanking.MIN_COMPARABLE_COVERAGE)
             return false;
         long recentChallenger = challenger.stream().filter(row -> !row.createdAt().isBefore(recentSince)).count();
         long recentIncumbent = incumbent.stream().filter(row -> !row.createdAt().isBefore(recentSince)).count();

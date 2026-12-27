@@ -1,5 +1,6 @@
 package com.nnm.bot.core.qqofficial.gateway;
 
+import com.nnm.bot.core.group.cache.GroupMessageEchoGuard;
 import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.core.util.ObjUtil;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -73,6 +74,10 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @Component
 public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnector {
+    /** 在渠道边界拦截同群机器人回送，避免再次进入命令链。 */
+    @Resource
+    private GroupMessageEchoGuard groupMessageEchoGuard;
+
     private static final Pattern GROUP_ACTIVATION = Pattern.compile("激活\\s+([1-9][0-9]{0,18})");
 
     private final ReentrantLock lifecycleLock = new ReentrantLock();
@@ -337,7 +342,7 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
          */
         @Override
         public void onFailure(Throwable failure) {
-            botChannelRegistry.failed(key(), failure);
+            botChannelRegistry.failed(key(), failure == null ? null : failure.getMessage());
         }
 
         /**
@@ -368,6 +373,10 @@ public class QqOfficialGatewayClient implements SmartLifecycle, BotChannelConnec
             Optional<BotMessageContext> context = QqOfficialMessageContextFactory.from(record.botAccountId(), eventType,
                 event, objectMapper.writeValueAsString(data));
             context.ifPresent(value -> {
+                if (groupMessageEchoGuard.isOfficialEcho(value)) {
+                    log.debug("忽略同群 OneBot 回声 trace={}", value.traceId());
+                    return;
+                }
                 if (value.isGroupMessage() && value.message().stripLeading().startsWith("激活")) {
                     Matcher activation = GROUP_ACTIVATION.matcher(value.message().strip());
                     if (activation.matches()) {

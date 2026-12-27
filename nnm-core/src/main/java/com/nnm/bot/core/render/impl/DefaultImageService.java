@@ -46,10 +46,9 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
     @Autowired(required = false)
     private MeterRegistry meterRegistry;
 
-    private static final String MATERIAL_CARD = "<meta name=\"nnm-card-layout\" content=\"material-3\">";
-    private static final String APPLE_CARD = "<meta name=\"nnm-card-layout\" content=\"apple\">";
-    private static final String WORLD_STATE_CARD = "<meta name=\"nnm-card-layout\" content=\"worldstate\">";
-    private static final String OROKIN_CARD = "<meta name=\"nnm-card-layout\" content=\"orokin\">";
+    /** 卡片模板自行声明布局，主题名称和具体样式均由模板管理。 */
+    private static final Pattern CARD_LAYOUT =
+        Pattern.compile("<meta\\s+[^>]*?\\bname\\s*=\\s*[\"']nnm-card-layout[\"'][^>]*>", Pattern.CASE_INSENSITIVE);
     private static final int MATERIAL_VIEWPORT_WIDTH = 960;
     private static final Pattern TEMPLATE_ASSET_REFERENCE =
         Pattern.compile("((?:\\b(?:src|href|poster)\\s*=|\\burl\\()\\s*(?:[\"']|&quot;|&apos;|&#(?:34|39);)?)" + "("
@@ -190,8 +189,8 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
         if (html.length() > limit || html.getBytes(StandardCharsets.UTF_8).length > limit) {
             throw new BusinessException(ComputationErrorCode.INPUT_TOO_LARGE);
         }
-        if (options.getWidth() < 1 || options.getDpi() < 1 || options.getMaxImagePixels() < 1) {
-            throw new IllegalArgumentException("Render width, dpi and pixel limit must be positive");
+        if (options.getWidth() < 1 || options.getMaxImagePixels() < 1) {
+            throw new IllegalArgumentException("Render width and pixel limit must be positive");
         }
         RenderOptions bounded = options.toBuilder()
             .maxImagePixels(Math.min(options.getMaxImagePixels(), renderProperties.getLimits().getMaxImagePixels()))
@@ -219,10 +218,9 @@ public class DefaultImageService implements ImageService, BotImageRenderer {
                 || rendered.getBytes(StandardCharsets.UTF_8).length > renderProperties.getLimits().getMaxInputBytes()) {
                 throw new BusinessException(ComputationErrorCode.INPUT_TOO_LARGE);
             }
-            RenderedCommandImage image = html.contains(MATERIAL_CARD) || html.contains(APPLE_CARD)
-                || html.contains(WORLD_STATE_CARD) || html.contains(OROKIN_CARD)
-                    ? renderCard(rendered, options.toBuilder().width(MATERIAL_VIEWPORT_WIDTH).build())
-                    : new RenderedCommandImage(renderEngine.renderHtmlToImage(rendered, options), true);
+            RenderedCommandImage image = CARD_LAYOUT.matcher(html).find()
+                ? renderCard(rendered, options.toBuilder().width(MATERIAL_VIEWPORT_WIDTH).build())
+                : new RenderedCommandImage(renderEngine.renderHtmlToImage(rendered, options), true);
             if (image.content().length > renderProperties.getLimits().getMaxResultBytes())
                 throw new BusinessException(ComputationErrorCode.RESULT_TOO_LARGE);
             return image;

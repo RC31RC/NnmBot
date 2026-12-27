@@ -12,7 +12,7 @@ public class CommandTemplateRefreshTask {
     @Resource
     private CommandTemplateCache commandTemplateCache;
 
-    /** 完成后再等待一个周期，错误交给调度器记录。 */
+    /** 逐主题串行加载，整轮完成后等待 20 分钟，避免漏刷冷门主题。 */
     @Scheduled(scheduler = "refreshScheduler", initialDelayString = "20m", fixedDelayString = "20m")
     public void refresh() {
         commandTemplateCache.refresh();

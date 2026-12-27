@@ -1,5 +1,6 @@
 package com.nnm.bot.core.onebot.message.outbound;
 
+import com.nnm.bot.core.group.cache.GroupMessageEchoGuard;
 import com.nnm.bot.core.messaging.model.BotMessagePart.Image;
 import com.nnm.bot.core.messaging.constant.BotMessageConstants.PartKind;
 import com.nnm.bot.core.messaging.model.BotMessagePart.Text;
@@ -25,6 +26,10 @@ import org.springframework.stereotype.Component;
 /** 主动群消息直接调用群发送接口，保持图文顺序且不伪造入站事件。 */
 @Component
 public class OneBotProactiveMessageSender implements BotProactiveMessageSender {
+    /** 在提交群消息时登记文本摘要，供官方渠道识别回声。 */
+    @Resource
+    private GroupMessageEchoGuard groupMessageEchoGuard;
+
     @Resource
     private BotContainer botContainer;
     @Resource
@@ -49,7 +54,8 @@ public class OneBotProactiveMessageSender implements BotProactiveMessageSender {
      */
     @Override
     public boolean supports(BotProactiveTarget target, BotChannelCapability capability) {
-        return capability == BotChannelCapability.TEXT_MESSAGE || capability == BotChannelCapability.IMAGE_MESSAGE;
+        return capability == BotChannelCapability.TEXT_MESSAGE || capability == BotChannelCapability.IMAGE_MESSAGE
+            || capability == BotChannelCapability.GROUP_MENTION_ALL;
     }
 
     /**
@@ -82,10 +88,19 @@ public class OneBotProactiveMessageSender implements BotProactiveMessageSender {
             throw new BotMessageNotSentException("OneBot 主动消息不支持当前内容组合");
         }
         MsgUtils builder = MsgUtils.builder();
-        botProactiveTarget.mentionUserIds().forEach(user -> builder.at(parseId(user)));
+        // 提醒由通知选项单独生成，正文仍按普通文本转义，不能借手写 CQ 码触发。
+        if (botProactiveTarget.mentionAll()) {
+            builder.atAll().text(" ");
+        } else {
+            botProactiveTarget.mentionUserIds().forEach(user -> builder.at(parseId(user)));
+        }
+        StringBuilder plainText = new StringBuilder();
         for (BotMessagePart part : parts) {
             switch (part) {
-                case Text text -> builder.text(OneBotMessageSender.escapeText(text.content()));
+                case Text text -> {
+                    builder.text(OneBotMessageSender.escapeText(text.content()));
+                    plainText.append(text.content());
+                }
                 case Image image -> {
                     try {
                         builder.img(image.resource().readAllBytes(replyProperties.getMaxImageBytes()));
@@ -97,9 +112,12 @@ public class OneBotProactiveMessageSender implements BotProactiveMessageSender {
             }
         }
         String message = builder.build();
-        return new PreparedBotMessage(() -> OneBotMessageSender.receipt(bot.sendGroupMsg(group, message, false)),
-            () -> {
-            }, BotMessageSendPermit.unrestricted());
+        return new PreparedBotMessage(() -> {
+            groupMessageEchoGuard.recordOneBotSend(botProactiveTarget.botAccountId(),
+                botProactiveTarget.conversationId(), plainText.toString());
+            return OneBotMessageSender.receipt(bot.sendGroupMsg(group, message, false));
+        }, () -> {
+        }, BotMessageSendPermit.unrestricted());
     }
 
     /**

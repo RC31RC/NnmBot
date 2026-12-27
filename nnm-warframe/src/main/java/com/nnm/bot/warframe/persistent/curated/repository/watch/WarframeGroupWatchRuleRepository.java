@@ -30,16 +30,6 @@ public interface WarframeGroupWatchRuleRepository extends JpaRepository<Warframe
     void deleteAllByGroupIdAndMemberId(Long groupId, Long memberId);
 
     /**
-     * 按规则主键、群组和成员定位待维护的订阅规则。
-     *
-     * @param id 目标记录的本地主键。
-     * @param groupId 订阅所属群组的本地主键。
-     * @param memberId 订阅所属群成员的本地主键。
-     * @return 匹配的业务结果；没有有效数据时为空。
-     */
-    Optional<WarframeGroupWatchRule> findByIdAndGroupIdAndMemberId(Long id, Long groupId, Long memberId);
-
-    /**
      * 读取启用成员名下的启用规则，用于后台匹配。
      *
      * @return 按当前条件筛选或转换后的数据集合。
@@ -98,30 +88,8 @@ public interface WarframeGroupWatchRuleRepository extends JpaRepository<Warframe
     Optional<WarframeGroupWatchRule> findFirstByGroupIdAndMemberIdAndWatchTypeAndWatchKeyAndWatchValue(Long groupId,
         Long memberId, String watchType, String watchKey, String watchValue);
 
-    /**
-     * 读取指定成员在给定订阅类型和匹配值下的已启用规则。
-     *
-     * @param groupId 订阅所属群组的本地主键。
-     * @param memberId 订阅所属群成员的本地主键。
-     * @param watchType 订阅监控类型。
-     * @param watchValue 订阅监控值。
-     * @return 按当前条件筛选或转换后的数据集合。
-     */
-    List<WarframeGroupWatchRule> findAllByGroupIdAndMemberIdAndWatchTypeAndWatchValueAndEnabledTrue(Long groupId,
-        Long memberId, String watchType, String watchValue);
-
-    /**
-     * 按成员和完整订阅条件读取已启用规则。
-     *
-     * @param groupId 订阅所属群组的本地主键。
-     * @param memberId 订阅所属群成员的本地主键。
-     * @param watchType 订阅监控类型。
-     * @param watchKey 订阅监控键。
-     * @param watchValue 订阅监控值。
-     * @return 按当前条件筛选或转换后的数据集合。
-     */
-    List<WarframeGroupWatchRule> findAllByGroupIdAndMemberIdAndWatchTypeAndWatchKeyAndWatchValueAndEnabledTrue(
-        Long groupId, Long memberId, String watchType, String watchKey, String watchValue);
+    /** 群聊编号只在当前群和本人可见的规则中查询，暂停通知的订阅仍可取消。 */
+    Optional<WarframeGroupWatchRule> findByGroupIdAndMemberIdAndIdAndEnabledTrue(Long groupId, Long memberId, Long id);
 
     /**
      * 查询指定主键对应的首条记录。

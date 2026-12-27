@@ -59,8 +59,9 @@ public record WarframeMarketAuctionVO(@JsonPropertyDescription("武器") String 
         @JsonPropertyDescription("状态") String status, @JsonPropertyDescription("市场信誉") Integer reputation,
         @JsonPropertyDescription("起拍") String startingPrice, @JsonPropertyDescription("一口价") String buyoutPrice,
         @JsonPropertyDescription("最高出价") String topBid, @JsonPropertyDescription("名称") String name,
-        @JsonPropertyDescription("规格") String specifications, @JsonPropertyDescription("段位") Integer masteryRank,
-        @JsonPropertyDescription("极性") String polarity, @JsonPropertyDescription("词条") List<AuctionStatVO> attributes) {
+        @JsonPropertyDescription("词条估算等级") Integer inferredRank, @JsonPropertyDescription("规格") String specifications,
+        @JsonPropertyDescription("段位") Integer masteryRank, @JsonPropertyDescription("极性") String polarity,
+        @JsonPropertyDescription("词条") List<AuctionStatVO> attributes) {
 
         /**
          * 将输入对象转换为当前业务数据对象。
@@ -78,8 +79,6 @@ public record WarframeMarketAuctionVO(@JsonPropertyDescription("武器") String 
             if (auctionItem != null) {
                 if (auctionItem.modRank() != null)
                     specs.add("等级 " + auctionItem.modRank());
-                if (review != null && review.inferredRank() != null)
-                    specs.add("词条按 " + review.inferredRank() + " 级估算");
                 if (auctionItem.reRolls() != null)
                     specs.add("洗练 " + auctionItem.reRolls());
                 if (CharSequenceUtil.isNotBlank(auctionItem.element()))
@@ -99,8 +98,8 @@ public record WarframeMarketAuctionVO(@JsonPropertyDescription("武器") String 
             }
             return new AuctionVO(auction.userName(), auction.statusText(), auction.reputation(),
                 price(auction.startingPrice()), price(auction.buyoutPrice()), price(auction.topBid()),
-                auctionItem == null ? null : auctionItem.name(), String.join("，", specs),
-                auctionItem == null ? null : auctionItem.masteryLevel(),
+                auctionItem == null ? null : auctionItem.name(), review == null ? null : review.inferredRank(),
+                String.join("，", specs), auctionItem == null ? null : auctionItem.masteryLevel(),
                 auctionItem == null ? null : auctionItem.polarity(), stats);
         }
 

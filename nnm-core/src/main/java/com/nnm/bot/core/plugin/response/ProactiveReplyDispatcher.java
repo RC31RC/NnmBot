@@ -12,6 +12,7 @@ import com.nnm.bot.core.messaging.exception.BotMessageNotSentException;
 import com.nnm.bot.core.messaging.model.BotProactiveTarget;
 import com.nnm.bot.core.messaging.model.PreparedBotMessage;
 import com.nnm.bot.core.messaging.sender.BotProactiveMessageSenderRouter;
+import com.nnm.bot.core.messaging.exception.BotMessageDiagnostics;
 import com.nnm.bot.core.plugin.api.CommandAttachment;
 import com.nnm.bot.core.plugin.constant.CommandDeliveryConstants.DeliveryStatus;
 import com.nnm.bot.core.plugin.response.receipt.DeliveryReceiptContextDTO;
@@ -121,9 +122,15 @@ public class ProactiveReplyDispatcher {
                     content.replies(attachments::get))
                 .map(selected -> replyPlanner.compile(capabilities, selected))
                 .orElseThrow(() -> new BotMessageNotSentException("目标能力已变化，通知无法完整发送"));
+            // 通知可拆分为多条平台消息。只在第一条附加全体提醒，权限复核始终使用原始任务目标。
+            BotProactiveTarget partTarget = target;
             for (ResponsePlan plan : plans) {
                 validate(target, expiresAt, manifest.submissionId());
-                prepared.add(replyDeliveryExecutor.prepare(target, plan));
+                prepared.add(replyDeliveryExecutor.prepare(partTarget, plan));
+                if (partTarget.mentionAll()) {
+                    partTarget = new BotProactiveTarget(target.platform(), target.botAccountId(),
+                        target.conversationId(), List.of(), false);
+                }
             }
             for (int index = 0; index < prepared.size(); index++) {
                 validate(target, expiresAt, manifest.submissionId());
@@ -153,8 +160,11 @@ public class ProactiveReplyDispatcher {
         DeliveryReceiptContextDTO receiptContext = new DeliveryReceiptContextDTO(target.platform(),
             target.conversationId(), manifest.submissionId().toString(), null);
         DeliveryReport report = deliveryReceiptService.finish(receiptContext, items, plans, cleanupFailures, failure);
-        if (failure != null)
+        if (failure != null) {
+            log.warn("主动消息投递失败 submissionId={} 渠道={} 原因={}", manifest.submissionId(), target.platform(),
+                BotMessageDiagnostics.reason(failure));
             throw new ReplyDeliveryException(report, failure);
+        }
         return report;
     }
 

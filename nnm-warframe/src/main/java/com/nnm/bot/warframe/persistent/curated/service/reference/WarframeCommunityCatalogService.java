@@ -34,13 +34,6 @@ public interface WarframeCommunityCatalogService {
     Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappingTargets();
 
     /**
-     * 读取社区人工维护的仲裁节点精华资料。
-     *
-     * @return 按当前条件筛选或转换后的数据集合。
-     */
-    List<WarframeCommunityRecordDTO<EssenceDTO>> arbitrationEssences();
-
-    /**
      * 读取社区人工维护的紫卡属性及组合别名。
      *
      * @return 按当前条件筛选或转换后的数据集合。

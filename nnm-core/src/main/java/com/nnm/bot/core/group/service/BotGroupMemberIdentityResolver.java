@@ -83,6 +83,18 @@ public class BotGroupMemberIdentityResolver {
             .filter(member -> memberAccessError(context.platform(), member).isEmpty());
     }
 
+    /** OneBot 只认本人的 QQ，官方消息必须由已绑定的 OpenID 解析出同一个成员。 */
+    public static String verifiedQqId(BotMessageContext context, BotGroupMember member) {
+        if (member == null || !member.isEnabled())
+            return null;
+        if (context.platform() == BotPlatform.ONEBOT && context.senderId().equals(member.getQqId()))
+            return member.getQqId();
+        if (context.platform() == BotPlatform.QQ_OFFICIAL && member.hasQqBinding()
+            && context.senderId().equals(member.getMemberOpenid()))
+            return member.getQqId();
+        return null;
+    }
+
     /** 统一判定成员门槛。QQ 官方只有 OpenID 时仍需引导绑定，停用成员不得重新绑定。 */
     public static Optional<BotGroupErrorCode> memberAccessError(BotPlatform platform, BotGroupMember member) {
         if (member != null && !member.isEnabled())

@@ -224,20 +224,22 @@ class MarketPluginTest {
     @Test
     void parsesMultiwordNameAndPageIntoPojo() {
         com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketCommandDTO query =
-            MarketPlugin.parseQuery("满级 买家 PC ash prime set 2");
+            MarketPlugin.parseQuery("满级 买家 PC ash prime set 2", false);
         assertThat(query.itemInput()).isEqualTo("ash prime set");
         assertThat(query.platform()).isEqualTo("pc");
         assertThat(query.page()).isEqualTo(2);
         assertThat(query.maxLevel()).isTrue();
         assertThat(query.filter()).isEqualTo(OrderFilter.BUY);
-        assertThat(MarketPlugin.parseQuery(null).itemInput()).isEmpty();
-        assertThat(MarketPlugin.parseQuery("ash 99999999999999999999").page()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(MarketPlugin.parseQuery(null, false).itemInput()).isEmpty();
+        assertThat(MarketPlugin.parseQuery("ash 99999999999999999999", false).page()).isEqualTo(Integer.MAX_VALUE);
     }
 
     @Test
     void pageAndTrendOptionsCanPrecedeOrFollowTheItem() {
-        assertThat(MarketPlugin.parseQuery("卖家 2 拉特昂 pc 满级")).isEqualTo(MarketPlugin.parseQuery("拉特昂 满级 pc 卖家 2"));
-        assertThat(MarketPlugin.parseQuery("48 小时 满级 拉特昂 走势")).isEqualTo(MarketPlugin.parseQuery("走势 拉特昂 满级 48h"));
+        assertThat(MarketPlugin.parseQuery("卖家 2 拉特昂 pc 满级", false))
+            .isEqualTo(MarketPlugin.parseQuery("拉特昂 满级 pc 卖家 2", false));
+        assertThat(MarketPlugin.parseQuery("48 小时 满级 拉特昂 走势", true))
+            .isEqualTo(MarketPlugin.parseQuery("走势 拉特昂 满级 48h", true));
     }
 
     /** 同一名称下套装和枪管只显示各自的目录值，WM 不展开套装。 */
@@ -294,11 +296,14 @@ class MarketPluginTest {
         assertThat(result.blocks()).hasSize(3);
         assertThat(result.blocks().getFirst()).isInstanceOf(ReplyBlock.HtmlData.class);
         assertThat(result.blocks().get(1)).isEqualTo(new ReplyBlock.Text(
-            "/w Buyer_01 Hi! I want to sell: \"破灭 Prime (rank 10)\" for 20 platinum. (warframe.market)", true));
+            "/w Buyer_01 Hi! I want to sell: \"破灭 Prime (rank 10)\" for 20 platinum. (warframe.market)", true,
+            List.of()));
         assertThat(result.blocks().getLast()).isInstanceOfSatisfying(ReplyBlock.Navigation.class,
             navigation -> assertThat(navigation.commands())
                 .extracting(command -> command.arguments().getFirst().value())
-                .containsExactly("primed_ravage pc buy 满级 1", "primed_ravage pc buy 满级 3", "走势 primed_ravage 满级"));
+                .containsExactly("primed_ravage pc buy 满级 1", "primed_ravage pc buy 满级 3", "primed_ravage 满级"));
+        assertThat(((ReplyBlock.Navigation)result.blocks().getLast()).commands().getLast().targetCode())
+            .isEqualTo("market-trend");
     }
 
     /** 一页仅为首条可联系的出售单附上购买指令。 */
@@ -315,7 +320,7 @@ class MarketPluginTest {
 
         assertThat(result.blocks()).hasSize(3);
         assertThat(result.blocks().get(1)).isEqualTo(new ReplyBlock.Text(
-            "/w loregiant Hi! I want to buy: \"Gauss Prime 一套\" for 44 platinum. (warframe.market)", true));
+            "/w loregiant Hi! I want to buy: \"Gauss Prime 一套\" for 44 platinum. (warframe.market)", true, List.of()));
     }
 
     /** 创建一条当前页可展示的在线订单。 */

@@ -45,6 +45,8 @@ public record BotGroupDTO(
         String platform,
         /** 是否启用绑定。 */
         boolean enabled,
+        /** 实例及绑定已启用，且渠道支持原生全体提醒。实际群权限由平台判断。 */
+        boolean canMentionAll,
         /** 回复优先级，数值越小越优先。 */
         int replyPriority,
         /** 机器人实例当前运行状态。 */

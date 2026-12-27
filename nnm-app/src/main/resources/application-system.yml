@@ -4,6 +4,29 @@
 # 需要调整时直接覆盖对应 nnm.cache.bot.*、nnm.bot.routing.*、nnm.cluster.*，
 # 不再通过 nnm.cache.shared.* 中转，也不会同步修改 rdt.instance.*。
 nnm:
+  agent:
+    # 留空关闭 MCP 授权。联调时在工作目录的 config/application.yml 覆盖同名键，密钥至少 32 个字符。
+    secret: ""
+    # MCP 工具分组授权，独立于机器人实例角色。受限命令仍核验发起人的权限。
+    tools:
+      world-state: true
+      market: true
+      wiki: true
+      subscription: true
+      maintenance: true
+    # 单轮工具会话最长 180 秒。消息去重窗口至少覆盖一轮。
+    timeout: 60s
+    receipt-ttl: 15m
+    # 每轮最多调用的工具次数和自动查询可消耗的积分总额。
+    max-calls: 6
+    max-points: 20
+    # Art Bot 一次性票据和群身份授权的有效期。
+    ticket-ttl: 30s
+    delegation-ttl: 15m
+    # 订阅操作等待用户确认的时间。轮换补录使用 warframe.rotation-entry.confirmation-ttl。
+    confirmation-ttl: 2m
+    # 会话、回执、票据、授权和确认记录各自的缓存条数上限。
+    capacity: 512
   sign-in:
     # 仅在后台补充内存插画池。目录与 JPEG 下载分别计时，不占用签到消息线程。
     catalog-read-timeout: 5s
@@ -15,9 +38,9 @@ nnm:
   bot:
     channels:
       onebot:
-        # 保留已有环境变量入口；超时、分片、容量与清理周期使用 OneBotProperties 默认值。
-        file-transfer-mode: ${NNM_ONEBOT_FILE_TRANSFER_MODE:AUTO}
-        file-staging-directory: ${NNM_ONEBOT_FILE_STAGING_DIRECTORY:${user.dir}/data/onebot-files}
+        # 文件暂存路径相对 JVM 工作目录。超时、分片、容量与清理周期使用 OneBotProperties 默认值。
+        file-transfer-mode: AUTO
+        file-staging-directory: ${user.dir}/data/onebot-files
         # Java 启动阶段将本节映射给 Shiro SDK，以下保持 SDK 使用的秒和条数单位。
         shiro:
           task-pool:
@@ -39,8 +62,8 @@ nnm:
           max-payload-chars: 1048576
           inbound:
             # QQ Gateway 普通消息、激活和成员事件共享 SDK 入站执行器。
-            concurrency: ${NNM_QQ_GATEWAY_INBOUND_CONCURRENCY:1}
-            queue-capacity: ${NNM_QQ_GATEWAY_INBOUND_QUEUE_CAPACITY:16}
+            concurrency: 1
+            queue-capacity: 16
         reply:
           # 每条 QQ 入站消息的被动回复预算，私聊与群聊分别计数，可调低。
           c2c-reply-limit: 4
@@ -78,7 +101,7 @@ nnm:
         max-pending-per-user: 20
     credentials:
       # 本地凭据加密；机器人实例连接和运行策略由数据库维护。
-      encryption-key: ${NNM_BOT_CREDENTIAL_KEY:local-dev-key-change-before-production}
+      encryption-key: 'local-dev-key-change-before-production'
   jmcomic:
     # JM 移动端账号用于登录整包接口。凭据随系统配置部署，不走网页端验证码流程。
     enabled: true
@@ -155,18 +178,18 @@ nnm:
       box-threshold: 0.3
       un-clip-ratio: 2.5
     render:
-      # auto 按可用性和内存选择渲染引擎。可指定 openhtmltopdf 或 playwright。
+      # auto 按优先级选择可用提供者，默认内置 Playwright。指定 playwright 时固定使用 Chromium。
       engine: auto
       playwright:
         # 有两个可用浏览器工作实例时，仅预热一个。单实例预算始终按需启动。
-        warmup: ${NNM_RENDER_WARMUP:true}
+        warmup: true
         # 公共图片跨重启复用，最多 7 天，响应头指定更短期限时提前失效。
-        asset-cache-ttl: ${NNM_RENDER_ASSET_CACHE_TTL:7d}
+        asset-cache-ttl: 7d
         # 每个实例使用独立目录，默认 128 MiB，单位字节，设为 0 仅关闭磁盘层。
-        asset-cache-directory: ${NNM_RENDER_ASSET_CACHE_DIR:${user.dir}/data/render-assets}
-        max-disk-asset-cache-bytes: ${NNM_RENDER_ASSET_DISK_BYTES:134217728}
-      template-asset-origin: ${NNM_TEMPLATE_ASSET_ORIGIN:http://localhost:8080}
-      # 如需指定字体文件，可覆盖 fonts.paths。默认按系统查找常见 CJK 字体。
+        asset-cache-directory: ${user.dir}/data/render-assets
+        max-disk-asset-cache-bytes: 134217728
+      template-asset-origin: http://localhost:8080
+      # 命令卡片使用内置 Noto Sans SC。fonts.paths 仅供外部渲染插件使用。
       limits:
         # HTML 与变量的合计输入上限和最终图片上限，字节数与像素数分别约束。
         max-input-bytes: 2097152
@@ -179,8 +202,30 @@ nnm:
   web:
     cors:
       # 只覆盖开发来源；HTTP 方法、Header、凭据与 max-age 使用 WebCorsProperties 默认值。
-      allowed-origins: ${NNM_WEB_CORS_ALLOWED_ORIGINS:http://localhost:3006,http://127.0.0.1:3006}
-      allowed-origin-patterns: ${NNM_WEB_CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:[*],http://127.0.0.1:[*],http://10.*:[*],http://192.168.*:[*],http://172.16.*:[*],http://172.17.*:[*],http://172.18.*:[*],http://172.19.*:[*],http://172.20.*:[*],http://172.21.*:[*],http://172.22.*:[*],http://172.23.*:[*],http://172.24.*:[*],http://172.25.*:[*],http://172.26.*:[*],http://172.27.*:[*],http://172.28.*:[*],http://172.29.*:[*],http://172.30.*:[*],http://172.31.*:[*]}
+      allowed-origins:
+        - 'http://localhost:3006'
+        - 'http://127.0.0.1:3006'
+      allowed-origin-patterns:
+        - 'http://localhost:[*]'
+        - 'http://127.0.0.1:[*]'
+        - 'http://10.*:[*]'
+        - 'http://192.168.*:[*]'
+        - 'http://172.16.*:[*]'
+        - 'http://172.17.*:[*]'
+        - 'http://172.18.*:[*]'
+        - 'http://172.19.*:[*]'
+        - 'http://172.20.*:[*]'
+        - 'http://172.21.*:[*]'
+        - 'http://172.22.*:[*]'
+        - 'http://172.23.*:[*]'
+        - 'http://172.24.*:[*]'
+        - 'http://172.25.*:[*]'
+        - 'http://172.26.*:[*]'
+        - 'http://172.27.*:[*]'
+        - 'http://172.28.*:[*]'
+        - 'http://172.29.*:[*]'
+        - 'http://172.30.*:[*]'
+        - 'http://172.31.*:[*]'
   admin:
     session:
       # 普通登录与记住我的最长有效期，从首次登录起计算。
@@ -188,7 +233,7 @@ nnm:
       remember-lifetime: 30d
     performance:
       # 当前本机 PostgreSQL 为 100 个连接，保留 3 个管理连接。按集群总预算告警，不改变每个池的上限。
-      database-connection-budget: ${NNM_DB_CLUSTER_BUDGET:97}
+      database-connection-budget: 97
     bootstrap:
       # 本地空库初始化账户；这是系统业务行为，不属于认证 starter 的默认配置。
       enabled: true
@@ -199,10 +244,10 @@ nnm:
     await-termination: 30s
     # 虚拟线程执行器只限制同时运行的任务数。命令入口自身的排队预算仍在 command-ingress。
     virtual:
-      application-concurrency: ${NNM_APPLICATION_CONCURRENCY:64}
+      application-concurrency: 64
       # 建连执行器满载时立即拒绝。后台连接按各渠道的重连策略重试。
       connection-concurrency: 4
-      status-sse-concurrency: ${NNM_STATUS_SSE_CONCURRENCY:32}
+      status-sse-concurrency: 32
     # 平台线程承担 CPU、定时和需要固定工作线程数的任务。
     platform:
       task:

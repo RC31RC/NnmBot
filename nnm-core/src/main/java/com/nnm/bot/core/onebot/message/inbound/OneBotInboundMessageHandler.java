@@ -1,5 +1,6 @@
 package com.nnm.bot.core.onebot.message.inbound;
 
+import com.nnm.bot.core.group.cache.GroupMessageEchoGuard;
 import com.nnm.bot.core.onebot.connection.OneBotMessageArrivalCache;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import org.springframework.web.socket.WebSocketSession;
@@ -23,6 +24,9 @@ import org.springframework.stereotype.Component;
 @Shiro
 @Component
 public class OneBotInboundMessageHandler {
+    /** 在渠道边界拦截同群机器人回送，避免再次进入命令链。 */
+    @Resource
+    private GroupMessageEchoGuard groupMessageEchoGuard;
 
     @Resource
     private CommandIngressService commandIngressService;
@@ -45,6 +49,8 @@ public class OneBotInboundMessageHandler {
         long receivedAt = oneBotMessageArrivalCache.receivedAt(webSocketSession.getId(),
             String.valueOf(bot.getSelfId()), String.valueOf(event.getMessageId()));
         BotMessageContext botMessageContext = OneBotMessageContextFactory.from(bot, event).withReceivedAt(receivedAt);
+        if (groupMessageEchoGuard.isOneBotSender(botMessageContext))
+            return true;
         return commandIngressService.accept(botMessageContext, webSocketSession::isOpen).handled();
     }
 }

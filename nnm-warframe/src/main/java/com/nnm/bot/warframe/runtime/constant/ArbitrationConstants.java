@@ -7,10 +7,15 @@ public final class ArbitrationConstants {
      */
     private ArbitrationConstants() {}
 
+    /** 来源按北京时间的自然日统计，独立于排期查询的显示时区。 */
+    public static final String RATING_ZONE = "Asia/Shanghai";
+    public static final String RATING_CRON = "0 30 2 * * *";
+    public static final int RATING_DAYS = 180;
+
     public enum QueryType {
         /** 当前正在进行的任务：activation <= now < expiry。 */
         CURRENT,
-        /** 配置时区自然日内有时间交集的任务，包括当天已结束的任务。 */
+        /** 从查询时刻到配置时区的次日零点，含进行中的任务。 */
         TODAY,
         /** 配置时区内下一个自然日的任务。 */
         TOMORROW,

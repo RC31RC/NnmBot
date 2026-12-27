@@ -14,6 +14,7 @@ public enum WarframeManagementErrorCode implements ErrorCode {
     COMMUNITY_INVALID_INPUT(400, "纯自维护输入不符合数据集字段契约", HttpStatus.BAD_REQUEST),
     COMMUNITY_PREVIEW_NOT_FOUND(404, "纯自维护预览不存在或已过期", HttpStatus.NOT_FOUND),
     COMMUNITY_PREVIEW_CONFLICT(409, "所选记录在预览后已变化，请重新预览", HttpStatus.CONFLICT),
+    ENTITY_NAME_NOT_MATCHED(404986, "本页没有精确匹配的物品或 Wiki 词条，请补充正式名称或核对页码", HttpStatus.NOT_FOUND),
     ITEM_NOT_FOUND(404, "Warframe 物品不存在", HttpStatus.NOT_FOUND),
     ALIAS_NOT_FOUND(404, "Warframe 物品别名不存在", HttpStatus.NOT_FOUND),
     ALIAS_DUPLICATED(400, "该物品已存在相同别名", HttpStatus.BAD_REQUEST),

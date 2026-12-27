@@ -6,6 +6,10 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Lock;
 import java.util.Optional;
+import java.util.List;
+import java.util.Set;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 /** 查询管理端维护的机器人命令定义。 */
 public interface BotCommandRepository extends JpaRepository<BotCommand, Long> {
@@ -22,4 +26,7 @@ public interface BotCommandRepository extends JpaRepository<BotCommand, Long> {
      */
     Optional<BotCommand> findByCodeIgnoreCase(String code);
 
+    /** 保存角色时一次核对管理员明确选择的命令，不为缺失配置的插件创建命令。 */
+    @Query("select command from BotCommand command where lower(command.code) in :codes")
+    List<BotCommand> findConfiguredCommands(@Param("codes") Set<String> codes);
 }

@@ -9,11 +9,13 @@ import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.ToDoubleFunction;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 
 /** 在社区维护的 Wiki 页名中匹配标题和玩家称呼。 */
@@ -35,74 +37,102 @@ public class WarframeWikiSearchServiceImpl implements WarframeWikiSearchService 
     @Resource
     private WarframeCommunityCatalogService warframeCommunityCatalogService;
 
+    // 两张目录分别更新。只复用同一对不可变快照派生的索引，避免每条消息重建全部正式页和别名。
+    private WikiIndex wikiIndex;
+
+    /** 物品解析和自动读正文共用精确身份，不能把唯一的拼写建议当成精确命中。 */
+    @Override
+    public List<String> findExactTitles(String searchKeyword) {
+        String keyword = WarframeNameNormalizer.item(searchKeyword);
+        if (keyword.isEmpty() || searchKeyword.strip().startsWith("/"))
+            return List.of();
+        WikiIndex index = currentIndex();
+        Map<String, String> titles = new LinkedHashMap<>();
+        for (Map<String, List<String>> source : List.of(index.searchNames(), index.canonicalNames(), index.aliases())) {
+            for (String title : source.getOrDefault(keyword, List.of())) {
+                if (isArticle(title))
+                    titles.putIfAbsent(normalizedPageTitle(title.strip()), title.strip());
+            }
+        }
+        return titles.values().stream().sorted(String.CASE_INSENSITIVE_ORDER).toList();
+    }
+
+    /** 普通命令和未精确命中的资料查询保留原有候选排序。 */
     @Override
     public List<WarframeWikiPageDTO> search(String searchKeyword) {
         String normalizedKeyword = WarframeNameNormalizer.item(searchKeyword);
         if (normalizedKeyword.isEmpty() || searchKeyword.strip().startsWith("/"))
             return List.of();
 
-        Map<String, List<String>> wikiTitlesBySearchName = warframeCommunityCatalogService.termTargets();
-        Map<String, List<String>> wikiTitlesByAlias = resolveCommunityAliases(wikiTitlesBySearchName);
+        WikiIndex index = currentIndex();
         Map<String, Match> matchesByPageTitle = new HashMap<>();
         ToDoubleFunction<String> nameScoring = candidateName -> nameScore(normalizedKeyword, candidateName);
-        collectPageMatches(matchesByPageTitle, wikiTitlesBySearchName, nameScoring);
-        collectPageMatches(matchesByPageTitle, wikiTitlesByAlias, nameScoring);
+        collectPageMatches(matchesByPageTitle, index, nameScoring);
         if (matchesByPageTitle.isEmpty() && normalizedKeyword.length() > MIN_FRAGMENT_LENGTH) {
             ToDoubleFunction<String> prefixScoring = candidateName -> prefixScore(normalizedKeyword, candidateName);
-            collectPageMatches(matchesByPageTitle, wikiTitlesBySearchName, prefixScoring);
-            collectPageMatches(matchesByPageTitle, wikiTitlesByAlias, prefixScoring);
+            collectPageMatches(matchesByPageTitle, index, prefixScoring);
         }
         return matchesByPageTitle.values().stream().sorted(MATCH_ORDER)
             .map(match -> new WarframeWikiPageDTO(match.pageTitle())).toList();
     }
 
-    /**
-     * 把社区别名接到已核对的页面，可经维护过的查询名或规范页名定位。
-     *
-     * @param wikiTitlesBySearchName 规范化查询名到 Wiki 页名的映射
-     * @return 只保留可关联到受管页名的社区别名
-     */
-    private Map<String, List<String>> resolveCommunityAliases(Map<String, List<String>> wikiTitlesBySearchName) {
+    /** 只持有最近一版名称投影；构建时串行化发布，后续打分和分页不持锁。 */
+    private synchronized WikiIndex currentIndex() {
+        Map<String, List<String>> wikiTitlesBySearchName = warframeCommunityCatalogService.termTargets();
+        Map<String, List<String>> aliasTargets = warframeCommunityCatalogService.aliasTargets();
+        if (wikiIndex != null && wikiIndex.searchNames() == wikiTitlesBySearchName
+            && wikiIndex.aliasTargets() == aliasTargets)
+            return wikiIndex;
+        // 同一个词可能既是 A 页的别名，又是 B 页的正式名。保留两条路径，交给调用方判断歧义。
         Map<String, List<String>> wikiTitlesByCanonicalName = new HashMap<>();
         wikiTitlesBySearchName.values().stream().flatMap(List::stream).distinct()
             .forEach(pageTitle -> wikiTitlesByCanonicalName
                 .computeIfAbsent(WarframeNameNormalizer.item(pageTitle), ignored -> new ArrayList<>()).add(pageTitle));
 
         Map<String, List<String>> wikiTitlesByAlias = new HashMap<>();
-        warframeCommunityCatalogService.aliasTargets().forEach((alias, targetNames) -> {
+        aliasTargets.forEach((alias, targetNames) -> {
             List<String> confirmedPageTitles = targetNames.stream().map(WarframeNameNormalizer::item)
-                .flatMap(targetName -> wikiTitlesBySearchName
-                    .getOrDefault(targetName, wikiTitlesByCanonicalName.getOrDefault(targetName, List.of())).stream())
+                .flatMap(
+                    targetName -> Stream.concat(wikiTitlesBySearchName.getOrDefault(targetName, List.of()).stream(),
+                        wikiTitlesByCanonicalName.getOrDefault(targetName, List.of()).stream()))
                 .distinct().toList();
             if (!confirmedPageTitles.isEmpty())
                 wikiTitlesByAlias.put(alias, confirmedPageTitles);
         });
-        return wikiTitlesByAlias;
+        wikiIndex = new WikiIndex(wikiTitlesBySearchName, aliasTargets, wikiTitlesByCanonicalName, wikiTitlesByAlias);
+        return wikiIndex;
+    }
+
+    /** 保留受管站内文章，排除内部路径、特殊页和外部 URL。 */
+    private static boolean isArticle(String title) {
+        return WarframeNameNormalizer.isReadableDisplayName(title) && !NON_ARTICLE_TARGET.matcher(title.strip()).find();
     }
 
     /**
-     * 给查询名和规范页名评分，同一页的多个称呼保留最高分。
+     * 正式标题只在构建索引时规范化。查询时按已规范化的名称评分，同页多个入口只取最高分。
      *
-     * @param matchesByPageTitle 按规范跳转目标去重的候选
-     * @param wikiTitlesBySearchName 已核对的本地入口与页名
-     * @param nameScoring 当前使用的匹配方式
+     * @param matchesByPageTitle 按正式页名去重的候选
+     * @param index 当前 Wiki 与社区别名的共同快照
+     * @param nameScoring 当前采用完整名称匹配或前缀匹配
      */
-    private static void collectPageMatches(Map<String, Match> matchesByPageTitle,
-        Map<String, List<String>> wikiTitlesBySearchName, ToDoubleFunction<String> nameScoring) {
-        wikiTitlesBySearchName.forEach((searchName, pageTitles) -> {
-            double aliasScore = mappingScore(nameScoring.applyAsDouble(searchName));
-            for (String pageTitle : pageTitles) {
-                if (!WarframeNameNormalizer.isReadableDisplayName(pageTitle)
-                    || NON_ARTICLE_TARGET.matcher(pageTitle.strip()).find())
-                    continue;
-                String confirmedTitle = pageTitle.strip();
-                double pageScore =
-                    Math.max(aliasScore, nameScoring.applyAsDouble(WarframeNameNormalizer.item(confirmedTitle)));
-                if (pageScore > 0)
+    private static void collectPageMatches(Map<String, Match> matchesByPageTitle, WikiIndex index,
+        ToDoubleFunction<String> nameScoring) {
+        for (Map<String, List<String>> source : List.of(index.searchNames(), index.aliases(), index.canonicalNames())) {
+            boolean explicitMapping = source != index.canonicalNames();
+            source.forEach((searchName, pageTitles) -> {
+                double score = nameScoring.applyAsDouble(searchName);
+                if (score <= 0)
+                    return;
+                double pageScore = explicitMapping ? mappingScore(score) : score;
+                for (String pageTitle : pageTitles) {
+                    if (!isArticle(pageTitle))
+                        continue;
+                    String confirmedTitle = pageTitle.strip();
                     matchesByPageTitle.merge(normalizedPageTitle(confirmedTitle), new Match(confirmedTitle, pageScore),
                         (left, right) -> MATCH_ORDER.compare(left, right) <= 0 ? left : right);
-            }
-        });
+                }
+            });
+        }
     }
 
     /**
@@ -161,6 +191,11 @@ public class WarframeWikiSearchServiceImpl implements WarframeWikiSearchService 
      */
     private static String normalizedPageTitle(String pageTitle) {
         return pageTitle.toLowerCase(Locale.ROOT).replace('_', ' ');
+    }
+
+    /** 前两项是社区目录原始快照，后两项是仅限本服务读取的派生索引。 */
+    private record WikiIndex(Map<String, List<String>> searchNames, Map<String, List<String>> aliasTargets,
+        Map<String, List<String>> canonicalNames, Map<String, List<String>> aliases) {
     }
 
     /** 已确认页名及其匹配分数。 */

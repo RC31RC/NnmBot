@@ -33,11 +33,11 @@ spring:
     redis:
       repositories:
         enabled: false
-      # 默认仅连接本机；需要认证或其他连接时，通过 NNM_REDIS_* 显式提供。
-      host: ${NNM_SESSION_REDIS_HOST:${NNM_REDIS_HOST:127.0.0.1}}
-      port: ${NNM_SESSION_REDIS_PORT:${NNM_REDIS_PORT:6379}}
-      database: ${NNM_SESSION_REDIS_DATABASE:2}
-      password: ${NNM_SESSION_REDIS_PASSWORD:${NNM_REDIS_PASSWORD:}}
+      # 会话 Redis 连接。RDT 的运行库与缓存库分别在下方 rdt.redis 中配置。
+      host: 127.0.0.1
+      port: 6379
+      database: 2
+      password: ""
       # Redisson 命令超时需要覆盖正常网络抖动；锁获取失败时仍会保留原始 Redis 超时原因。
       timeout: 10s
   datasource:
@@ -46,8 +46,8 @@ spring:
     username: postgres
     password: root
     hikari:
-      maximum-pool-size: ${NNM_DB_MAX_POOL_SIZE:100}
-      minimum-idle: ${NNM_DB_MIN_IDLE:2}
+      maximum-pool-size: 100
+      minimum-idle: 2
       connection-timeout: 30000
       idle-timeout: 600000
       max-lifetime: 1800000
@@ -101,18 +101,18 @@ management:
 storage:
   # bucket 由存储服务预先创建。
   # 服务端连接地址。若消息接收方无法访问，可单独配置签名用的 public-endpoint。
-  endpoint: ${NNM_VAULTS3_ENDPOINT:http://123.206.232.72:9000}
-  access-key: ${NNM_VAULTS3_ACCESS_KEY:nnmbot}
-  secret-key: ${NNM_VAULTS3_SECRET_KEY:nnmbot}
-  bucket: ${NNM_VAULTS3_BUCKET:nnmbot}
-  region: ${NNM_VAULTS3_REGION:nnmbot-1}
+  endpoint: http://127.0.0.1:9000
+  access-key: 'nnmbot-local'
+  secret-key: 'd4c3edc32c08a4ebe565ebb6617ae6243567c376ef44402a'
+  bucket: nnmbot
+  region: us-east-1
   # 建连、单次读写和完整 HTTP 请求超时。
-  connect-timeout: ${NNM_VAULTS3_CONNECT_TIMEOUT:5s}
-  read-timeout: ${NNM_VAULTS3_READ_TIMEOUT:60s}
-  write-timeout: ${NNM_VAULTS3_WRITE_TIMEOUT:60s}
-  call-timeout: ${NNM_VAULTS3_CALL_TIMEOUT:2m}
+  connect-timeout: 5s
+  read-timeout: 60s
+  write-timeout: 60s
+  call-timeout: 2m
   # 单个 JVM 并发访问对象存储的上限。
-  max-concurrent-requests: ${NNM_VAULTS3_MAX_CONCURRENT_REQUESTS:2}
+  max-concurrent-requests: 2
 
 # Redis is required even for one instance. Runtime/cache use native Redisson YAML below.
 rdt:
@@ -124,9 +124,9 @@ rdt:
         threads: 2
         nettyThreads: 2
         singleServerConfig:
-          address: "redis://${NNM_REDIS_HOST:127.0.0.1}:${NNM_REDIS_PORT:6379}"
-          database: ${NNM_REDIS_DATABASE:0}
-          password: ${NNM_REDIS_PASSWORD:}
+          address: "redis://127.0.0.1:6379"
+          database: 0
+          password: null
           timeout: 10000
           connectionMinimumIdleSize: 1
           connectionPoolSize: 16
@@ -137,9 +137,9 @@ rdt:
         threads: 2
         nettyThreads: 1
         singleServerConfig:
-          address: "redis://${NNM_CACHE_REDIS_HOST:${NNM_REDIS_HOST:127.0.0.1}}:${NNM_CACHE_REDIS_PORT:${NNM_REDIS_PORT:6379}}"
-          database: ${NNM_CACHE_REDIS_DATABASE:1}
-          password: ${NNM_CACHE_REDIS_PASSWORD:${NNM_REDIS_PASSWORD:}}
+          address: "redis://127.0.0.1:6379"
+          database: 1
+          password: null
           timeout: 10000
           connectionMinimumIdleSize: 1
           connectionPoolSize: 8
@@ -147,7 +147,7 @@ rdt:
           subscriptionConnectionPoolSize: 2
   # 可选的群通知队列拒收补偿。启用前按 RDT 的 PostgreSQL 模板在 nnmbot 下创建 rdt_outbox 和 rdt_inbox。
   consistency:
-    enabled: ${NNM_RDT_OUTBOX_ENABLED:false}
+    enabled: false
     schema: nnmbot
     inbox-enabled: false
     # 正常重试在通知回执窗口内完成，消费端仍校验原始截止时间。
@@ -155,20 +155,20 @@ rdt:
     max-retry-delay: 8s
     retention: 1h
   # 同一环境的所有节点必须一致；不同环境使用不同命名空间。
-  namespace: nnmbot:${APP_ENV:dev}
+  namespace: nnmbot:dev
   instance:
     # 节点身份、租约和续期统一放在 instance 下。身份必须在集群内唯一并稳定。
-    id: ${INSTANCE_ID:nnmbot-1}
+    id: nnmbot-1
     # 节点身份续期独立于机器人 owner lease。
     renew-interval: 10s
   admission:
     # 按当前 JVM 进程负载调节新任务准入，可选 SYSTEM 或 MAX。
-    cpu-source: ${NNM_RDT_CPU_SOURCE:PROCESS}
+    cpu-source: PROCESS
   schedule:
     # 紫卡任务的围栏、认领和业务结果必须在同一个缓存库内原子提交。
     shard-state-on-cache: true
     # 当前 JVM 调度模板的执行预算；不同于命令并发及数据库连接池大小。
-    max-concurrent-tasks: ${NNM_RDT_MAX_CONCURRENT_TASKS:8}
+    max-concurrent-tasks: 8
     # 到期索引每 2 秒检查一次，避免节点数乘任务数形成高频轮询。
     poll-interval: 2s
     # 每个任务执行历史条数

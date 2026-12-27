@@ -9,7 +9,7 @@ import cn.hutool.core.text.CharSequenceUtil;
  *
  * @param allowed 是否允许继续执行
  * @param rewardPoints 命令成功后应奖励的积分
- * @param rewardReference 奖励流水幂等引用
+ * @param rewardReference 奖励操作幂等键
  * @param message 拒绝或提示信息
  */
 public record CommandCostReservationDTO(boolean allowed, long rewardPoints, String rewardReference, String message) {
@@ -59,12 +59,8 @@ public record CommandCostReservationDTO(boolean allowed, long rewardPoints, Stri
         return new CommandCostReservationDTO(true, rewardPoints, rewardReference, null);
     }
 
-    /**
-     * 检查{@code rewarding}是否满足条件。
-     *
-     * @return 检查通过时返回 true
-     */
+    /** 有奖励键才进入结算。签到可只发金币，此时积分数量为零。 */
     public boolean rewarding() {
-        return rewardPoints > 0 && rewardReference != null && !CharSequenceUtil.isBlank(rewardReference);
+        return allowed && CharSequenceUtil.isNotBlank(rewardReference);
     }
 }

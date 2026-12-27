@@ -20,7 +20,7 @@ public final class QqOfficialCommandInteraction {
     /** 此类型通过静态成员使用，无需创建实例。 */
     private QqOfficialCommandInteraction() {}
 
-    /** @param command 已完成权限可见性筛选的按钮命令；@return 回调数据。 */
+    /** @param command 插件声明的命令文本，回调时按实际点击者鉴权；@return 回调数据。 */
     public static String encode(String command) {
         return COMMAND_PREFIX + command;
     }

@@ -122,15 +122,14 @@ public final class WarframeWorldStateDisplayMapper {
                 row -> new SortieVO(readable(text(row, "boss"), "未知目标"), text(row, "expiry"), text(row, "remaining"),
                     map(rows(row.get("variants")), variant -> new VariantVO(readable(text(variant, "node"), "未知节点"),
                         readable(text(variant, "missionType"), "未知任务"), readable(text(variant, "modifier"), "未知条件")))));
-            case "arbitration",
-                "efficient-arbitration" -> map(rows,
-                    row -> new ArbitrationMissionVO(readable(text(row, "node"), "未知节点"), text(row, "planet"),
-                        text(row, "label"), text(row, "countdown"),
-                        readable(first(text(row, "missionType"), text(row, "type")),
-                            text(row, "label") != null && text(row, "activation") == null ? null : "未知任务"),
-                        readable(text(row, "faction"), null), text(row, "essenceAmount"), text(row, "efficiencyGrade"),
-                        text(cleanData, "essenceImageUrl"), text(row, "status"), text(row, "activation"),
-                        text(row, "expiry")));
+            case "arbitration", "efficient-arbitration" -> map(rows,
+                row -> new ArbitrationMissionVO(readable(text(row, "node"), "未知节点"), text(row, "planet"),
+                    text(row, "label"), text(row, "countdown"),
+                    readable(first(text(row, "missionType"), text(row, "type")),
+                        text(row, "label") != null && text(row, "activation") == null ? null : "未知任务"),
+                    readable(text(row, "faction"), null), text(row, "essenceAmount"), text(row, "upperQuartileAmount"),
+                    text(row, "sampleCount"), text(row, "efficiencyGrade"), text(cleanData, "essenceImageUrl"),
+                    text(row, "status"), text(row, "activation"), text(row, "expiry")));
             case "fissures", "steel-fissures",
                 "void-storms" -> map(rows,
                     row -> new MissionVO(readable(text(row, "node"), "未知节点"),
@@ -243,7 +242,7 @@ public final class WarframeWorldStateDisplayMapper {
             case WarframeCommandCodes.STEEL_PATH ->
                 visualItems.stream().map(WarframeWorldStateDisplayMapper::upcomingSteelRotation).toList();
             case WarframeCommandCodes.VOID_TRADER ->
-                visualItems.stream().map(WarframeWorldStateDisplayMapper::groupTraderInventory).toList();
+                visualItems.stream().map(trader -> traderCard(trader, now)).toList();
             case WarframeCommandCodes.OSTRONS, WarframeCommandCodes.SOLARIS, WarframeCommandCodes.ENTRATI,
                 WarframeCommandCodes.CAVIA, WarframeCommandCodes.HOLDFASTS, WarframeCommandCodes.HEX_BOUNTIES,
                 WarframeCommandCodes.SYNDICATE_MISSIONS ->
@@ -281,8 +280,8 @@ public final class WarframeWorldStateDisplayMapper {
         return visual;
     }
 
-    /** 仅在卡片投影分组。保留原有商品字段与组内顺序，文字回复和管理端仍按上游顺序读取。 */
-    private static Map<?, ?> groupTraderInventory(Map<?, ?> trader) {
+    /** 按查询时间计算到站倒计时并对商品分组，文字回复和管理端仍按上游顺序读取。 */
+    private static Map<?, ?> traderCard(Map<?, ?> trader, Instant now) {
         Map<WarframeTraderCategory, List<Map<?, ?>>> categories = new EnumMap<>(WarframeTraderCategory.class);
         for (Map<?, ?> product : rows(trader.get("inventory"))) {
             String domain = text(product, WarframeWorldStateDisplayConstants.TRADER_ITEM_DOMAIN);
@@ -292,6 +291,17 @@ public final class WarframeWorldStateDisplayMapper {
         Map<String, List<Map<?, ?>>> groups = new LinkedHashMap<>();
         categories.forEach((category, goods) -> groups.put(category.label(), goods));
         Map<Object, Object> visual = new LinkedHashMap<>(trader);
+        // remaining 指向离站时刻。等待期间只使用上游明确给出的到站时间，避免多算停留期。
+        if (Boolean.FALSE.equals(trader.get("active")) && trader.get("activationInstant") instanceof String activation
+            && !activation.isBlank()) {
+            try {
+                Instant arrival = Instant.parse(activation);
+                if (arrival.isAfter(now))
+                    visual.put("arrivalRemaining", WarframeTimeDisplay.commandCountdown(now, arrival));
+            } catch (DateTimeParseException ignored) {
+                // 到站时刻无效时保留原有状态和时间文字。
+            }
+        }
         visual.remove("inventory");
         visual.put("inventoryGroups", groups);
         return visual;

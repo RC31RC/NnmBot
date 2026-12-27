@@ -1,18 +1,17 @@
 package com.nnm.bot.warframe.plugin.runtime.arbitration;
 
-import static com.nnm.bot.warframe.runtime.mapper.WarframeTimeDisplay.commandCountdown;
-
 import cn.hutool.core.text.CharSequenceUtil;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants.CommandDisplay;
+import com.nnm.bot.core.messaging.model.RelatedCommand;
+import com.nnm.bot.core.messaging.model.RelatedParameter;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.core.plugin.api.RelatedCommand;
-import com.nnm.bot.core.plugin.api.RelatedParameter;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.constant.CommandPresentationConstants.ParameterType;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
-import com.nnm.bot.warframe.persistent.curated.constant.WarframeArbitrationEfficiencyGrade;
+import com.nnm.bot.warframe.runtime.constant.WarframeArbitrationEfficiencyGrade;
 import com.nnm.bot.warframe.runtime.constant.ArbitrationConstants.QueryType;
 import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleEntryDTO;
@@ -23,12 +22,14 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static com.nnm.bot.warframe.runtime.mapper.WarframeTimeDisplay.commandCountdown;
+
 /** 按参数展示仲裁概览，或查询日期、评级、任务和地点的交集。 */
 @BotPluginCommand(code = WarframeCommandCodes.ARBITRATION, matchType = MatchType.PREFIX)
 public class ArbitrationPlugin extends AbstractArbitrationCommandPlugin {
 
-    private static final Pattern GRADE = Pattern.compile("(?i)([A-F])(?:级)?(及以上|[+＋])?");
-    private static final Pattern SPACED_GRADE = Pattern.compile("(?iU)([A-F])\\s*级\\s*(及以上)?");
+    private static final Pattern GRADE = Pattern.compile("(?i)([A-FS])(?:级)?(及以上|[+＋])?");
+    private static final Pattern SPACED_GRADE = Pattern.compile("(?iU)([A-FS])\\s*级\\s*(及以上)?");
     private static final Pattern FILTER_SEPARATOR = Pattern.compile("(?U)\\s+");
     private static final int MAX_UNDATED_MATCHES = 24;
     private static final RelatedParameter DAY = new RelatedParameter("day", ParameterType.TEXT, 2);
@@ -67,6 +68,9 @@ public class ArbitrationPlugin extends AbstractArbitrationCommandPlugin {
             return null;
         QueryType query = today ? QueryType.TODAY : tomorrow ? QueryType.TOMORROW : QueryType.COMMAND_TIMELINE;
         ArbitrationScheduleDTO schedule = warframeArbitrationService.query(query);
+        if (!schedule.ratingsAvailable() && !schedule.entries().isEmpty()
+            && terms.stream().anyMatch(term -> GRADE.matcher(term).matches()))
+            return result(schedule, List.of(), RATINGS_PENDING);
         List<Map<String, Object>> rows =
             schedule.entries().stream().filter(entry -> terms.stream().allMatch(term -> matches(entry, term)))
                 .limit(today || tomorrow ? Long.MAX_VALUE : MAX_UNDATED_MATCHES)
@@ -91,14 +95,19 @@ public class ArbitrationPlugin extends AbstractArbitrationCommandPlugin {
         CommandResult overview = result(schedule,
             List.of(row(current, now, "当前仲裁", current == null ? null : "剩余 " + commandCountdown(now, current.expiry())),
                 row(next, now, "下个仲裁", next == null ? null : commandCountdown(now, next.activation()) + "后开始"),
-                row(efficient, now, "下个高效",
-                    efficient == null ? null : commandCountdown(now, efficient.activation()) + "后开始")),
+                !schedule.ratingsAvailable() && !upcoming.isEmpty() ? Map.of("label", "下个高效", "node", "等待评级")
+                    : row(efficient, now, "下个高效",
+                        efficient == null ? null : commandCountdown(now, efficient.activation()) + "后开始")),
             "");
         List<ReplyBlock> blocks = new ArrayList<>(overview.blocks());
-        blocks.add(navigation(3, List.of(
-            new RelatedCommand(WarframeCommandCodes.ARBITRATION, "今天", List.of(new RelatedCommand.Argument(DAY, "今天"))),
-            new RelatedCommand(WarframeCommandCodes.ARBITRATION, "明天", List.of(new RelatedCommand.Argument(DAY, "明天"))),
-            new RelatedCommand(WarframeCommandCodes.EFFICIENT_ARBITRATION, "高效仲裁", List.of()))));
+        blocks.add(navigation(3,
+            List.of(
+                new RelatedCommand(WarframeCommandCodes.ARBITRATION, "今天", CommandDisplay.OPTIONAL,
+                    List.of(new RelatedCommand.Argument(DAY, "今天"))),
+                new RelatedCommand(WarframeCommandCodes.ARBITRATION, "明天", CommandDisplay.OPTIONAL,
+                    List.of(new RelatedCommand.Argument(DAY, "明天"))),
+                new RelatedCommand(WarframeCommandCodes.EFFICIENT_ARBITRATION, "高效仲裁", CommandDisplay.OPTIONAL,
+                    List.of()))));
         return CommandResult.of(blocks);
     }
 

@@ -51,7 +51,8 @@ final class WarframeRivenMarketStability {
                 oldBoard == null || oldBoard.positive().isEmpty() && oldBoard.negative().isEmpty() ? daily : oldBoard;
             Observation observation = observe(listings, Instant.MIN, Map.of());
             TrendDTO initialTrend = new TrendDTO(observation.latestCreatedAt(), observation.quoteBands(), NO_EVIDENCE,
-                day, seed(initial.positive()), seed(initial.negative()));
+                day, seed(listings, WarframeRivenMarketListingDTO::positive),
+                seed(listings, WarframeRivenMarketListingDTO::negative));
             return new WarframeRivenMarketGuidancePublicationDTO(initial, initialTrend);
         }
 
@@ -78,11 +79,11 @@ final class WarframeRivenMarketStability {
         return new WarframeRivenMarketGuidancePublicationDTO(stable, updated);
     }
 
-    /** 按已发布次序初始化历史先验。首轮用现有挂牌建立参考水位。 */
-    private static SideDTO seed(List<String> order) {
+    /** 首轮与后续批次使用相同的挂牌分母。保留榜外词条的证据，不用展示名次推断支持率。 */
+    private static SideDTO seed(List<WarframeRivenMarketListingDTO> listings,
+        Function<WarframeRivenMarketListingDTO, ? extends Iterable<String>> stats) {
         Map<String, Double> scores = new HashMap<>();
-        for (int index = 0; index < order.size(); index++)
-            scores.put(order.get(index), (double)(DISPLAY_LIMIT - index) / DISPLAY_LIMIT);
+        counts(Map.of(), listings, stats).forEach((code, count) -> scores.put(code, (double)count / listings.size()));
         return new SideDTO(scores, null);
     }
 

@@ -119,4 +119,32 @@ class WarframeWikiSearchServiceImplTest {
         assertThat(wikiSearch.search("Noctua")).containsExactly(new WarframeWikiPageDTO("夜枭（武器）"));
         assertThat(wikiSearch.search("夜枭")).extracting(WarframeWikiPageDTO::pageTitle).containsExactly("夜枭", "夜枭（武器）");
     }
+
+    /** 别名目标与另一页正式名冲突时，保留两条候选，不自动选择。 */
+    @Test
+    void keepsBothMeaningsOfAliasTargetAcrossCanonicalAndSearchNames() {
+        when(warframeCommunityCatalogService.termTargets())
+            .thenReturn(Map.of("alpha", List.of("Beta"), "正式名", List.of("Alpha")));
+        when(warframeCommunityCatalogService.aliasTargets()).thenReturn(Map.of("玩家简称", List.of("Alpha")));
+        assertThat(wikiSearch.findExactTitles("玩家简称")).containsExactly("Alpha", "Beta");
+        assertThat(wikiSearch.search("玩家简称")).extracting(WarframeWikiPageDTO::pageTitle).containsExactly("Alpha",
+            "Beta");
+    }
+
+    /** 两个来源独立失效，同一简称不能继承上一份目录中已删除的身份。 */
+    @Test
+    void resolvesOnlyVerifiedTitlesAndRefreshesEachSourceIndependently() {
+        when(warframeCommunityCatalogService.termTargets()).thenReturn(Map.of("蜘蛛", List.of("Khora"), "profittaker",
+            List.of("利润收割者圆蛛"), "刀哥", List.of("Kullervo"), "刀哥p", List.of("Kullervo Prime"), "同名",
+            List.of("Alpha_B", "Alpha B", "Beta"), "测试", List.of("Special:Random", "https://example.com")));
+        when(warframeCommunityCatalogService.aliasTargets()).thenReturn(Map.of());
+        assertThat(wikiSearch.findExactTitles("大蜘蛛")).isEmpty();
+        assertThat(wikiSearch.findExactTitles("刀哥")).containsExactly("Kullervo");
+        assertThat(wikiSearch.findExactTitles("同名")).containsExactly("Alpha_B", "Beta");
+        assertThat(wikiSearch.findExactTitles("测试")).isEmpty();
+        when(warframeCommunityCatalogService.aliasTargets()).thenReturn(Map.of("大蜘蛛", List.of("利润收割者圆蛛")));
+        assertThat(wikiSearch.findExactTitles("大蜘蛛")).containsExactly("利润收割者圆蛛");
+        when(warframeCommunityCatalogService.termTargets()).thenReturn(Map.of("蜘蛛", List.of("Khora")));
+        assertThat(wikiSearch.findExactTitles("大蜘蛛")).isEmpty();
+    }
 }

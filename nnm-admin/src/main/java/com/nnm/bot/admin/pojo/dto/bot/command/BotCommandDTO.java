@@ -25,12 +25,12 @@ public record BotCommandDTO(
     boolean enabled,
     /** 命令触发词。 */
     List<BotCommandTriggerDTO> triggers,
+    /** 显式指定的命令名称或自定义触发词，空值表示使用当前命令名称。 */
+    String preferredTrigger,
     /** 冷却秒数。 */
     long cooldownSeconds,
     /** 是否在支持的平台回复中提及命令触发者。 */
     boolean mentionInvoker,
-    /** 插件是否支持安全的前置参数匹配。 */
-    boolean supportsLeadingArguments,
     /** 管理员是否为本命令开启前置参数。 */
     boolean leadingArgumentsEnabled,
     /** 覆盖权限码。 */

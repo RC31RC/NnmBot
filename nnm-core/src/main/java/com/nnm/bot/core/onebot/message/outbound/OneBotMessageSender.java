@@ -1,5 +1,6 @@
 package com.nnm.bot.core.onebot.message.outbound;
 
+import com.nnm.bot.core.group.cache.GroupMessageEchoGuard;
 import cn.hutool.core.text.CharSequenceUtil;
 
 import com.nnm.bot.core.onebot.message.outbound.OneBotFileStager;
@@ -24,6 +25,7 @@ import com.nnm.bot.core.messaging.exception.BotChannelCapabilityException;
 import com.nnm.bot.core.messaging.exception.BotMessageRejectedException;
 import com.nnm.bot.core.messaging.model.BotFile;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
+import com.nnm.bot.core.messaging.model.BotMemberMention;
 import com.nnm.bot.core.messaging.model.BotMessageReceipt;
 import com.nnm.bot.core.messaging.model.PreparedBotMessage;
 import com.nnm.bot.core.messaging.model.BotMessageSendPermit;
@@ -39,6 +41,9 @@ import com.nnm.bot.core.config.ReplyProperties;
 /** OneBot 消息传输及远端确认校验；发送失败不重试，避免确认超时时重复投递。 */
 @Component
 public class OneBotMessageSender implements BotMessageSender {
+    /** 在提交群消息时登记文本摘要，供官方渠道识别回声。 */
+    @Resource
+    private GroupMessageEchoGuard groupMessageEchoGuard;
 
     @Resource
     private OneBotFileStager oneBotFileStager;
@@ -96,18 +101,23 @@ public class OneBotMessageSender implements BotMessageSender {
         if (blocks.size() == 1 && blocks.getFirst() instanceof File file) {
             return prepareFile(botMessageContext, file.resource(), permit);
         }
-        if (blocks.size() == 1 && blocks.getFirst() instanceof Text text) {
+        if (blocks.size() == 1 && blocks.getFirst() instanceof Text text && text.mentions().isEmpty()) {
             boolean hasMention = mentionUserIdIsUsable(botMessageContext, mentionUserId);
             String message =
                 hasMention ? withMention(botMessageContext, text.content(), mentionUserId) : text.content();
-            return prepareMessage(botMessageContext, message, !hasMention, permit);
+            return prepareMessage(botMessageContext, message, !hasMention, text.content(), permit);
         }
         if (blocks.isEmpty())
             throw new IllegalArgumentException("Message blocks must not be empty");
-        MsgUtils message = messageBuilder(botMessageContext, mentionUserId);
+        // 指令启用了回复时提及发送者时，正文已有的同一成员只提醒一次。
+        boolean alreadyMentioned = mentionUserId != null && blocks.stream().anyMatch(block -> block instanceof Text text
+            && text.mentions().stream().anyMatch(member -> mentionUserId.equals(member.qqId())));
+        MsgUtils message = messageBuilder(botMessageContext, alreadyMentioned ? null : mentionUserId);
+        // 同步提取会在官方渠道进入匹配的纯文本，不扫描编码后的图片或解析用户输入的 CQ 字符。
+        StringBuilder plainText = new StringBuilder();
         for (BotMessagePart block : blocks) {
             switch (block) {
-                case Text text -> message.text(escapeText(text.content()));
+                case Text text -> appendText(message, botMessageContext, text, plainText);
                 case Image image -> {
                     try {
                         message.img(image.resource().readAllBytes(replyProperties.getMaxImageBytes()));
@@ -117,16 +127,30 @@ public class OneBotMessageSender implements BotMessageSender {
                 }
                 case BotMessagePart.Markdown markdown -> {
                     String text = markdown.plainText();
-                    if (!CharSequenceUtil.isBlank(text))
+                    if (!CharSequenceUtil.isBlank(text)) {
                         message.text(escapeText(text));
-                    markdown.message().buttons()
-                        .forEach(button -> message.text(escapeText("\n" + button.label() + "：" + button.value())));
+                        plainText.append(text);
+                    }
                 }
                 default ->
                     throw new BotChannelCapabilityException(platform(), BotChannelCapability.IMAGE_MESSAGE, "非法顺序图文内容");
             }
         }
-        return prepareMessage(botMessageContext, message.build(), false, permit);
+        return prepareMessage(botMessageContext, message.build(), false, plainText.toString(), permit);
+    }
+
+    /** 只有群内已解析的成员才能生成原生 at 段，普通正文仍转义 CQ 控制字符。 */
+    private static void appendText(MsgUtils message, BotMessageContext context, Text text, StringBuilder plainText) {
+        BotMemberMention.render(text.content(), text.mentions(), part -> {
+            message.text(escapeText(part));
+            plainText.append(part);
+        }, member -> {
+            if (!mentionUserIdIsUsable(context, member.qqId()))
+                return false;
+            message.at(Long.parseLong(member.qqId()));
+            plainText.append(' ');
+            return true;
+        });
     }
 
     /**
@@ -144,16 +168,20 @@ public class OneBotMessageSender implements BotMessageSender {
      *
      * @param context 当前操作使用的机器人消息上下文
      * @param message 消息
-     * @param escape {@code escape}
+     * @param escape 是否由 SDK 将整段内容作为纯文本处理
+     * @param plainText 官方群消息可见的正文，不含图片及原生提及
      * @param permit 许可
      * @return 预处理完成的机器人消息
      */
     private PreparedBotMessage prepareMessage(BotMessageContext context, String message, boolean escape,
-        BotMessageSendPermit permit) {
+        String plainText, BotMessageSendPermit permit) {
         OneBotMessageSource oneBotMessageSource = context.nativeSource(OneBotMessageSource.class);
-        return new PreparedBotMessage(
-            () -> receipt(oneBotMessageSource.bot().sendMsg(oneBotMessageSource.event(), message, escape)), () -> {
-            }, permit);
+        return new PreparedBotMessage(() -> {
+            if (context.isGroupMessage())
+                groupMessageEchoGuard.recordOneBotSend(context.botAccountId(), context.conversationId(), plainText);
+            return receipt(oneBotMessageSource.bot().sendMsg(oneBotMessageSource.event(), message, escape));
+        }, () -> {
+        }, permit);
     }
 
     /**

@@ -3,24 +3,37 @@ package com.nnm.bot.warframe.persistent.curated.pojo.vo.watch;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionSpecDTO;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 
 /** 订阅功能说明图片的主题及示例。 */
 public record WarframeSubscriptionUsageVO(String title, String usage, List<ExampleVO> chatExamples,
-    List<ExampleVO> webExamples, String sectionTitle) {
+    List<ExampleVO> webExamples, String sectionTitle, String subject) {
+
+    private static final List<List<String>> FISSURE_PARTS =
+        List.of(Arrays.stream(WarframeSubscriptionTopic.FissureMode.values()).map(Enum::name).toList(),
+            List.copyOf(WarframeSubscriptionTopic.FISSURE_TIERS.keySet()),
+            Arrays.stream(WarframeSubscriptionTopic.Mission.values()).map(Enum::name)
+                .sorted(Comparator.comparingInt(String::length).reversed()).toList());
 
     /** 消息中的规则名称必须与订阅列表一致，不用当次命中的任务反推筛选条件。 */
     public static String ruleLabel(WarframeGroupWatchRuleDTO rule) {
-        WarframeSubscriptionTopic topic = WarframeSubscriptionTopic.find(rule.getWatchType());
-        String name = topic == null ? rule.getWatchType() : topic.getNotificationLabel();
-        String condition = condition(rule);
+        return describe(new WarframeSubscriptionSpecDTO(rule.getWatchType(), rule.getWatchKey(), rule.getWatchValue()));
+    }
+
+    /** 回执按实际执行的条件显示，列表和按钮共用同一份文案。 */
+    public static String describe(WarframeSubscriptionSpecDTO spec) {
+        WarframeSubscriptionTopic topic = WarframeSubscriptionTopic.find(spec.type());
+        String name = topic == null ? spec.type() : topic.getNotificationLabel();
+        String condition = condition(spec, topic);
         return condition.isBlank() ? name : name + " · " + condition;
     }
 
     /** 区分通配条件、武器加成、仲裁评级和任选条件。 */
-    public static String condition(WarframeGroupWatchRuleDTO rule) {
-        String value = rule.getWatchValue();
-        WarframeSubscriptionTopic topic = WarframeSubscriptionTopic.find(rule.getWatchType());
+    private static String condition(WarframeSubscriptionSpecDTO spec, WarframeSubscriptionTopic topic) {
+        String value = spec.value();
         if ("*".equals(value)) {
             if (topic == null)
                 return "全部";
@@ -32,7 +45,9 @@ public record WarframeSubscriptionUsageVO(String title, String usage, List<Examp
                 default -> topic.isFilterable() ? "全部" : "";
             };
         }
-        return switch (rule.getWatchKey()) {
+        if (topic == WarframeSubscriptionTopic.FISSURES && !value.contains("|"))
+            return fissureLabel(value);
+        return switch (spec.key()) {
             case WarframeSubscriptionSpecDTO.ARBITRATION_GRADE -> value + "级";
             case WarframeSubscriptionSpecDTO.ARBITRATION_MIN_GRADE -> value + "级及以上";
             case WarframeSubscriptionSpecDTO.WEAPON_BONUS -> {
@@ -41,6 +56,24 @@ public record WarframeSubscriptionUsageVO(String title, String usage, List<Examp
             }
             default -> value.replace("|", " 或 ");
         };
+    }
+
+    /** 仅拆分从左至右可确认的模式、纪元和任务。剩余地点原样保留，不改写匹配条件。 */
+    private static String fissureLabel(String value) {
+        List<String> parts = new ArrayList<>();
+        String remaining = value;
+        for (List<String> terms : FISSURE_PARTS) {
+            for (String term : terms) {
+                if (remaining.startsWith(term)) {
+                    parts.add(term);
+                    remaining = remaining.substring(term.length());
+                    break;
+                }
+            }
+        }
+        if (!remaining.isEmpty())
+            parts.add(remaining);
+        return String.join(" · ", parts);
     }
 
     /**
@@ -53,14 +86,18 @@ public record WarframeSubscriptionUsageVO(String title, String usage, List<Examp
      */
     public static WarframeSubscriptionUsageVO fromTopics(String title, String commandAlias, String usage) {
         List<WarframeSubscriptionTopic> topics = WarframeSubscriptionTopic.configurableTopics();
-        List<ExampleVO> chat = topics.stream().filter(topic -> !topic.isWebOnly())
-            .map(
-                topic -> new ExampleVO(topic.getLabel(), commandAlias + " " + arguments(topic), topic.getDescription()))
+        List<ExampleVO> chat =
+            topics.stream().filter(topic -> !topic.isWebOnly()).sorted(Comparator.comparingInt(topic -> switch (topic) {
+                case FISSURES -> 0;
+                case ARBITRATION -> 1;
+                default -> 2;
+            })).map(topic -> new ExampleVO(topic.getLabel(), commandAlias + " " + arguments(topic),
+                topic.getDescription(), null)).toList();
+        List<ExampleVO> web = topics.stream().filter(WarframeSubscriptionTopic::isWebOnly)
+            .map(topic -> new ExampleVO(topic.getNotificationLabel(), topic.getExampleArguments(),
+                topic.getDescription(), null))
             .toList();
-        List<ExampleVO> web = topics.stream().filter(WarframeSubscriptionTopic::isWebOnly).map(
-            topic -> new ExampleVO(topic.getNotificationLabel(), topic.getExampleArguments(), topic.getDescription()))
-            .toList();
-        return new WarframeSubscriptionUsageVO(title, usage, chat, web, "群聊命令示例");
+        return new WarframeSubscriptionUsageVO(title, usage, chat, web, "群聊命令示例", "");
     }
 
     /**
@@ -74,7 +111,7 @@ public record WarframeSubscriptionUsageVO(String title, String usage, List<Examp
         return condition.isEmpty() ? topic.getLabel() : topic.getLabel() + " " + condition;
     }
 
-    /** 说明图片中一个主题的可复制命令或后台筛选示例。 */
-    public record ExampleVO(String label, String example, String description) {
+    /** 个人订阅带通知状态，普通命令示例的通知状态为空。 */
+    public record ExampleVO(String label, String example, String description, Boolean notifyEnabled) {
     }
 }

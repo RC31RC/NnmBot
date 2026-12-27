@@ -3,7 +3,7 @@ package com.nnm.bot.warframe.plugin.runtime.arbitration;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
-import com.nnm.bot.warframe.persistent.curated.constant.WarframeArbitrationEfficiencyGrade;
+import com.nnm.bot.warframe.runtime.constant.WarframeArbitrationEfficiencyGrade;
 import com.nnm.bot.warframe.runtime.mapper.WarframeTimeDisplay;
 import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateDisplayMapper;
 import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleDTO;
@@ -20,6 +20,8 @@ import java.util.stream.Stream;
 
 /** 为两个仲裁插件提供同一套排期展示字段和图片回复。 */
 public abstract class AbstractArbitrationCommandPlugin extends BotPlugin<Void> {
+    /** 评级采集中，保留普通排期查询的可用性。 */
+    protected static final String RATINGS_PENDING = "仲裁评级尚未就绪，仍可按日期、任务或地点查询排期。";
 
     /** 读取已解析的本地仲裁排期。 */
     @Resource
@@ -58,6 +60,8 @@ public abstract class AbstractArbitrationCommandPlugin extends BotPlugin<Void> {
         row.put("missionType", entry.missionType());
         row.put("faction", entry.enemy());
         row.put("essenceAmount", entry.essenceAmount());
+        row.put("upperQuartileAmount", entry.upperQuartileAmount());
+        row.put("sampleCount", entry.sampleCount());
         row.put("efficiencyGrade", entry.efficiencyGrade());
         row.put("status",
             !entry.activation().isAfter(evaluatedAt) && entry.expiry().isAfter(evaluatedAt) ? "进行中" : null);

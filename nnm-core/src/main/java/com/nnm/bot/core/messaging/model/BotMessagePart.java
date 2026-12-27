@@ -1,6 +1,7 @@
 package com.nnm.bot.core.messaging.model;
 
 import cn.hutool.core.text.CharSequenceUtil;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants;
 
 import java.util.Objects;
 import java.util.List;
@@ -9,20 +10,22 @@ import java.util.List;
 public sealed interface BotMessagePart {
 
     /** 正文及发送时需要保留原字符的标记。 */
-    record Text(String content, boolean copyable) implements BotMessagePart {
+    record Text(String content, boolean copyable, List<BotMemberMention> mentions) implements BotMessagePart {
         /**
          * 初始化文本持有的状态与依赖。
          *
          * @param content 内容
-         * @param copyable 需要通过纯文本传递时为真
+         * @param mentions 正文中按位置排列的群成员提及
+         * @param copyable 需要保留可复制的字面内容时为真，具体消息格式由渠道决定
          */
         public Text {
+            mentions = List.copyOf(mentions);
             Objects.requireNonNull(content, "content");
         }
 
         /** 构造可按渠道普通正文处理的文本。 */
         public Text(String content) {
-            this(content, false);
+            this(content, false, List.of());
         }
     }
 
@@ -56,8 +59,20 @@ public sealed interface BotMessagePart {
          */
         public Keyboard {
             buttons = List.copyOf(buttons);
-            if (buttons.isEmpty() || buttons.size() > 25)
-                throw new IllegalArgumentException("Keyboard requires 1–25 buttons");
+            if (buttons.isEmpty() || buttons.size() > BotMessageConstants.MAX_KEYBOARD_BUTTONS)
+                throw new IllegalArgumentException("Invalid keyboard size");
+            int previousRow = -1;
+            int columns = 0;
+            for (Button button : buttons) {
+                if (button.row() < previousRow || button.row() > previousRow + 1)
+                    throw new IllegalArgumentException("Keyboard rows must be contiguous and ordered");
+                if (button.row() != previousRow) {
+                    previousRow = button.row();
+                    columns = 0;
+                }
+                if (++columns > BotMessageConstants.MAX_KEYBOARD_COLUMNS)
+                    throw new IllegalArgumentException("Too many buttons on a keyboard row");
+            }
         }
     }
 
@@ -73,8 +88,10 @@ public sealed interface BotMessagePart {
         public Button {
             Objects.requireNonNull(label, "label");
             Objects.requireNonNull(value, "value");
-            if (CharSequenceUtil.isBlank(label) || label.length() > 80 || CharSequenceUtil.isBlank(value)
-                || value.length() > 2048 || row < 0 || row > 4 || label.chars().anyMatch(Character::isISOControl)
+            if (CharSequenceUtil.isBlank(label) || label.length() > BotMessageConstants.MAX_BUTTON_LABEL_LENGTH
+                || CharSequenceUtil.isBlank(value)
+                || value.length() > (link ? 2048 : BotMessageConstants.MAX_COMMAND_ACTION_LENGTH) || row < 0
+                || row >= BotMessageConstants.MAX_KEYBOARD_ROWS || label.chars().anyMatch(Character::isISOControl)
                 || value.chars().anyMatch(Character::isISOControl)) {
                 throw new IllegalArgumentException("Invalid keyboard button");
             }

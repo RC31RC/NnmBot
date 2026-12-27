@@ -7,7 +7,6 @@ import org.springframework.http.HttpStatus;
 
 /** 同一业务域的稳定枚举；持久化值与 API 枚举字符串保持不变。 */
 public final class CommandPresentationConstants {
-    public static final int MAX_RELATED_ACTION_TEXT_LENGTH = 512;
 
     /** 此类型通过静态成员使用，无需创建实例。 */
     private CommandPresentationConstants() {}
@@ -33,6 +32,8 @@ public final class CommandPresentationConstants {
     }
 
     public enum ParameterType {
-        TEXT, TOKEN, POSITIVE_INTEGER
+        TEXT, TOKEN, POSITIVE_INTEGER,
+        /** 已由业务解析的整段筛选条件，保留带引号的检索语法，仅允许作为末尾参数。 */
+        QUERY
     }
 }

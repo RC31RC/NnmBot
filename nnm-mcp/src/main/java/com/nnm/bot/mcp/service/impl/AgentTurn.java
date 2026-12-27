@@ -1,0 +1,95 @@
+package com.nnm.bot.mcp.service.impl;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.nnm.bot.mcp.service.impl.AgentCommandExecutor.Actor;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Semaphore;
+import java.util.function.Supplier;
+
+/** 一轮短期委托。每轮最多两项公开查询同时执行，不持有跨轮锁或数据库事务。 */
+final class AgentTurn {
+    final Actor actor;
+    /** 群聊绑定平台原始消息，Art Bot 绑定本次提问的一次性票据。 */
+    final String requestKey;
+    final Instant deadline;
+    final int limit;
+    long remainingQueryBudget;
+    boolean proposed;
+    private static final int READ_LIMIT = 2;
+    /** 公平排队，独占操作不会被后续的查询一直插队。 */
+    private final Semaphore permits = new Semaphore(READ_LIMIT, true);
+    private final Map<String, Receipt> receipts = new LinkedHashMap<>();
+
+    /** 同一调用身份只能对应同一份输入。 */
+    private record Receipt(String name, Object arguments, CompletableFuture<ObjectNode> result) {
+    }
+
+    /** 建立当前用户独占的预算与回执空间。 */
+    AgentTurn(Actor actor, String requestKey, Instant deadline, int limit, long remainingQueryBudget) {
+        this.actor = actor;
+        this.requestKey = requestKey;
+        this.deadline = deadline;
+        this.limit = limit;
+        this.remainingQueryBudget = remainingQueryBudget;
+    }
+
+    /** 同时到达的查询先在同一个临界区检查并预留额度，真正扣费仍由命令事务负责。 */
+    synchronized boolean reserveBudget(long points) {
+        if (points < 0 || points > remainingQueryBudget)
+            return false;
+        remainingQueryBudget -= points;
+        return true;
+    }
+
+    /** 只有首次执行且命令明确拒绝时才能归还本轮额度。 */
+    synchronized void releaseBudget(long points) {
+        remainingQueryBudget += points;
+    }
+
+    /** 先登记在途回执，再在锁外执行。重试或同参新编号等待同一份结果，不占用额外执行许可。 */
+    ObjectNode once(String id, String name, Object arguments, boolean publicQuery, Supplier<ObjectNode> operation) {
+        Receipt receipt;
+        boolean owner;
+        synchronized (this) {
+            if (!Instant.now().isBefore(deadline))
+                throw new IllegalArgumentException("轮次过期");
+            Receipt known = receipts.get(id);
+            if (known != null && (!known.name.equals(name) || !Objects.equals(known.arguments, arguments)))
+                throw new IllegalArgumentException("调用编号冲突");
+            if (known == null && receipts.size() >= limit)
+                throw new IllegalArgumentException("已达轮次上限");
+            if (known == null)
+                known = receipts.values().stream()
+                    .filter(previous -> previous.name.equals(name) && Objects.equals(previous.arguments, arguments))
+                    .findFirst().orElse(null);
+            owner = known == null;
+            receipt = owner ? new Receipt(name, arguments instanceof JsonNode node ? node.deepCopy() : arguments,
+                new CompletableFuture<>()) : known;
+            receipts.put(id, receipt);
+        }
+        if (!owner)
+            return receipt.result.join();
+
+        // 个人操作和维护占满两个许可，连同 proposed 的检查与写入一起串行化。
+        int required = publicQuery ? 1 : READ_LIMIT;
+        permits.acquireUninterruptibly(required);
+        try {
+            if (!Instant.now().isBefore(deadline))
+                throw new IllegalArgumentException("轮次过期");
+            ObjectNode output = operation.get();
+            receipt.result.complete(output);
+            return output;
+        } catch (RuntimeException | Error failure) {
+            // 即使执行结果未知也不能删除回执，否则等待者重试可能再次扣费。
+            receipt.result.completeExceptionally(failure);
+            throw failure;
+        } finally {
+            permits.release(required);
+        }
+    }
+}

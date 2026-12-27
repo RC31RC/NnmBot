@@ -38,30 +38,14 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
     /** Chromium 单次位图截图的边长上限。 */
     private static final int MAX_BITMAP_EDGE = 16_000;
     private static final int MATERIAL_VIEWPORT_HEIGHT = 96;
+    /** 模板声明的首选宽度不能过窄，避免长文本在极小视口中产生超高页面。 */
+    private static final int MIN_CARD_VIEWPORT_WIDTH = 320;
     /** 常规自适应排版在这里停止，避免为少量换行缩小预览。 */
     private static final int MAX_ADAPTIVE_VIEWPORT_WIDTH = 1600;
     /** 密集卡片最后一次重排的 CSS 宽度，实际截图仍受像素数、边长和高宽比限制。 */
     private static final int DENSE_VIEWPORT_WIDTH = 2000;
     /** 每次给重排留出足够的横向空间，避免反复测量只相差几个像素的布局。 */
     private static final int MIN_VIEWPORT_GROWTH = 128;
-    /** 扩展视口后让每行记录使用完整宽度，保留模板的阅读顺序。 */
-    private static final String WIDE_COMMAND_LAYOUT = """
-        main { max-width: 100%; }
-        """;
-    /** 横向空间用尽后收紧间距。多条独立提醒按整张卡片分栏，保持标题与对应条件在一起。 */
-    private static final String COMPACT_COMMAND_LAYOUT = """
-        main { padding: 9px; }
-        main > :not(:first-child) { margin-block-start: 8px; }
-        main > .hero { padding: 10px 13px; }
-        main > .watch-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        main > .watch-cards > article { padding: 4px 10px; margin: 0; }
-        main > .watch-cards .hero { padding: 0; min-height: 0; }
-        main > .watch-cards .hero .command-icon { width: 48px; height: 48px; }
-        main > .watch-cards :is(.watch-main, .watch-facts, .watch-times, .watch-filter) {
-          margin-top: 4px; gap: 4px 12px; padding-block: 2px;
-        }
-        """;
-
     /** 每个浏览器实例只允许一个线程调用 Playwright。 */
     private final ReentrantLock browserLock = new ReentrantLock(true);
     private final List<String> chromiumArgs;
@@ -195,8 +179,16 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
             boolean complete = missing == 0 && Boolean.TRUE.equals(readiness.get("fontsReady"));
             long shooting = System.nanoTime();
             DocumentSize documentSize = measureDocument(page);
+            // 模板按渲染结果声明首选宽度。只在宽度变化时重排，样式和内容始终来自当前模板。
+            int preferredWidth = documentSize.preferredWidth();
+            if (material && preferredWidth >= MIN_CARD_VIEWPORT_WIDTH && preferredWidth <= MAX_ADAPTIVE_VIEWPORT_WIDTH
+                && preferredWidth != viewportWidth) {
+                viewportWidth = preferredWidth;
+                page.setViewportSize(viewportWidth, viewportHeight);
+                documentSize = measureDocument(page);
+            }
             if (material && documentSize.height() > documentSize.width()) {
-                page.addStyleTag(new Page.AddStyleTagOptions().setContent(WIDE_COMMAND_LAYOUT));
+                page.evaluate("() => document.documentElement.dataset.nnmLayout = 'wide'");
                 while (documentSize.height() > documentSize.width() && viewportWidth < MAX_ADAPTIVE_VIEWPORT_WIDTH) {
                     // 扩宽仅用于减少换行或使整张图落在渠道可读的高宽比内。
                     int balancedWidth = (int)Math.ceil(Math.sqrt((double)documentSize.width() * documentSize.height()));
@@ -205,25 +197,27 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
                     page.setViewportSize(expandedWidth, viewportHeight);
                     DocumentSize expanded = measureDocument(page);
                     if (expanded.height() >= documentSize.height()
-                        && !RenderedCommandImage.exceedsReplyAspectRatio(documentSize.width(), documentSize.height())) {
+                        && !RenderedCommandImage.needsCompactLayout(documentSize.width(), documentSize.height())) {
                         page.setViewportSize(viewportWidth, viewportHeight);
                         break;
                     }
                     viewportWidth = expandedWidth;
                     documentSize = expanded;
                 }
-                if (RenderedCommandImage.exceedsReplyAspectRatio(documentSize.width(), documentSize.height())) {
-                    page.addStyleTag(new Page.AddStyleTagOptions().setContent(COMPACT_COMMAND_LAYOUT));
+                if (RenderedCommandImage.needsCompactLayout(documentSize.width(), documentSize.height())) {
+                    page.evaluate("() => document.documentElement.dataset.nnmLayout = 'compact'");
                     documentSize = measureDocument(page);
                 }
                 // 仅对紧凑布局仍超高的卡片再扩宽一次，沿用当前页面的字体和已解码素材。
                 if (viewportWidth < DENSE_VIEWPORT_WIDTH
-                    && RenderedCommandImage.exceedsReplyAspectRatio(documentSize.width(), documentSize.height())) {
+                    && RenderedCommandImage.needsCompactLayout(documentSize.width(), documentSize.height())) {
                     page.setViewportSize(DENSE_VIEWPORT_WIDTH, viewportHeight);
                     documentSize = measureDocument(page);
                 }
-                if (RenderedCommandImage.exceedsReplyAspectRatio(documentSize.width(), documentSize.height()))
+                if (RenderedCommandImage.exceedsReplyAspectRatio(documentSize.width(), documentSize.height())) {
+                    log.warn("命令图片紧凑排版后仍超出高宽比限制 width={} height={}", documentSize.width(), documentSize.height());
                     throw new BusinessException(ComputationErrorCode.RESULT_TOO_LARGE);
+                }
             }
             double density = rasterDensity(documentSize, options, preferredDensity, material);
             byte[] png = density < preferredDensity
@@ -354,13 +348,16 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
      */
     private static DocumentSize measureDocument(Page page) {
         Map<?, ?> dimensions = (Map<?, ?>)page.evaluate("""
-            () => ({
-              width: Math.max(innerWidth, document.documentElement.scrollWidth),
-              height: Math.max(innerHeight, document.documentElement.scrollHeight)
-            })
+            () => {
+              const width = Math.max(innerWidth, document.documentElement.scrollWidth);
+              const height = Math.max(innerHeight, document.documentElement.scrollHeight);
+              const hint = getComputedStyle(document.documentElement).getPropertyValue('--nnm-card-width').trim();
+              const preferredWidth = /^[0-9]{3,4}px$/.test(hint) ? parseInt(hint, 10) : 0;
+              return {width, height, preferredWidth};
+            }
             """);
         return new DocumentSize(((Number)dimensions.get("width")).intValue(),
-            ((Number)dimensions.get("height")).intValue());
+            ((Number)dimensions.get("height")).intValue(), ((Number)dimensions.get("preferredWidth")).intValue());
     }
 
     /**
@@ -421,7 +418,7 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
     }
 
     /** 浏览器排出的 CSS 尺寸，与最终 PNG 的像素密度独立。 */
-    private record DocumentSize(int width, int height) {
+    private record DocumentSize(int width, int height, int preferredWidth) {
     }
 
     /**

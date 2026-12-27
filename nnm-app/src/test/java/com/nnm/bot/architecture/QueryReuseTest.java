@@ -16,13 +16,16 @@ import com.nnm.bot.warframe.persistent.official.pojo.dto.market.OfficialMarketIt
 import com.nnm.bot.warframe.persistent.official.pojo.dto.market.WarframeMarketCatalogDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialDropTableDTO;
 import com.nnm.bot.warframe.persistent.official.service.crafting.impl.WarframeRecipeServiceImpl;
 import com.nnm.bot.warframe.persistent.official.service.market.impl.WarframeMarketCatalogServiceImpl;
 import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialRecordReadService;
 import com.nnm.bot.warframe.persistent.official.service.record.impl.WarframeOfficialLookupServiceImpl;
 import com.nnm.bot.warframe.persistent.official.service.record.impl.WarframeOfficialSelectionServiceImpl;
+import com.nnm.bot.warframe.persistent.official.service.reference.impl.WarframeCatalogServiceImpl;
 import com.nnm.bot.warframe.runtime.cache.dataset.WarframeDatasetCache;
 import com.nnm.bot.warframe.runtime.config.cache.WarframeCacheProperties;
+import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -112,5 +115,41 @@ class QueryReuseTest {
         assertThat(recipes.find("冰松", "dojo")).isEmpty();
         verify(reader).records(domain);
         verify(reader).records(WarframeOfficialDataDomain.DOJO_RECIPE);
+    }
+
+    /** 多个关键词共用同一批奖池，来源概率和物品概率分开，推进版本后不保留旧结果。 */
+    @Test
+    void reusesDropSourcesUntilDatasetChanges() {
+        WarframeOfficialDataDomain domain = WarframeOfficialDataDomain.DROP_TABLE;
+        WarframeCatalogServiceImpl catalog = new WarframeCatalogServiceImpl();
+        ReflectionTestUtils.setField(catalog, "warframeOfficialRecordReadService", reader);
+        ReflectionTestUtils.setField(catalog, "warframeDatasetCache", cache);
+        OfficialDropTableDTO pool = new OfficialDropTableDTO();
+        pool.setSourceNameZh("测试节点");
+        pool.setSourceDropChancePercent(BigDecimal.TEN);
+        OfficialDropTableDTO.RewardsDTO reward = new OfficialDropTableDTO.RewardsDTO();
+        reward.setItemNameZh("测试部件");
+        reward.setItemNameEn("Component");
+        reward.setDropChancePercent(BigDecimal.ONE);
+        pool.setRewards(List.of(reward));
+        WarframeOfficialNameDTO name =
+            new WarframeOfficialNameDTO(1L, "pool", null, null, null, null, null, null, null);
+        WarframeOfficialRecordReadDTO row = new WarframeOfficialRecordReadDTO(1L, domain, "pool", null, null, null,
+            null, null, null, null, null, null, null, pool);
+        when(reader.names(domain)).thenReturn(List.of(name)).thenReturn(List.of());
+        when(reader.recordsByIds(domain, List.of(1L))).thenReturn(List.of(row));
+        assertThat(catalog.drops("测试部件", 1).records()).singleElement().satisfies(source -> {
+            assertThat(source.source()).isEqualTo("测试节点");
+            assertThat(source.dropChancePercent()).isEqualByComparingTo("1");
+            assertThat(source.sourceDropChancePercent()).isEqualByComparingTo("10");
+        });
+        assertThat(catalog.drops("component", 1).records()).hasSize(1);
+        assertThat(catalog.drops("无结果", 1).records()).isEmpty();
+        verify(reader).names(domain);
+        cache.observe(WarframeDatasetCacheNames.official(domain), 1L);
+        catalog.drops("部件", 1);
+        assertThat(catalog.drops("部件", 1).records()).isEmpty();
+        verify(reader).recordsByIds(domain, List.of(1L));
+        verify(reader, never()).records(domain);
     }
 }

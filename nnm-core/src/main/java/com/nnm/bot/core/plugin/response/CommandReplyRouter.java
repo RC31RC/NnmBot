@@ -24,8 +24,8 @@ import com.nnm.bot.core.messaging.model.BotMessageSendPermit;
 import com.nnm.bot.core.messaging.exception.BotMessageNotSentException;
 import com.nnm.bot.core.messaging.sender.BotMessageSenderRouter;
 import com.nnm.bot.core.plugin.execution.CommandReceiptRegistry;
-import com.nnm.bot.core.plugin.CommandLog;
-import com.nnm.bot.core.plugin.api.CommandAccessPolicy;
+import com.nnm.bot.core.messaging.exception.BotMessageDiagnostics;
+import com.nnm.bot.core.channel.port.BotInstanceCommandCapability;
 import com.nnm.bot.core.plugin.api.CommandDescriptor;
 import com.nnm.bot.core.plugin.api.CommandExecutionConfigurationDTO;
 import com.nnm.bot.core.plugin.api.CommandResult;
@@ -37,7 +37,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
-/** 格式化与发送之前完成实例选择，投递失败后不换实例重试。 */
+/** 按群内优先级检查在线实例和命令授权，选用首个能编排并取得发送许可的目标。 */
 @Slf4j
 @Component
 public class CommandReplyRouter {
@@ -61,7 +61,7 @@ public class CommandReplyRouter {
     private BotGroupMemberIdentityAdapters botGroupMemberIdentityAdapters = BotGroupMemberIdentityAdapters.defaults();
     /** 延迟读取当前执行命令使用的实例授权策略。 */
     @Resource
-    private ObjectProvider<CommandAccessPolicy> commandAccessPolicyProvider;
+    private ObjectProvider<BotInstanceCommandCapability> botInstanceCommandCapabilityProvider;
     /** 按目标能力评估业务结果能否编译为渠道消息。 */
     @Resource
     private ReplyPlanner replyPlanner;
@@ -72,12 +72,7 @@ public class CommandReplyRouter {
     @Resource
     private BotMessageSenderRouter botMessageSenderRouter;
 
-    /**
-     * 校验命令回复路由器。
-     *
-     * @param selection 选项
-     * @param descriptor 描述符
-     */
+    /** 备料和正式发送前分别复核来源、目标和提及身份，区分目标掉线与授权失效。 */
     public void validate(Selection selection, CommandDescriptor descriptor) {
         BotMessageContext botMessageContext = selection.context();
         if (!botGroupCommandContextResolver.isSourceAllowed(selection.origin()))
@@ -89,27 +84,41 @@ public class CommandReplyRouter {
                 botMessageContext.conversationId())).isPresent()
             : clusterBotRuntimeProvider.getObject().isLocalOwner(key);
         if (!available) {
-            throw new BusinessException(BotChannelErrorCode.REPLY_INSTANCE_UNAVAILABLE);
+            throw new ReplyTargetLostException();
         }
         verifyPairedMention(selection, group);
-        CommandAccessPolicy commandAccessPolicy = commandAccessPolicyProvider.getIfAvailable();
-        if (descriptor != null && commandAccessPolicy != null && !commandAccessPolicy
-            .checkInstance(botMessageContext.platform(), botMessageContext.botAccountId(), descriptor).allowed()) {
+        BotInstanceCommandCapability capability = botInstanceCommandCapabilityProvider.getIfAvailable();
+        if (descriptor != null && (capability == null || !capability.canHandle(botMessageContext.platform(),
+            botMessageContext.botAccountId(), descriptor.code()))) {
             throw new BusinessException(BotChannelErrorCode.REPLY_INSTANCE_UNAVAILABLE);
         }
     }
 
-    /**
-     * 返回选取。
-     *
-     * @param origin 源站
-     * @param descriptor 描述符
-     * @param configuration 配置
-     * @param result 当前操作使用的命令结果
-     * @return 选项
-     */
+    /** 仅表示已选实例在提交前失去连接、归属或群绑定，不能用于推断网络请求的投递结果。 */
+    static final class ReplyTargetLostException extends BusinessException {
+        /** 对外仍使用统一的回复实例不可用提示。 */
+        ReplyTargetLostException() {
+            super(BotChannelErrorCode.REPLY_INSTANCE_UNAVAILABLE);
+        }
+    }
+
+    /** 选择可发送此次结果的目标，私聊沿用原会话，群聊按逻辑群绑定查找。 */
     public Selection select(BotMessageContext origin, CommandDescriptor descriptor,
         CommandExecutionConfigurationDTO configuration, CommandResult result) {
+        return selectTarget(origin, descriptor, configuration, result, null);
+    }
+
+    /** 对已确认未投递的群回复重新编排，不沿用另一平台的回执、许可或用户标识。 */
+    public Selection selectOneBot(BotMessageContext origin, CommandDescriptor descriptor,
+        CommandExecutionConfigurationDTO configuration, CommandResult result) {
+        if (!origin.isGroupMessage() || descriptor == null)
+            throw new BusinessException(BotChannelErrorCode.REPLY_INSTANCE_UNAVAILABLE);
+        return selectTarget(origin, descriptor, configuration, result, BotPlatform.ONEBOT);
+    }
+
+    /** 在当前授权、连接和群组有效的候选中，按群内优先级选取可完整承载结果的渠道。 */
+    private Selection selectTarget(BotMessageContext origin, CommandDescriptor descriptor,
+        CommandExecutionConfigurationDTO configuration, CommandResult result, BotPlatform requiredPlatform) {
         if (!botGroupCommandContextResolver.isSourceAllowed(origin))
             throw new BusinessException(CommandErrorCode.SOURCE_GROUP_UNAVAILABLE);
         Optional<BotGroupCommandContext> group = botGroupCommandContextResolver.resolve(origin);
@@ -128,25 +137,25 @@ public class CommandReplyRouter {
             origin.execution() == null ? botChannelTargetSelector.availableTargetsForGroup(groupId)
                 : botChannelTargetSelector.availableTargetsForBindings(groupId, origin.execution().bindings());
         // 跨渠道提及时才读取当前配对，避免长任务沿用准备阶段已失效的 OpenID。
-        BotGroupMember member = configuration.mentionInvoker()
+        boolean mentionInvoker = result.shouldMentionInvoker(configuration);
+        BotGroupMember member = mentionInvoker
             && candidates.stream().anyMatch(candidate -> candidate.instance().platform() != origin.platform())
                 ? currentPairedMember(groupId, origin) : null;
+        BotInstanceCommandCapability accessPolicy = botInstanceCommandCapabilityProvider.getIfAvailable();
         for (BotChannelTarget candidate : candidates) {
             BotGroupBot binding = candidate.binding();
             BotChannelInstanceMetadata record = candidate.instance();
+            if (requiredPlatform != null && record.platform() != requiredPlatform)
+                continue;
             boolean samePlatform = record.platform() == origin.platform();
-            boolean pairedMention = !samePlatform && configuration.mentionInvoker();
+            boolean pairedMention = !samePlatform && mentionInvoker;
             String sender = samePlatform ? origin.senderId() : senderId(member, record.platform());
             if (pairedMention && StrUtil.isBlank(sender)) {
                 continue;
             }
-            if (descriptor != null && commandAccessPolicyProvider != null) {
-                CommandAccessPolicy accessPolicy = commandAccessPolicyProvider.getIfAvailable();
-                if (accessPolicy != null
-                    && !accessPolicy.checkInstance(record.platform(), record.botAccountId(), descriptor).allowed()) {
-                    continue;
-                }
-            }
+            if (descriptor != null && (accessPolicy == null
+                || !accessPolicy.canHandle(record.platform(), record.botAccountId(), descriptor.code())))
+                continue;
             Optional<BotMessageContext> target =
                 observed.stream()
                     .filter(value -> value.platform() == record.platform()
@@ -169,15 +178,7 @@ public class CommandReplyRouter {
         throw new BusinessException(BotChannelErrorCode.REPLY_INSTANCE_UNAVAILABLE);
     }
 
-    /**
-     * 返回{@code evaluate}。
-     *
-     * @param origin 源站
-     * @param context 当前操作使用的机器人消息上下文
-     * @param configuration 配置
-     * @param commandResult 命令结果
-     * @return 匹配到的结果，找不到时为空
-     */
+    /** 先让编排器把同一结果转换为该渠道的消息，再按实际条数申请许可。任一步不可用就考察下一候选。 */
     private Optional<Selection> evaluate(BotMessageContext origin, BotMessageContext context,
         CommandExecutionConfigurationDTO configuration, CommandResult commandResult) {
         String trace = origin.traceId();
@@ -192,7 +193,7 @@ public class CommandReplyRouter {
             permits = botMessageSenderRouter.reserve(context, planned.get().size());
         } catch (BotMessageNotSentException unavailable) {
             log.info("回复渠道候选不可用 trace={} 渠道={} 机器人={} 原因={}", trace, context.platform(), context.botAccountId(),
-                CommandLog.reason(unavailable));
+                BotMessageDiagnostics.reason(unavailable));
             return Optional.empty();
         }
         return Optional.of(new Selection(origin, context, planned.get(), permits));

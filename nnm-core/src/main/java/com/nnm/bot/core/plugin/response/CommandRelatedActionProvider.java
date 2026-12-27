@@ -1,22 +1,16 @@
 package com.nnm.bot.core.plugin.response;
 
-import com.nnm.bot.core.messaging.model.BotMessageContext;
-import com.nnm.bot.core.plugin.api.RelatedCommand;
+import com.nnm.bot.core.messaging.model.RelatedCommand;
+import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.ReplyAction;
-import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 import java.util.List;
 
-/**
- * 将导航块的目标解析成当前渠道可规划的命令动作。实现只能返回受控的普通命令/链接动作，不能执行目标命令。
- */
+/** 将业务声明转换为可由渠道编排的命令，不执行目标命令，也不代替实际点击者鉴权。 */
 public interface CommandRelatedActionProvider {
     /**
-     * 提供当前场景可用的交互操作。
-     *
-     * @param context 当前操作使用的机器人消息上下文
-     * @param current 当前
-     * @param commands 命令
-     * @return 当前场景可用的交互操作
+     * @param invocation 源命令及实际命中词，主动提醒无入站命令时为空
+     * @param commands 按展示顺序排列的目标及参数
+     * @return 当前仍可构造的操作
      */
-    List<ReplyAction> actions(BotMessageContext context, RuntimeCommand current, List<RelatedCommand> commands);
+    List<ReplyAction> actions(CommandInvocation invocation, List<RelatedCommand> commands);
 }

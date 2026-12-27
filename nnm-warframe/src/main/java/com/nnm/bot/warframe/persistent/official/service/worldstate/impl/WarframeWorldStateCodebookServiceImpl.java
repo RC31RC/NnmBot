@@ -1,14 +1,15 @@
 package com.nnm.bot.warframe.persistent.official.service.worldstate.impl;
 
-import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.core.collection.CollUtil;
-
+import cn.hutool.core.text.CharSequenceUtil;
+import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityMappingScope;
+import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
 import com.nnm.bot.warframe.persistent.official.cache.worldstate.WarframeOfficialWorldStateIndex;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeReferenceResolutionStatus;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeReferenceType;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.WarframeWorldStateCodebookEntryDTO;
 import com.nnm.bot.warframe.persistent.official.service.worldstate.WarframeWorldStateCodebookService;
-import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
 import jakarta.annotation.Resource;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -21,6 +22,9 @@ import org.springframework.stereotype.Service;
 /** 各代码表独立缓存，语言字典只装载被引用的键。 */
 @Service
 public class WarframeWorldStateCodebookServiceImpl implements WarframeWorldStateCodebookService {
+    /** 仅在正式代码表缺失身份时，按类型取得已审核的语言键。 */
+    @Resource
+    private WarframeCommunityCatalogService warframeCommunityCatalogService;
     @Resource
     private WarframeOfficialWorldStateIndex warframeOfficialWorldStateIndex;
 
@@ -54,6 +58,12 @@ public class WarframeWorldStateCodebookServiceImpl implements WarframeWorldState
         Map<String, WarframeWorldStateCodebookEntryDTO> entries = warframeOfficialWorldStateIndex.codebook(type);
         Map<String, WarframeWorldStateCodebookEntryDTO> result = new LinkedHashMap<>();
         Map<String, String> languageKeys = new LinkedHashMap<>();
+        WarframeCommunityMappingScope scope = switch (type) {
+            case FACTION -> WarframeCommunityMappingScope.FACTION_LANGUAGE;
+            case SYNDICATE -> WarframeCommunityMappingScope.SYNDICATE_LANGUAGE;
+            default -> null;
+        };
+        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings = null;
         for (String reference : references) {
             if (CharSequenceUtil.isBlank(reference))
                 continue;
@@ -66,10 +76,11 @@ public class WarframeWorldStateCodebookServiceImpl implements WarframeWorldState
                     languageKeys.put(reference, warframeWorldStateCodebookEntry.nameKey());
             } else if (reference.startsWith("/Lotus/Language/")) {
                 languageKeys.put(reference, reference);
-            } else {
-                String temporaryLanguageKey = WarframeTauReferenceFallback.languageKey(type, reference);
-                if (temporaryLanguageKey != null)
-                    languageKeys.put(reference, temporaryLanguageKey);
+            } else if (scope != null) {
+                if (mappings == null)
+                    mappings = warframeCommunityCatalogService.mappingTargets();
+                scope.target(mappings, reference).filter(scope::acceptsTarget)
+                    .ifPresent(key -> languageKeys.put(reference, key));
             }
         }
         // 仅在查询边界关联语言数据；语言表失效后不必重建其他表的代码簿。
@@ -84,7 +95,9 @@ public class WarframeWorldStateCodebookServiceImpl implements WarframeWorldState
             if (entry != null && entry.resolved() && WarframeNameNormalizer.isReadableDisplayName(entry.displayName())
                 && !WarframeNameNormalizer.hasChinese(language.displayName()))
                 return;
-            result.put(reference, entry == null ? language
+            result.put(reference, entry == null
+                ? new WarframeWorldStateCodebookEntryDTO(reference, language.displayName(), "", "", language.source(),
+                    language.status(), "", false, key, List.of())
                 : new WarframeWorldStateCodebookEntryDTO(entry.reference(), language.displayName(), entry.description(),
                     entry.relatedReference(), entry.source(), WarframeReferenceResolutionStatus.RESOLVED,
                     entry.factionReference(), entry.selfMaintained(), entry.nameKey(), entry.candidates()));

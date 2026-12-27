@@ -46,6 +46,9 @@ public class DatabaseNotificationDeliveryGuard implements NotificationDeliveryGu
             || !StpUtil.hasPermission(botNotificationJob.getOwnerId(), "bot:notification:send")) {
             throw new BotMessageNotSentException("通知任务已结束、取消或发起人已无发送权限");
         }
+        if (botNotificationJob.getRequest().mentionAll() != botProactiveTarget.mentionAll()) {
+            throw new BotMessageNotSentException("全体提醒设置与已提交的通知不一致");
+        }
         BotChannelInstance bot = botChannelInstanceRepository
             .findByPlatformAndBotAccountId(botProactiveTarget.platform(), botProactiveTarget.botAccountId())
             .filter(instance -> instance.isEnabled()).orElseThrow(() -> new BotMessageNotSentException("机器人已停用或删除"));

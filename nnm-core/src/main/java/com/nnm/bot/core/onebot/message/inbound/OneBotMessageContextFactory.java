@@ -54,10 +54,23 @@ public final class OneBotMessageContextFactory {
                 .collect(Collectors.joining());
         }
 
+        // 只复制展示名。队列中不保留 SDK 的 sender 对象，匿名消息也不采集真实名称。
+        String displayName = scope == BotMessageScope.GROUP && event.getAnonymous() == null && event.getSender() != null
+            ? CharSequenceUtil.firstNonBlank(event.getSender().getCard(), event.getSender().getNickname()) : null;
         return BotMessageContext
             .of(BotPlatform.ONEBOT, scope, accountId, senderId, conversationId, messageId(event), rawMessage, message,
                 new OneBotMessageSource(bot, replyEvent(event)), attachments(event))
-            .withReference(reference(event), null).withSenderGroupRole(groupRole(scope, event));
+            .withMentionedMemberIds(mentions(event, accountId)).withReference(reference(event), null)
+            .withGroupSender(groupRole(scope, event), displayName);
+    }
+
+    /** 仅解析 SDK 的 at 段，不从普通文本推断昵称或账号。 */
+    private static List<String> mentions(AnyMessageEvent event, String accountId) {
+        if (event.getArrayMsg() == null || event.getArrayMsg().isEmpty())
+            return List.of();
+        return event.getArrayMsg().stream().filter(segment -> "at".equalsIgnoreCase(segment.getRawType()))
+            .map(segment -> segment.getStringData("qq")).filter(id -> !accountId.equals(id))
+            .map(CharSequenceUtil::nullToEmpty).toList();
     }
 
     /**

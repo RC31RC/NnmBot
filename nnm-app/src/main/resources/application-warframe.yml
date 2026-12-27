@@ -2,24 +2,28 @@
 # 通用网络超时、重试及响应限制在 nnm.system.http，对象存储连接在 storage。
 # 固定刷新周期维护在 schedule 包。此处集中配置部署选项、来源开关、请求限制和缓存预算。
 warframe:
+  # 普通命令与 MCP 共用的轮换补录预览。仅在本机内存中保留，确认后立即移除。
+  rotation-entry:
+    capacity: 256
+    confirmation-ttl: 2m
   cache:
     # 仅保存成功的分页前快照，写入后计时，读取不续期。
     market-orders:
-      expire-after-write: ${NNM_MARKET_ORDERS_TTL:30s}
+      expire-after-write: 30s
     market-auctions:
-      expire-after-write: ${NNM_MARKET_AUCTIONS_TTL:60s}
+      expire-after-write: 60s
     # 仅静态命令复用成图，按写入时间过期。行情、倒计时等动态内容每次渲染。
     world-state-images:
-      capacity: ${NNM_IMAGE_CACHE_ENTRIES:32}
-      expire-after-write: ${NNM_IMAGE_CACHE_TTL:1h}
-    image-cache-bytes: ${NNM_IMAGE_CACHE_BYTES:33554432}
+      capacity: 32
+      expire-after-write: 1h
+    image-cache-bytes: 33554432
 
   forum:
     # 机器人回复中公开文章链接的前端地址。
-    public-base-url: ${NNM_WARFRAME_FORUM_PUBLIC_BASE_URL:http://localhost:3006}
+    public-base-url: http://localhost:3006
     storage:
       # 论坛单个附件的上限（50 MiB），还受 spring.servlet.multipart 的上传限制。
-      max-file-bytes: ${NNM_WARFRAME_FORUM_MAX_FILE_BYTES:52428800}
+      max-file-bytes: 52428800
       # 未随文章发布的临时附件达到此年龄后，可由周期任务回收。
       temporary-retention: 2h
 
@@ -28,18 +32,18 @@ warframe:
     # 官方 URL 和请求语言使用 WarframeOfficialApiProperties 默认值，可由 warframe.pull.official-api 覆盖。
     dataset:
       # REMOTE 按选定 tag 拉取清单及文件，LOCAL 从本地数据仓库读取相同格式的成品。
-      source-mode: ${NNM_WARFRAME_DATASET_SOURCE_MODE:REMOTE}
+      source-mode: REMOTE
       # GitHub API 请求可选凭据，供版本查询和 CDN 下载失败后的逐文件回退使用。
-      github-token: ${NNM_WARFRAME_DATASET_GITHUB_TOKEN:}
+      github-token: ""
       # 仅 LOCAL 模式使用。文件限制、预览保留期和审批租约沿用 WarframeOfficialImportProperties。
-      local-data-directory: ${NNM_WARFRAME_DATASET_DIRECTORY:${user.dir}/../warframe-datasource-nnm/data/latest}
+      local-data-directory: ${user.dir}/../warframe-datasource-nnm/data/latest
 
     market-api:
-      read-timeout: ${NNM_MARKET_READ_TIMEOUT:8s}
+      read-timeout: 8s
       # 普通订单协议版本，使用 v2 或 v1。拍卖和统计按各自的接口协议调用。
-      version: ${NNM_WARFRAME_MARKET_API_VERSION:v2}
-      api-key: ${NNM_WARFRAME_MARKET_API_KEY:}
-      user-agent: ${NNM_WARFRAME_MARKET_USER_AGENT:NnmBot/1.0}
+      version: v2
+      api-key: ""
+      user-agent: NnmBot/1.0
       language: zh-hans
       platform: pc
       # 普通订单每页 1～10 条。金币推荐按统计时段分别取前 1～50 条。
@@ -48,40 +52,48 @@ warframe:
 
     riven-market:
       # 控制北京时间每天 04:00 的刷新，启动缺项补齐始终保留。
-      daily-refresh-enabled: ${NNM_WARFRAME_RIVEN_DAILY_REFRESH_ENABLED:true}
+      daily-refresh-enabled: true
 
     # Wiki 轮换仓库默认 RC31RC/warframe-wiki-rotation-nnm，人工确认优先。
     rotation-wiki:
-      enabled: ${NNM_WARFRAME_ROTATION_WIKI_ENABLED:true}
+      enabled: true
 
     # 赏金轮换补充，仅使用通过身份及轮次校验的数据，失败时保留官方快照。
     bounty-cycle:
-      enabled: ${NNM_WARFRAME_BOUNTY_CYCLE_ENABLED:true}
-      fornax-wiki-enabled: ${NNM_WARFRAME_FORNAX_WIKI_ENABLED:true}
+      enabled: true
+      fornax-wiki-enabled: true
 
     steam-item-store:
       # 仅给限时促销中确认身份的 TennoGen 单品补 Steam 国区实时报价。
-      enabled: ${NNM_WARFRAME_STEAM_ITEM_STORE_ENABLED:true}
+      enabled: true
 
     arbitration:
       # 留空使用内置排期地址。
-      url: ${NNM_WARFRAME_ARBITRATION_URL:}
+      url: ""
       # 只保留仲裁展示时区当日起的排期窗口，最长 60 天，并限制记录数及输入字节数。
-      data-window: ${NNM_WARFRAME_ARBITRATION_DATA_WINDOW:20d}
-      max-records: ${NNM_WARFRAME_ARBITRATION_MAX_RECORDS:50000}
-      max-response-bytes: ${NNM_WARFRAME_ARBITRATION_MAX_RESPONSE_BYTES:5242880}
+      data-window: 20d
+      max-records: 50000
+      max-response-bytes: 5242880
+
+    arbitration-ratings:
+      # 仅控制 RDT 的后台战绩采集，关闭后保留已发布的评级和原有排期。
+      enabled: true
+      # 单页最多 1 MiB，读取超时 10 秒，串行请求至少间隔 1 秒。
+      read-timeout: 10s
+      request-interval: 1s
+      max-response-bytes: 1048576
 
     kuva-missions:
       # 独立赤毒任务流。自动轮询已暂停，interval 用于判断已有快照是否陈旧。
-      interval: ${NNM_WARFRAME_KUVA_MISSIONS_INTERVAL:2m}
+      interval: 2m
       # 留空使用内置来源，响应上限 4 MiB。
-      url: ${NNM_WARFRAME_KUVA_MISSIONS_URL:}
-      max-bytes: ${NNM_WARFRAME_KUVA_MISSIONS_MAX_BYTES:4194304}
+      url: ""
+      max-bytes: 4194304
 
     steel-incursions:
       # 仅供每日钢铁侵袭节点排期使用。泰辛本周商品由 WorldState 和已采纳的 Vendor 计算。
       # 留空使用内置钢铁侵袭排期地址，覆盖时使用 HTTPS。
-      url: ${NNM_WARFRAME_STEEL_INCURSIONS_URL:}
+      url: ""
       # 排期窗口使用整天，范围 1～30 天。响应上限默认 5 MiB。
-      data-window: ${NNM_WARFRAME_STEEL_INCURSIONS_DATA_WINDOW:5d}
-      max-response-bytes: ${NNM_WARFRAME_STEEL_INCURSIONS_MAX_RESPONSE_BYTES:5242880}
+      data-window: 5d
+      max-response-bytes: 5242880

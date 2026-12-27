@@ -1,10 +1,10 @@
 package com.nnm.bot.core.plugin.api;
 
-import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandErrorCode;
-import com.nnm.bot.common.error.SystemException;
 import cn.hutool.core.text.CharSequenceUtil;
-import com.nnm.bot.core.plugin.constant.CommandPresentationConstants;
-
+import com.nnm.bot.common.error.SystemException;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants.CommandDisplay;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants;
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandErrorCode;
 import java.net.URI;
 import java.util.Objects;
 
@@ -25,7 +25,7 @@ public sealed interface ReplyAction {
     String value();
 
     /**
-     * 检查必需的是否满足条件。
+     * 判断渠道降级时是否仍须保留该操作。
      *
      * @return 检查通过时返回 true
      */
@@ -36,6 +36,7 @@ public sealed interface ReplyAction {
         return label() + "：" + value();
     }
 
+    /** 可直接交给渠道的公开 HTTP 链接，不参与命令匹配。 */
     record Link(String label, String value, boolean required) implements ReplyAction {
         /**
          * 初始化链接持有的状态与依赖。
@@ -45,7 +46,7 @@ public sealed interface ReplyAction {
          * @param required 必需的
          */
         public Link {
-            label = checked(label, 80);
+            label = checked(label, BotMessageConstants.MAX_BUTTON_LABEL_LENGTH);
             value = checked(value, 2048);
             URI uri = URI.create(value);
             if (!("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
@@ -56,17 +57,19 @@ public sealed interface ReplyAction {
         }
     }
 
-    record Command(String label, String value, boolean required) implements ReplyAction {
-        /**
-         * 初始化命令持有的状态与依赖。
-         *
-         * @param label 标签
-         * @param value 本次操作接收的值
-         * @param required 必需的
-         */
+    /** 已解析触发词的命令，菜单和普通命令共用同一校验与投递流程。 */
+    record Command(String label, String value, CommandDisplay display) implements ReplyAction {
+        /** 完整保留真实命令，不能为了适配标签长度截断参数。 */
         public Command {
-            label = checked(label, 80);
-            value = checked(value, CommandPresentationConstants.MAX_RELATED_ACTION_TEXT_LENGTH);
+            label = checked(label, BotMessageConstants.MAX_BUTTON_LABEL_LENGTH);
+            value = checked(value, BotMessageConstants.MAX_COMMAND_ACTION_LENGTH);
+            Objects.requireNonNull(display, "display");
+        }
+
+        /** 管理端声明为必要的通知操作不能被省略。 */
+        @Override
+        public boolean required() {
+            return display == CommandDisplay.REQUIRED;
         }
     }
 

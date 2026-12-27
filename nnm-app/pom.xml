@@ -14,6 +14,11 @@
     <name>nnm-app</name>
     <description>Application entry point - assembles all modules</description>
 
+    <properties>
+        <!-- 仅约束开发启动的应用进程。保留批量任务的堆余量，沿用 JDK 21 默认关闭的 G1 周期回收。 -->
+        <spring-boot.run.jvmArguments>-Xms256m -Xmx1280m -XX:+UseG1GC -XX:MinHeapFreeRatio=30 -XX:MaxHeapFreeRatio=50</spring-boot.run.jvmArguments>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>cn.dev33</groupId>
@@ -26,6 +31,11 @@
             <artifactId>rdt-consistency-jdbc-starter</artifactId>
         </dependency>
         <!-- 组装全部模块 -->
+        <dependency>
+            <groupId>com.nnm</groupId>
+            <artifactId>nnm-mcp</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <dependency>
             <groupId>com.nnm</groupId>
             <artifactId>nnm-common</artifactId>
@@ -103,6 +113,9 @@
                     <skip>false</skip>
                     <mainClass>com.nnm.bot.NnmBotApplication</mainClass>
                     <additionalClasspathElements>
+                        <additionalClasspathElement>
+                            ${maven.multiModuleProjectDirectory}/nnm-mcp/target/classes
+                        </additionalClasspathElement>
                         <additionalClasspathElement>
                             ${maven.multiModuleProjectDirectory}/nnm-common/target/classes
                         </additionalClasspathElement>

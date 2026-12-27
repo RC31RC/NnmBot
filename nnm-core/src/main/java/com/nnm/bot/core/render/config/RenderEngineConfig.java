@@ -4,7 +4,6 @@ import cn.hutool.core.text.CharSequenceUtil;
 
 import cn.hutool.core.util.ObjUtil;
 
-import com.sun.management.OperatingSystemMXBean;
 import com.nnm.bot.core.render.RenderEngine;
 import com.nnm.bot.core.render.spi.RenderEngineProvider;
 import com.nnm.bot.core.render.spi.RenderEngineProviderContext;
@@ -16,7 +15,6 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import java.lang.management.ManagementFactory;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
@@ -27,9 +25,6 @@ import java.util.Objects;
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({RenderProperties.class, RenderPluginProperties.class})
 public class RenderEngineConfig {
-
-    /** 为 Chromium 保留足够内存余量；4GB 部署配置优先使用轻量渲染引擎。 */
-    private static final long PLAYWRIGHT_MIN_PHYSICAL_MEMORY = 8L * 1024 * 1024 * 1024;
 
     /** 引擎与模板处理的运行参数。 */
     @Resource
@@ -64,19 +59,13 @@ public class RenderEngineConfig {
         }
         return switch (renderProperties.getEngine()) {
             case PLAYWRIGHT -> create("playwright", renderEngineProviderContext);
-            case OPENHTMLTOPDF -> create("openhtmltopdf", renderEngineProviderContext);
             case AUTO -> autoSelect(renderEngineProviderContext);
         };
     }
 
-    /** 自动模式优先选择可用且符合内存预算的引擎。 */
+    /** 按提供者优先级选择可用引擎，浏览器并行度由渲染工作实例预算控制。 */
     private RenderEngine autoSelect(RenderEngineProviderContext context) {
-        boolean enoughMemoryForPlaywright = hasEnoughMemoryForPlaywright();
         for (RenderEngineProvider renderEngineProvider : providers) {
-            if (CharSequenceUtil.equalsIgnoreCase(renderEngineProvider.id(), "playwright")
-                && !enoughMemoryForPlaywright) {
-                continue;
-            }
             try {
                 if (renderEngineProvider.isAvailable(context)) {
                     log.info("Auto-selected [{}] render provider", renderEngineProvider.id());
@@ -86,7 +75,7 @@ public class RenderEngineConfig {
                 log.warn("Render provider [{}] is unavailable: {}", renderEngineProvider.id(), e.getMessage());
             }
         }
-        return create("openhtmltopdf", context);
+        throw new IllegalStateException("没有可用的图片渲染提供者，请检查 Playwright 依赖与引擎配置");
     }
 
     /**
@@ -124,17 +113,5 @@ public class RenderEngineConfig {
         String normalized = id.toLowerCase(Locale.ROOT);
         return providers.stream().filter(provider -> CharSequenceUtil.trim(provider.id()).equalsIgnoreCase(normalized))
             .findFirst().orElse(null);
-    }
-
-    /** Chromium 占用较高，自动选择时要求机器具备最低物理内存预算。 */
-    private boolean hasEnoughMemoryForPlaywright() {
-        try {
-            OperatingSystemMXBean osBean = (OperatingSystemMXBean)ManagementFactory.getOperatingSystemMXBean();
-            long totalPhysical = osBean.getTotalMemorySize();
-            return totalPhysical >= PLAYWRIGHT_MIN_PHYSICAL_MEMORY;
-        } catch (Throwable t) {
-            log.warn("Unable to inspect physical memory; using a conservative JVM heap fallback: {}", t.getMessage());
-            return Runtime.getRuntime().maxMemory() > 2L * 1024 * 1024 * 1024;
-        }
     }
 }

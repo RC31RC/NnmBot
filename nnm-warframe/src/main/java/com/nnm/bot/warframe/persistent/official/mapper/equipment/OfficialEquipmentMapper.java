@@ -80,6 +80,24 @@ public class OfficialEquipmentMapper {
             metrics.add(new WarframeEquipmentVO.MetricVO("段位", officialWeapon.getMasteryReq()));
         if (officialWeapon.getTotalDamage() != null)
             metrics.add(new WarframeEquipmentVO.MetricVO("总伤害", officialWeapon.getTotalDamage()));
+        if (officialWeapon.getCriticalChance() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("暴击率（原始比例）", officialWeapon.getCriticalChance()));
+        if (officialWeapon.getCriticalMultiplier() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("暴击倍率", officialWeapon.getCriticalMultiplier()));
+        if (officialWeapon.getProcChance() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("触发率（原始比例）", officialWeapon.getProcChance()));
+        if (officialWeapon.getFireRate() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("射速或攻击速度", officialWeapon.getFireRate()));
+        if (officialWeapon.getMultishot() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("多重射击", officialWeapon.getMultishot()));
+        if (officialWeapon.getRange() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("范围", officialWeapon.getRange()));
+        if (officialWeapon.getMagazineSize() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("弹匣容量", officialWeapon.getMagazineSize()));
+        if (officialWeapon.getReloadTime() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("装填时间", officialWeapon.getReloadTime()));
+        if (officialWeapon.getOmegaAttenuation() != null)
+            metrics.add(new WarframeEquipmentVO.MetricVO("紫卡倾向", officialWeapon.getOmegaAttenuation()));
         List<WarframeEquipmentVO.AbilityVO> abilities = new ArrayList<>();
         return new WarframeEquipmentVO.EntryVO(row.bkey(), name(row), description(officialWeapon),
             first(officialWeapon.getIcon()), first(officialWeapon.getIconUrl()), OFFICIAL_SOURCE_CODE, "ROOT_SELECTED",

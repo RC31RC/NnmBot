@@ -10,10 +10,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** 菜单只携带当前选择路径，最终提交和手工输入使用同一订阅规格。 */
-public record WarframeSubscriptionCommandDTO(WarframeSubscriptionSpecDTO spec, Long ruleId, List<String> path,
-    int page) {
+public record WarframeSubscriptionCommandDTO(WarframeSubscriptionSpecDTO spec, List<String> path, int page,
+    Long ruleId) {
+    /** 仅独立的 #编号 表示稳定规则主键。纯数字保留给阈值等业务参数。 */
+    private static final Pattern RULE_ID = Pattern.compile("#([1-9][0-9]{0,18})");
     private static final Pattern PAGE = Pattern.compile("(?:^| )第([1-9][0-9]{0,5})页$");
-    private static final Pattern RULE = Pattern.compile("#([1-9][0-9]{0,18})");
 
     /**
      * 还原群聊命令，保留任选分隔符、最低评级与武器阈值。动作只携带条件，不携带订阅者身份。 无法精确往返的非标准规则只展示，不能退化为主题通配操作。
@@ -41,15 +42,17 @@ public record WarframeSubscriptionCommandDTO(WarframeSubscriptionSpecDTO spec, L
         }
     }
 
-    /** 只在取消命令识别规则编号，翻页和选择路径都不产生写操作。 */
+    /** 翻页和选择路径都不产生写操作。 */
     public static WarframeSubscriptionCommandDTO parse(String arguments, boolean cancel) {
         String text = Objects.toString(arguments, "").strip().replaceAll("(?U)\\s+", " ");
-        Matcher rule = RULE.matcher(text);
-        if (cancel && rule.matches()) {
-            String id = rule.group(1);
-            BusinessAssert.isTrue(id.length() < 19 || id.compareTo(Long.toString(Long.MAX_VALUE)) <= 0,
-                WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
-            return new WarframeSubscriptionCommandDTO(null, Long.valueOf(id), List.of(), 1);
+        if (cancel && (text.startsWith("#") || text.contains(" #"))) {
+            Matcher ruleId = RULE_ID.matcher(text);
+            BusinessAssert.isTrue(ruleId.matches(), WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
+            try {
+                return new WarframeSubscriptionCommandDTO(null, List.of(), 1, Long.parseLong(ruleId.group(1)));
+            } catch (NumberFormatException overflow) {
+                throw new BusinessException(WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
+            }
         }
         Matcher page = PAGE.matcher(text);
         int number = 1;
@@ -59,9 +62,9 @@ public record WarframeSubscriptionCommandDTO(WarframeSubscriptionSpecDTO spec, L
         }
         if (text.isEmpty() || !cancel && (text.equals("选择") || text.startsWith("选择 "))) {
             List<String> path = text.length() <= 2 ? List.of() : List.of(text.substring(3).split(" "));
-            return new WarframeSubscriptionCommandDTO(null, null, path, number);
+            return new WarframeSubscriptionCommandDTO(null, path, number, null);
         }
-        BusinessAssert.isTrue(number == 1, WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
-        return new WarframeSubscriptionCommandDTO(WarframeSubscriptionSpecDTO.parse(text), null, List.of(), 1);
+        BusinessAssert.isTrue(!page.hasMatch(), WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
+        return new WarframeSubscriptionCommandDTO(WarframeSubscriptionSpecDTO.parse(text), List.of(), 1, null);
     }
 }

@@ -32,6 +32,10 @@ public class BotCommand {
     @Column(nullable = false, length = 100)
     private String name;
 
+    /** 显式选择的命令名称或已有触发词。未指定时由注册表计算默认入口。 */
+    @Column(name = "preferred_trigger", length = 100)
+    private String preferredTrigger;
+
     /** 所属功能域或游戏编码。 */
     @Column(name = "game_code", nullable = false, length = 40)
     private String gameCode = "system";
@@ -64,7 +68,7 @@ public class BotCommand {
     @Column(name = "mention_invoker", nullable = false)
     private boolean mentionInvoker;
 
-    /** 仅允许已声明并实现前置校验的插件启用。 */
+    /** 独立启用本命令的前置参数匹配，参数由命令自身校验。 */
     @Column(name = "leading_arguments_enabled", nullable = false)
     private boolean leadingArgumentsEnabled;
 

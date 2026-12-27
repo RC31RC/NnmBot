@@ -1,9 +1,13 @@
 package com.nnm.bot.core.plugin.api;
 
 import java.util.List;
+import java.util.Map;
 
-/** 管理模块为每个节点提供完整的启用模板集合。 */
+/** 读取启用模板的主题清单与单个主题的完整场景，禁止按群或逐模板查询。 */
 public interface CommandTemplateLoader {
-    /** 一次读取全部启用场景，查询失败时向调用方传播异常。 */
-    List<CommandTemplateEntryDTO> loadActiveTemplates();
+    /** 启动和定时补偿时只读取主题标识。 */
+    List<Long> activeThemeIds();
+
+    /** 只装载指定主题。删除或全部停用时返回空映射，查询失败时抛出异常。 */
+    Map<CommandTemplateKeyDTO, CommandTemplateDTO> loadTheme(long themeId);
 }

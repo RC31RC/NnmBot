@@ -20,6 +20,9 @@ public enum WarframeRankingCategory {
     /** 综合图依次列出六类物品的最高排名。 */
     public static final List<WarframeRankingCategory> OVERVIEW_GROUPS =
         List.of(WARFRAME, WEAPON, PRIME_WEAPON, ARCANE, PRIME_MOD, MOD);
+    /** 武器商品按槽位或 Prime 标签继续筛选，和紫卡挂牌分类分开。 */
+    public static final List<WarframeRankingCategory> WEAPON_GROUPS =
+        List.of(WEAPON, PRIME_WEAPON, PRIMARY, SECONDARY, MELEE);
 
     private final String label;
     private final List<String> aliases;
@@ -33,6 +36,11 @@ public enum WarframeRankingCategory {
     /** @return 群聊使用的分类名称。 */
     public String label() {
         return label;
+    }
+
+    /** 按钮文案同时作为命令参数，紫卡子榜须明确区分普通武器。 */
+    public String buttonLabel() {
+        return riven() && !label.endsWith("紫卡") ? label + "紫卡" : label;
     }
 
     /** @return 模板与受管徽记共用的分类键。 */

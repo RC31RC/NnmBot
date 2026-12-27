@@ -11,6 +11,7 @@ import com.nnm.bot.admin.service.auth.RbacAccountService;
 import com.nnm.bot.common.error.BusinessException;
 import jakarta.annotation.Resource;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,8 +47,21 @@ public class RbacAccountServiceImpl implements RbacAccountService {
     /** {@inheritDoc} */
     @Override
     public RbacAuthoritiesDTO authorities(long userId) {
-        List<SysRole> active = sysUserRepository.findWithAuthoritiesById(userId).stream()
-            .flatMap(user -> user.getRoles().stream()).filter(SysRole::isEnabled).toList();
+        return enabledAuthorities(sysUserRepository.findWithAuthoritiesById(userId));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean hasPermissionForBoundQq(String qqNumber, String permission) {
+        return qqNumber != null && !qqNumber.isBlank()
+            && enabledAuthorities(sysUserRepository.findWithAuthoritiesByQqNumber(qqNumber).filter(SysUser::isEnabled))
+                .permissions().contains(permission);
+    }
+
+    /** Sa-Token 和已绑定的机器人渠道按同一套角色与权限启用规则计算。 */
+    private static RbacAuthoritiesDTO enabledAuthorities(Optional<SysUser> account) {
+        List<SysRole> active =
+            account.stream().flatMap(user -> user.getRoles().stream()).filter(SysRole::isEnabled).toList();
         return new RbacAuthoritiesDTO(active.stream().map(SysRole::getCode).sorted().toList(),
             active.stream().flatMap(role -> role.getPermissions().stream()).filter(permission -> permission.isEnabled())
                 .map(permission -> permission.getCode()).distinct().sorted().toList());

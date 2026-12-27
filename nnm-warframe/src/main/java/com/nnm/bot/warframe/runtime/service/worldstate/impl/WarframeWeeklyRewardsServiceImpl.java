@@ -10,6 +10,7 @@ import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
 import com.nnm.bot.warframe.runtime.mapper.WarframeTimeDisplay;
 import com.nnm.bot.warframe.runtime.pojo.vo.vendor.AcrithisCardVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.vendor.AcrithisVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.NatahgasaCardVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.vendor.AcrithisVO.OfferVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO.VendorVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO.WeaponVO;
@@ -89,6 +90,14 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
             add(groups, offerings.manual() ? "言录使 · 人工确认" : "言录使",
                 offerings.selected().stream().map(item -> new RewardVO(countedName(item.name(), item.count()),
                     image(item.imageUrl(), item.key(), icons), "", null, false, null, List.of())).toList());
+        // 周报只展示本周商品和份数，具体兑换材料由独立命令展示。
+        NatahgasaCardVO wares = warframeVendorRotationService.natahgasa();
+        if (wares != null && !wares.offers().isEmpty())
+            add(groups, "娜塔喀萨",
+                wares.offers().stream()
+                    .map(item -> new RewardVO(countedName(item.name(), item.count()), item.imageUrl(),
+                        item.multiplier() > 1 ? item.multiplier() + " 份" : "", null, false, null, List.of()))
+                    .toList());
         addDescendia(groups, floors, icons);
         for (VendorVO vendor : warframeVendorRotationService.weapons().vendors()) {
             if (vendor.expiry().isAfter(now))
@@ -198,10 +207,8 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
         for (Map<?, ?> floor : floors) {
             for (String difficulty : List.of(NORMAL, STEEL)) {
                 for (Map<?, ?> option : options(floor, difficulty)) {
-                    String detail = "第 " + floor.get("index") + " 层 · " + (NORMAL.equals(difficulty) ? "普通" : "钢铁之路")
-                        + (Boolean.TRUE.equals(option.get("confirmed")) ? " · 人工确认" : "");
                     rewards.add(new RewardVO(countedName(option.get("name"), option.get("count")),
-                        image(option.get("imageUrl"), option.get("itemKey"), icons), detail, difficulty, false, null,
+                        image(option.get("imageUrl"), option.get("itemKey"), icons), null, difficulty, false, null,
                         List.of()));
                 }
             }

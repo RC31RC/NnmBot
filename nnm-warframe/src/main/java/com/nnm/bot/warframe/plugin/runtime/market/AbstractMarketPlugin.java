@@ -1,24 +1,25 @@
 package com.nnm.bot.warframe.plugin.runtime.market;
 
-import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.DUCATS_CURRENCY_KEY;
-import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.MARKET_REPUTATION_IMAGE;
-import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY;
-
 import cn.hutool.core.text.CharSequenceUtil;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants.CommandDisplay;
+import com.nnm.bot.core.messaging.model.RelatedCommand;
+import com.nnm.bot.core.messaging.model.RelatedParameter;
 import com.nnm.bot.core.plugin.api.BotPlugin;
-import com.nnm.bot.core.plugin.api.RelatedCommand;
-import com.nnm.bot.core.plugin.api.RelatedParameter;
 import com.nnm.bot.core.plugin.constant.CommandPresentationConstants.ParameterType;
-import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
-import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
 import com.nnm.bot.warframe.constant.WarframeCommandInputConstants.BareNumber;
+import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments.PagedInput;
+import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
 import com.nnm.bot.warframe.runtime.mapper.market.WarframeCurrencyIconMapper;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionInputDTO;
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
+
+import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.DUCATS_CURRENCY_KEY;
+import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.MARKET_REPUTATION_IMAGE;
+import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY;
 
 /** 市场命令共用分页语法，处理成功后统一结算积分。 */
 abstract class AbstractMarketPlugin<A> extends BotPlugin<A> {
@@ -57,7 +58,8 @@ abstract class AbstractMarketPlugin<A> extends BotPlugin<A> {
      * @return 可由任意回复渠道呈现的命令入口
      */
     protected static RelatedCommand relatedQuery(String code, String title, String arguments) {
-        return new RelatedCommand(code, title, List.of(new RelatedCommand.Argument(NAVIGATION_ARGUMENTS, arguments)));
+        return new RelatedCommand(code, title, CommandDisplay.OPTIONAL,
+            List.of(new RelatedCommand.Argument(NAVIGATION_ARGUMENTS, arguments)));
     }
 
     /**

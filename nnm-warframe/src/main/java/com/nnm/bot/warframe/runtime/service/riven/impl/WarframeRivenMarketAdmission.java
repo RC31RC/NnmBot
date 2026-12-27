@@ -19,7 +19,6 @@ final class WarframeRivenMarketAdmission {
     private static final int SITUATIONAL_TIER = 1;
     private static final int MIN_SUPPORTED_TIER = 2;
     private static final int FIRST_TAIL_INDEX = 3;
-    private static final double MAX_TAIL_SCORE_GAP = .12;
     private static final Comparator<PriceChallenge> CHALLENGE_ORDER =
         Comparator.comparingDouble((PriceChallenge challenge) -> challenge.comparison().ratio())
             .thenComparingInt(challenge -> challenge.comparison().wins())
@@ -37,14 +36,15 @@ final class WarframeRivenMarketAdmission {
      * @param shortlist 已完成融合补入的名单
      * @param base P50 挂牌
      * @param focused P60 挂牌
+     * @param combination 全量挂牌中唯一达标的常见三正组合，无排名含义
      * @param hints 44bananas 售卖候选
      * @param reference RivenLens 变体分档
      * @param saleHintMaxWeight 原有售卖候选加分上限
      * @return 待重排的前五名单
      */
     static List<StatScore> review(List<StatScore> ranked, List<StatScore> shortlist,
-        List<WarframeRivenMarketListingDTO> base, List<WarframeRivenMarketListingDTO> focused, Set<String> hints,
-        Evidence reference, double saleHintMaxWeight) {
+        List<WarframeRivenMarketListingDTO> base, List<WarframeRivenMarketListingDTO> focused, Set<String> combination,
+        Set<String> hints, Evidence reference, double saleHintMaxWeight) {
         if (ranked.size() <= LIMIT)
             return shortlist;
         Set<String> marketLeaders = codes(ranked.subList(0, LIMIT));
@@ -56,7 +56,8 @@ final class WarframeRivenMarketAdmission {
         }
         Set<String> displaced = replaceThinSpecialists(ranked, selected, marketLeaders, base, hints, reference,
             saleHintMaxWeight, protectedCodes);
-        PriceChallenge challenge = strongestTailChallenge(ranked, selected, focused, displaced, protectedCodes);
+        PriceChallenge challenge =
+            strongestTailChallenge(ranked, selected, base, focused, combination, displaced, protectedCodes);
         if (challenge != null)
             replace(selected, challenge.incumbent(), challenge.candidate());
         return List.copyOf(selected);
@@ -109,18 +110,10 @@ final class WarframeRivenMarketAdmission {
         return displaced;
     }
 
-    /**
-     * 返回{@code strongestTail}挑战。
-     *
-     * @param ranked 排序后的
-     * @param selected 已选
-     * @param focused {@code focused}
-     * @param displaced {@code displaced}
-     * @param protectedCodes 受保护的编码集合
-     * @return 匹配或构造出的结果，无法取得时返回 null
-     */
+    /** 常规同配溢价优先。仅在高价样本完全缺少同配对照时，允许常见组合的榜外成员用选词样本复核。 */
     private static PriceChallenge strongestTailChallenge(List<StatScore> ranked, List<StatScore> selected,
-        List<WarframeRivenMarketListingDTO> focused, Set<String> displaced, Set<String> protectedCodes) {
+        List<WarframeRivenMarketListingDTO> base, List<WarframeRivenMarketListingDTO> focused, Set<String> combination,
+        Set<String> displaced, Set<String> protectedCodes) {
         List<StatScore> tail =
             selected.stream().skip(FIRST_TAIL_INDEX).filter(stat -> !protectedCodes.contains(stat.code())).toList();
         if (tail.isEmpty() || focused.isEmpty())
@@ -128,12 +121,38 @@ final class WarframeRivenMarketAdmission {
         Set<String> occupied = codes(selected);
         List<Map<String, Double>> groups =
             WarframeRivenMarketPriceGroups.forPositiveListings(focused).representativePrices();
+        List<StatScore> reserves = ranked.stream()
+            .filter(stat -> !occupied.contains(stat.code()) && !displaced.contains(stat.code())).toList();
+        PriceChallenge regular = strongestPremium(reserves, tail, groups);
+        if (regular != null || base.size() == focused.size() || occupied.containsAll(combination))
+            return regular;
+
+        // 只复核缺席的一项，不能挤掉同组合成员，也不能用较低价样本推翻已有的高价对照。
+        Set<String> missing = new HashSet<>(combination);
+        missing.removeAll(occupied);
+        if (missing.size() != 1)
+            return null;
+        StatScore candidate = reserves.stream().filter(stat -> missing.contains(stat.code())).findFirst().orElse(null);
+        if (candidate == null)
+            return null;
+        List<StatScore> comparableTail =
+            tail.stream().filter(stat -> !combination.contains(stat.code()) && candidate.count() >= stat.count())
+                .filter(stat -> groups.stream()
+                    .noneMatch(group -> group.containsKey(candidate.code()) && group.containsKey(stat.code())))
+                .toList();
+        if (comparableTail.isEmpty())
+            return null;
+        return strongestPremium(List.of(candidate), comparableTail,
+            WarframeRivenMarketPriceGroups.forPositiveListings(base).representativePrices());
+    }
+
+    /** 两个价格分位沿用同一分差限制、同配组数和溢价门槛，最多替换一个榜尾席位。 */
+    private static PriceChallenge strongestPremium(List<StatScore> reserves, List<StatScore> tail,
+        List<Map<String, Double>> groups) {
         PriceChallenge best = null;
-        for (StatScore candidate : ranked) {
-            if (occupied.contains(candidate.code()) || displaced.contains(candidate.code()))
-                continue;
+        for (StatScore candidate : reserves) {
             for (StatScore incumbent : tail) {
-                if (incumbent.score() - candidate.score() > MAX_TAIL_SCORE_GAP)
+                if (incumbent.score() - candidate.score() > WarframeRivenMarketRanking.MAX_TAIL_SCORE_GAP)
                     continue;
                 PriceComparison comparison = WarframeRivenMarketPriceGroups
                     .confirmedAdvantage(candidate.code(), incumbent.code(), groups).orElse(null);

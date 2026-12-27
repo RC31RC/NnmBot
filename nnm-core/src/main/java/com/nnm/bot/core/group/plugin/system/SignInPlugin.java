@@ -17,7 +17,7 @@ import jakarta.annotation.Resource;
 @BotPluginCommand(code = SystemCommandCodes.SIGN_IN)
 public class SignInPlugin extends BotPlugin<Void> {
 
-    /** 仅组装图文，积分结算由命令守卫负责。 */
+    /** 仅组装图文，签到积分和金币由命令守卫统一结算。 */
     @Resource
     private SignInCardProvider signInCardProvider;
 

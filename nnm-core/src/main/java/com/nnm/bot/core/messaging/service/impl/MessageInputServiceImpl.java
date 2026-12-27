@@ -2,11 +2,11 @@ package com.nnm.bot.core.messaging.service.impl;
 
 import com.nnm.bot.common.config.ocr.OcrProperties;
 import com.nnm.bot.common.error.BusinessException;
+import com.nnm.bot.core.channel.constant.BotChannelErrorCode;
 import com.nnm.bot.core.channel.model.BotChannelKey;
 import com.nnm.bot.core.channel.port.BotMessageReadProvider;
 import com.nnm.bot.core.channel.registry.ChannelProviderRegistry;
 import com.nnm.bot.core.channel.runtime.ClusterBotRuntime;
-import com.nnm.bot.core.channel.constant.BotChannelErrorCode;
 import com.nnm.bot.core.messaging.cache.MessageReferenceCache;
 import com.nnm.bot.core.messaging.model.BotIncomingAttachment;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
@@ -35,45 +35,48 @@ public class MessageInputServiceImpl implements MessageInputService {
     /** {@inheritDoc} */
     @Override
     public Optional<byte[]> readFirstImage(CommandInvocation invocation) {
+        return readImage(invocation, false);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Optional<byte[]> readSingleImage(CommandInvocation invocation) {
+        return readImage(invocation, true);
+    }
+
+    /** 来源先按同一规则解析，再按命令用途选择第一张或要求只有一张。 */
+    private Optional<byte[]> readImage(CommandInvocation invocation, boolean unique) {
         BotMessageContext botMessageContext = invocation.context();
+        // MCP 子命令只有显式参数，不继承群附件或引用。纯文字解析不要求 Java 持有 AstrBot 的渠道连接。
+        if (botMessageContext.isMcpCommand())
+            return Optional.empty();
         if (!clusterBotRuntime
             .isLocalOwner(new BotChannelKey(botMessageContext.platform(), botMessageContext.botAccountId()))) {
             throw new BusinessException(BotChannelErrorCode.INSTANCE_DISABLED);
         }
-        return findImage(invocation, botMessageContext).map(
-            image -> provider(botMessageContext).readImage(botMessageContext, image, ocrProperties.getMaxInputBytes()));
-    }
-
-    /**
-     * 查找图像。
-     *
-     * @param invocation 已经匹配的命令及其触发消息上下文
-     * @param context 当前操作使用的机器人消息上下文
-     * @return 匹配到的结果，找不到时为空
-     */
-    private Optional<BotIncomingAttachment> findImage(CommandInvocation invocation, BotMessageContext context) {
-        Optional<BotIncomingAttachment> direct = image(invocation.attachments());
-        if (direct.isPresent())
-            return direct;
-        BotMessageReference reference = invocation.reference();
-        if (reference == null)
+        if (unique && invocation.reference() != null && !invocation.attachments().isEmpty())
             return Optional.empty();
-        Optional<BotIncomingAttachment> embedded = image(reference.attachments());
-        if (embedded.isPresent())
-            return embedded;
-        Optional<List<BotIncomingAttachment>> cached = messageReferenceCache.find(context, reference);
-        if (cached.isPresent()) {
-            return Optional.of(image(cached.get()).orElseThrow(this::unavailable));
+        List<BotIncomingAttachment> images =
+            invocation.attachments().stream().filter(BotIncomingAttachment::isImage).toList();
+        BotMessageReference reference = invocation.reference();
+        if (images.isEmpty() && reference != null) {
+            List<BotIncomingAttachment> attachments = reference.attachments();
+            if (attachments.stream().noneMatch(BotIncomingAttachment::isImage)) {
+                attachments = messageReferenceCache.find(botMessageContext, reference).orElseGet(() -> {
+                    BotMessageReadProvider reader = provider(botMessageContext);
+                    if (!reader.canReadReference(botMessageContext))
+                        throw unavailable();
+                    return reader.readReference(botMessageContext);
+                });
+            }
+            images = attachments.stream().filter(BotIncomingAttachment::isImage).toList();
+            if (images.isEmpty())
+                throw unavailable();
         }
-        BotMessageReadProvider botMessageReadProvider = provider(context);
-        if (!botMessageReadProvider.canReadReference(context))
-            throw unavailable();
-        return Optional.of(image(botMessageReadProvider.readReference(context)).orElseThrow(this::unavailable));
-    }
-
-    /** 第一张图片一经选定不悄悄切换来源。 */
-    private Optional<BotIncomingAttachment> image(List<BotIncomingAttachment> values) {
-        return values.stream().filter(BotIncomingAttachment::isImage).findFirst();
+        if (images.isEmpty() || unique && images.size() != 1)
+            return Optional.empty();
+        return Optional.of(provider(botMessageContext).readImage(botMessageContext, images.getFirst(),
+            ocrProperties.getMaxInputBytes()));
     }
 
     /** 使用原接收平台的 Provider，不经回复路由选择其他账号。 */

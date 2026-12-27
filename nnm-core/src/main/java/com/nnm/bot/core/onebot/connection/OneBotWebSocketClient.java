@@ -23,6 +23,7 @@ import jakarta.annotation.PreDestroy;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.SmartLifecycle;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpHeaders;
 import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
@@ -35,8 +36,14 @@ import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
 import org.springframework.web.socket.handler.WebSocketHandlerDecorator;
 
+import java.io.EOFException;
 import java.io.IOException;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
 import java.net.URI;
+import java.net.UnknownHostException;
+import java.time.Duration;
+import javax.net.ssl.SSLException;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -44,6 +51,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.concurrent.locks.ReentrantLock;
@@ -58,6 +66,8 @@ import java.util.concurrent.locks.ReentrantLock;
 @Slf4j
 @Component
 public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnector {
+    /** 只合并同一连接的重复告警，不改变重连间隔或租约。 */
+    private static final long FAILURE_LOG_INTERVAL_NANOS = Duration.ofMinutes(1).toNanos();
     private final ReentrantLock lifecycleLock = new ReentrantLock();
 
     /**
@@ -191,6 +201,21 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
         stop();
     }
 
+    /** 管理端只展示握手阶段与原因，不转发可能携带凭据的原始地址或响应头。 */
+    static String describeHandshakeFailure(Throwable failure) {
+        Throwable cause = NestedExceptionUtils.getMostSpecificCause(failure);
+        return switch (cause) {
+            case EOFException ignored -> "WebSocket 握手响应不完整，请检查正向 WS 监听、路径和代理";
+            case ConnectException ignored -> "TCP 连接失败，请检查服务监听地址、端口映射和防火墙";
+            case UnknownHostException ignored -> "无法解析 OneBot 主机名";
+            case SSLException ignored -> "TLS 握手失败，请检查 wss 协议和证书";
+            case SocketTimeoutException ignored -> "OneBot 连接超时";
+            case TimeoutException ignored -> "OneBot 连接超时";
+            default -> "WebSocket 握手失败，请检查协议、路径与鉴权配置（" + cause.getClass().getSimpleName() + "）";
+        };
+    }
+
+    /** 一个实例仅保留一个定时重连任务和一份告警状态。 */
     private final class ManagedConnection {
 
         private final List<BotChannelInstanceRecord> instances;
@@ -207,6 +232,8 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
         private volatile CompletableFuture<WebSocketSession> connectionFuture;
         private volatile WebSocketSession session;
         private ScheduledFuture<?> reconnectTask;
+        private String lastWarning;
+        private long lastWarningNanos;
 
         /**
          * 初始化受管的连接持有的状态与依赖。
@@ -258,27 +285,41 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
                 return;
             }
             connectionFuture.whenComplete((connectedSession, error) -> {
-                connecting.set(false);
-                if (!ownership.getAsBoolean()) {
-                    closeQuietly(connectedSession);
-                    return;
-                }
-                if (ObjUtil.isNotNull(error)) {
-                    if (!running) {
-                        markKnown(StatusAction.DISCONNECTED);
+                try {
+                    if (!ownership.getAsBoolean()) {
+                        closeQuietly(connectedSession);
                         return;
                     }
-                    markKnown(StatusAction.FAILED, error);
-                    log.warn("OneBot WebSocket connection failed, instanceIds={}", instanceIds(), error);
-                    return;
+                    if (error != null) {
+                        if (running) {
+                            reportHandshakeFailure(error);
+                        } else {
+                            markKnown(StatusAction.DISCONNECTED);
+                        }
+                    } else if (connected.get()) {
+                        lastWarning = null;
+                        session = connectedSession;
+                        log.info("OneBot WebSocket connected, instanceIds={}, configuredAccounts={}", instanceIds(),
+                            configuredAccounts);
+                    }
+                } finally {
+                    // 本次状态发布结束后再允许下一次握手，避免旧失败覆盖新连接。
+                    connecting.set(false);
                 }
-                if (!connected.get()) {
-                    return;
-                }
-                session = connectedSession;
-                log.info("OneBot WebSocket connected, instanceIds={}, configuredAccounts={}", instanceIds(),
-                    configuredAccounts);
             });
+        }
+
+        /** 首次失败、故障变化及持续失败每分钟各提示一次，成功后重新计时。 */
+        private void reportHandshakeFailure(Throwable error) {
+            String reason = describeHandshakeFailure(error);
+            markKnown(StatusAction.FAILED, reason);
+            long now = System.nanoTime();
+            if (!reason.equals(lastWarning) || now - lastWarningNanos >= FAILURE_LOG_INTERVAL_NANOS) {
+                lastWarning = reason;
+                lastWarningNanos = now;
+                log.warn("OneBot 连接失败，实例={}，原因={}，按 {} 秒间隔持续重试，可在机器人实例页停止", instanceIds(), reason,
+                    primaryInstance.reconnectInterval().toSeconds());
+            }
         }
 
         /** 停止受管的连接。 */
@@ -363,9 +404,9 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
          * 处理{@code markKnown}相关状态。
          *
          * @param action 由当前流程调用的业务回调
-         * @param error 触发本次处理的异常或失败原因
+         * @param error 供管理端展示的错误摘要
          */
-        private void markKnown(StatusAction action, Throwable error) {
+        private void markKnown(StatusAction action, String error) {
             for (long account : knownAccounts) {
                 BotChannelKey key = key(account);
                 switch (action) {
@@ -522,7 +563,7 @@ public class OneBotWebSocketClient implements SmartLifecycle, BotChannelConnecto
             public void handleTransportError(WebSocketSession session, Throwable exception) throws Exception {
                 connected.set(false);
                 if (active.get()) {
-                    markKnown(StatusAction.FAILED, exception);
+                    markKnown(StatusAction.FAILED, exception.getMessage());
                 }
                 super.handleTransportError(sessionForShiro(session), exception);
             }

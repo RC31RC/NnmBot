@@ -2,6 +2,7 @@ package com.nnm.bot.warframe.controller.runtime;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import com.nnm.bot.common.response.ApiResponse;
+import com.nnm.bot.warframe.constant.WarframePermissions;
 import com.nnm.bot.warframe.runtime.pojo.dto.vendor.WarframeVendorObservationDTO;
 import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO;
 import com.nnm.bot.warframe.runtime.service.vendor.WarframeVendorRotationService;
@@ -29,7 +30,7 @@ public class WarframeWeaponVendorController {
 
     /** 保存或撤销人工商品。 */
     @PostMapping("/acrithis/selection")
-    @SaCheckPermission("warframe:world:refresh")
+    @SaCheckPermission(WarframePermissions.WORLD_REFRESH)
     public ApiResponse<AcrithisVO> confirmAcrithis(@RequestBody AcrithisSelectionDTO selection) {
         return ApiResponse.ok(warframeVendorRotationService.confirmAcrithis(selection));
     }
@@ -46,7 +47,7 @@ public class WarframeWeaponVendorController {
      * @return 保存后的当前轮换。
      */
     @PostMapping("/observation")
-    @SaCheckPermission("warframe:world:refresh")
+    @SaCheckPermission(WarframePermissions.WORLD_REFRESH)
     public ApiResponse<WarframeWeaponVendorVO> observe(@RequestBody WarframeVendorObservationDTO observation) {
         return ApiResponse.ok(warframeVendorRotationService.observe(observation));
     }

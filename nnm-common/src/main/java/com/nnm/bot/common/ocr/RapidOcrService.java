@@ -20,6 +20,7 @@ import io.github.mymonstercat.Model;
 import io.github.mymonstercat.ocr.InferenceEngine;
 import io.github.mymonstercat.ocr.config.ParamConfig;
 import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import javax.imageio.ImageIO;
@@ -42,13 +43,17 @@ import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Predicate;
 
 /**
  * RapidOCR 适配层。模型和 native 库只在第一次识别时加载，避免影响普通启动。
  */
 @Service
+@Slf4j
 public class RapidOcrService implements OcrService {
 
+    /** 仅用于业务要求的细字复核，不放宽普通识别的置信度。 */
+    private static final float DETAIL_BOX_SCORE = 0.5F;
     /** 模型输入留白，单位为像素。 */
     private static final int INPUT_PADDING_PIXELS = 50;
     /** 灰度增强的固定对比度增益与亮度偏置。 */
@@ -66,10 +71,10 @@ public class RapidOcrService implements OcrService {
     private BoundedTaskExecutor taskExecutor;
 
     /**
-     * 返回{@code recognize}。
+     * 校验请求大小，在限流执行器中识别图片。
      *
      * @param image 图像
-     * @param ocrProfile OCR个人资料
+     * @param ocrProfile 识别策略
      * @return OCR文本结果
      */
     @Override
@@ -89,36 +94,42 @@ public class RapidOcrService implements OcrService {
     }
 
     /**
-     * 返回{@code recognize}图像。
+     * 按原图、局部增强、锐化顺序识别，达标后按需复核。
      *
      * @param image 图像
-     * @param profile 个人资料
+     * @param profile 识别策略
      * @return OCR文本结果
      */
     private OcrTextResult recognizeImage(byte[] image, OcrProfile profile) {
         DecodedImage decoded = decodeAndValidate(image);
         BufferedImage bufferedImage = decoded.pixels();
         try (TemporaryImage temporary = new TemporaryImage(Files.createTempFile("nnmbot-ocr-", ".png"))) {
-            OcrCandidate best = recognizeOriginal(bufferedImage, temporary.path(), profile);
+            OcrCandidate best =
+                recognizeOriginal(bufferedImage, temporary.path(), profile.enlargeSmallInput(), createConfig());
             int bestScore = profile.score().applyAsInt(best.toTextResult());
-            if (!ocrProperties.isEnhancedRecognition() || bestScore >= profile.acceptScore())
+            if (!ocrProperties.isEnhancedRecognition())
                 return checkedResult(best, decoded, 0);
+            if (bestScore >= profile.acceptScore())
+                return reviewCandidate(checkedResult(best, decoded, 0), bufferedImage, temporary.path(), profile,
+                    decoded, 0);
 
             BufferedImage region = portraitRegion(bufferedImage, profile.portraitCropStart());
             try {
                 // 竖图压到同一边长后文字容易过小，优先让卡面局部获得完整的检测分辨率。
                 OcrCandidate second =
                     region == bufferedImage ? recognizeEnhanced(createContrastVariant(bufferedImage), temporary.path())
-                        : recognizeVariant(region, temporary.path());
+                        : recognizeVariant(region, temporary.path(), createConfig());
                 int top = bufferedImage.getHeight() - region.getHeight();
                 int secondScore = profile.score().applyAsInt(second.toTextResult());
                 if (secondScore >= profile.acceptScore())
-                    return checkedResult(second, decoded, top);
+                    return reviewCandidate(checkedResult(second, decoded, top), region, temporary.path(), profile,
+                        decoded, top);
 
                 OcrCandidate third = recognizeEnhanced(createSharpenedVariant(region), temporary.path());
                 int thirdScore = profile.score().applyAsInt(third.toTextResult());
                 if (thirdScore >= profile.acceptScore())
-                    return checkedResult(third, decoded, top);
+                    return reviewCandidate(checkedResult(third, decoded, top), region, temporary.path(), profile,
+                        decoded, top);
 
                 OcrCandidate partial = preferred(best, bestScore, second, secondScore);
                 OcrCandidate selected = preferred(partial, Math.max(bestScore, secondScore), third, thirdScore);
@@ -134,16 +145,38 @@ public class RapidOcrService implements OcrService {
         }
     }
 
+    /** 各轮达标时仅对有疑点的结果复核一次。用未锐化的相同区域复读，保持裁切偏移一致。 */
+    private OcrTextResult reviewCandidate(OcrTextResult original, BufferedImage region, Path temporary,
+        OcrProfile profile, DecodedImage decoded, int top) {
+        Predicate<OcrTextResult> acceptDetail = profile.detailReview().check(original);
+        if (acceptDetail == null)
+            return original;
+        // 阈值只在本次复读生效。复读失败或内容不一致时保留已读结果。
+        ParamConfig detailConfig = createConfig();
+        detailConfig.setBoxScoreThresh(Math.min(DETAIL_BOX_SCORE, ocrProperties.getBoxScoreThreshold()));
+        try {
+            OcrCandidate detail = recognizeOriginal(region, temporary, true, detailConfig);
+            if (detail.text().length() <= ocrProperties.getMaxResultCharacters()) {
+                OcrTextResult reviewed = checkedResult(detail, decoded, top);
+                if (acceptDetail.test(reviewed))
+                    return reviewed;
+            }
+        } catch (IOException | SystemException failure) {
+            log.warn("OCR 细字复核失败，保留已识别结果", failure);
+        }
+        return original;
+    }
+
     /** 在长边及像素上限内放大小图的细字，并将识别坐标还原到原图。 */
-    private OcrCandidate recognizeOriginal(BufferedImage image, Path temporaryFile, OcrProfile profile)
+    private OcrCandidate recognizeOriginal(BufferedImage image, Path temporaryFile, boolean enlarge, ParamConfig config)
         throws IOException {
-        if (!profile.enlargeSmallInput())
-            return recognizeVariant(image, temporaryFile);
+        if (!enlarge)
+            return recognizeVariant(image, temporaryFile, config);
         int longestSide = Math.max(image.getWidth(), image.getHeight());
         double scale = Math.min(ocrProperties.getMaxSideLength() / (double)longestSide,
             Math.sqrt(ocrProperties.getMaxImagePixels() / ((double)image.getWidth() * image.getHeight())));
         if (scale <= 1)
-            return recognizeVariant(image, temporaryFile);
+            return recognizeVariant(image, temporaryFile, config);
 
         int width = (int)Math.floor(image.getWidth() * scale);
         int height = (int)Math.floor(image.getHeight() * scale);
@@ -156,8 +189,8 @@ public class RapidOcrService implements OcrService {
             graphics.dispose();
         }
         try {
-            return recognizeVariant(enlarged, temporaryFile).withOriginalCoordinates(image.getWidth() / (double)width,
-                image.getHeight() / (double)height, 0);
+            return recognizeVariant(enlarged, temporaryFile, config)
+                .withOriginalCoordinates(image.getWidth() / (double)width, image.getHeight() / (double)height, 0);
         } finally {
             enlarged.flush();
         }
@@ -202,7 +235,7 @@ public class RapidOcrService implements OcrService {
      */
     private OcrCandidate recognizeEnhanced(BufferedImage image, Path temporaryFile) throws IOException {
         try {
-            return recognizeVariant(image, temporaryFile);
+            return recognizeVariant(image, temporaryFile, createConfig());
         } finally {
             image.flush();
         }
@@ -272,14 +305,15 @@ public class RapidOcrService implements OcrService {
      * @return OCR候选
      * @throws IOException 发生读取、写入或传输错误
      */
-    private OcrCandidate recognizeVariant(BufferedImage image, Path temporaryFile) throws IOException {
+    private OcrCandidate recognizeVariant(BufferedImage image, Path temporaryFile, ParamConfig config)
+        throws IOException {
         if (!ImageIO.write(image, "png", temporaryFile.toFile())) {
             throw new SystemException(OcrErrorCode.TEMPORARY_FILE_FAILED, "无法将 OCR 图片转换为 PNG");
         }
         OcrResult ocrResult;
         this.inferenceLock.lock();
         try {
-            ocrResult = this.engine().runOcr(temporaryFile.toString(), this.createConfig());
+            ocrResult = this.engine().runOcr(temporaryFile.toString(), config);
         } catch (RuntimeException exception) {
             // 只在第三方引擎调用边界转换，其他输入失败不经过此处。
             throw new SystemException(OcrErrorCode.RECOGNITION_FAILED, "OCR 引擎执行失败", exception);

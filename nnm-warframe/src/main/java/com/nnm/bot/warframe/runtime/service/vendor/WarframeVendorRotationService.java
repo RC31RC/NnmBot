@@ -1,11 +1,17 @@
 package com.nnm.bot.warframe.runtime.service.vendor;
 
+import com.nnm.bot.warframe.runtime.constant.WikiRefreshStatus;
+import com.nnm.bot.warframe.runtime.ocr.WarframeRotationScreenshot;
 import com.nnm.bot.warframe.runtime.pojo.dto.vendor.AcrithisSelectionDTO;
-import com.nnm.bot.warframe.runtime.pojo.vo.vendor.AcrithisVO;
 import com.nnm.bot.warframe.runtime.pojo.dto.vendor.WarframeVendorObservationDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.RotationProposalDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.AcrithisVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.NatahgasaCardVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateCommandVO;
+import java.math.BigDecimal;
+import java.util.List;
 
 /** 使用官方 Vendor 资料计算商人轮换并管理本轮人工确认。 */
 public interface WarframeVendorRotationService {
@@ -16,6 +22,9 @@ public interface WarframeVendorRotationService {
      * @return 当前奖励及固定商品，资料不足时返回可确认的候选
      */
     WarframeWorldStateCommandVO steelPath(WorldStateDTO state);
+
+    /** 查询有效期内的娜塔喀萨商品与所需材料，未上报时返回空清单。 */
+    NatahgasaCardVO natahgasa();
 
     /** 查询言录使本周商品，人工结果优先。 */
     AcrithisVO acrithis();
@@ -31,4 +40,27 @@ public interface WarframeVendorRotationService {
      * @return 更新后的轮换展示。
      */
     WarframeWeaponVendorVO observe(WarframeVendorObservationDTO observation);
+
+    /** 只检查共用的已发布轮换版本，不代表单个商人的数据有变化。 */
+    WikiRefreshStatus refreshPublishedRotation();
+
+    /** 将用户给出的整组本周商品名匹配到唯一选项，不接受缺项。 */
+    RotationProposalDTO<AcrithisSelectionDTO> prepareAcrithis(List<String> names);
+
+    /** 从同一份周商品目录中匹配截图并核对数量。 */
+    RotationProposalDTO<AcrithisSelectionDTO> prepareAcrithisFromScreenshot(WarframeRotationScreenshot screenshot);
+
+    /** 复核到期时刻、候选及本周限额，拒绝覆盖已有人工确认。 */
+    void confirmMissingAcrithis(AcrithisSelectionDTO selection);
+
+    /** 从当前有效商人的在售武器唯一确定武器、轮次和允许的元素。 */
+    RotationProposalDTO<WarframeVendorObservationDTO> prepareObservation(String weapon, String element,
+        BigDecimal percent);
+
+    /** 只接受单把在售武器、单个元素和单个加成。 */
+    RotationProposalDTO<WarframeVendorObservationDTO>
+        prepareObservationFromScreenshot(WarframeRotationScreenshot screenshot);
+
+    /** 复用后台校验并条件写入，不允许清空。 */
+    void confirmMissingObservation(WarframeVendorObservationDTO observation);
 }

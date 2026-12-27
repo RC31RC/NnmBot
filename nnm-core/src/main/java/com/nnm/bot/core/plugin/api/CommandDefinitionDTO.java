@@ -13,10 +13,11 @@ import java.util.Objects;
  * @param name 命令显示名称
  * @param gameCode 所属功能域编码
  * @param description 命令说明
+ * @param preferredTrigger 已指定的入口，未指定时使用命令名称
  * @param configuration 命令运行配置
  */
 public record CommandDefinitionDTO(String code, String name, String gameCode, String description,
-    CommandExecutionConfigurationDTO configuration) {
+    String preferredTrigger, CommandExecutionConfigurationDTO configuration) {
 
     /**
      * 构造命令定义DTO，校验其输入约束。
@@ -25,6 +26,7 @@ public record CommandDefinitionDTO(String code, String name, String gameCode, St
      * @param name 用于查找或展示的名称
      * @param gameCode 游戏编码
      * @param description 说明
+     * @param preferredTrigger 已指定的入口，未指定时使用命令名称
      * @param configuration 配置
      */
     public CommandDefinitionDTO {

@@ -9,4 +9,9 @@ public class BotMessageRejectedException extends SystemException {
     public BotMessageRejectedException(String message) {
         super(BotChannelErrorCode.MESSAGE_SEND_FAILED, message);
     }
+
+    /** 保留上游拒绝依据，供渠道诊断读取业务码。 */
+    protected BotMessageRejectedException(String message, Throwable cause) {
+        super(BotChannelErrorCode.MESSAGE_SEND_FAILED, message, cause);
+    }
 }

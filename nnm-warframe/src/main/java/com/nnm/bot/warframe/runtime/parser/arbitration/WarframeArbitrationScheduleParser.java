@@ -104,7 +104,7 @@ public class WarframeArbitrationScheduleParser {
                 String planet = display(entryRawData.getPlanetZh(), entryRawData.getPlanet(), "planet", 100);
                 Map<String, Object> bounds = entryRawData.getBounds();
                 entries.add(new ArbitrationScheduleEntryDTO(id, activation, expiry, node, mission, enemy, planet,
-                    bounds == null ? "{}" : objectMapper.writeValueAsString(bounds), null, null, null));
+                    bounds == null ? "{}" : objectMapper.writeValueAsString(bounds), null, null, null, null, null));
                 if (entries.size() > warframeArbitrationSourceProperties.getMaxRecords())
                     throw new IllegalArgumentException("仲裁排期窗口超过记录数上限");
             }
@@ -181,7 +181,7 @@ public class WarframeArbitrationScheduleParser {
             throw new IllegalArgumentException("Arbitration node has no planet: " + nodeReference);
         return new ArbitrationScheduleEntryDTO("arbys:" + activation.getEpochSecond(), activation,
             activation.plus(Duration.ofHours(1)), node.displayName(), mission.displayName(), faction.displayName(),
-            planet, "{}", nodeReference, null, null);
+            planet, "{}", nodeReference, null, null, null, null);
     }
 
     /**
@@ -207,7 +207,7 @@ public class WarframeArbitrationScheduleParser {
                 ObjUtil.isNull(mission) ? entry.missionType() : mission.displayName(),
                 ObjUtil.isNull(faction) ? entry.enemy() : faction.displayName(),
                 CharSequenceUtil.isBlank(planet) ? entry.planet() : planet, entry.boundsJson(), entry.nodeReference(),
-                entry.essenceAmount(), entry.efficiencyGrade());
+                entry.essenceAmount(), entry.upperQuartileAmount(), entry.sampleCount(), entry.efficiencyGrade());
         }).toList();
     }
 

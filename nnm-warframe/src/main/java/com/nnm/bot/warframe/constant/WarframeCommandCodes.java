@@ -3,7 +3,6 @@ package com.nnm.bot.warframe.constant;
 import com.nnm.bot.core.plugin.api.CommandSpecification;
 import com.nnm.bot.core.plugin.constant.CommandTemplateScene;
 import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
-import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.ReplyScene;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 
@@ -41,6 +40,7 @@ public final class WarframeCommandCodes {
     public static final String SENTIENT_OUTPOSTS = "sentient-outposts";
     public static final String CLAN_INITIATIVE = "clan-initiative";
     public static final String CIRCUIT = "circuit";
+    public static final String NATAHGASA = "natahgasa";
     public static final String ACRITHIS = "acrithis";
     public static final String WEEKLY_REWARDS = "weekly-rewards";
     public static final String VAULT_TRADER = "vault-trader";
@@ -55,6 +55,7 @@ public final class WarframeCommandCodes {
     public static final String GLOBAL_UPGRADES = "global-upgrades";
     public static final String INVASIONS = "invasions";
     public static final String MARKET = "market";
+    public static final String MARKET_TREND = "market-trend";
     /** 普通物品的批量成交查价命令。 */
     public static final String MARKET_BATCH_PRICE = "market-batch-price";
     public static final String MARKET_RIVEN = "market-riven";
@@ -87,12 +88,15 @@ public final class WarframeCommandCodes {
     public static final String KUVA_MISSIONS = "kuva-missions";
     public static final String STEEL_INCURSIONS = "steel-incursions";
     public static final String WEAPON_VENDORS = "weapon-vendors";
+    public static final String PROPOSE_DESCENDIA = "propose-descendia-reward";
+    public static final String PROPOSE_ACRITHIS = "propose-acrithis";
+    public static final String PROPOSE_WEAPON = "propose-weapon-bonus";
 
     /** 强类型命令定义，统一维护编码、中文名称与排序。 */
     @Getter
     @Accessors(fluent = true)
     public enum Definition implements CommandSpecification {
-        MARKET(WarframeCommandCodes.MARKET, "市场", 20),
+        MARKET(WarframeCommandCodes.MARKET, "市场", 20), MARKET_TREND(WarframeCommandCodes.MARKET_TREND, "商品走势", 21),
         MARKET_BATCH_PRICE(WarframeCommandCodes.MARKET_BATCH_PRICE, "查价", 20),
         WIKI(WarframeCommandCodes.WIKI, "Wiki", 20), FORUM_LOADOUT(WarframeCommandCodes.FORUM_LOADOUT, "wf配装", 21),
         ARBITRATION(WarframeCommandCodes.ARBITRATION, "仲裁", 30), ALERTS(WarframeCommandCodes.ALERTS, "警报", 40),
@@ -131,13 +135,17 @@ public final class WarframeCommandCodes {
         SENTIENT_OUTPOSTS(WarframeCommandCodes.SENTIENT_OUTPOSTS, "先遣舰", 82),
         CLAN_INITIATIVE(WarframeCommandCodes.CLAN_INITIATIVE, "氏族周任务", 83),
         CIRCUIT(WarframeCommandCodes.CIRCUIT, "回廊", 84), ACRITHIS(WarframeCommandCodes.ACRITHIS, "言录使", 86),
+        NATAHGASA(WarframeCommandCodes.NATAHGASA, "娜塔喀萨", 88),
         WEEKLY_REWARDS(WarframeCommandCodes.WEEKLY_REWARDS, "Tenno大学习", 85),
         VAULT_TRADER(WarframeCommandCodes.VAULT_TRADER, "宝库商人", 87),
         IN_GAME_MARKET(WarframeCommandCodes.IN_GAME_MARKET, "商城分类", 66),
         TEMPORARY_ACTIVITIES(WarframeCommandCodes.TEMPORARY_ACTIVITIES, "社区活动与寻呼机", 66),
         KUVA_MISSIONS(WarframeCommandCodes.KUVA_MISSIONS, "赤毒任务", 67),
         STEEL_INCURSIONS(WarframeCommandCodes.STEEL_INCURSIONS, "钢铁侵袭", 67),
-        WEAPON_VENDORS(WarframeCommandCodes.WEAPON_VENDORS, "玄骸武器", 68);
+        WEAPON_VENDORS(WarframeCommandCodes.WEAPON_VENDORS, "玄骸武器", 68),
+        PROPOSE_DESCENDIA(WarframeCommandCodes.PROPOSE_DESCENDIA, "补录沉沦之地", 91),
+        PROPOSE_ACRITHIS(WarframeCommandCodes.PROPOSE_ACRITHIS, "补录言录使", 92),
+        PROPOSE_WEAPON(WarframeCommandCodes.PROPOSE_WEAPON, "补录玄骸武器", 93);
 
         private final String code;
         private final String displayName;
@@ -156,12 +164,22 @@ public final class WarframeCommandCodes {
             this.order = order;
         }
 
+        /** {@inheritDoc} 修改的是所有群共享的轮换，不能仅凭群管理员身份写入。 */
+        @Override
+        public String maintenancePermission() {
+            return switch (this) {
+                case PROPOSE_DESCENDIA, PROPOSE_ACRITHIS, PROPOSE_WEAPON -> WarframePermissions.WORLD_REFRESH;
+                default -> "";
+            };
+        }
+
         /** 按玩家查找命令的目的划分帮助菜单。 */
         @Override
         public String helpSection() {
             return switch (this) {
-                case MARKET, MARKET_BATCH_PRICE, MARKET_RIVEN, MARKET_LICH, RIVEN_PRICE_TREND, GOLD_TRASH, SILVER_TRASH,
-                    VOID_TRADER, VAULT_TRADER, ACRITHIS, DAILY_DEALS, IN_GAME_MARKET, FLASH_SALES -> "市场交易";
+                case MARKET, MARKET_TREND, MARKET_BATCH_PRICE, MARKET_RIVEN, MARKET_LICH, RIVEN_PRICE_TREND, GOLD_TRASH,
+                    SILVER_TRASH, VOID_TRADER, VAULT_TRADER, ACRITHIS, NATAHGASA, DAILY_DEALS, IN_GAME_MARKET,
+                    FLASH_SALES -> "市场交易";
                 case OSTRONS, ENTRATI, SOLARIS, CAVIA, HOLDFASTS, HEX_BOUNTIES, TAU_BOUNTIES, SYNDICATE_MISSIONS ->
                     "赏金任务";
                 case SORTIES, ARCHON_HUNTS, NIGHTWAVE, DEEP_ARCHIMEDEAS, HEX_ARCHIMEDEAS, DESCENTS, CALENDAR_1999,
@@ -169,23 +187,19 @@ public final class WarframeCommandCodes {
                 case WIKI, FORUM_LOADOUT, RELICS, RIVEN_ANALYSE, RIVEN_SPLICE, RANKING, TRANSLATION, WEAPON_VENDORS ->
                     "装备与资料";
                 case SUBSCRIBE, UNSUBSCRIBE, WATCH_LIST -> "订阅提醒";
+                case PROPOSE_DESCENDIA, PROPOSE_ACRITHIS, PROPOSE_WEAPON -> "轮换维护";
                 default -> "世界状态";
             };
         }
 
-        /**
-         * 返回符合当前条件的模板{@code Scenes}集合。
-         *
-         * @return 匹配到的命令模板场景列表
-         */
+        /** {@inheritDoc} 补录仅用图片展示用法，预览和确认回执使用可复制的文字。 */
         @Override
         public List<CommandTemplateScene> templateScenes() {
             return switch (this) {
-                case MARKET -> List.of(Common.USAGE, Common.PRIMARY, ReplyScene.PRODUCT_TREND);
-                case FORUM_LOADOUT, RIVEN_PRICE_TREND, RIVEN_SPLICE, MARKET_RIVEN, MARKET_LICH, MARKET_BATCH_PRICE,
-                    RANKING, RIVEN_ANALYSE, TRANSLATION -> List.of(Common.USAGE, Common.PRIMARY);
+                case MARKET, MARKET_TREND, FORUM_LOADOUT, RIVEN_PRICE_TREND, RIVEN_SPLICE, MARKET_RIVEN, MARKET_LICH,
+                    MARKET_BATCH_PRICE, RANKING, RIVEN_ANALYSE, TRANSLATION -> List.of(Common.USAGE, Common.PRIMARY);
                 case SUBSCRIBE -> List.of(Common.USAGE, SubscriptionTemplateScene.NOTIFICATION);
-                case WIKI, UNSUBSCRIBE -> List.of(Common.USAGE);
+                case WIKI, UNSUBSCRIBE, PROPOSE_DESCENDIA, PROPOSE_ACRITHIS, PROPOSE_WEAPON -> List.of(Common.USAGE);
                 default -> CommandSpecification.super.templateScenes();
             };
         }

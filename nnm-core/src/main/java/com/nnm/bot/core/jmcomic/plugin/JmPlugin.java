@@ -3,18 +3,19 @@ package com.nnm.bot.core.jmcomic.plugin;
 import cn.hutool.core.util.StrUtil;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.core.jmcomic.constant.JmComicErrorCode;
+import com.nnm.bot.core.jmcomic.constant.JmComicTemplateScene;
 import com.nnm.bot.core.jmcomic.model.JmComicCatalogVO;
 import com.nnm.bot.core.jmcomic.model.JmComicDocument;
 import com.nnm.bot.core.jmcomic.model.JmComicDownloadLinkVO;
 import com.nnm.bot.core.jmcomic.service.JmComicDownloadService;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants.CommandDisplay;
+import com.nnm.bot.core.messaging.model.RelatedCommand;
+import com.nnm.bot.core.messaging.model.RelatedParameter;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
-import com.nnm.bot.core.jmcomic.constant.JmComicTemplateScene;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandAttachment;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.core.plugin.api.RelatedCommand;
-import com.nnm.bot.core.plugin.api.RelatedParameter;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.constant.CommandPresentationConstants.ParameterType;
 import com.nnm.bot.core.plugin.constant.MatchType;
@@ -29,10 +30,10 @@ import java.util.regex.Pattern;
 @BotPluginCommand(code = SystemCommandCodes.JM, matchType = MatchType.PREFIX)
 public class JmPlugin extends BotPlugin<String> {
     private static final String USAGE = """
-        jm <作品号>             查询章节目录
-        jm <作品号> p2          查看第 2 页目录
-        jm <作品号> <章节序号>  下载指定章节
-        jm <作品号> zip         下载整部
+        %1$s <作品号>             查询章节目录
+        %1$s <作品号> p2          查看第 2 页目录
+        %1$s <作品号> <章节序号>  下载指定章节
+        %1$s <作品号> zip         下载整部
         """;
     private static final Pattern CATALOG_PAGE = Pattern.compile("p([0-9]{1,9})", Pattern.CASE_INSENSITIVE);
     private static final Pattern CHAPTER_NUMBER = Pattern.compile("[0-9]{1,9}");
@@ -51,7 +52,7 @@ public class JmPlugin extends BotPlugin<String> {
      */
     @Override
     public ReplyBlock.HtmlData<?> usage(CommandInvocation invocation) {
-        return ReplyBlock.HtmlData.usage(USAGE);
+        return ReplyBlock.HtmlData.usage(USAGE.formatted(invocation.matchedAlias()));
     }
 
     /** {@inheritDoc} 结果模板展示当前触发词的简短示例。 */
@@ -144,8 +145,8 @@ public class JmPlugin extends BotPlugin<String> {
      * @return 对应目录页的快捷入口
      */
     private static RelatedCommand catalogPage(String albumId, String label, int page) {
-        return new RelatedCommand(SystemCommandCodes.JM, label, List.of(new RelatedCommand.Argument(ALBUM_ID, albumId),
-            new RelatedCommand.Argument(PAGE_SELECTOR, "p" + page)));
+        return new RelatedCommand(SystemCommandCodes.JM, label, CommandDisplay.OPTIONAL, List.of(
+            new RelatedCommand.Argument(ALBUM_ID, albumId), new RelatedCommand.Argument(PAGE_SELECTOR, "p" + page)));
     }
 
     /**

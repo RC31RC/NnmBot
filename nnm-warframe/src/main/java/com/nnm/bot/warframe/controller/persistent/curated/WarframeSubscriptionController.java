@@ -20,6 +20,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/admin/warframe/groups/{groupId}/members/{memberId}/subscriptions")
 public class WarframeSubscriptionController {
+    /** 校验群成员归属并维护其订阅。 */
     @Resource
     private WarframeSubscriptionManagementService warframeSubscriptionManagementService;
 
@@ -78,7 +79,7 @@ public class WarframeSubscriptionController {
     }
 
     /**
-     * 删除指定业务记录并维护相关数据。
+     * 校验群组更新权限后删除指定成员的单条订阅。
      *
      * @param groupId 订阅所属群组的本地主键。
      * @param memberId 订阅所属群成员的本地主键。

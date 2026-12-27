@@ -3,7 +3,7 @@ package com.nnm.bot.warframe.persistent.curated.pojo.dto.watch;
 import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.validation.BusinessAssert;
-import com.nnm.bot.warframe.persistent.curated.constant.WarframeArbitrationEfficiencyGrade;
+import com.nnm.bot.warframe.runtime.constant.WarframeArbitrationEfficiencyGrade;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeWatchErrorCode;
 import java.math.BigDecimal;
@@ -74,7 +74,7 @@ public record WarframeSubscriptionSpecDTO(String type, String key, String value)
         if (topic == null) {
             // 有明确纪元的紧凑表达可省略「裂缝」。空格在这里是组合条件的分隔符。
             String compact = FILTER_SEPARATOR.splitAsStream(input).collect(Collectors.joining());
-            if (!input.contains("|") && !input.contains("｜")
+            if (!input.contains("|") && !input.contains("｜") && !compact.contains("裂隙")
                 && WarframeSubscriptionTopic.FISSURE_TIERS.keySet().stream().anyMatch(compact::contains)) {
                 topic = WarframeSubscriptionTopic.FISSURES;
                 condition = compact.replaceFirst("裂缝", "");
@@ -124,18 +124,29 @@ public record WarframeSubscriptionSpecDTO(String type, String key, String value)
             // 评级作为独立条件提交，避免在多个节点按「任一命中」时被误解为同时满足评级。
             if (gradeSelection.reset().find())
                 return null;
+            List<String> terms = FILTER_SEPARATOR.splitAsStream(input).toList();
+            if (!input.contains("|") && !input.contains("｜") && terms.size() == 2
+                && terms.stream().filter(WarframeSubscriptionTopic.Mission::known).count() == 1) {
+                // 独立的地点和任务统一按地点在前保存，避免反向输入创建等价订阅。
+                input = WarframeSubscriptionTopic.Mission.known(terms.getFirst()) ? terms.getLast() + terms.getFirst()
+                    : terms.getFirst() + terms.getLast();
+            }
         }
         if (topic == WarframeSubscriptionTopic.FISSURES && !input.contains("|") && !input.contains("｜")) {
             List<String> terms = FILTER_SEPARATOR.splitAsStream(input).toList();
-            long modes = Arrays.stream(WarframeSubscriptionTopic.FissureMode.values())
-                .filter(mode -> terms.contains(mode.name())).count();
-            long missions = terms.stream().filter(WarframeSubscriptionTopic.Mission::known).count();
-            if (modes > 1 || modes == 1 && missions > 1)
+            List<String> modes = Arrays.stream(WarframeSubscriptionTopic.FissureMode.values()).map(Enum::name)
+                .filter(terms::contains).toList();
+            List<String> missions = terms.stream().filter(WarframeSubscriptionTopic.Mission::known).toList();
+            List<String> tiers = terms.stream().filter(WarframeSubscriptionTopic.FISSURE_TIERS::containsKey).toList();
+            if (modes.size() > 1 || !modes.isEmpty() && (missions.size() > 1 || tiers.size() > 1))
                 return null;
-            if (modes == 1 || missions == 1
-                || terms.stream().anyMatch(WarframeSubscriptionTopic.FISSURE_TIERS::containsKey)
-                    && WarframeSubscriptionTopic.FISSURE_TIERS.keySet().stream().filter(input::contains).count() == 1) {
-                input = String.join("", terms);
+            if (!modes.isEmpty() || missions.size() == 1 || !tiers.isEmpty()
+                && WarframeSubscriptionTopic.FISSURE_TIERS.keySet().stream().filter(input::contains).count() == 1) {
+                // 独立参数按按钮的类别、纪元、任务、地点排序。紧凑条件保留原值，避免拆开节点名称。
+                String location = terms.stream()
+                    .filter(term -> !modes.contains(term) && !tiers.contains(term) && !missions.contains(term))
+                    .collect(Collectors.joining());
+                input = String.join("", modes) + String.join("", tiers) + String.join("", missions) + location;
             }
         }
         if (topic == WarframeSubscriptionTopic.FISSURES && (input.contains("|") || input.contains("｜")))

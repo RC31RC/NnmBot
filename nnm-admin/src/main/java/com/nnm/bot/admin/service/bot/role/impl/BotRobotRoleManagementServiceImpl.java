@@ -26,8 +26,6 @@ import com.nnm.bot.admin.repository.bot.role.BotRobotRoleRepository;
 import com.nnm.bot.admin.service.bot.role.BotRobotRoleManagementService;
 import com.nnm.bot.core.plugin.registry.CommandRegistry;
 import com.nnm.bot.core.plugin.registry.CommandRegistryInvalidator;
-import com.nnm.bot.core.plugin.api.CommandDescriptor;
-import com.nnm.bot.core.plugin.constant.SystemCommandCodes;
 import io.github.rdt.lock.LockKey;
 import io.github.rdt.lock.RdtLock;
 import io.github.rdt.lock.DistributedLockManager;
@@ -290,22 +288,18 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
      * @param commandCodes 命令编码集合
      */
     private void saveCommandBindings(BotRobotRole role, List<String> commandCodes) {
-        Set<String> codeSet = new HashSet<>(SystemCommandCodes.CAPABILITY_EXEMPT);
+        Set<String> codeSet = new HashSet<>();
         if (!CollUtil.isEmpty(commandCodes)) {
             commandCodes.stream().filter(CharSequenceUtil::isNotBlank)
                 .map(code -> CharSequenceUtil.trim(code).toLowerCase(Locale.ROOT)).forEach(codeSet::add);
         }
-        List<String> codes = codeSet.stream().sorted().toList();
-        Map<String,
-            BotCommand> commands = commandRegistry.descriptors().stream()
-                .filter(descriptor -> codes.contains(descriptor.code().toLowerCase(Locale.ROOT)))
-                .collect(Collectors.toMap(
-                    descriptor -> descriptor.code().toLowerCase(Locale.ROOT), descriptor -> botCommandRepository
-                        .findByCodeIgnoreCase(descriptor.code()).orElseGet(() -> createDefaultCommand(descriptor)),
-                    (left, right) -> left));
-        if (commands.size() != codes.size()) {
+        // 空集合明确撤销全部命令。只允许绑定数据库已配置且运行时存在的命令。
+        Map<String, BotCommand> commands =
+            codeSet.isEmpty() ? Map.of() : botCommandRepository.findConfiguredCommands(codeSet).stream()
+                .collect(Collectors.toMap(command -> command.getCode().toLowerCase(Locale.ROOT), Function.identity()));
+        if (!commands.keySet().equals(codeSet)
+            || codeSet.stream().anyMatch(code -> commandRegistry.command(code).isEmpty()))
             throw new BusinessException(BotManagementErrorCode.ROBOT_ROLE_COMMAND_UNKNOWN);
-        }
         Set<Long> targetIds = commands.values().stream().map(BotCommand::getId).collect(Collectors.toSet());
         List<BotCommandRobotRole> current = botCommandRobotRoleRepository.findAllByRobotRoleId(role.getId());
         Set<Long> currentIds = current.stream().map(BotCommandRobotRole::getCommandId).collect(Collectors.toSet());
@@ -314,7 +308,7 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
         if (!removed.isEmpty())
             botCommandRobotRoleRepository.deleteAll(removed);
         List<BotCommandRobotRole> added = new ArrayList<>();
-        for (String code : codes) {
+        for (String code : codeSet.stream().sorted().toList()) {
             if (currentIds.contains(commands.get(code).getId()))
                 continue;
             BotCommandRobotRole binding = new BotCommandRobotRole();
@@ -324,23 +318,6 @@ public class BotRobotRoleManagementServiceImpl implements BotRobotRoleManagement
         }
         if (!added.isEmpty())
             botCommandRobotRoleRepository.saveAll(added);
-    }
-
-    /**
-     * 创建默认命令。
-     *
-     * @param descriptor 描述符
-     * @return 机器人命令
-     */
-    private BotCommand createDefaultCommand(CommandDescriptor descriptor) {
-        BotCommand botCommand = new BotCommand();
-        botCommand.setCode(descriptor.code());
-        botCommand.setName(descriptor.name());
-        botCommand.setGameCode("system");
-        botCommand.setDescription(descriptor.description());
-        botCommand.setEnabled(true);
-        botCommand.setCooldownSeconds(0);
-        return botCommandRepository.save(botCommand);
     }
 
     /**

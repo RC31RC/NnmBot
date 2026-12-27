@@ -355,8 +355,8 @@ public class SignInCardProvider {
         }
         return new PointCommandVO(balance.points(), balance.totalEarned(), balance.totalSpent(),
             DATE.format(LocalDate.now(ZONE)), GREETINGS.get(ThreadLocalRandom.current().nextInt(GREETINGS.size())),
-            null, null, artwork == null ? null : artwork.uri(), artwork == null ? null : artwork.artist(),
-            artwork == null ? null : artwork.pid());
+            null, null, balance.coins(), null, artwork == null ? null : artwork.uri(),
+            artwork == null ? null : artwork.artist(), artwork == null ? null : artwork.pid());
     }
 
     /** 图片和署名作为整体替换。 */

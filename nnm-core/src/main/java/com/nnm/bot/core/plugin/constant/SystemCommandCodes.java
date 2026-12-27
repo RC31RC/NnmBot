@@ -1,5 +1,6 @@
 package com.nnm.bot.core.plugin.constant;
 
+import com.nnm.bot.core.group.constant.FencingTemplateScene;
 import com.nnm.bot.core.plugin.api.CommandSpecification;
 import com.nnm.bot.core.jmcomic.constant.JmComicTemplateScene;
 import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
@@ -23,6 +24,7 @@ import java.util.stream.Collectors;
 public final class SystemCommandCodes {
     public static final String GAME_CODE = "system";
 
+    public static final String FENCING = "fencing";
     public static final String HELP = "help";
     public static final String STATUS = "status";
     public static final String SIGN_IN = "sign-in";
@@ -36,6 +38,7 @@ public final class SystemCommandCodes {
         HELP(SystemCommandCodes.HELP, "帮助", Integer.MIN_VALUE),
         STATUS(SystemCommandCodes.STATUS, "状态", Integer.MIN_VALUE + 1),
         SIGN_IN(SystemCommandCodes.SIGN_IN, "签到", Integer.MIN_VALUE + 2),
+        FENCING(SystemCommandCodes.FENCING, "击剑", Integer.MIN_VALUE + 4),
         BIND(SystemCommandCodes.BIND, "绑定", Integer.MIN_VALUE + 3), JM(SystemCommandCodes.JM, "JM 下载", 30);
 
         private final String code;
@@ -63,6 +66,8 @@ public final class SystemCommandCodes {
         @Override
         public List<CommandTemplateScene> templateScenes() {
             return switch (this) {
+                case FENCING -> List.of(Common.USAGE, FencingTemplateScene.SHOP, FencingTemplateScene.BAG,
+                    FencingTemplateScene.RANK);
                 case BIND -> List.of(Common.USAGE);
                 case JM -> List.of(Common.USAGE, JmComicTemplateScene.CATALOG);
                 default -> CommandSpecification.super.templateScenes();
@@ -75,9 +80,6 @@ public final class SystemCommandCodes {
         Arrays.stream(Definition.values()).collect(Collectors.toUnmodifiableMap(Definition::code, Function.identity()));
 
     public static final Set<String> ALL = DEFINITIONS.keySet();
-
-    /** 所有机器人均可提供的系统命令。QQ 官方绑定由能力角色显式启用。 */
-    public static final Set<String> CAPABILITY_EXEMPT = Set.of(HELP, STATUS, SIGN_IN, JM);
 
     /** 禁止实例化，仅使用本类的稳定定义。 */
     private SystemCommandCodes() {}

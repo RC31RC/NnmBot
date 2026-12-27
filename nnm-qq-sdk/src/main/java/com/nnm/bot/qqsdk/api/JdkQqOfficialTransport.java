@@ -85,8 +85,7 @@ public final class JdkQqOfficialTransport implements QqOfficialTransport {
             return null;
         try {
             JsonNode jsonNode = objectMapper.readTree(response.body());
-            JsonNode errCode = jsonNode.path("err_code");
-            if (!errCode.isMissingNode() && errCode.asInt() != 0) {
+            if (QqOfficialHttpException.hasBusinessError(jsonNode, responseType)) {
                 throw apiError(response);
             }
             return responseType == Void.class ? null : objectMapper.readerFor(responseType)

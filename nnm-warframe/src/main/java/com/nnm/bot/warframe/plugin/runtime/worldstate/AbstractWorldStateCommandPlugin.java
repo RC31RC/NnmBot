@@ -1,5 +1,9 @@
 package com.nnm.bot.warframe.plugin.runtime.worldstate;
 
+import java.util.stream.Collectors;
+import java.util.Optional;
+import com.nnm.bot.warframe.constant.WarframeCommandCodes;
+import com.nnm.bot.core.messaging.CommandTriggerLookup;
 import cn.hutool.core.util.ObjUtil;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
@@ -23,6 +27,23 @@ import java.util.function.Function;
  * </p>
  */
 public abstract class AbstractWorldStateCommandPlugin extends BotPlugin<Void> {
+    /** 从已发布的命令配置读取关联入口。 */
+    @Resource
+    private CommandTriggerLookup commandTriggerLookup;
+
+    private static final List<String> FISSURE_COMMANDS =
+        List.of(WarframeCommandCodes.FISSURES, WarframeCommandCodes.STEEL_FISSURES, WarframeCommandCodes.VOID_STORMS);
+
+    /** 裂隙卡仅展示当前可用的其他模式，关闭的入口不进入模板。 */
+    @Override
+    public String resultUsage(CommandInvocation invocation) {
+        if (!FISSURE_COMMANDS.contains(invocation.commandCode()))
+            return null;
+        String links = FISSURE_COMMANDS.stream().filter(code -> !code.equals(invocation.commandCode()))
+            .map(commandTriggerLookup::find).flatMap(Optional::stream).map(trigger -> "「" + trigger + "」")
+            .collect(Collectors.joining());
+        return links.isEmpty() ? null : "另查" + links;
+    }
 
     private final Function<WorldStateDTO, WarframeWorldStateCommandVO> handler;
 

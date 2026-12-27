@@ -9,6 +9,12 @@ import org.springframework.http.HttpStatus;
 @Getter
 @RequiredArgsConstructor
 public enum WarframeWorldStateErrorCode implements ErrorCode {
+    ROTATION_INPUT_INVALID(400994, "请按补录命令的格式提供完整文字或一张清晰的原图", HttpStatus.BAD_REQUEST),
+    ROTATION_CONFIRMATION_INVALID(409994, "确认码无效、已使用或不属于当前群和成员", HttpStatus.CONFLICT),
+    ROTATION_MEMBER_REQUIRED(403994, "请先在当前群完成 QQ 身份绑定", HttpStatus.FORBIDDEN),
+    VENDOR_ALREADY_CONFIRMED(409944, "该轮商品已有人工确认，请在管理端核对", HttpStatus.CONFLICT),
+    ACRITHIS_INCOMPLETE(400993, "请按本周数量提交整组言录使商品全名，每件必须唯一匹配且不重复", HttpStatus.BAD_REQUEST),
+    DESCENDIA_ALREADY_CONFIRMED(409943, "该楼层和难度已有人工确认，如需修改请在管理端核对", HttpStatus.CONFLICT),
     DESCENDIA_WEEK_CHANGED(409941, "沉沦之地已换周，请刷新后重新确认", HttpStatus.CONFLICT),
     DESCENDIA_REWARD_INVALID(400944, "所选楼层或奖励候选不可确认", HttpStatus.BAD_REQUEST),
     ACRITHIS_WEEK_CHANGED(409992, "言录使已换周，请刷新后重新确认", HttpStatus.CONFLICT),

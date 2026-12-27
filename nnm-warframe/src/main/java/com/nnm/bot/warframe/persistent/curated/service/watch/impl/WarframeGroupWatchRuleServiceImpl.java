@@ -1,11 +1,11 @@
 package com.nnm.bot.warframe.persistent.curated.service.watch.impl;
 
-import cn.hutool.core.collection.CollUtil;
-import cn.hutool.core.text.CharSequenceUtil;
+import com.nnm.bot.common.validation.BusinessAssert;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.core.group.service.BotGroupMemberService;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeWatchErrorCode;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionSpecDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.entity.watch.WarframeGroupWatchRule;
 import com.nnm.bot.warframe.persistent.curated.repository.watch.WarframeGroupWatchRuleRepository;
 import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeGroupWatchRuleService;
@@ -29,93 +29,53 @@ public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRule
     @Resource
     private BotGroupMemberService botGroupMemberService;
 
-    /**
-     * 创建新的业务记录。
-     *
-     * @param groupId 订阅所属群组的本地主键。
-     * @param memberId 订阅所属群成员的本地主键。
-     * @param watchType 订阅监控类型。
-     * @param watchKey 订阅监控键。
-     * @param watchValue 订阅监控值。
-     * @return 游戏资料分组订阅监控规则对象。
-     */
+    /** 成员锁串行化重复请求，已存在的规则保留管理员设置的两个开关。 */
     @Override
     @Transactional
     public WarframeGroupWatchRuleDTO create(long groupId, long memberId, String watchType, String watchKey,
         String watchValue) {
         lockMember(groupId, memberId);
-        String normalizedType = watchType == null ? "" : CharSequenceUtil.trim(watchType);
-        String normalizedKey = watchKey == null ? "" : CharSequenceUtil.trim(watchKey);
-        String normalizedValue = watchValue == null ? "" : CharSequenceUtil.trim(watchValue);
-        return WarframeGroupWatchRuleDTO.from(
-            warframeGroupWatchRuleRepository.findFirstByGroupIdAndMemberIdAndWatchTypeAndWatchKeyAndWatchValue(groupId,
-                memberId, normalizedType, normalizedKey, normalizedValue).map(this::reenable).orElseGet(() -> {
-                    WarframeGroupWatchRule rule = new WarframeGroupWatchRule();
-                    rule.setGroupId(groupId);
-                    rule.setMemberId(memberId);
-                    rule.setWatchType(normalizedType);
-                    rule.setWatchKey(normalizedKey);
-                    rule.setWatchValue(normalizedValue);
-                    return warframeGroupWatchRuleRepository.save(rule);
-                }));
-    }
-
-    /**
-     * 重新启用已有订阅规则，并显式保存当前状态。
-     *
-     * @param rule 规则。
-     * @return 游戏资料分组订阅监控规则对象。
-     */
-    private WarframeGroupWatchRule reenable(WarframeGroupWatchRule rule) {
-        if (!rule.isEnabled() || !rule.isNotifyEnabled()) {
-            rule.setEnabled(true);
-            rule.setNotifyEnabled(true);
-            return warframeGroupWatchRuleRepository.save(rule);
-        }
-        return rule;
-    }
-
-    /** 按规则主键取消，按钮翻页或列表变化都不会改变目标。 */
-    @Override
-    @Transactional
-    public Optional<WarframeGroupWatchRuleDTO> disableOwnedRule(long groupId, long memberId, long ruleId) {
-        lockMember(groupId, memberId);
-        return warframeGroupWatchRuleRepository.findByIdAndGroupIdAndMemberId(ruleId, groupId, memberId)
-            .filter(WarframeGroupWatchRule::isEnabled).map(rule -> {
-                rule.setEnabled(false);
-                return WarframeGroupWatchRuleDTO.from(rule);
+        String type = watchType.strip();
+        String key = watchKey.strip();
+        String value = watchValue.strip();
+        WarframeGroupWatchRule rule = warframeGroupWatchRuleRepository
+            .findFirstByGroupIdAndMemberIdAndWatchTypeAndWatchKeyAndWatchValue(groupId, memberId, type, key, value)
+            .orElseGet(() -> {
+                WarframeGroupWatchRule created = new WarframeGroupWatchRule();
+                created.setGroupId(groupId);
+                created.setMemberId(memberId);
+                created.setWatchType(type);
+                created.setWatchKey(key);
+                created.setWatchValue(value);
+                return warframeGroupWatchRuleRepository.save(created);
             });
+        BusinessAssert.isTrue(rule.isEnabled(), WarframeWatchErrorCode.SUBSCRIPTION_DISABLED);
+        return WarframeGroupWatchRuleDTO.from(rule);
     }
 
-    /**
-     * 判断是否满足停用条件。
-     *
-     * @param groupId 订阅所属群组的本地主键。
-     * @param memberId 订阅所属群成员的本地主键。
-     * @param watchType 订阅监控类型。
-     * @param watchKey 订阅监控键。
-     * @param watchValue 订阅监控值。
-     * @return 满足本方法说明的业务条件时返回真，否则返回假。
-     */
+    /** 只删除当前成员的完整匹配项。星号也作为具体规则值，不能扩大为同主题批量删除。 */
     @Override
     @Transactional
-    public boolean disable(long groupId, long memberId, String watchType, String watchKey, String watchValue) {
+    public boolean cancel(long groupId, long memberId, WarframeSubscriptionSpecDTO spec) {
         lockMember(groupId, memberId);
-        String normalizedType = watchType == null ? "" : CharSequenceUtil.trim(watchType);
-        String normalizedKey = watchKey == null ? "*" : CharSequenceUtil.trim(watchKey);
-        String normalizedValue = watchValue == null ? "" : CharSequenceUtil.trim(watchValue);
-        List<WarframeGroupWatchRule> rules = "*".equals(normalizedKey)
-            ? warframeGroupWatchRuleRepository.findAllByGroupIdAndMemberIdAndWatchTypeAndWatchValueAndEnabledTrue(
-                groupId, memberId, normalizedType, normalizedValue)
-            : warframeGroupWatchRuleRepository
-                .findAllByGroupIdAndMemberIdAndWatchTypeAndWatchKeyAndWatchValueAndEnabledTrue(groupId, memberId,
-                    normalizedType, normalizedKey, normalizedValue);
-        if (CollUtil.isEmpty(rules)) {
-            return false;
-        }
-        rules.forEach(rule -> rule.setEnabled(false));
-        warframeGroupWatchRuleRepository.saveAll(rules);
-        return true;
+        Optional<WarframeGroupWatchRule> owned =
+            warframeGroupWatchRuleRepository.findFirstByGroupIdAndMemberIdAndWatchTypeAndWatchKeyAndWatchValue(groupId,
+                memberId, spec.type(), spec.key(), spec.value()).filter(WarframeGroupWatchRule::isEnabled);
+        owned.ifPresent(warframeGroupWatchRuleRepository::delete);
+        return owned.isPresent();
+    }
+
+    /** 先锁定当前成员，再按归属查单条。使用同一事务取得回执，避免额外查询或删除重订的新规则。 */
+    @Override
+    @Transactional
+    public Optional<WarframeGroupWatchRuleDTO> cancelById(long groupId, long memberId, long ruleId) {
+        lockMember(groupId, memberId);
+        return warframeGroupWatchRuleRepository.findByGroupIdAndMemberIdAndIdAndEnabledTrue(groupId, memberId, ruleId)
+            .map(rule -> {
+                WarframeGroupWatchRuleDTO cancelled = WarframeGroupWatchRuleDTO.from(rule);
+                warframeGroupWatchRuleRepository.delete(rule);
+                return cancelled;
+            });
     }
 
     /**

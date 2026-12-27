@@ -33,7 +33,7 @@ public class WarframeSubscriptionManagementServiceImpl implements WarframeSubscr
     private CanonicalMemberResolver canonicalMemberResolver;
     @Resource
     private WarframeGroupWatchRuleRepository warframeGroupWatchRuleRepository;
-    /** 与机器人命令共用订阅创建和重新启用逻辑。 */
+    /** 与机器人命令共用订阅创建和重复条件校验。 */
     @Resource
     private WarframeGroupWatchRuleService warframeGroupWatchRuleService;
 

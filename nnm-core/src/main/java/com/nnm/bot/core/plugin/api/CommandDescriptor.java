@@ -1,13 +1,11 @@
 package com.nnm.bot.core.plugin.api;
 
-import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandErrorCode;
-import com.nnm.bot.common.error.SystemException;
-import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.core.collection.CollUtil;
-
+import cn.hutool.core.text.CharSequenceUtil;
+import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.core.plugin.constant.CommandBoundaryPolicy;
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandErrorCode;
 import com.nnm.bot.core.plugin.constant.MatchType;
-
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -24,9 +22,10 @@ import java.util.Objects;
  * @param permission 可选的权限码
  * @param matchType 命令查找策略
  * @param order 展示顺序和回退匹配顺序
+ * @param preferredTrigger 生成跨命令操作时使用的有效入口
  */
 public record CommandDescriptor(String code, String name, List<CommandTrigger> triggers, String description,
-    String permission, MatchType matchType, int order) {
+    String permission, MatchType matchType, int order, String preferredTrigger) {
 
     /**
      * 初始化命令描述符持有的状态与依赖。
@@ -37,7 +36,8 @@ public record CommandDescriptor(String code, String name, List<CommandTrigger> t
      * @param description 说明
      * @param permission 权限
      * @param matchType 匹配结果类型
-     * @param order 订单
+     * @param order 展示顺序
+     * @param preferredTrigger 管理员选定的入口，可为空
      */
     public CommandDescriptor {
         code = requireText(code, "code");
@@ -46,6 +46,21 @@ public record CommandDescriptor(String code, String name, List<CommandTrigger> t
         permission = Objects.requireNonNullElse(permission, "");
         matchType = Objects.requireNonNull(matchType, "matchType must not be null");
         triggers = immutableTriggers(triggers);
+        // 配置在发布快照时解析一次。手工修改数据库留下的失效首选不能生成无法触发的回发命令。
+        String selected = CharSequenceUtil.trim(preferredTrigger);
+        if (CharSequenceUtil.isBlank(selected) || name.equalsIgnoreCase(selected))
+            preferredTrigger = name;
+        else
+            preferredTrigger =
+                triggers.stream().map(CommandTrigger::name).filter(selected::equalsIgnoreCase).findFirst().orElse(name);
+    }
+
+    /** 同命令沿用仍有效的命中词，跨命令及无入站调用的主动提醒使用首选词。 */
+    public String replyTrigger(CommandInvocation invocation) {
+        if (invocation != null && code.equals(invocation.commandCode()) && (name.equals(invocation.matchedAlias())
+            || triggers.stream().anyMatch(trigger -> trigger.name().equals(invocation.matchedAlias()))))
+            return invocation.matchedAlias();
+        return preferredTrigger();
     }
 
     /**
@@ -54,13 +69,7 @@ public record CommandDescriptor(String code, String name, List<CommandTrigger> t
      * @return 匹配到的命令触发词列表
      */
     public List<CommandTrigger> lookupTriggers() {
-        Map<String, CommandTrigger> lookup = new LinkedHashMap<>();
-        for (CommandTrigger trigger : triggers) {
-            lookup.put(trigger.name().toLowerCase(Locale.ROOT), trigger);
-        }
-        lookup.putIfAbsent(name.toLowerCase(Locale.ROOT),
-            new CommandTrigger(name, CommandBoundaryPolicy.defaultFor(name)));
-        return List.copyOf(lookup.values());
+        return List.copyOf(CommandTrigger.index(name, triggers).values());
     }
 
     /**

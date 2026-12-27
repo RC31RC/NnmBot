@@ -1,23 +1,29 @@
 package com.nnm.bot.warframe.runtime.service.worldstate.impl;
 
-import java.math.BigDecimal;
-import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiRotationRawData.Reward;
-import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiRotationRawData;
-import com.nnm.bot.warframe.runtime.client.worldstate.WarframeRotationWikiSource;
+import static com.nnm.bot.warframe.runtime.service.worldstate.impl.WarframeWorldStateProjectionFields.toStringKeys;
+
 import cn.hutool.core.util.StrUtil;
 import com.nnm.bot.common.validation.BusinessAssert;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.worldstate.DescendiaRewardGroupDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.worldstate.DescendiaRewardGroupDTO.RewardOptionDTO;
 import com.nnm.bot.warframe.persistent.curated.service.worldstate.WarframeDescendiaRewardCatalogService;
-import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateErrorCode;
 import com.nnm.bot.warframe.runtime.cache.WarframeRotationConfirmationCache;
+import com.nnm.bot.warframe.runtime.client.worldstate.WarframeRotationWikiSource;
+import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateErrorCode;
+import com.nnm.bot.warframe.runtime.constant.WikiRefreshStatus;
 import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateProjector;
+import com.nnm.bot.warframe.runtime.ocr.WarframeRotationScreenshot;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaRefreshDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaRewardSelectionDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.RotationProposalDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateCommandVO;
+import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiRotationRawData;
+import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiRotationRawData.Reward;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeDescendiaService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateService;
 import jakarta.annotation.Resource;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -25,10 +31,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 import org.springframework.stereotype.Service;
-
-import static com.nnm.bot.warframe.runtime.service.worldstate.impl.WarframeWorldStateProjectionFields.toStringKeys;
 
 /** 按官方周次读取共享的人工确认，并与当前有效挑战合并。 */
 @Service
@@ -114,49 +120,128 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
             .ifPresent(option -> lines.add("第 %s 层 · %s · %s（已确认）".formatted(floor, difficulty, option.get("name"))));
     }
 
-    /**
-     * 处理{@code confirm}相关状态。
-     *
-     * @param selection 选项
-     */
+    /** 刷新共用的发布快照，只报告本周沉沦之地实际匹配的项，其他页面更新不算该页变化。 */
     @Override
-    public void confirm(DescendiaRewardSelectionDTO selection) {
-        BusinessAssert.isTrue(
-            selection != null && selection.floor() != null
-                && (NORMAL.equals(selection.difficulty()) || STEEL_PATH.equals(selection.difficulty())),
-            WarframeWorldStateErrorCode.DESCENDIA_REWARD_INVALID);
-        Map<?, ?> current = activeWeek(warframeWorldStateService.getCurrentState());
-        String week = current == null ? null : key(current);
-        BusinessAssert.isTrue(week != null && week.equals(selection.week()),
+    public DescendiaRefreshDTO refreshReports() {
+        Map<?, ?> current = requireCurrentWeek();
+        Instant expiry = Instant.parse((String)current.get("expiryInstant"));
+        Optional<WikiRotationRawData> before = warframeRotationWikiSource.descendia(expiry);
+        WikiRefreshStatus status = warframeRotationWikiSource.refresh();
+        WorldStateDTO state = warframeWorldStateService.getCurrentState();
+        BusinessAssert.isTrue(state != null, WarframeWorldStateErrorCode.DESCENDIA_WEEK_CHANGED);
+        List<Map<?, ?>> weeks = rows(project(state).data().get("items"));
+        BusinessAssert.isTrue(!weeks.isEmpty() && key(current).equals(weeks.getFirst().get("weekKey")),
             WarframeWorldStateErrorCode.DESCENDIA_WEEK_CHANGED);
-        DescendiaRewardGroupDTO group = warframeDescendiaRewardCatalogService.findAll().stream()
-            .filter(item -> item.floor() == selection.floor() && item.difficulty().equals(selection.difficulty()))
-            .findFirst().orElse(null);
-        BusinessAssert.isTrue(
-            rows(current.get("challenges")).stream()
-                .anyMatch(item -> item.get("index") instanceof Number index && index.intValue() == selection.floor())
-                && group != null && !group.guaranteed()
-                && (selection.optionKey() == null
-                    || group.options().stream().anyMatch(option -> optionKey(option).equals(selection.optionKey()))),
-            WarframeWorldStateErrorCode.DESCENDIA_REWARD_INVALID);
-        Map<?, ?> latest = activeWeek(warframeWorldStateService.getCurrentState());
-        BusinessAssert.isTrue(latest != null && week.equals(key(latest)),
-            WarframeWorldStateErrorCode.DESCENDIA_WEEK_CHANGED);
-        warframeRotationConfirmationCache.saveDescendiaSelection(selection,
-            Instant.parse((String)latest.get("expiryInstant")));
+        int reported = 0;
+        int confirmed = 0;
+        for (Map<?, ?> challenge : rows(weeks.getFirst().get("challenges"))) {
+            for (String field : List.of("normalReward", "steelPathReward")) {
+                if (challenge.get(field) instanceof Map<?, ?> reward) {
+                    for (Map<?, ?> option : rows(reward.get("options"))) {
+                        if (Boolean.TRUE.equals(option.get("reported")))
+                            reported++;
+                        if (Boolean.TRUE.equals(option.get("confirmed")))
+                            confirmed++;
+                    }
+                }
+            }
+        }
+        boolean changed =
+            status == WikiRefreshStatus.UPDATED && !before.equals(warframeRotationWikiSource.descendia(expiry));
+        return new DescendiaRefreshDTO(status, changed, reported, confirmed);
     }
 
-    /**
-     * 返回有效{@code Week}。
-     *
-     * @param state 状态
-     * @return 按键组织的映射
-     */
-    private static Map<?, ?> activeWeek(WorldStateDTO state) {
-        if (state == null)
-            return null;
-        List<Map<?, ?>> weeks = rows(WarframeWorldStateProjector.descents(state).data().get("items"));
-        return weeks.isEmpty() ? null : weeks.getFirst();
+    /** 人工补录只从本周奖池精确匹配，禁止按模型猜测的物品路径或候选序号写入。 */
+    @Override
+    public RotationProposalDTO<DescendiaRewardSelectionDTO> prepareMissingReward(int floor, String difficulty,
+        String rewardName) {
+        BusinessAssert.isTrue(StrUtil.isNotBlank(rewardName), WarframeWorldStateErrorCode.DESCENDIA_REWARD_INVALID);
+        return matchCurrentReward(floor, difficulty,
+            option -> rewardName.equalsIgnoreCase(option.name()) || rewardName.equalsIgnoreCase(option.nameEn()));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public RotationProposalDTO<DescendiaRewardSelectionDTO> prepareRewardFromScreenshot(int floor, String difficulty,
+        WarframeRotationScreenshot screenshot) {
+        return matchCurrentReward(floor, difficulty,
+            option -> screenshot.containsName(option.name()) || screenshot.containsName(option.nameEn()));
+    }
+
+    /** 一次读取本周奖池，文字与截图都要求唯一命中且没有已有人工结果。 */
+    private RotationProposalDTO<DescendiaRewardSelectionDTO> matchCurrentReward(int floor, String difficulty,
+        Predicate<RewardOptionDTO> matches) {
+        Map<?, ?> current = requireCurrentWeek();
+        DescendiaRewardGroupDTO group = requireSelectableGroup(current, floor, difficulty);
+        List<RewardOptionDTO> options = group.options().stream().filter(matches).toList();
+        BusinessAssert.isTrue(options.size() == 1, WarframeWorldStateErrorCode.DESCENDIA_REWARD_INVALID);
+        String week = key(current);
+        BusinessAssert.isTrue(
+            !warframeRotationConfirmationCache.descendiaSelections(week)
+                .containsKey(WarframeRotationConfirmationCache.descendiaField(floor, difficulty)),
+            WarframeWorldStateErrorCode.DESCENDIA_ALREADY_CONFIRMED);
+        RewardOptionDTO option = options.getFirst();
+        String description = "本周沉沦之地 · %s第 %d 层 · %s × %s".formatted(NORMAL.equals(difficulty) ? "普通" : "钢铁之路", floor,
+            StrUtil.blankToDefault(option.name(), option.nameEn()),
+            Objects.requireNonNullElse(option.count(), BigDecimal.ONE).stripTrailingZeros().toPlainString());
+        return new RotationProposalDTO<>(new DescendiaRewardSelectionDTO(week, floor, difficulty, optionKey(option)),
+            description);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void confirmMissingReward(DescendiaRewardSelectionDTO selection) {
+        BusinessAssert.isTrue(selection != null && selection.optionKey() != null,
+            WarframeWorldStateErrorCode.DESCENDIA_REWARD_INVALID);
+        Instant expiry = validateSelection(selection);
+        BusinessAssert.isTrue(warframeRotationConfirmationCache.saveMissingDescendiaSelection(selection, expiry),
+            WarframeWorldStateErrorCode.DESCENDIA_ALREADY_CONFIRMED);
+    }
+
+    /** 后台仍可覆盖或清空原有人工确认。 */
+    @Override
+    public void confirm(DescendiaRewardSelectionDTO selection) {
+        Instant expiry = validateSelection(selection);
+        warframeRotationConfirmationCache.saveDescendiaSelection(selection, expiry);
+    }
+
+    /** 两种写入口共用校验，奖池读取期间如果切周，原选择失效。 */
+    private Instant validateSelection(DescendiaRewardSelectionDTO selection) {
+        BusinessAssert.isTrue(selection != null && selection.floor() != null,
+            WarframeWorldStateErrorCode.DESCENDIA_REWARD_INVALID);
+        Map<?, ?> current = requireCurrentWeek();
+        BusinessAssert.isTrue(key(current).equals(selection.week()),
+            WarframeWorldStateErrorCode.DESCENDIA_WEEK_CHANGED);
+        DescendiaRewardGroupDTO group = requireSelectableGroup(current, selection.floor(), selection.difficulty());
+        BusinessAssert.isTrue(selection.optionKey() == null
+            || group.options().stream().filter(option -> optionKey(option).equals(selection.optionKey())).count() == 1,
+            WarframeWorldStateErrorCode.DESCENDIA_REWARD_INVALID);
+        Map<?, ?> latest = requireCurrentWeek();
+        BusinessAssert.isTrue(selection.week().equals(key(latest)), WarframeWorldStateErrorCode.DESCENDIA_WEEK_CHANGED);
+        return Instant.parse((String)latest.get("expiryInstant"));
+    }
+
+    /** 按官方挑战过滤可选的楼层与难度，固定奖励不接受人工改写。 */
+    private DescendiaRewardGroupDTO requireSelectableGroup(Map<?, ?> current, int floor, String difficulty) {
+        BusinessAssert.isTrue(
+            (NORMAL.equals(difficulty) || STEEL_PATH.equals(difficulty)) && rows(current.get("challenges")).stream()
+                .anyMatch(item -> item.get("index") instanceof Number index && index.intValue() == floor),
+            WarframeWorldStateErrorCode.DESCENDIA_REWARD_INVALID);
+        List<DescendiaRewardGroupDTO> groups = warframeDescendiaRewardCatalogService.findAll().stream()
+            .filter(item -> item.floor() == floor && item.difficulty().equals(difficulty)).toList();
+        BusinessAssert.isTrue(groups.size() == 1 && !groups.getFirst().guaranteed(),
+            WarframeWorldStateErrorCode.DESCENDIA_REWARD_INVALID);
+        return groups.getFirst();
+    }
+
+    /** 缺少有效期或种子时，不允许使用上一周的资料。 */
+    private Map<?, ?> requireCurrentWeek() {
+        WorldStateDTO state = warframeWorldStateService.getCurrentState();
+        List<Map<?, ?>> weeks =
+            state == null ? List.of() : rows(WarframeWorldStateProjector.descents(state).data().get("items"));
+        BusinessAssert.isTrue(!weeks.isEmpty() && key(weeks.getFirst()) != null,
+            WarframeWorldStateErrorCode.DESCENDIA_WEEK_CHANGED);
+        return weeks.getFirst();
     }
 
     /**

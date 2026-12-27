@@ -18,7 +18,6 @@ import com.nnm.bot.core.plugin.api.ReplyBlock.Text;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.constant.CommandTemplateConstants;
 import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
-import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.Resource;
@@ -182,7 +181,11 @@ class CommandReplyRenderer {
     private Map<String, Object> renderData(CommandInvocation invocation, RuntimeCommand command,
         CommandTemplateDTO template, ReplyBlock.HtmlData<?> block) {
         Map<String, Object> data = TemplateVariables.from(objectMapper, block.data());
-        if (command.descriptor().matchType() != MatchType.PREFIX || Common.USAGE.code().equals(block.scene().code())
+        if (template.html().contains(CommandTemplateConstants.COMMAND_TRIGGER_VARIABLE)) {
+            data = new LinkedHashMap<>(data);
+            data.put(CommandTemplateConstants.COMMAND_TRIGGER_VARIABLE, invocation.matchedAlias());
+        }
+        if (Common.USAGE.code().equals(block.scene().code())
             || !template.html().contains(CommandTemplateConstants.COMMAND_USAGE_VARIABLE))
             return data;
         String usage = command.plugin().resultUsage(invocation);

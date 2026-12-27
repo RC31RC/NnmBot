@@ -5,7 +5,9 @@ import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.StrUtil;
 import com.nnm.bot.admin.pojo.entity.system.SysUser;
 import com.nnm.bot.admin.repository.system.SysUserRepository;
+import com.nnm.bot.admin.service.auth.RbacAccountService;
 import com.nnm.bot.core.channel.constant.BotPlatform;
+import com.nnm.bot.core.channel.port.BotInstanceCommandCapability;
 import com.nnm.bot.core.channel.port.BotChannelInstanceIdentityResolver;
 import com.nnm.bot.core.group.constant.BotGroupErrorCode;
 import com.nnm.bot.core.group.constant.GroupPointConstants.PointErrorCode;
@@ -20,11 +22,11 @@ import com.nnm.bot.core.plugin.api.CommandAccessPolicy;
 import com.nnm.bot.core.plugin.api.CommandDescriptor;
 import com.nnm.bot.core.plugin.api.CommandExecutionConfigurationDTO;
 import com.nnm.bot.core.plugin.api.CommandPolicyDTO;
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandErrorCode;
 import com.nnm.bot.core.plugin.constant.SystemCommandCodes;
 import com.nnm.bot.core.plugin.registry.CommandRegistry;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 import jakarta.annotation.Resource;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
@@ -38,8 +40,11 @@ import org.springframework.stereotype.Service;
  * </p>
  */
 @Service
-public class DatabaseCommandAccessPolicy implements CommandAccessPolicy {
+public class DatabaseCommandAccessPolicy implements CommandAccessPolicy, BotInstanceCommandCapability {
 
+    /** 与管理端共用账号、角色和权限的启用状态。 */
+    @Resource
+    private RbacAccountService rbacAccountService;
     /** 回复准备期间命令配置可能变化，发送前按命令码取得最新快照。 */
     @Resource
     private CommandRegistry commandRegistry;
@@ -68,16 +73,17 @@ public class DatabaseCommandAccessPolicy implements CommandAccessPolicy {
     public CommandAccessDecision check(BotMessageContext context, CommandDescriptor descriptor,
         CommandExecutionConfigurationDTO configuration) {
         CommandPolicyDTO commandPolicy = configuration.policy();
-        boolean capabilityExempt = isCapabilityExempt(descriptor);
         if (isBindingCommand(descriptor)
             && (!context.isGroupMessage() || context.platform() != BotPlatform.QQ_OFFICIAL)) {
             return CommandAccessDecision.denied("绑定仅在 QQ 官方群聊中使用");
         }
-        if (!commandPolicy.configured()) {
-            return capabilityExempt ? CommandAccessDecision.permit() : CommandAccessDecision.denied("当前业务命令未完成数据库配置");
-        }
-
-        if (!capabilityExempt) {
+        if (!configuration.enabled())
+            return CommandAccessDecision.denied("当前命令已停用");
+        // 普通渠道按机器人分工。MCP 已在工具入口校验白名单，仍受同一命令配置和本人权限约束。
+        if (context.isMcpCommand()) {
+            if (!commandPolicy.configured())
+                return CommandAccessDecision.denied("当前命令未完成数据库配置");
+        } else {
             CommandAccessDecision instanceDecision =
                 checkBotInstance(context.platform(), context.botAccountId(), commandPolicy);
             if (!instanceDecision.allowed())
@@ -89,18 +95,24 @@ public class DatabaseCommandAccessPolicy implements CommandAccessPolicy {
             return groupDecision;
         }
         boolean requiresSystemRole = !CollUtil.isEmpty(commandPolicy.systemRoleIds());
-        if (!commandPolicy.memberRecordRequired() && !requiresSystemRole) {
+        String permission = commandRegistry.maintenancePermission(descriptor.code());
+        boolean maintenance = StrUtil.isNotBlank(permission);
+        // 一次操作包含预览和确认两条命令，禁止配置成可扣费或可刷奖励的入口。
+        if (maintenance && commandPolicy.cost().active())
+            return CommandAccessDecision.denied(CommandErrorCode.MAINTENANCE_POINTS_INVALID);
+        boolean memberRequired = maintenance || commandPolicy.memberRecordRequired();
+        if (!memberRequired && !requiresSystemRole) {
             return CommandAccessDecision.permit();
         }
         if (!context.isGroupMessage()) {
             return CommandAccessDecision.denied("该命令只能在群组作用域中使用");
         }
-        if (!commandPolicy.memberRecordRequired() && context.platform() == BotPlatform.ONEBOT) {
+        if (!memberRequired && context.platform() == BotPlatform.ONEBOT) {
             return checkSystemRole(context.senderId(), commandPolicy.systemRoleIds());
         }
         Optional<BotGroupCommandContext> group = botGroupCommandContextResolver.resolve(context);
         BotGroupMember member = null;
-        if (commandPolicy.memberRecordRequired()) {
+        if (memberRequired) {
             if (group.isEmpty())
                 return CommandAccessDecision.denied(PointErrorCode.COMMAND_GROUP_UNBOUND);
             member = botGroupMemberIdentityResolver
@@ -111,6 +123,10 @@ public class DatabaseCommandAccessPolicy implements CommandAccessPolicy {
             if (error.isPresent())
                 return CommandAccessDecision.denied(error.get());
         }
+        // 在读取附件前和执行前，普通机器人与 MCP 都通过当前绑定核对后台权限。
+        if (maintenance && !rbacAccountService
+            .hasPermissionForBoundQq(BotGroupMemberIdentityResolver.verifiedQqId(context, member), permission))
+            return CommandAccessDecision.denied(CommandErrorCode.MAINTENANCE_PERMISSION_REQUIRED);
         if (!requiresSystemRole) {
             return CommandAccessDecision.permit();
         }
@@ -118,26 +134,15 @@ public class DatabaseCommandAccessPolicy implements CommandAccessPolicy {
         return checkSystemRole(qqNumber, commandPolicy.systemRoleIds());
     }
 
-    /**
-     * 校验命令是否允许交给当前机器人实例。
-     *
-     * @param platform 平台
-     * @param botAccountId 机器人账号标识
-     * @param descriptor 描述符
-     * @return 命令访问判定结果
-     */
+    /** 出站只复查命令与实例授权，不借用另一个平台的用户身份。 */
     @Override
-    public CommandAccessDecision checkInstance(BotPlatform platform, String botAccountId,
-        CommandDescriptor descriptor) {
-        boolean capabilityExempt = isCapabilityExempt(descriptor);
-        if (isBindingCommand(descriptor) && platform != BotPlatform.QQ_OFFICIAL) {
-            return CommandAccessDecision.denied("绑定仅由 QQ 官方机器人处理");
-        }
-        return commandRegistry.command(descriptor.code()).map(RuntimeCommand::configuration)
+    public boolean canHandle(BotPlatform platform, String botAccountId, String commandCode) {
+        if (SystemCommandCodes.BIND.equals(commandCode) && platform != BotPlatform.QQ_OFFICIAL)
+            return false;
+        return commandRegistry.command(commandCode).map(RuntimeCommand::configuration)
             .filter(CommandExecutionConfigurationDTO::enabled)
-            .map(configuration -> capabilityExempt ? CommandAccessDecision.permit()
-                : checkBotInstance(platform, botAccountId, configuration.policy()))
-            .orElseGet(() -> CommandAccessDecision.denied("当前命令已停用或未配置"));
+            .map(configuration -> checkBotInstance(platform, botAccountId, configuration.policy()).allowed())
+            .orElse(false);
     }
 
     /**
@@ -149,6 +154,8 @@ public class DatabaseCommandAccessPolicy implements CommandAccessPolicy {
      * @return 命令访问判定结果
      */
     private CommandAccessDecision checkBotInstance(BotPlatform platform, String botAccountId, CommandPolicyDTO policy) {
+        if (!policy.configured())
+            return CommandAccessDecision.denied("当前命令未完成数据库配置");
         if (!policy.robotRolesConfigured())
             return CommandAccessDecision.denied("当前命令未配置机器人能力角色");
         OptionalLong instanceId = botChannelInstanceIdentityResolver.resolveId(platform, botAccountId);
@@ -225,15 +232,5 @@ public class DatabaseCommandAccessPolicy implements CommandAccessPolicy {
      */
     private boolean isBindingCommand(CommandDescriptor descriptor) {
         return SystemCommandCodes.BIND.equals(descriptor.code());
-    }
-
-    /**
-     * 判断该命令是否允许在常规能力检查之外处理。
-     *
-     * @param descriptor 描述符
-     * @return 该命令是否允许在常规能力检查之外处理
-     */
-    private boolean isCapabilityExempt(CommandDescriptor descriptor) {
-        return SystemCommandCodes.CAPABILITY_EXEMPT.contains(descriptor.code().strip().toLowerCase(Locale.ROOT));
     }
 }

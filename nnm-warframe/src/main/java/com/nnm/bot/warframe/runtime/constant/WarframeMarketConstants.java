@@ -2,7 +2,6 @@ package com.nnm.bot.warframe.runtime.constant;
 
 import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.common.error.ErrorCode;
-import com.nnm.bot.core.plugin.constant.CommandTemplateScene;
 import java.time.ZoneId;
 import java.util.regex.Pattern;
 import lombok.Getter;
@@ -21,36 +20,6 @@ public final class WarframeMarketConstants {
     /** 市场价格榜每日采样和启动补跑共用北京时间五点的轮次边界。 */
     public static final int RANKING_REFRESH_HOUR = 5;
     public static final String RANKING_DAILY_CRON = "0 0 " + RANKING_REFRESH_HOUR + " * * *";
-
-    /** 普通市场订单与商品走势的独立模板。 */
-    @Getter
-    @RequiredArgsConstructor
-    public enum ReplyScene implements CommandTemplateScene {
-        PRODUCT_TREND("product-trend", "商品价格走势");
-
-        private final String code;
-        private final String label;
-
-        /**
-         * 提供稳定编码。
-         *
-         * @return 稳定编码
-         */
-        @Override
-        public String code() {
-            return code;
-        }
-
-        /**
-         * 提供展示标签。
-         *
-         * @return 展示标签
-         */
-        @Override
-        public String label() {
-            return label;
-        }
-    }
 
     /** 市场成交统计的窗口及桶间隔。 */
     public enum TrendWindow {

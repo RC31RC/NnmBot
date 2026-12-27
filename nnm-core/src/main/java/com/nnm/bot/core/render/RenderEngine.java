@@ -1,7 +1,7 @@
 package com.nnm.bot.core.render;
 
 /**
- * 图片渲染引擎的 SPI 接口。 实现可以使用 openhtmltopdf、Playwright 或自定义渲染器。
+ * 图片渲染 SPI，供内置 Playwright 和已启用的外部提供者使用。
  */
 public interface RenderEngine {
 

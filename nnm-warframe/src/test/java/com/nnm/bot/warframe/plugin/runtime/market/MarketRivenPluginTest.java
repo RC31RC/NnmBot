@@ -10,7 +10,7 @@ import com.nnm.bot.common.response.PageResult;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.core.plugin.api.RelatedCommand;
+import com.nnm.bot.core.messaging.model.RelatedCommand;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
@@ -310,7 +310,7 @@ class MarketRivenPluginTest {
         assertThat(result.blocks()).hasSize(3);
         assertThat(result.blocks().getFirst()).isInstanceOf(ReplyBlock.HtmlData.class);
         assertThat(result.blocks().get(1)).isEqualTo(new ReplyBlock.Text(
-            "/w FirstSeller Hi! I want to buy: \"Latron Riven\" for 75 platinum. (warframe.market)", true));
+            "/w FirstSeller Hi! I want to buy: \"Latron Riven\" for 75 platinum. (warframe.market)", true, List.of()));
         assertThat(result.blocks().getLast()).isInstanceOf(ReplyBlock.Navigation.class);
         List<RelatedCommand> commands = links(result);
         assertThat(commands).extracting(RelatedCommand::title).containsExactly("上一页（第 1 页）", "第 3 页", "第 4 页", "第 5 页",

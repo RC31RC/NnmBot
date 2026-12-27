@@ -1,13 +1,13 @@
 package com.nnm.bot.warframe.plugin.runtime.market;
 
+import com.nnm.bot.core.messaging.model.RelatedCommand;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.core.plugin.api.RelatedCommand;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.constant.MatchType;
-import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
+import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
 import com.nnm.bot.warframe.runtime.constant.WarframeRankingCategory;
 import com.nnm.bot.warframe.runtime.constant.WarframeRankingOptions.Metric;
 import com.nnm.bot.warframe.runtime.constant.WarframeRankingOptions.Period;
@@ -26,9 +26,9 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /** 从命令参数选择所需的市场价格榜。 */
-@BotPluginCommand(code = WarframeCommandCodes.RANKING, matchType = MatchType.PREFIX, supportsLeadingArguments = true)
+@BotPluginCommand(code = WarframeCommandCodes.RANKING, matchType = MatchType.PREFIX)
 public final class WarframeRankingPlugin extends AbstractMarketPlugin<WarframeRankingQuery> {
-    private static final String RIVEN_ALIAS = "紫卡";
+    private static final String RIVEN_TOKEN = "紫卡";
     private static final String ASCENDING = "反";
     private static final String ALL = "全";
     private static final String TODAY_ALIAS = "新";
@@ -56,11 +56,11 @@ public final class WarframeRankingPlugin extends AbstractMarketPlugin<WarframeRa
         WarframeRankingQuery query = parse(invocation);
         WarframeRankingCategory category = query == null ? WarframeRankingCategory.OVERVIEW : query.category();
         String trigger = invocation.matchedAlias();
-        String prefix = "排行".equals(trigger) ? trigger : trigger + " ";
+        String prefix = trigger + " ";
         if (category.riven()) {
             String weaponType = category == WarframeRankingCategory.RIVEN ? ""
                 : category == WarframeRankingCategory.RIVEN_MELEE ? "近战" : category.label();
-            String queryPrefix = RIVEN_ALIAS.equals(trigger) ? trigger : prefix + RIVEN_ALIAS;
+            String queryPrefix = prefix + RIVEN_TOKEN;
             return "「" + queryPrefix + weaponType + "新」看本轮 · 「" + queryPrefix + weaponType + "七日反」看历史";
         }
         return switch (category) {
@@ -73,25 +73,25 @@ public final class WarframeRankingPlugin extends AbstractMarketPlugin<WarframeRa
     /** {@inheritDoc} 连写的任意顺序参数按最长关键词读取，未知或重复参数静默拒绝。 */
     @Override
     public WarframeRankingQuery parse(CommandInvocation invocation) {
-        return parseRanking(invocation.matchedAlias(), invocation.arguments());
+        return parseRanking(invocation.arguments());
     }
 
     /** 前置形式必须包含有效分类或筛选词，单独的页码不能触发查询。 */
     @Override
-    public boolean acceptsLeadingArguments(String alias, String arguments) {
+    public boolean acceptsLeadingArguments(String arguments) {
         return !arguments.isBlank() && arguments.length() <= WarframeCommandInputConstants.MAX_QUERY_LENGTH
-            && !PAGE_NUMBER.matcher(arguments).matches() && parseRanking(alias, arguments) != null;
+            && !PAGE_NUMBER.matcher(arguments).matches() && parseRanking(arguments) != null;
     }
 
     /** 前置示例保留空格，兼容要求空白边界的自定义触发词。 */
     @Override
     public String leadingArgumentsExample(CommandInvocation invocation) {
         String trigger = invocation.matchedAlias();
-        return RIVEN_ALIAS.equals(trigger) ? "" : "「战甲 " + trigger + "」「紫卡 " + trigger + "」";
+        return "「战甲 " + trigger + "」「紫卡 " + trigger + "」";
     }
 
     /** 触发词前后的参数使用同一套无序解析，未知、互斥或重复条件返回空。 */
-    private static WarframeRankingQuery parseRanking(String alias, String arguments) {
+    private static WarframeRankingQuery parseRanking(String arguments) {
         if (arguments.length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH)
             return null;
         Integer page = null;
@@ -101,7 +101,7 @@ public final class WarframeRankingPlugin extends AbstractMarketPlugin<WarframeRa
         Rank rank = null;
         boolean ascending = false;
         boolean all = false;
-        boolean riven = RIVEN_ALIAS.equals(alias);
+        boolean riven = false;
         int end = 0;
         Matcher matcher = TOKEN.matcher(arguments);
         while (matcher.find()) {
@@ -118,7 +118,7 @@ public final class WarframeRankingPlugin extends AbstractMarketPlugin<WarframeRa
                         return null;
                     all = true;
                 }
-                case RIVEN_ALIAS -> {
+                case RIVEN_TOKEN -> {
                     if (riven)
                         return null;
                     riven = true;
@@ -184,26 +184,24 @@ public final class WarframeRankingPlugin extends AbstractMarketPlugin<WarframeRa
 
     /** 当前分类以外的入口沿用排序、强化等级和方向，从该分类第一名开始显示。 */
     private static List<RelatedCommand> categoryLinks(String code, WarframeRankingQuery warframeRankingQuery) {
-        Stream<WarframeRankingCategory> categories = warframeRankingQuery.category().riven()
-            ? Stream.concat(
-                Stream.of(WarframeRankingCategory.WARFRAME, WarframeRankingCategory.ARCANE, WarframeRankingCategory.MOD,
-                    WarframeRankingCategory.OVERVIEW),
-                Arrays.stream(WarframeRankingCategory.values()).filter(WarframeRankingCategory::riven))
-            : Stream.concat(Stream.concat(Stream.of(WarframeRankingCategory.OVERVIEW),
-                WarframeRankingCategory.OVERVIEW_GROUPS.stream()), Stream.of(WarframeRankingCategory.RIVEN));
+        Stream<WarframeRankingCategory> categories;
+        if (warframeRankingQuery.category().riven())
+            categories = Arrays.stream(WarframeRankingCategory.values()).filter(WarframeRankingCategory::riven);
+        else if (WarframeRankingCategory.WEAPON_GROUPS.contains(warframeRankingQuery.category()))
+            categories = WarframeRankingCategory.WEAPON_GROUPS.stream();
+        else
+            categories = Stream.concat(Stream.of(WarframeRankingCategory.OVERVIEW),
+                WarframeRankingCategory.OVERVIEW_GROUPS.stream());
         return categories
             .filter(category -> category != warframeRankingQuery.category()
                 || warframeRankingQuery.all() && category == WarframeRankingCategory.OVERVIEW)
-            .map(category -> relatedQuery(code, category.label(),
-                category.label() + categoryArguments(warframeRankingQuery, category)))
+            .map(category -> relatedQuery(code, category.buttonLabel(),
+                category.buttonLabel() + categoryArguments(warframeRankingQuery)))
             .toList();
     }
 
-    /** 同类型的榜单沿用筛选，切换到其他统计类型时使用该榜单的默认口径。 */
-    private static String categoryArguments(WarframeRankingQuery warframeRankingQuery,
-        WarframeRankingCategory targetCategory) {
-        if (warframeRankingQuery.category().riven() != targetCategory.riven())
-            return "";
+    /** 切换同一类榜单时保留可用筛选，页码回到第一页。 */
+    private static String categoryArguments(WarframeRankingQuery warframeRankingQuery) {
         String args = " " + warframeRankingQuery.period().label() + " " + warframeRankingQuery.metric().label();
         if (!warframeRankingQuery.category().riven())
             args += " " + warframeRankingQuery.rank().label();

@@ -1,5 +1,6 @@
 package com.nnm.bot.core.plugin.execution.impl;
 
+import com.nnm.bot.core.group.cache.GroupMemberNameCache;
 import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.common.http.HttpDiagnostics;
 import com.nnm.bot.core.plugin.CommandLog;
@@ -63,6 +64,9 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
     /** 每个 UTF-16 字符对应的 UTF-8 最多预留字节。 */
     private static final int UTF8_BYTES_PER_CHARACTER = 3;
 
+    /** 群内名片仅用于本机展示，不参与成员身份关联。 */
+    @Resource
+    private GroupMemberNameCache groupMemberNameCache;
     /** 非命令图片只登记有界摘要，供后续显式引用使用。 */
     @Resource
     private MessageReferenceCache messageReferenceCache;
@@ -142,7 +146,13 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
         if (bytes > executorProperties.getCommandIngress().getMaxMessageBytes()) {
             return rejected(CommandIngressResult.REJECTED_TOO_LARGE, context, null);
         }
+        groupMemberNameCache.observe(context);
         messageReferenceCache.observe(context);
+        // 纯附件可供后续引用，但没有触发词，无需匹配或记录未命中日志。
+        if (CharSequenceUtil.isBlank(context.message())) {
+            event(IngressEvent.UNMATCHED);
+            return CommandIngressResult.NOT_MATCHED;
+        }
         CommandMatch match = matchObserved(context);
         if (match == null) {
             event(IngressEvent.UNMATCHED);
@@ -459,6 +469,12 @@ public class CommandIngressServiceImpl implements CommandIngressService, SmartLi
             default -> throw new SystemException(CommandErrorCode.INGRESS_STATE_INVALID, "非拒绝状态不能登记为入口拒绝: " + result);
         };
         event(outcome);
+        if (result == CommandIngressResult.REJECTED_TOO_LARGE) {
+            log.warn("消息未进入命令队列 trace={} 渠道={} 机器人={} 原因={} 估算字节={} 单条上限={} 附件数={}", context.traceId(),
+                context.platform(), context.botAccountId(), result.getDescription(), payloadBytes(context),
+                executorProperties.getCommandIngress().getMaxMessageBytes(), context.attachments().size());
+            return result;
+        }
         log.warn("消息未进入命令队列 trace={} 渠道={} 机器人={} 命令={} 原因={}", context.traceId(), context.platform(),
             context.botAccountId(), match == null ? "-" : match.invocation().commandCode(), result.getDescription());
         return result;

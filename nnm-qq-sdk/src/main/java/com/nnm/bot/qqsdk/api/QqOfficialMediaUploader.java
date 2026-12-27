@@ -433,7 +433,7 @@ public final class QqOfficialMediaUploader {
                 default -> "";
             };
             log.warn("QQ 富媒体请求失败 接口={} {} HTTP={} QQ错误码={} 平台提示关键词={} trace={}", endpoint, context, failure.status(),
-                failure.qqCode(), failure.uploadHints(), failure.traceId());
+                failure.qqCode(), failure.diagnosticHints(), failure.traceId());
             throw failure;
         }
     }

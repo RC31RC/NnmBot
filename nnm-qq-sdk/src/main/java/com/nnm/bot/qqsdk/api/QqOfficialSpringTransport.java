@@ -81,7 +81,7 @@ public final class QqOfficialSpringTransport implements QqOfficialTransport {
                     }
                     throw failure;
                 }
-                return decode(responseBody(response), responseType);
+                return decode(response, responseType);
             } catch (QqOfficialHttpException failure) {
                 if (attempt < attempts && retryable(failure.status())) {
                     pause(policy.retryDelay());
@@ -197,19 +197,20 @@ public final class QqOfficialSpringTransport implements QqOfficialTransport {
     /**
      * 返回解码。
      *
-     * @param body 正文
+     * @param response 保留平台追踪标识和实际 HTTP 状态的响应
      * @param responseType 响应类型
      * @return 匹配或构造出的结果，无法取得时返回 null
      */
-    private <T> T decode(String body, Class<T> responseType) {
+    private <T> T decode(ResponseEntity<String> response, Class<T> responseType) {
+        String body = responseBody(response);
         if (body == null || body.isBlank() || responseType == Void.class) {
             return null;
         }
         try {
             JsonNode jsonNode = objectMapper.readTree(body);
-            JsonNode error = jsonNode.path("err_code");
-            if (!error.isMissingNode() && error.asInt() != 0) {
-                throw new QqOfficialHttpException(200, body, jsonNode.path("trace_id").asText(null), null);
+            if (QqOfficialHttpException.hasBusinessError(jsonNode, responseType)) {
+                throw new QqOfficialHttpException(response.getStatusCode().value(), body,
+                    response.getHeaders().getFirst("X-Tps-trace-ID"), null);
             }
             return objectMapper.readerFor(responseType).without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                 .readValue(jsonNode);

@@ -11,9 +11,10 @@ import java.util.List;
 import java.util.UUID;
 import java.time.Instant;
 
+/** 管理端通知快照。全体提醒仅在提交人明确勾选时生效。 */
 public record BotGroupNotificationDTO(@NotNull UUID submissionId,
     @NotEmpty @Size(max = 200) List<@NotNull @Positive Long> groupIds, @NotNull NotificationContent content,
-    Instant scheduledAt) {
+    Instant scheduledAt, boolean mentionAll) {
     /**
      * 构造机器人业务群通知DTO并初始化随结果传递的数据。
      *
@@ -21,6 +22,7 @@ public record BotGroupNotificationDTO(@NotNull UUID submissionId,
      * @param groupIds 组标识集合
      * @param content 内容
      * @param scheduledAt 本次操作使用的已调度时间
+     * @param mentionAll 是否只投递到支持全体提醒的渠道，并在首条消息提醒全体
      */
     public BotGroupNotificationDTO {
         if (groupIds != null)

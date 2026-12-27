@@ -30,7 +30,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 管理主题和场景模板。投递时按主题实时查询，编辑提交后即可生效。 */
+/** 管理主题和场景模板。编辑提交后仅刷新发生变化的主题。 */
 @Service
 public class BotTemplateManagementServiceImpl implements BotTemplateManagementService {
 
@@ -105,7 +105,7 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
             botGroupService.flushThemeChanges();
             botTopologyInvalidator.invalidateAfterCommit();
         }
-        botTopologyInvalidator.invalidateTemplatesAfterCommit();
+        botTopologyInvalidator.invalidateTemplatesAfterCommit(id);
         botCommandTemplateRepository.deleteForTheme(id);
         botTemplateThemeRepository.delete(sourceTheme);
     }
@@ -144,7 +144,7 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
         template.setThemeId(botTemplateSave.themeId());
         applyTemplate(template, botTemplateSave);
         long id = botCommandTemplateRepository.save(template).getId();
-        botTopologyInvalidator.invalidateTemplatesAfterCommit();
+        botTopologyInvalidator.invalidateTemplatesAfterCommit(template.getThemeId());
         return id;
     }
 
@@ -162,7 +162,7 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
         BusinessAssert.isTrue(template.getThemeId() == botTemplateSaveDTO.themeId(),
             BotManagementErrorCode.TEMPLATE_THEME_MISMATCH);
         applyTemplate(template, botTemplateSaveDTO);
-        botTopologyInvalidator.invalidateTemplatesAfterCommit();
+        botTopologyInvalidator.invalidateTemplatesAfterCommit(template.getThemeId());
     }
 
     /**
@@ -187,7 +187,7 @@ public class BotTemplateManagementServiceImpl implements BotTemplateManagementSe
             replaceScene(template, replacementTemplateId);
         }
         botCommandTemplateRepository.delete(template);
-        botTopologyInvalidator.invalidateTemplatesAfterCommit();
+        botTopologyInvalidator.invalidateTemplatesAfterCommit(themeId);
     }
 
     /** 在同一事务内让替换模板接管唯一启用场景。 */

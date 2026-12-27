@@ -5,6 +5,7 @@ import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.core.jmcomic.constant.JmComicErrorCode;
 import com.nnm.bot.core.jmcomic.model.JmComicPageFileDTO;
 import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -17,8 +18,48 @@ import javax.imageio.stream.ImageInputStream;
 
 /** PDF 和单章 ZIP 共用的逐页解码、像素校验与分片还原。 */
 final class JmComicPageImages {
+    /** 仅裁掉整行或整列所有颜色通道均达到纸白阈值的外边缘。 */
+    private static final int PAPER_WHITE = 250;
+
     /** 仅提供无状态的单页操作。 */
     private JmComicPageImages() {}
+
+    /** 供连续 PDF 去边使用。整张空白时保留原尺寸，不改变页序或 ZIP 原图。 */
+    static Rectangle contentBounds(BufferedImage image) {
+        int width = image.getWidth();
+        int height = image.getHeight();
+        int top = 0;
+        while (top < height && blankLine(image, 0, top, 1, 0, width)) {
+            top++;
+        }
+        if (top == height) {
+            return new Rectangle(0, 0, width, height);
+        }
+        int bottom = height;
+        while (bottom > top + 1 && blankLine(image, 0, bottom - 1, 1, 0, width)) {
+            bottom--;
+        }
+        int left = 0;
+        int right = width;
+        while (left < right - 1 && blankLine(image, left, top, 0, 1, bottom - top)) {
+            left++;
+        }
+        while (right > left + 1 && blankLine(image, right - 1, top, 0, 1, bottom - top)) {
+            right--;
+        }
+        return new Rectangle(left, top, right - left, bottom - top);
+    }
+
+    /** 按行或列扫描，遇到首个非白像素就停止，不额外分配整图像素数组。 */
+    private static boolean blankLine(BufferedImage image, int x, int y, int dx, int dy, int length) {
+        for (int index = 0; index < length; index++, x += dx, y += dy) {
+            int rgb = image.getRGB(x, y);
+            if ((rgb >> 16 & 255) < PAPER_WHITE || (rgb >> 8 & 255) < PAPER_WHITE || (rgb & 255) < PAPER_WHITE) {
+                return false;
+            }
+        }
+        return true;
+    }
 
     /** 返回阅读方向的图像，由调用方在写入后释放。 */
     static BufferedImage read(JmComicPageFileDTO page, long maxPixels, int maxWidth) throws IOException {

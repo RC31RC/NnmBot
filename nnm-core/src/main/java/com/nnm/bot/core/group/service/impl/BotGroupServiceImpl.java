@@ -5,7 +5,6 @@ import com.nnm.bot.core.group.event.BotGroupDeletingEvent;
 import com.nnm.bot.core.group.repository.BotGroupBotRepository;
 import com.nnm.bot.core.group.repository.BotGroupMemberMergeRepository;
 import com.nnm.bot.core.group.repository.BotGroupMemberRepository;
-import com.nnm.bot.core.group.repository.BotGroupPointTransactionRepository;
 import com.nnm.bot.core.group.repository.BotGroupRepository;
 import com.nnm.bot.core.group.service.BotGroupService;
 import jakarta.annotation.Resource;
@@ -23,9 +22,6 @@ public class BotGroupServiceImpl implements BotGroupService {
     /** 逻辑群目录、拓扑写锁与群组整体清理。 */
     @Resource
     private BotGroupRepository botGroupRepository;
-    /** 清理成员积分流水。 */
-    @Resource
-    private BotGroupPointTransactionRepository botGroupPointTransactionRepository;
     /** 清理成员合并关系。 */
     @Resource
     private BotGroupMemberMergeRepository botGroupMemberMergeRepository;
@@ -126,7 +122,6 @@ public class BotGroupServiceImpl implements BotGroupService {
     public void deleteGroup(long groupId) {
         botGroupMemberRepository.lockIdsByGroupId(groupId);
         applicationEventPublisher.publishEvent(new BotGroupDeletingEvent(groupId));
-        botGroupPointTransactionRepository.deleteAllByGroupId(groupId);
         botGroupMemberMergeRepository.deleteAllByGroupId(groupId);
         botGroupBotRepository.deleteAllByGroup_Id(groupId);
         botGroupMemberRepository.deleteAllByGroupId(groupId);

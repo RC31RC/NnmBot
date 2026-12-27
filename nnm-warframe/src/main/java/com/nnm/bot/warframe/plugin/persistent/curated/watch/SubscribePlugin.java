@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.plugin.persistent.curated.watch;
 
+import com.nnm.bot.core.messaging.CommandTriggerLookup;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionSpecDTO;
 
 import com.nnm.bot.core.group.domain.BotGroupMember;
@@ -32,6 +33,10 @@ import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateService
 /** 创建 Warframe 事件订阅。 */
 @BotPluginCommand(code = WarframeCommandCodes.SUBSCRIBE, matchType = MatchType.PREFIX, readOnly = false)
 public final class SubscribePlugin extends BotPlugin<WarframeSubscriptionCommandDTO> {
+    /** 从已发布的命令配置读取关联入口。 */
+    @Resource
+    private CommandTriggerLookup commandTriggerLookup;
+
     /**
      * 提供命令的使用说明回复块。
      *
@@ -40,10 +45,9 @@ public final class SubscribePlugin extends BotPlugin<WarframeSubscriptionCommand
      */
     @Override
     public ReplyBlock.HtmlData<WarframeSubscriptionUsageVO> usage(CommandInvocation invocation) {
-        String text = "发送「%s 主题 [条件]」建立规则，可点按钮逐层选择，或发送「订阅 裂缝 钢铁 生存」「订阅 六人组箱 歼灭」。多个备选条件用 | 分隔。"
-            .formatted(invocation.matchedAlias());
+        String text = "发送完整命令即可订阅。订阅成功后可在回执里查看取消方式。";
         return new ReplyBlock.HtmlData<>(Common.USAGE,
-            WarframeSubscriptionUsageVO.fromTopics("Warframe 订阅说明", invocation.matchedAlias(), text));
+            WarframeSubscriptionUsageVO.fromTopics("订阅指南", invocation.matchedAlias(), text));
     }
 
     /**
@@ -127,7 +131,9 @@ public final class SubscribePlugin extends BotPlugin<WarframeSubscriptionCommand
         long groupId = group.get().group().getId();
         WarframeGroupWatchRuleDTO rule =
             warframeGroupWatchRuleService.create(groupId, member.getId(), parsed.type(), parsed.key(), parsed.value());
-        return SubscriptionMenu.current("已订阅 · " + WarframeSubscriptionUsageVO.ruleLabel(rule),
-            warframeGroupWatchRuleService.findEnabledRules(groupId, member.getId()), 1, "取消订阅");
+        return SubscriptionMenu.current(Common.USAGE, rule.isNotifyEnabled() ? "已订阅" : "通知已暂停",
+            WarframeSubscriptionUsageVO.ruleLabel(rule),
+            warframeGroupWatchRuleService.findEnabledRules(groupId, member.getId()), 1,
+            commandTriggerLookup.find(WarframeCommandCodes.UNSUBSCRIBE).orElse(""));
     }
 }

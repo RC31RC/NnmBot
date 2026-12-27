@@ -9,7 +9,9 @@ import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.core.plugin.registry.CommandRegistry;
 import com.nnm.bot.core.plugin.constant.MatchType;
-import com.fasterxml.jackson.annotation.JsonPropertyDescription;
+import com.nnm.bot.core.plugin.registry.RuntimeCommand;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.Resource;
 import org.springframework.beans.factory.ObjectProvider;
 
@@ -22,6 +24,10 @@ import java.util.List;
 public class StatusPlugin extends BotPlugin<Void> {
 
     private static final long MEBIBYTE = 1024L * 1024L;
+    /** 仅读取本机已有仪表，不额外探测 Redis 和数据库。 */
+    @Resource
+    private MeterRegistry meterRegistry;
+    /** 命令注册快照。 */
     @Resource
     private ObjectProvider<CommandRegistry> commandRegistryProvider;
 
@@ -45,16 +51,31 @@ public class StatusPlugin extends BotPlugin<Void> {
         String javaVersion = System.getProperty("java.version");
         long usedMemoryMiB = usedMemory / MEBIBYTE;
         long maxMemoryMiB = runtime.maxMemory() / MEBIBYTE;
-        int pluginCount = this.commandRegistryProvider.getObject().size();
-        return CommandResult.html("NnmBot 运行正常", new StatusDisplay(accountId, scope, uptimeText, javaVersion,
-            "%d MiB / %d MiB".formatted(usedMemoryMiB, maxMemoryMiB), pluginCount));
+        List<RuntimeCommand> commands = commandRegistryProvider.getObject().commands();
+        long enabled = commands.stream().filter(command -> command.configuration().enabled()).count();
+        Integer active = gauge("hikaricp.connections.active", 1);
+        Integer maximum = gauge("hikaricp.connections.max", 1);
+        Integer poolPercent =
+            active != null && maximum != null && maximum > 0 ? (int)Math.round(100.0 * active / maximum) : null;
+        StatusVO status = new StatusVO(accountId, scope, uptimeText, javaVersion,
+            "%d / %d MiB".formatted(usedMemoryMiB, maxMemoryMiB), commands.size(), enabled,
+            (int)Math.round(100.0 * usedMemory / runtime.maxMemory()), gauge("process.cpu.usage", 100),
+            runtime.availableProcessors(), active, maximum, poolPercent, gauge("hikaricp.connections.pending", 1));
+        return CommandResult.htmlWithFallback(status,
+            "本机运行 " + uptimeText + " · JVM 堆 " + status.memory() + " · 启用命令 " + enabled + "/" + commands.size());
     }
 
-    /** 运行状态只展示一份，摘要不再重复全部数据。 */
-    public record StatusDisplay(@JsonPropertyDescription("机器人账号") String accountId,
-        @JsonPropertyDescription("会话") String scope, @JsonPropertyDescription("运行时长") String uptime,
-        @JsonPropertyDescription("JVM") String javaVersion, @JsonPropertyDescription("内存") String memory,
-        @JsonPropertyDescription("插件数量") int pluginCount) {
+    /** CPU 使用率按比例读取。首次采样或仪表未注册时保留未知值。 */
+    private Integer gauge(String name, int scale) {
+        Gauge gauge = meterRegistry.find(name).gauge();
+        double value = gauge == null ? Double.NaN : gauge.value();
+        return Double.isFinite(value) && value >= 0 ? (int)Math.round(value * scale) : null;
+    }
+
+    /** 本次回复所在进程的即时指标，连接数不等于集群预算。 */
+    public record StatusVO(String accountId, String scope, String uptime, String javaVersion, String memory,
+        int pluginCount, long enabledCount, int heapPercent, Integer cpuPercent, int processors,
+        Integer activeConnections, Integer maxConnections, Integer poolPercent, Integer pendingConnections) {
     }
 
     /**

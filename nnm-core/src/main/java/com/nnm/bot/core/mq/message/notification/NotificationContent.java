@@ -1,20 +1,18 @@
 package com.nnm.bot.core.mq.message.notification;
 
 import cn.hutool.core.text.CharSequenceUtil;
-
-import com.nnm.bot.core.channel.notification.constant.NotificationConstants.BlockType;
-
 import com.nnm.bot.core.channel.notification.constant.NotificationConstants.ActionType;
-
-import com.nnm.bot.core.messaging.model.BotMarkdownMessage;
+import com.nnm.bot.core.channel.notification.constant.NotificationConstants.BlockType;
 import com.nnm.bot.core.config.ReplyProperties;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants.CommandDisplay;
+import com.nnm.bot.core.messaging.model.BotMarkdownMessage;
 import com.nnm.bot.core.plugin.api.CommandAttachment;
-import com.nnm.bot.core.plugin.constant.CommandPresentationConstants.CompositionPolicy;
-import com.nnm.bot.core.plugin.constant.CommandPresentationConstants.InteractionPolicy;
 import com.nnm.bot.core.plugin.api.PresentationPolicy;
 import com.nnm.bot.core.plugin.api.ReplyAction;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.api.ReplyMessage;
+import com.nnm.bot.core.plugin.constant.CommandPresentationConstants.CompositionPolicy;
+import com.nnm.bot.core.plugin.constant.CommandPresentationConstants.InteractionPolicy;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -163,7 +161,7 @@ public record NotificationContent(List<Message> messages, CompositionPolicy comp
             if (type == ActionType.LINK)
                 new ReplyAction.Link(label, value, required);
             else
-                new ReplyAction.Command(label, value, required);
+                new ReplyAction.Command(label, value, required ? CommandDisplay.REQUIRED : CommandDisplay.OPTIONAL);
         }
 
         /**
@@ -173,7 +171,7 @@ public record NotificationContent(List<Message> messages, CompositionPolicy comp
          */
         public ReplyAction replyAction() {
             return type == ActionType.LINK ? new ReplyAction.Link(label, value, required)
-                : new ReplyAction.Command(label, value, required);
+                : new ReplyAction.Command(label, value, required ? CommandDisplay.REQUIRED : CommandDisplay.OPTIONAL);
         }
     }
 }

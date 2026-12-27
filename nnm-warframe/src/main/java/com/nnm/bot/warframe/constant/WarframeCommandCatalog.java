@@ -57,7 +57,7 @@ public final class WarframeCommandCatalog {
         ABILITY("ability", "技能定义"), MOD("mod", "MOD 与升级资料"), ARCANE("arcane", "奥术资料"), MOD_SET("mod_set", "MOD 套装"),
         TRANSLATION("translation", "语言字典"), ALIAS("alias", "物品别名"), REWARD_POOL("reward_pool", "奖励池"),
         RECIPE("recipe", "制作与道场配方"), STATE_TRANSLATION("state_translation", "状态翻译"), TERM("term", "术语与黑话"),
-        ARBITRATION_ESSENCE("arbitration_essence", "仲裁精华规则"), FISH_GUIDE("fish_guide", "鱼类攻略"), RELIC("relic", "遗物主数据");
+        FISH_GUIDE("fish_guide", "鱼类攻略"), RELIC("relic", "遗物主数据");
 
         private final String code;
         private final String label;

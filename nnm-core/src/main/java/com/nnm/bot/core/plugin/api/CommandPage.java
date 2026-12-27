@@ -1,6 +1,7 @@
 package com.nnm.bot.core.plugin.api;
 
-import com.nnm.bot.core.plugin.constant.CommandPresentationConstants;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants.CommandDisplay;
+import com.nnm.bot.core.messaging.model.RelatedCommand;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -30,18 +31,16 @@ public record CommandPage(int number, int total, int start, int end) {
         return new CommandPage(number, total, start, start + Math.min(size - start, pageSize));
     }
 
-    /** 保留触发别名和原筛选条件，让翻页仍经过常规命令准入与权限校验。 */
-    public List<ReplyAction> navigation(CommandInvocation invocation) {
-        String query = (invocation.matchedAlias() + " " + invocation.arguments()).strip();
-        // 不能截掉筛选条件；超长或多行输入改由调用方展示手工翻页提示。
-        if ((query + " 第" + total + "页").length() > CommandPresentationConstants.MAX_RELATED_ACTION_TEXT_LENGTH
-            || query.chars().anyMatch(Character::isISOControl))
-            return List.of();
-        List<ReplyAction> actions = new ArrayList<>(2);
-        if (number > 1)
-            actions.add(new ReplyAction.Command("上一页", query + " 第" + (number - 1) + "页", false));
-        if (number < total)
-            actions.add(new ReplyAction.Command("下一页", query + " 第" + (number + 1) + "页", false));
-        return actions;
+    /** 翻页仅替换页码，业务方决定保留哪些筛选。核心出站时再从当前配置解析目标触发词。 */
+    public static List<RelatedCommand> navigation(String code, String filters, int current, int total) {
+        String prefix = filters.isBlank() ? "" : filters + " ";
+        List<RelatedCommand> commands = new ArrayList<>(2);
+        if (current > 1)
+            RelatedCommand.query(code, "上一页", CommandDisplay.OPTIONAL, prefix + "第" + (current - 1) + "页")
+                .ifPresent(commands::add);
+        if (current < total)
+            RelatedCommand.query(code, "下一页", CommandDisplay.OPTIONAL, prefix + "第" + (current + 1) + "页")
+                .ifPresent(commands::add);
+        return List.copyOf(commands);
     }
 }

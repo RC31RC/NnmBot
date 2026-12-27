@@ -59,3 +59,7 @@ application-local.properties
 # Keep the cross-module architecture contract available in fresh checkouts.
 !/nnm-app/src/test/java/**/
 !/nnm-app/src/test/java/com/nnm/bot/architecture/*Test.java
+
+# MCP 权限与工具回执回归测试随模块交付。
+!/nnm-mcp/src/test/java/**/
+!/nnm-mcp/src/test/java/**/*Test.java

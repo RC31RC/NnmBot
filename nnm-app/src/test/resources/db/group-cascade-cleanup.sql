@@ -6,10 +6,7 @@ INSERT INTO nnmbot.bot_group_bot (id, group_id, bot_instance_id, platform, scope
 (92002, 91002, 93001, 'ONEBOT', 'GROUP', '94002');
 INSERT INTO nnmbot.bot_group_member (id, group_id, qq_id) VALUES
 (95001, 91001, 'member-one'), (95002, 91002, 'member-two');
-INSERT INTO nnmbot.bot_group_point_transaction
-(id, group_id, member_id, transaction_type, amount, balance_after, idempotency_key) VALUES
-(96001, 91001, 95001, 'SIGN_IN', 5, 5, 'cascade-point-one'),
-(96002, 91002, 95002, 'SIGN_IN', 5, 5, 'cascade-point-two');
+UPDATE nnmbot.bot_group_member SET points=5, total_earned=5, sign_in_days=1 WHERE id IN (95001,95002);
 INSERT INTO nnmbot.bot_group_member_merge (id, group_id, source_member_id, target_member_id) VALUES
 (97001, 91001, 95101, 95001), (97002, 91002, 95102, 95002);
 INSERT INTO nnmbot.wf_group_watch_rule (id, group_id, member_id, watch_type, watch_key, watch_value) VALUES

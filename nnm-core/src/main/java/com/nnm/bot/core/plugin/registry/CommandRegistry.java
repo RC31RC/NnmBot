@@ -25,6 +25,7 @@ import com.nnm.bot.core.plugin.api.CommandDefinitionDTO;
 import com.nnm.bot.core.plugin.api.CommandDescriptor;
 import com.nnm.bot.core.plugin.api.CommandExecutionConfigurationDTO;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
+import com.nnm.bot.core.plugin.api.CommandTargetDTO;
 import com.nnm.bot.core.plugin.execution.CommandMatch;
 import com.nnm.bot.core.plugin.api.CommandTrigger;
 import jakarta.annotation.PostConstruct;
@@ -39,7 +40,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -132,17 +132,24 @@ public class CommandRegistry {
         for (Lookup lookup : current.prefixCommands()) {
             String input = lookup.command().plugin() instanceof PagedCommand ? query : message;
             String arguments = prefixArguments(input, lookup.normalizedAlias(), lookup.boundaryPolicy());
-            if (arguments != null && acceptsArguments(lookup, arguments)) {
-                return Optional.of(toMatch(context, lookup, arguments));
+            if (arguments == null)
+                continue;
+            try {
+                if (lookup.command().plugin().acceptsArguments(arguments))
+                    return matchArguments(current, context, lookup, arguments);
+            } catch (RuntimeException failure) {
+                log.warn("命令参数匹配失败 命令={}", lookup.command().descriptor().code(), failure);
             }
         }
-        // 精确和普通前缀优先。快照仅收录开关和插件能力同时开启的少量触发词。
+        // 精确和普通前缀优先。快照只索引显式开启前置参数的命令，未开启的触发词不增加扫描成本。
         for (Lookup lookup : current.leadingCommands()) {
             try {
-                String arguments = leadingArguments(message, lookup.normalizedAlias(), lookup.boundaryPolicy(),
-                    lookup.command().plugin());
+                BotPlugin<?> plugin = lookup.command().plugin();
+                String arguments =
+                    leadingArguments(plugin instanceof PagedCommand ? query : message, lookup.normalizedAlias(),
+                        lookup.boundaryPolicy(), plugin, lookup.command().descriptor().matchType());
                 if (arguments != null)
-                    return Optional.of(toMatch(context, lookup, arguments));
+                    return matchArguments(current, context, lookup, arguments);
             } catch (RuntimeException failure) {
                 log.warn("前置参数校验失败 命令={}", lookup.command().descriptor().code(), failure);
             }
@@ -150,42 +157,46 @@ public class CommandRegistry {
         return Optional.empty();
     }
 
+    /** 子命令与直接输入共用目标命令的权限、实例、限频和积分配置。不能回落到原命令执行。 */
+    private static Optional<CommandMatch> matchArguments(Snapshot current, BotMessageContext context, Lookup lookup,
+        String arguments) {
+        RuntimeCommand source = lookup.command();
+        CommandTargetDTO route = arguments.isEmpty() ? null : source.plugin().argumentTarget(arguments);
+        if (route == null)
+            return Optional.of(toMatch(context, lookup, arguments));
+        RuntimeCommand target = current.commandsByCode().get(normalize(route.code()));
+        if (!source.configuration().enabled() || target == null || !target.configuration().enabled()
+            || target.descriptor().matchType() != MatchType.PREFIX
+            || !target.plugin().acceptsArguments(route.arguments()))
+            return Optional.empty();
+        CommandDescriptor descriptor = target.descriptor();
+        return Optional.of(new CommandMatch(target,
+            new CommandInvocation(context, descriptor.code(), descriptor.preferredTrigger(), route.arguments())));
+    }
+
     /** 保存配置时复用实际匹配规则，避免新触发词截走已经有效的前置查询。 */
     public static boolean matchesLeadingTrigger(BotPlugin<?> plugin, CommandTrigger trigger, String candidate) {
-        return leadingArguments(normalize(candidate), normalize(trigger.name()), trigger.boundaryPolicy(),
-            plugin) != null;
+        BotPluginCommand annotation = AnnotationUtils.findAnnotation(plugin.getClass(), BotPluginCommand.class);
+        String input = normalize(candidate);
+        return leadingArguments(plugin instanceof PagedCommand ? CommandPage.withoutSuffix(input) : input,
+            normalize(trigger.name()), trigger.boundaryPolicy(), plugin, annotation.matchType()) != null;
     }
 
     /** 字面查找避免用管理端输入拼接正则；两侧边界都通过才交给插件整串校验。 */
     private static String leadingArguments(String message, String alias, CommandBoundaryPolicy boundary,
-        BotPlugin<?> plugin) {
+        BotPlugin<?> plugin, MatchType matchType) {
         int index = message.indexOf(alias);
         if (index <= 0 || !allowsBoundary(boundary, message.codePointBefore(index)))
             return null;
         int end = index + alias.length();
-        if (end < message.length() && !allowsBoundary(boundary, message.codePointAt(end)))
+        // 精确命令即便显式开启前置，也不接收触发词后的普通文本。
+        if (end < message.length()
+            && (matchType == MatchType.EXACT || !allowsBoundary(boundary, message.codePointAt(end))))
             return null;
         String before = CharSequenceUtil.trim(message.substring(0, index));
         String after = CharSequenceUtil.trim(message.substring(end));
         String arguments = after.isEmpty() ? before : before + " " + after;
-        return plugin.acceptsLeadingArguments(alias, arguments) ? arguments : null;
-    }
-
-    /**
-     * 校验前缀候选的参数。单个插件失败时继续检查其他候选。
-     *
-     * @param lookup 当前前缀候选
-     * @param arguments 候选参数文本
-     * @return 该插件是否接受参数
-     */
-    private static boolean acceptsArguments(Lookup lookup, String arguments) {
-        RuntimeCommand command = lookup.command();
-        try {
-            return command.plugin().acceptsArguments(arguments);
-        } catch (RuntimeException failure) {
-            log.warn("命令参数匹配失败 命令={}", command.descriptor().code(), failure);
-            return false;
-        }
+        return plugin.acceptsLeadingArguments(arguments) ? arguments : null;
     }
 
     /**
@@ -249,7 +260,7 @@ public class CommandRegistry {
         validateScenes(code, annotation.matchType(), definition.templateScenes());
         return new CommandMetadataDTO(code, requireText(definition.displayName(), "plugin name"),
             requireText(owner.gameCode(), "plugin gameCode"), annotation.matchType(), definition.order(),
-            annotation.readOnly(), annotation.supportsLeadingArguments());
+            annotation.readOnly());
     }
 
     /**
@@ -261,6 +272,12 @@ public class CommandRegistry {
     public List<CommandTemplateScene> templateScenes(String code) {
         String key = normalize(code);
         return catalog(key).map(owner -> owner.entries().get(key).templateScenes()).orElseGet(List::of);
+    }
+
+    /** 后台维护属于命令自身的约束，不能被渠道角色或可编辑的权限备注覆盖。 */
+    public String maintenancePermission(String code) {
+        String key = normalize(code);
+        return catalog(key).map(owner -> owner.entries().get(key).maintenancePermission()).orElse("");
     }
 
     /** 从模块目录读取已注册命令所属的帮助分组。 */
@@ -376,7 +393,7 @@ public class CommandRegistry {
         Map<String, Lookup> allLookupNames = new HashMap<>();
         Map<String, Lookup> exactCommands = new HashMap<>();
         List<Lookup> prefixCommands = new ArrayList<>();
-        Set<String> leadingEnabled = new LinkedHashSet<>();
+        List<Lookup> leadingCommands = new ArrayList<>();
 
         for (Entry<String, BotPlugin<?>> entry : pluginsByCode.entrySet()) {
             BotPlugin<?> plugin = entry.getValue();
@@ -391,17 +408,16 @@ public class CommandRegistry {
             CommandExecutionConfigurationDTO configuration = definition.configuration();
             CommandDescriptor descriptor = new CommandDescriptor(definition.code(), definition.name(),
                 configuration.triggers(), definition.description(), configuration.permissionOverride(),
-                metadata.matchType(), metadata.order());
+                metadata.matchType(), metadata.order(), definition.preferredTrigger());
             RuntimeCommand runtimeCommand = new RuntimeCommand(plugin, descriptor, configuration, metadata.readOnly());
-            if (metadata.supportsLeadingArguments() && configuration.enabled()
-                && configuration.leadingArgumentsEnabled() && metadata.matchType() == MatchType.PREFIX)
-                leadingEnabled.add(descriptor.code());
             commands.add(runtimeCommand);
             commandsByCode.put(entry.getKey(), runtimeCommand);
             for (CommandTrigger trigger : descriptor.lookupTriggers()) {
                 Lookup lookup =
                     new Lookup(runtimeCommand, trigger.name(), normalize(trigger.name()), trigger.boundaryPolicy());
                 registerLookup(allLookupNames, lookup);
+                if (configuration.enabled() && configuration.leadingArgumentsEnabled())
+                    leadingCommands.add(lookup);
                 if (descriptor.matchType() == MatchType.EXACT) {
                     exactCommands.put(lookup.normalizedAlias(), lookup);
                 } else {
@@ -413,13 +429,14 @@ public class CommandRegistry {
         Set<String> unbound =
             definitionsByCode.values().stream().filter(definition -> definition.configuration().enabled())
                 .map(CommandDefinitionDTO::code).collect(Collectors.toUnmodifiableSet());
-        prefixCommands.sort(Comparator.comparingInt((Lookup lookup) -> lookup.normalizedAlias().length()).reversed()
-            .thenComparingInt(lookup -> lookup.command().descriptor().order()).thenComparing(Lookup::normalizedAlias));
+        Comparator<Lookup> priority = Comparator.comparingInt((Lookup lookup) -> lookup.normalizedAlias().length())
+            .reversed().thenComparingInt(lookup -> lookup.command().descriptor().order())
+            .thenComparing(Lookup::normalizedAlias);
+        prefixCommands.sort(priority);
+        leadingCommands.sort(priority);
 
         return new Snapshot(loadedAtNanos, List.copyOf(commands), Map.copyOf(commandsByCode), Map.copyOf(exactCommands),
-            List.copyOf(prefixCommands), prefixCommands.stream()
-                .filter(lookup -> leadingEnabled.contains(lookup.command().descriptor().code())).toList(),
-            unbound);
+            List.copyOf(prefixCommands), List.copyOf(leadingCommands), unbound);
     }
 
     /**
@@ -433,7 +450,8 @@ public class CommandRegistry {
         String code = requireText(metadata.code(), "plugin code");
         String name = requireText(metadata.name(), "plugin name");
         String gameCode = requireText(metadata.gameCode(), "plugin gameCode");
-        return new CommandDefinitionDTO(code, name, gameCode, "", CommandExecutionConfigurationDTO.disabledDefaults());
+        return new CommandDefinitionDTO(code, name, gameCode, "", null,
+            CommandExecutionConfigurationDTO.disabledDefaults());
     }
 
     /**

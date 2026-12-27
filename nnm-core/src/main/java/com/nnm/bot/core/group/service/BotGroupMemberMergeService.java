@@ -1,15 +1,14 @@
 package com.nnm.bot.core.group.service;
 
 import cn.hutool.core.text.CharSequenceUtil;
-
-import com.nnm.bot.core.group.constant.BotGroupErrorCode;
 import com.nnm.bot.common.error.BusinessException;
+import com.nnm.bot.core.group.constant.BotGroupErrorCode;
 import com.nnm.bot.core.group.domain.BotGroupMember;
 import com.nnm.bot.core.group.domain.BotGroupMemberMerge;
+import com.nnm.bot.core.group.domain.RecentOperationKeys;
 import com.nnm.bot.core.group.port.BotGroupMemberMergeHandler;
 import com.nnm.bot.core.group.repository.BotGroupMemberMergeRepository;
 import com.nnm.bot.core.group.repository.BotGroupMemberRepository;
-import com.nnm.bot.core.group.repository.BotGroupPointTransactionRepository;
 import jakarta.annotation.Resource;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDateTime;
@@ -29,8 +28,6 @@ public class BotGroupMemberMergeService {
     private EntityManager entityManager;
     @Resource
     private BotGroupMemberMergeRepository botGroupMemberMergeRepository;
-    @Resource
-    private BotGroupPointTransactionRepository botGroupPointTransactionRepository;
     @Resource
     private List<BotGroupMemberMergeHandler> botGroupMemberMergeHandlers = List.of();
 
@@ -59,9 +56,6 @@ public class BotGroupMemberMergeService {
         BotGroupMember lockedSource = first.getId().equals(source.getId()) ? first : second;
         ensureCompatible(lockedTarget, lockedSource);
 
-        if (botGroupPointTransactionRepository != null) {
-            botGroupPointTransactionRepository.updateMemberId(groupId, lockedSource.getId(), lockedTarget.getId());
-        }
         if (botGroupMemberMergeHandlers != null) {
             botGroupMemberMergeHandlers
                 .forEach(handler -> handler.mergeReferences(groupId, lockedSource.getId(), lockedTarget.getId()));
@@ -131,6 +125,12 @@ public class BotGroupMemberMergeService {
      * @param source 业务输入中的机器人业务群成员
      */
     private void mergeFields(BotGroupMember target, BotGroupMember source) {
+        target.setSignInDays(Math.addExact(target.getSignInDays(), source.getSignInDays()));
+        if (source.getLastSignIn() != null
+            && (target.getLastSignIn() == null || source.getLastSignIn().isAfter(target.getLastSignIn())))
+            target.setLastSignIn(source.getLastSignIn());
+        target.setRecentPointKeys(RecentOperationKeys.merge(target.getRecentPointKeys(), source.getRecentPointKeys()));
+        target.setCoins(Math.addExact(target.getCoins(), source.getCoins()));
         target.setPoints(Math.addExact(target.getPoints(), source.getPoints()));
         target.setTotalEarned(Math.addExact(target.getTotalEarned(), source.getTotalEarned()));
         target.setTotalSpent(Math.addExact(target.getTotalSpent(), source.getTotalSpent()));

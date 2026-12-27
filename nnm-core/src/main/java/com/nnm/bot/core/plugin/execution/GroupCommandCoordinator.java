@@ -97,7 +97,8 @@ public class GroupCommandCoordinator {
             return false;
         }
         return botGroupCommandContextResolver.resolve(context).filter(group -> botGroupCommandContextResolver
-            .connectedPlatforms(group.group().getId()).contains(BotPlatform.ONEBOT)).map(group -> {
+            .hasCapableOneBot(group.group().getId(), match.command().configuration().policy().capableInstanceIds()))
+            .map(group -> {
                 long groupId = group.group().getId();
                 return (fresh ? botGroupMemberIdentityResolver.findEligibleMember(groupId, context)
                     : botGroupMemberIdentityResolver.findByContext(groupId, context).filter(BotGroupMember::isEnabled)

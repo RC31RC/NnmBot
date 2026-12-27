@@ -15,17 +15,12 @@ import com.nnm.bot.qqsdk.constant.QqOfficialChatType;
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
-import org.springframework.web.util.HtmlUtils;
 
 /** 向已选定的 QQ 官方群目标提交主动消息，由平台校验发送资格。 */
 @Component
 public class QqOfficialProactiveMessageSender implements BotProactiveMessageSender {
-    private static final String MEMBER_MENTION = "<qqbot-at-user id=\"%s\" />";
-    private static final Pattern MARKDOWN_PUNCTUATION = Pattern.compile("[\\\\`*_{}\\[\\]()#+.!|~=-]");
-
     @Resource
     private QqOfficialGatewayClient qqOfficialGatewayClient;
 
@@ -109,9 +104,9 @@ public class QqOfficialProactiveMessageSender implements BotProactiveMessageSend
      */
     private BotMessagePart.Markdown mentionedMarkdown(BotProactiveTarget target, String text) {
         // QQ 群对指定成员的提醒只在 Markdown 中解析。
-        String mentions = target.mentionUserIds().stream()
-            .map(openid -> MEMBER_MENTION.formatted(HtmlUtils.htmlEscape(openid))).collect(Collectors.joining(" "));
-        String body = MARKDOWN_PUNCTUATION.matcher(HtmlUtils.htmlEscape(text)).replaceAll("\\\\$0");
+        String mentions =
+            target.mentionUserIds().stream().map(QqOfficialMemberMarkdown::tag).collect(Collectors.joining(" "));
+        String body = QqOfficialMemberMarkdown.escape(text);
         String markdown =
             body.isEmpty() ? mentions : mentions + "\n\n" + body.lines().collect(Collectors.joining("  \n"));
         return new BotMessagePart.Markdown(BotMarkdownMessage.content(markdown), text);

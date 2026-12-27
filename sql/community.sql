@@ -1273,61 +1273,6 @@ INSERT INTO nnmbot.wf_community_reference_mapping (record_key, mapping_scope, so
 VALUES ('bounty_stage:ChamberC', 'bounty_stage', 'ChamberC', '隔离库（等级3）', CURRENT_TIMESTAMP, 0)
 ON CONFLICT (record_key) DO NOTHING;
 -- END WARFRAME REFERENCE SEED
--- 2026-11-21 从 arbi.wf.wiki 的 tierlist.default.json 与 leaderboard 导入；估值为近 180 天 19,716 条玩家记录 perHour 中位数。
--- 共 88 个节点，80 个有估值、8 个无样本；16 个网站评级原样保留，另外 64 个按 80 个估值节点的六分位推算。
--- 网站 S/A+/A/A-/B/C 映射为本项目 A/B/C/D/E/F；推算边界为 459/563/614/694/781，8 个无估值节点仍为 NULL。
-WITH arbitration_nodes(node_key, efficiency_grade, essence_amount) AS (
-    VALUES
-        ('SolNode450', 'A', 904), ('SolNode106', 'A', 798), ('SolNode25', 'A', 806), ('SolNode64', 'A', 637),
-        ('SolNode23', 'B', 764), ('SolNode172', 'B', 725), ('SolNode719', 'B', 719), ('SolNode147', 'B', 624),
-        ('SolNode224', 'C', 547), ('SolNode167', 'C', 635), ('SolNode412', 'C', 534), ('SolNode211', 'C', 563),
-        ('SolNode43', 'D', 387), ('SolNode85', 'D', 421), ('SolNode185', 'F', 230), ('SolNode18', 'F', 337),
-        ('ClanNode14', NULL, 863), ('ClanNode16', NULL, 879), ('ClanNode17', NULL, 876), ('ClanNode19', NULL, 694),
-        ('ClanNode2', NULL, 579), ('ClanNode20', NULL, NULL), ('ClanNode21', NULL, 744), ('ClanNode23', NULL, 770),
-        ('ClanNode25', NULL, 226), ('ClanNode3', NULL, NULL), ('ClanNode4', NULL, 636), ('ClanNode5', NULL, 734),
-        ('ClanNode7', NULL, NULL), ('ClanNode9', NULL, 757), ('SettlementNode11', NULL, 399), ('SettlementNode3', NULL, 609),
-        ('SolNode100', NULL, 769), ('SolNode101', NULL, NULL), ('SolNode118', NULL, 850), ('SolNode123', NULL, 632),
-        ('SolNode125', NULL, 574), ('SolNode146', NULL, 719), ('SolNode16', NULL, NULL), ('SolNode166', NULL, 735),
-        ('SolNode17', NULL, 511), ('SolNode177', NULL, 882), ('SolNode187', NULL, 683), ('SolNode216', NULL, 101),
-        ('SolNode22', NULL, 547), ('SolNode230', NULL, 367), ('SolNode233', NULL, NULL), ('SolNode26', NULL, 541),
-        ('SolNode30', NULL, 639), ('SolNode302', NULL, 534), ('SolNode308', NULL, 708), ('SolNode309', NULL, 495),
-        ('SolNode39', NULL, 208), ('SolNode405', NULL, 909), ('SolNode409', NULL, 829), ('SolNode6', NULL, NULL),
-        ('SolNode711', NULL, 900), ('SolNode718', NULL, 459), ('SolNode81', NULL, 761), ('SolNode87', NULL, 790),
-        ('SolNode94', NULL, 798), ('SolNode96', NULL, 781), ('SolNode232', NULL, NULL), ('ClanNode12', NULL, 282),
-        ('ClanNode11', NULL, 643), ('ClanNode13', NULL, 614), ('ClanNode0', NULL, 526), ('ClanNode1', NULL, 692),
-        ('ClanNode10', NULL, 190), ('ClanNode22', NULL, 650), ('SolNode149', NULL, 644), ('SolNode42', NULL, 589),
-        ('SolNode195', NULL, 590), ('ClanNode24', NULL, 619), ('SolNode707', NULL, 590), ('SolNode72', NULL, 548),
-        ('ClanNode18', NULL, 606), ('SolNode122', NULL, 556), ('SolNode164', NULL, 605), ('SolNode212', NULL, 551),
-        ('ClanNode6', NULL, 620), ('ClanNode8', NULL, 603), ('SolNode46', NULL, 588), ('SolNode305', NULL, 443),
-        ('SolNode402', NULL, 575), ('SolNode408', NULL, 582), ('ClanNode15', NULL, 460), ('SolNode130', NULL, 454)
-), official_nodes AS (
-    SELECT bkey,
-        COALESCE(MAX(NULLIF(localized_name, '')), MAX(NULLIF(official_name, '')), bkey) AS node_name,
-        COALESCE(MAX(NULLIF(zhsystemname, '')), MAX(NULLIF(parent_name, ''))) AS system_name
-    FROM nnmbot.wf_official_region_root
-    WHERE bkey IN (SELECT node_key FROM arbitration_nodes)
-      AND enabled
-    GROUP BY bkey
-)
-INSERT INTO nnmbot.wf_community_arbitration_essence
-    (record_key, node_key, node_name, system_name, essence_amount, efficiency_grade, updated_at, version)
-SELECT nodes.node_key, nodes.node_key,
-    COALESCE(official.node_name, nodes.node_key), official.system_name,
-    nodes.essence_amount,
-    CASE
-        WHEN nodes.efficiency_grade IS NOT NULL THEN nodes.efficiency_grade
-        WHEN nodes.essence_amount IS NULL THEN NULL
-        WHEN nodes.essence_amount <= 459 THEN 'F'
-        WHEN nodes.essence_amount <= 563 THEN 'E'
-        WHEN nodes.essence_amount <= 614 THEN 'D'
-        WHEN nodes.essence_amount <= 694 THEN 'C'
-        WHEN nodes.essence_amount <= 781 THEN 'B'
-        ELSE 'A'
-    END,
-    CURRENT_TIMESTAMP, 0
-FROM arbitration_nodes AS nodes
-LEFT JOIN official_nodes AS official ON official.bkey = nodes.node_key
-ON CONFLICT (node_key) DO NOTHING;
 
 -- BEGIN COMMUNITY WORLDSTATE STATIC SEEDS
 
@@ -10576,11 +10521,149 @@ FROM (VALUES
 ) AS translations(source, translation)
 ON CONFLICT (record_key) DO NOTHING;
 
--- WFSim 的滑行暴击原码与官方词条编码不同，命中后统一从已采纳的词条表取展示名。
+-- WFSim 的滑行暴击和重击效率原码与官方词条编码不同，命中后从已采纳的词条表取展示名。
 INSERT INTO nnmbot.wf_community_reference_mapping
     (record_key, mapping_scope, source_key, target_key, updated_at, version)
 VALUES ('riven-wfsim:critical_chance_on_slide_attack', 'riven-wfsim', 'critical_chance_on_slide_attack',
-        'critical_chance_for_slide_attack', CURRENT_TIMESTAMP, 0)
+        'critical_chance_for_slide_attack', CURRENT_TIMESTAMP, 0),
+       ('riven-wfsim:channeling_efficiency', 'riven-wfsim', 'channeling_efficiency',
+        'heavy_attack_efficiency', CURRENT_TIMESTAMP, 0)
 ON CONFLICT DO NOTHING;
+
+-- 两个缺少独立图标的商品仅补充类别配图。图片路径由官方 IMAGE 目录按版本解析，不指定具体礼包身份。
+INSERT INTO nnmbot.wf_community_reference_mapping
+    (record_key, mapping_scope, source_key, target_key, updated_at, version)
+SELECT 'worldstate-image:' || role, 'worldstate-image', role, image_path, CURRENT_TIMESTAMP, 0
+FROM (VALUES
+    ('natahgasa:3 Day Affinity Booster', '/Lotus/Interface/Icons/StoreIcons/Boosters/AffinityBoosterGold.png'),
+    ('natahgasa:Vosfor Cache', '/Lotus/Interface/Icons/StoreIcons/MiscItems/DistillPoints.png')
+) AS images(role, image_path)
+WHERE NOT EXISTS (
+    SELECT 1 FROM nnmbot.wf_community_reference_mapping existing
+    WHERE existing.mapping_scope = 'worldstate-image' AND lower(existing.source_key) = lower(images.role)
+)
+ON CONFLICT (record_key) DO NOTHING;
+
+-- 官方阵营或集团代码未收录时，按已审核的关系查询官方语言键。
+INSERT INTO nnmbot.wf_community_reference_mapping
+    (record_key, mapping_scope, source_key, target_key, updated_at, version)
+SELECT scope || ':' || source, scope, source, target, CURRENT_TIMESTAMP, 0
+FROM (VALUES
+    ('faction-language','FC_DAZANNAH','/Lotus/Language/Factions/Faction_DazannahUC'),
+    ('faction-language','FC_TAU_SENTIENT','/Lotus/Language/Factions/Faction_TauSentientUC'),
+    ('syndicate-language','TauFornaxSyndicate','/Lotus/Language/TauFornaxSyndicate/TauFornaxSyndicateName')
+) AS seed(scope,source,target)
+WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_reference_mapping existing
+    WHERE existing.mapping_scope = seed.scope AND lower(existing.source_key) = lower(seed.source))
+ON CONFLICT (record_key) DO NOTHING;
+
+-- 2026-12-27 核对的灰机 Warframe Wiki 页面与检索名，清单见 sql/wiki/verified_pages_20261227.tsv。
+INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chinese_text, updated_at, version) VALUES
+    ('wiki:Alad V/语录', 'wiki', 'Alad V/语录', 'Alad V/语录', CURRENT_TIMESTAMP, 0),
+    ('wiki:Blood Gambit', 'wiki', '血腥赌局', 'Blood Gambit', CURRENT_TIMESTAMP, 0),
+    ('wiki:Brysko', 'wiki', 'Brysko', 'Brysko', CURRENT_TIMESTAMP, 0),
+    ('wiki:Brysko/Abilities', 'wiki', 'Brysko/Abilities', 'Brysko/Abilities', CURRENT_TIMESTAMP, 0),
+    ('wiki:Brysko技能', 'wiki', 'Brysko/Abilities', 'Brysko技能', CURRENT_TIMESTAMP, 0),
+    ('wiki:Charged Shell', 'wiki', '充电弹头', 'Charged Shell', CURRENT_TIMESTAMP, 0),
+    ('wiki:Chimeric Distillate', 'wiki', '嵌合蒸馏液', 'Chimeric Distillate', CURRENT_TIMESTAMP, 0),
+    ('wiki:Corpus/Corpus目标', 'wiki', 'Corpus/Corpus目标', 'Corpus/Corpus目标', CURRENT_TIMESTAMP, 0),
+    ('wiki:Corpus/典狱长', 'wiki', 'Corpus/典狱长', 'Corpus/典狱长', CURRENT_TIMESTAMP, 0),
+    ('wiki:Corpus/吸血鱼鹰', 'wiki', 'Corpus/吸血鱼鹰', 'Corpus/吸血鱼鹰', CURRENT_TIMESTAMP, 0),
+    ('wiki:Corpus/地雷鱼鹰', 'wiki', 'Corpus/地雷鱼鹰', 'Corpus/地雷鱼鹰', CURRENT_TIMESTAMP, 0),
+    ('wiki:Corpus/大地掘沟者', 'wiki', 'Corpus/大地掘沟者', 'Corpus/大地掘沟者', CURRENT_TIMESTAMP, 0),
+    ('wiki:Corpus目标', 'wiki', 'Corpus/Corpus目标', 'Corpus目标', CURRENT_TIMESTAMP, 0),
+    ('wiki:Dagath/Abilities', 'wiki', 'Dagath/Abilities', 'Dagath/Abilities', CURRENT_TIMESTAMP, 0),
+    ('wiki:Dagath技能', 'wiki', 'Dagath/Abilities', 'Dagath技能', CURRENT_TIMESTAMP, 0),
+    ('wiki:Dethcube/Main', 'wiki', 'Dethcube/Main', 'Dethcube/Main', CURRENT_TIMESTAMP, 0),
+    ('wiki:Emerald Talents', 'wiki', '翠绿天赋', 'Emerald Talents', CURRENT_TIMESTAMP, 0),
+    ('wiki:Equinox魅影', 'wiki', 'Equinox魅影', 'Equinox魅影', CURRENT_TIMESTAMP, 0),
+    ('wiki:Frohd Bek/语录', 'wiki', 'Frohd Bek/语录', 'Frohd Bek/语录', CURRENT_TIMESTAMP, 0),
+    ('wiki:Grineer/赤毒玄骸', 'wiki', 'Grineer/赤毒玄骸', 'Grineer/赤毒玄骸', CURRENT_TIMESTAMP, 0),
+    ('wiki:Hydraulystic Fluid', 'wiki', '液压流体', 'Hydraulystic Fluid', CURRENT_TIMESTAMP, 0),
+    ('wiki:Kullervo/Abilities', 'wiki', 'Kullervo/Abilities', 'Kullervo/Abilities', CURRENT_TIMESTAMP, 0),
+    ('wiki:Kullervo技能', 'wiki', 'Kullervo/Abilities', 'Kullervo技能', CURRENT_TIMESTAMP, 0),
+    ('wiki:Lastbloom Signet', 'wiki', '终绽图章', 'Lastbloom Signet', CURRENT_TIMESTAMP, 0),
+    ('wiki:Mission: Secondary Objectives', 'wiki', '任务/次要目标', 'Mission: Secondary Objectives', CURRENT_TIMESTAMP, 0),
+    ('wiki:Narmer/合一众吸血鱼鹰', 'wiki', 'Narmer/合一众吸血鱼鹰', 'Narmer/合一众吸血鱼鹰', CURRENT_TIMESTAMP, 0),
+    ('wiki:Narmer/合一众地雷鱼鹰', 'wiki', 'Narmer/合一众地雷鱼鹰', 'Narmer/合一众地雷鱼鹰', CURRENT_TIMESTAMP, 0),
+    ('wiki:Narmer/合一众基蚀鱼鹰', 'wiki', 'Narmer/合一众基蚀鱼鹰', 'Narmer/合一众基蚀鱼鹰', CURRENT_TIMESTAMP, 0),
+    ('wiki:Narmer/合一众微螨', 'wiki', 'Narmer/合一众微螨', 'Narmer/合一众微螨', CURRENT_TIMESTAMP, 0),
+    ('wiki:Narmer/合一众恶徒', 'wiki', 'Narmer/合一众恶徒', 'Narmer/合一众恶徒', CURRENT_TIMESTAMP, 0),
+    ('wiki:Narmer/合一众护盾鱼鹰', 'wiki', 'Narmer/合一众护盾鱼鹰', 'Narmer/合一众护盾鱼鹰', CURRENT_TIMESTAMP, 0),
+    ('wiki:Narmer/合一众枪兵', 'wiki', 'Narmer/合一众枪兵', 'Narmer/合一众枪兵', CURRENT_TIMESTAMP, 0),
+    ('wiki:Orokin之月/狡诈考验', 'wiki', 'Orokin之月/狡诈考验', 'Orokin之月/狡诈考验', CURRENT_TIMESTAMP, 0),
+    ('wiki:Orokin之月/速度考验', 'wiki', 'Orokin之月/速度考验', 'Orokin之月/速度考验', CURRENT_TIMESTAMP, 0),
+    ('wiki:Racket', 'wiki', '黑产', 'Racket', CURRENT_TIMESTAMP, 0),
+    ('wiki:Sentient Vitalizer', 'wiki', 'Sentient活化剂', 'Sentient Vitalizer', CURRENT_TIMESTAMP, 0),
+    ('wiki:Sentient活化剂', 'wiki', 'Sentient活化剂', 'Sentient活化剂', CURRENT_TIMESTAMP, 0),
+    ('wiki:Storm of Ukko', 'wiki', '乌戈风暴', 'Storm of Ukko', CURRENT_TIMESTAMP, 0),
+    ('wiki:Takedown', 'wiki', '围剿', 'Takedown', CURRENT_TIMESTAMP, 0),
+    ('wiki:Tengus博士', 'wiki', 'Tengus博士', 'Tengus博士', CURRENT_TIMESTAMP, 0),
+    ('wiki:Uranus Proxima/Rewards', 'wiki', 'Uranus Proxima/Rewards', 'Uranus Proxima/Rewards', CURRENT_TIMESTAMP, 0),
+    ('wiki:Vay Hek议员', 'wiki', 'Vay Hek议员', 'Vay Hek议员', CURRENT_TIMESTAMP, 0),
+    ('wiki:Warcry', 'wiki', '咆哮', 'Warcry', CURRENT_TIMESTAMP, 0),
+    ('wiki:Wukong三摩提外观', 'wiki', 'Wukong三摩提外观', 'Wukong三摩提外观', CURRENT_TIMESTAMP, 0),
+    ('wiki:Zephyr/Patch History', 'wiki', 'Zephyr/Patch History', 'Zephyr/Patch History', CURRENT_TIMESTAMP, 0),
+    ('wiki:乌戈风暴', 'wiki', '乌戈风暴', '乌戈风暴', CURRENT_TIMESTAMP, 0),
+    ('wiki:任务/次要目标', 'wiki', '任务/次要目标', '任务/次要目标', CURRENT_TIMESTAMP, 0),
+    ('wiki:作战基地', 'wiki', '作战基地', '作战基地', CURRENT_TIMESTAMP, 0),
+    ('wiki:充电弹头', 'wiki', '充电弹头', '充电弹头', CURRENT_TIMESTAMP, 0),
+    ('wiki:合一众吸血鱼鹰', 'wiki', 'Narmer/合一众吸血鱼鹰', '合一众吸血鱼鹰', CURRENT_TIMESTAMP, 0),
+    ('wiki:合一众地雷鱼鹰', 'wiki', 'Narmer/合一众地雷鱼鹰', '合一众地雷鱼鹰', CURRENT_TIMESTAMP, 0),
+    ('wiki:合一众微螨', 'wiki', 'Narmer/合一众微螨', '合一众微螨', CURRENT_TIMESTAMP, 0),
+    ('wiki:合一众恶徒', 'wiki', 'Narmer/合一众恶徒', '合一众恶徒', CURRENT_TIMESTAMP, 0),
+    ('wiki:合一众护盾鱼鹰', 'wiki', 'Narmer/合一众护盾鱼鹰', '合一众护盾鱼鹰', CURRENT_TIMESTAMP, 0),
+    ('wiki:合一众枪兵', 'wiki', 'Narmer/合一众枪兵', '合一众枪兵', CURRENT_TIMESTAMP, 0),
+    ('wiki:吸血鱼鹰', 'wiki', 'Corpus/吸血鱼鹰', '吸血鱼鹰', CURRENT_TIMESTAMP, 0),
+    ('wiki:咆哮', 'wiki', '咆哮', '咆哮', CURRENT_TIMESTAMP, 0),
+    ('wiki:围剿', 'wiki', '围剿', '围剿', CURRENT_TIMESTAMP, 0),
+    ('wiki:地雷鱼鹰', 'wiki', 'Corpus/地雷鱼鹰', '地雷鱼鹰', CURRENT_TIMESTAMP, 0),
+    ('wiki:夜游', 'wiki', '夜游', '夜游', CURRENT_TIMESTAMP, 0),
+    ('wiki:大地掘沟者', 'wiki', 'Corpus/大地掘沟者', '大地掘沟者', CURRENT_TIMESTAMP, 0),
+    ('wiki:婉剑巨刃外观', 'wiki', '婉剑巨刃外观', '婉剑巨刃外观', CURRENT_TIMESTAMP, 0),
+    ('wiki:嵌合蒸馏液', 'wiki', '嵌合蒸馏液', '嵌合蒸馏液', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新34', 'wiki', '更新34', '更新34', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新43', 'wiki', 'Update 43', '更新43', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新记录:Mesa 传家宝：热修 43.0.7', 'wiki', '更新记录:Mesa 传家宝：热修 43.0.7', '更新记录:Mesa 传家宝：热修 43.0.7', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新记录:《Jade 之影：众星》：热修 43.0.5', 'wiki', '更新记录:《Jade 之影：众星》：热修 43.0.5', '更新记录:《Jade 之影：众星》：热修 43.0.5', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新记录:《Jade 之影》：更新 36.0', 'wiki', '更新记录:《Jade 之影》：更新 36.0', '更新记录:《Jade 之影》：更新 36.0', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新记录:《Kullervo 之七宗罪》：热修 33.5.1', 'wiki', '更新记录:《Kullervo 之七宗罪》：热修 33.5.1', '更新记录:《Kullervo 之七宗罪》：热修 33.5.1', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新记录:《Kullervo 之七宗罪》：热修 33.5.2', 'wiki', '更新记录:《Kullervo 之七宗罪》：热修 33.5.2', '更新记录:《Kullervo 之七宗罪》：热修 33.5.2', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新记录:《Kullervo 之七宗罪》：热修 33.5.5', 'wiki', '更新记录:《Kullervo 之七宗罪》：热修 33.5.5', '更新记录:《Kullervo 之七宗罪》：热修 33.5.5', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新记录:《破障者》：Revenant Prime：热修 32.0.9', 'wiki', '更新记录:《破障者》：Revenant Prime：热修 32.0.9', '更新记录:《破障者》：Revenant Prime：热修 32.0.9', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新记录:《破障者》：热修 32.0.5', 'wiki', '更新记录:《破障者》：热修 32.0.5', '更新记录:《破障者》：热修 32.0.5', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新记录:《食莲者》：热修 36.1.4', 'wiki', '更新记录:《食莲者》：热修 36.1.4', '更新记录:《食莲者》：热修 36.1.4', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新记录:午夜电波系列 3：玻璃匠：热修 27.5.4', 'wiki', '更新记录:午夜电波系列 3：玻璃匠：热修 27.5.4', '更新记录:午夜电波系列 3：玻璃匠：热修 27.5.4', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新记录:夜灵平野：更新22.10.0', 'wiki', '更新记录:夜灵平野：更新22.10.0', '更新记录:夜灵平野：更新22.10.0', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新记录:扎里曼的天使：热修 31.5.2', 'wiki', '更新记录:扎里曼的天使：热修 31.5.2', '更新记录:扎里曼的天使：热修 31.5.2', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新记录:扎里曼的天使：热修 31.5.5', 'wiki', '更新记录:扎里曼的天使：热修 31.5.5', '更新记录:扎里曼的天使：热修 31.5.5', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新记录:更新 35.5：《Dante 无枷》', 'wiki', '更新记录:更新 35.5：《Dante 无枷》', '更新记录:更新 35.5：《Dante 无枷》', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新记录:更新 35：《墙中低语》', 'wiki', '更新记录:更新 35：《墙中低语》', '更新记录:更新 35：《墙中低语》', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新记录:更新38.6.0：Yareli Prime', 'wiki', '更新记录:更新38.6.0：Yareli Prime', '更新记录:更新38.6.0：Yareli Prime', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新记录:更新 38：Warframe：1999', 'wiki', '更新记录:更新 38：Warframe：1999', '更新记录:更新 38：Warframe：1999', CURRENT_TIMESTAMP, 0),
+    ('wiki:更新记录:更新 43：《Jade 之影：众星》', 'wiki', '更新记录:更新 43：《Jade 之影：众星》', '更新记录:更新 43：《Jade 之影：众星》', CURRENT_TIMESTAMP, 0),
+    ('wiki:欺谋狼主', 'wiki', '欺谋狼主', '欺谋狼主', CURRENT_TIMESTAMP, 0),
+    ('wiki:液压流体', 'wiki', '液压流体', '液压流体', CURRENT_TIMESTAMP, 0),
+    ('wiki:病毒伤害', 'wiki', '伤害 2.0/病毒伤害', '病毒伤害', CURRENT_TIMESTAMP, 0),
+    ('wiki:监狱长', 'wiki', '监狱长', '监狱长', CURRENT_TIMESTAMP, 0),
+    ('wiki:真相', 'wiki', '真相', '真相', CURRENT_TIMESTAMP, 0),
+    ('wiki:筹码', 'wiki', '筹码', '筹码', CURRENT_TIMESTAMP, 0),
+    ('wiki:终绽图章', 'wiki', '终绽图章', '终绽图章', CURRENT_TIMESTAMP, 0),
+    ('wiki:翠绿天赋', 'wiki', '翠绿天赋', '翠绿天赋', CURRENT_TIMESTAMP, 0),
+    ('wiki:血腥赌局', 'wiki', '血腥赌局', '血腥赌局', CURRENT_TIMESTAMP, 0),
+    ('wiki:赤毒玄骸猎人组合包', 'wiki', '赤毒玄骸猎人组合包', '赤毒玄骸猎人组合包', CURRENT_TIMESTAMP, 0),
+    ('wiki:阴阳倾向', 'wiki', '阴阳倾向', '阴阳倾向', CURRENT_TIMESTAMP, 0),
+    ('wiki:黑产', 'wiki', '黑产', '黑产', CURRENT_TIMESTAMP, 0)
+ON CONFLICT (record_key) DO NOTHING;
+
+-- 玩家称呼来自灰机 Wiki 游戏用语及其分类篇。与已采纳的敌人中文名对齐，保留原有「蜘蛛」和人工设定。
+INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
+SELECT 'alias:9e72192f42a5b4efd897742447af73add84ed8711e8bb8abbf0e811a93a0e310', '大蜘蛛', '利润收割者圆蛛', CURRENT_TIMESTAMP, 0
+WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE alias_name = '大蜘蛛')
+ON CONFLICT (record_key) DO NOTHING;
+INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
+SELECT 'alias:fa0edd76b5096c651f3318f3e29e2acc87fb08ff3bd009988bd41e75770cf5a9', '二蜘蛛', '剥削者圆蛛', CURRENT_TIMESTAMP, 0
+WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE alias_name = '二蜘蛛')
+ON CONFLICT (record_key) DO NOTHING;
 
 COMMIT;

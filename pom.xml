@@ -24,6 +24,7 @@
         <module>nnm-core</module>
         <module>nnm-warframe</module>
         <module>nnm-admin</module>
+        <module>nnm-mcp</module>
         <module>nnm-app</module>
     </modules>
 
@@ -66,7 +67,6 @@
         <cache2k.version>2.6.1.Final</cache2k.version>
 
         <!-- 渲染 -->
-        <openhtmltopdf.version>1.0.10</openhtmltopdf.version>
         <playwright.version>1.49.0</playwright.version>
         <pdfbox.version>2.0.24</pdfbox.version>
 
@@ -154,17 +154,7 @@
                 <version>${shiro.version}</version>
             </dependency>
 
-            <!-- 渲染：openhtmltopdf -->
-            <dependency>
-                <groupId>com.openhtmltopdf</groupId>
-                <artifactId>openhtmltopdf-pdfbox</artifactId>
-                <version>${openhtmltopdf.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.openhtmltopdf</groupId>
-                <artifactId>openhtmltopdf-svg-support</artifactId>
-                <version>${openhtmltopdf.version}</version>
-            </dependency>
+            <!-- JM 章节连续画布、裁剪与拼接。 -->
             <dependency>
                 <groupId>org.apache.pdfbox</groupId>
                 <artifactId>pdfbox</artifactId>

@@ -6,6 +6,7 @@ import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.http.HttpDiagnostics;
 import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandErrorCode;
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandInputMode;
 import com.nnm.bot.core.resource.ResourceScope;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.core.plugin.api.CommandAccessPolicy;
@@ -18,10 +19,8 @@ import com.nnm.bot.core.plugin.api.CommandExecutionConfigurationDTO;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 import com.nnm.bot.core.plugin.registry.CommandRegistry;
-import com.nnm.bot.core.plugin.constant.SystemCommandCodes;
 import io.github.rdt.lock.RdtLock;
 import jakarta.annotation.Resource;
-import java.util.Locale;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -60,7 +59,7 @@ public class CommandExecutionPipeline {
         BotMessageContext botMessageContext = match.invocation().context();
         if (!commandCooldownGuard.tryAcquire(botMessageContext, match.command().descriptor(),
             match.command().configuration().cooldownSeconds())) {
-            skipped(match, "命令仍在冷却时间内");
+            rejectOrSkip(match, CommandErrorCode.TOOL_COOLDOWN);
             return false;
         }
         return true;
@@ -87,7 +86,7 @@ public class CommandExecutionPipeline {
             return false;
         BotMessageContext context = match.invocation().context();
         if (groupCommandCoordinator != null && !groupCommandCoordinator.claim(context)) {
-            skipped(match, "同一消息已经被认领");
+            rejectOrSkip(match, CommandErrorCode.TOOL_DUPLICATE);
             return false;
         }
         return true;
@@ -165,8 +164,12 @@ public class CommandExecutionPipeline {
     private CommandMatch currentMatch(PreparedCommand<?> prepared) {
         CommandMatch initial = prepared.match();
         RuntimeCommand latest = commandRegistry.command(initial.invocation().commandCode()).orElse(null);
-        if (latest == null || latest.plugin() != prepared.plugin()) {
-            skipped(initial, "执行期间命令配置已变更");
+        // 结构化输入和 MCP 的文本查询都可能携带已经确认的费用，准备期间变价须重新申请。
+        boolean priceLocked = initial.invocation().context().isMcpCommand()
+            || prepared.call().input().mode() == CommandInputMode.STRUCTURED;
+        if (latest == null || latest.plugin() != prepared.plugin() || priceLocked
+            && !latest.configuration().policy().cost().equals(initial.command().configuration().policy().cost())) {
+            rejectOrSkip(initial, CommandErrorCode.TOOL_CHANGED);
             return null;
         }
         CommandMatch match = new CommandMatch(latest, initial.invocation());
@@ -227,25 +230,22 @@ public class CommandExecutionPipeline {
         RuntimeCommand command = match.command();
         CommandExecutionConfigurationDTO configuration = command.configuration();
         if (!configuration.enabled()) {
-            skipped(match, "命令未启用");
+            rejectOrSkip(match, CommandErrorCode.TOOL_DISABLED);
             return false;
         }
         if (groupCommandCoordinator != null && !groupCommandCoordinator.isSourceAllowed(match.invocation().context())) {
-            skipped(match, "来源群组绑定已变更或停用");
+            rejectOrSkip(match, CommandErrorCode.TOOL_GROUP_DISABLED);
             return false;
         }
-        if (groupCommandCoordinator != null && afterPreparation
+        if (!match.invocation().context().isMcpCommand() && groupCommandCoordinator != null && afterPreparation
             && groupCommandCoordinator.shouldIgnoreAfterPreparation(match)) {
             skipped(match, "群组绑定或跨平台身份校验未通过");
             return false;
         }
         CommandAccessPolicy commandAccessPolicy = commandAccessPolicyProvider.getIfAvailable();
         if (commandAccessPolicy == null) {
-            boolean allowed = SystemCommandCodes.CAPABILITY_EXEMPT
-                .contains(command.descriptor().code().strip().toLowerCase(Locale.ROOT));
-            if (!allowed)
-                skipped(match, "业务命令权限校验未配置");
-            return allowed;
+            rejectOrSkip(match, CommandErrorCode.TOOL_ACCESS_DENIED);
+            return false;
         }
         CommandAccessDecision decision =
             commandAccessPolicy.check(match.invocation().context(), command.descriptor(), configuration);
@@ -253,9 +253,18 @@ public class CommandExecutionPipeline {
             if (decision.error() != null) {
                 throw new BusinessException(decision.error());
             }
+            if (match.invocation().context().isMcpCommand())
+                throw new BusinessException(CommandErrorCode.TOOL_ACCESS_DENIED);
             skipped(match, CharSequenceUtil.blankToDefault(decision.reason(), "命令访问权限校验未通过"));
         }
         return decision.allowed();
+    }
+
+    /** 工具拒绝必须传回确切原因。普通渠道继续静默跳过，避免多个机器人同时回复。 */
+    private void rejectOrSkip(CommandMatch match, CommandErrorCode errorCode) {
+        if (match.invocation().context().isMcpCommand())
+            throw new BusinessException(errorCode);
+        skipped(match, errorCode.getMessage());
     }
 
     /**

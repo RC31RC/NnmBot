@@ -1,29 +1,28 @@
 package com.nnm.bot.core.plugin.api;
 
 import cn.hutool.core.text.CharSequenceUtil;
-
 import com.nnm.bot.common.error.SystemException;
-import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandErrorCode;
-import com.nnm.bot.core.plugin.constant.CommandTemplateScene;
-import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
-
-import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandResultStatus;
-
+import com.nnm.bot.core.messaging.constant.BotMessageConstants;
 import com.nnm.bot.core.plugin.api.ReplyBlock.File;
 import com.nnm.bot.core.plugin.api.ReplyBlock.Image;
-import java.util.Collection;
-import java.util.Map;
-import java.util.List;
-import java.util.Objects;
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandErrorCode;
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandResultStatus;
+import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
+import com.nnm.bot.core.plugin.constant.CommandTemplateScene;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /** 单条命令逻辑消息及业务状态；最终渠道消息由对应适配器编译。 */
-public record CommandResult(CommandResultStatus status, List<ReplyBlock> blocks) {
+public record CommandResult(CommandResultStatus status, List<ReplyBlock> blocks, boolean suppressInvokerMention) {
     /**
      * 初始化命令结果持有的状态与依赖。
      *
      * @param status 状态
      * @param blocks 内容块
+     * @param suppressInvokerMention 本条回复是否禁止渠道自动提及发起人
      */
     public CommandResult {
         Objects.requireNonNull(status, "status");
@@ -35,9 +34,10 @@ public record CommandResult(CommandResultStatus status, List<ReplyBlock> blocks)
             .count() > 1)
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID,
                 "A command result can contain at most one image");
-        if (blocks.stream().filter(ReplyBlock.Navigation.class::isInstance).count() > 1)
-            throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID,
-                "A command result can contain at most one navigation block");
+        // 每个导航组可声明不同列数。菜单、翻页合用一条回复的容量，编排时再按实际按钮数校验总行数。
+        long groups = blocks.stream().filter(ReplyBlock.Navigation.class::isInstance).count();
+        if (groups > BotMessageConstants.MAX_KEYBOARD_ROWS)
+            throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Too many navigation groups");
     }
 
     /**
@@ -47,7 +47,7 @@ public record CommandResult(CommandResultStatus status, List<ReplyBlock> blocks)
      * @return 文字内容
      */
     public static CommandResult text(String text) {
-        return new CommandResult(CommandResultStatus.SUCCESS, List.of(new ReplyBlock.Text(text)));
+        return new CommandResult(CommandResultStatus.SUCCESS, List.of(new ReplyBlock.Text(text)), false);
     }
 
     /** 组装主要数据图片；主题缺少模板时使用结构化文字。 */
@@ -92,7 +92,7 @@ public record CommandResult(CommandResultStatus status, List<ReplyBlock> blocks)
             blocks.add(new ReplyBlock.HtmlData<>(scene, data));
         if (blocks.isEmpty())
             return text("没有可展示的数据");
-        return new CommandResult(CommandResultStatus.SUCCESS, blocks);
+        return new CommandResult(CommandResultStatus.SUCCESS, blocks, false);
     }
 
     /**
@@ -102,7 +102,7 @@ public record CommandResult(CommandResultStatus status, List<ReplyBlock> blocks)
      * @return 包含业务状态和待回复内容的命令结果
      */
     public static CommandResult of(List<ReplyBlock> blocks) {
-        return new CommandResult(CommandResultStatus.SUCCESS, blocks);
+        return new CommandResult(CommandResultStatus.SUCCESS, blocks, false);
     }
 
     /**
@@ -117,7 +117,7 @@ public record CommandResult(CommandResultStatus status, List<ReplyBlock> blocks)
         if (text != null && !CharSequenceUtil.isBlank(text))
             blocks.add(new ReplyBlock.Text(text));
         blocks.add(new ReplyBlock.File(attachment));
-        return new CommandResult(CommandResultStatus.SUCCESS, blocks);
+        return new CommandResult(CommandResultStatus.SUCCESS, blocks, false);
     }
 
     /**
@@ -132,7 +132,7 @@ public record CommandResult(CommandResultStatus status, List<ReplyBlock> blocks)
 
     /** @return 指定内容块的业务拒绝回复。 */
     public static CommandResult rejected(ReplyBlock block) {
-        return new CommandResult(CommandResultStatus.REJECTED, List.of(block));
+        return new CommandResult(CommandResultStatus.REJECTED, List.of(block), false);
     }
 
     /**
@@ -164,7 +164,7 @@ public record CommandResult(CommandResultStatus status, List<ReplyBlock> blocks)
      * @return 包含业务状态和待回复内容的命令结果
      */
     public CommandResult withBlocks(List<ReplyBlock> nextBlocks) {
-        return new CommandResult(status, nextBlocks);
+        return new CommandResult(status, nextBlocks, suppressInvokerMention);
     }
 
     /**
@@ -183,5 +183,15 @@ public record CommandResult(CommandResultStatus status, List<ReplyBlock> blocks)
         if (data instanceof CharSequence text)
             return CharSequenceUtil.isNotEmpty(text);
         return true;
+    }
+
+    /** 仅关闭当前回复的自动提及，渲染、文字回退及追加导航均保留该决定。 */
+    public CommandResult withoutInvokerMention() {
+        return new CommandResult(status, blocks, true);
+    }
+
+    /** 单条回复只能关闭已配置的自动提及，不能强制开启。 */
+    public boolean shouldMentionInvoker(CommandExecutionConfigurationDTO configuration) {
+        return !suppressInvokerMention && configuration.mentionInvoker();
     }
 }

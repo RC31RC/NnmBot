@@ -76,6 +76,10 @@ public interface SysUserRepository extends JpaRepository<SysUser, Long> {
     @EntityGraph(SysUser.GRAPH_ROLES)
     Optional<SysUser> findWithRolesByQqNumber(String qqNumber);
 
+    /** 按已绑定的 QQ 号一次加载账号、角色和权限。 */
+    @EntityGraph(SysUser.GRAPH_AUTHORITIES)
+    Optional<SysUser> findWithAuthoritiesByQqNumber(String qqNumber);
+
     /**
      * 按标识与已启用检查是否存在后台用户。
      *

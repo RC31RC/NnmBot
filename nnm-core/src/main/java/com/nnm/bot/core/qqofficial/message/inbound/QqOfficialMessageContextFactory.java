@@ -15,6 +15,7 @@ import com.nnm.bot.core.messaging.model.BotIncomingAttachment;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.core.messaging.model.BotMessageReference;
 import com.nnm.bot.qqsdk.gateway.dto.QqOfficialGatewayEventDTO;
+import com.nnm.bot.qqsdk.gateway.dto.QqOfficialGatewayEventDTO.MentionDTO;
 import com.nnm.bot.qqsdk.gateway.dto.QqOfficialGatewayEventDTO.ReferencedMessageDTO;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -48,7 +49,8 @@ public final class QqOfficialMessageContextFactory {
     public static Optional<BotMessageContext> from(String appId, String eventType, QqOfficialGatewayEventDTO event,
         String rawJson) {
         QqOfficialChatType chatType = chatType(eventType);
-        if (chatType == null || event == null)
+        if (chatType == null || event == null || event.author() == null
+            || (chatType == QqOfficialChatType.GROUP && Boolean.TRUE.equals(event.author().bot())))
             return Optional.empty();
         String senderId = senderId(chatType, event.author());
         String targetId = switch (chatType) {
@@ -66,14 +68,30 @@ public final class QqOfficialMessageContextFactory {
             case CHANNEL -> BotMessageScope.CHANNEL;
             case C2C, DIRECT -> BotMessageScope.PRIVATE;
         };
+        String displayName = chatType == QqOfficialChatType.GROUP
+            ? CharSequenceUtil.firstNonBlank(event.author().memberNickname(), event.author().username()) : null;
         String timestamp = text(event.timestamp());
         return Optional.of(BotMessageContext
             .of(BotPlatform.QQ_OFFICIAL, scope, appId, senderId, targetId, messageId, rawJson, content,
                 new QqOfficialMessageSource(eventType, chatType, targetId, messageId, appId, rawJson,
                     createdAt(timestamp), null),
                 QqOfficialMessageAttachmentMapper.from(event))
+            .withMentionedMemberIds(chatType == QqOfficialChatType.GROUP ? mentions(event) : List.of())
             .withReference(reference(event), index(event, "msg_idx"))
-            .withSenderGroupRole(senderRole(chatType, event.author())));
+            .withGroupSender(senderRole(chatType, event.author()), displayName));
+    }
+
+    /** 以群成员 OpenID 为准。排除唤醒机器人的 @，全体成员不能作为单人操作目标。 */
+    private static List<String> mentions(QqOfficialGatewayEventDTO event) {
+        if (CharSequenceUtil.contains(event.content(), "<@all>"))
+            return List.of("all");
+        if (CollUtil.isEmpty(event.mentions()))
+            return List.of();
+        // 缺少身份的成员仍占一个提及位置，避免指定他人的道具因目标丢失而对自己生效。
+        return event.mentions().stream()
+            .filter(mention -> mention != null && !Boolean.TRUE.equals(mention.isYou())
+                && !Boolean.TRUE.equals(mention.bot()))
+            .map(MentionDTO::memberOpenid).map(CharSequenceUtil::nullToEmpty).toList();
     }
 
     /**

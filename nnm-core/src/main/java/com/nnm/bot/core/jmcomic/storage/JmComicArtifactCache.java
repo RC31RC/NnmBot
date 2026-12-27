@@ -45,8 +45,8 @@ public class JmComicArtifactCache {
     private static final String CLEANUP_PREFIX = "bot/jmcomic/";
     private static final String OBJECT_PREFIX = CLEANUP_PREFIX + "archive/";
     private static final String CACHE_PREFIX = "jmcomic-archive:v2:";
-    /** 新版单章成品采用连续画布，旧版分离页面由原 TTL 自然回收。 */
-    private static final String PDF_CACHE_PREFIX = "jmcomic-archive:v4:";
+    /** 去边且按页宽打开的成品单独缓存，原文件按既有 TTL 回收。 */
+    private static final String PDF_CACHE_PREFIX = "jmcomic-archive:v5:";
     private static final String GENERATE_LOCK = "generate-archive";
     /** 吸收对象写入、索引发布与签发之间的时间差。 */
     private static final Duration CLEANUP_GRACE = Duration.ofMinutes(5);

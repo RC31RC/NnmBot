@@ -2,6 +2,7 @@ package com.nnm.bot.warframe.controller.runtime;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import com.nnm.bot.common.response.ApiResponse;
+import com.nnm.bot.warframe.constant.WarframePermissions;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateFieldInspectionVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateManagementVO;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateManagementService;
@@ -51,7 +52,7 @@ public class WarframeWorldStateManagementController {
      * @return 保存成功响应。
      */
     @PostMapping("/descendia/reward")
-    @SaCheckPermission("warframe:world:refresh")
+    @SaCheckPermission(WarframePermissions.WORLD_REFRESH)
     public ApiResponse<Void> confirmReward(@RequestBody DescendiaRewardSelectionDTO selection) {
         warframeDescendiaService.confirm(selection);
         return ApiResponse.ok(null);

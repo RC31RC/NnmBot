@@ -1,22 +1,23 @@
 package com.nnm.bot.core.group.service;
 
 import cn.hutool.core.text.CharSequenceUtil;
-
 import com.nnm.bot.core.group.constant.GroupPointConstants.TransactionType;
-import com.nnm.bot.core.plugin.constant.SystemCommandCodes;
 import com.nnm.bot.core.group.pojo.dto.PointBalanceDTO;
 import com.nnm.bot.core.group.pojo.dto.PointChangeResultDTO;
 import com.nnm.bot.core.group.pojo.dto.PointOperationDTO;
+import com.nnm.bot.core.group.pojo.vo.PointCommandVO;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.core.plugin.api.CommandDescriptor;
 import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.core.group.pojo.vo.PointCommandVO;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
+import com.nnm.bot.core.plugin.constant.SystemCommandCodes;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
+
+import static com.nnm.bot.core.group.constant.GroupPointConstants.SIGN_IN_COINS;
 
 /**
  * 集中定义命令积分的幂等和响应规则，避免特殊命令把记账逻辑带回插件。
@@ -24,7 +25,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class CommandPointPolicy {
 
-    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
+    /** 签到日期、去重键和结算均按北京时间换日。 */
+    public static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
 
     /**
      * 返回消耗积分幂等键。
@@ -59,16 +61,6 @@ public class CommandPointPolicy {
     }
 
     /**
-     * 判断当前策略是否{@code allows}{@code Repeated}奖励。
-     *
-     * @param descriptor 描述符
-     * @return 当前策略是否{@code allows}{@code Repeated}奖励
-     */
-    public boolean allowsRepeatedReward(CommandDescriptor descriptor) {
-        return isSignIn(descriptor);
-    }
-
-    /**
      * 返回奖励操作。
      *
      * @param groupId 群组标识
@@ -81,16 +73,17 @@ public class CommandPointPolicy {
     public PointOperationDTO rewardOperation(long groupId, long memberId, CommandDescriptor descriptor,
         long rewardPoints, String idempotencyKey) {
         boolean signIn = isSignIn(descriptor);
-        return new PointOperationDTO(groupId, memberId, descriptor.code(),
-            signIn ? TransactionType.SIGN_IN : TransactionType.COMMAND_REWARD, rewardPoints, idempotencyKey,
-            signIn ? "群组签到" : "命令成功奖励");
+        return new PointOperationDTO(groupId, memberId,
+            signIn ? TransactionType.SIGN_IN : TransactionType.COMMAND_REWARD, rewardPoints, idempotencyKey);
     }
 
     /** 同一事务内使用入账后的余额和签到次数，重复请求显示本次新增零分。 */
     public CommandResult completeSignIn(CommandResult result, PointChangeResultDTO change, long signInDays,
         long rewardPoints) {
         PointBalanceDTO balance = change.balance();
-        String text = change.applied() ? "签到成功，当前积分：" + balance.points() : "今天已经签到，当前积分：" + balance.points();
+        long rewardCoins = change.applied() ? SIGN_IN_COINS : 0;
+        String text = (change.applied() ? "签到成功，金币 +" + rewardCoins : "今天已经签到") + "，当前积分：" + balance.points() + "，金币余额："
+            + balance.coins();
         PointCommandVO card = null;
         for (ReplyBlock block : result.blocks()) {
             if (block instanceof ReplyBlock.HtmlData<?> html && html.data() instanceof PointCommandVO original) {
@@ -101,7 +94,7 @@ public class CommandPointPolicy {
         // 保留插件已经选好的画作及问候，避免一次签到重复取图。
         PointCommandVO pointCommand = new PointCommandVO(balance.points(), balance.totalEarned(), balance.totalSpent(),
             card == null ? null : card.signInDate(), card == null ? null : card.greeting(), signInDays,
-            change.applied() ? rewardPoints : 0L, card == null ? null : card.artwork(),
+            change.applied() ? rewardPoints : 0L, balance.coins(), rewardCoins, card == null ? null : card.artwork(),
             card == null ? null : card.artist(), card == null ? null : card.pid());
         return CommandResult.htmlWithFallback(pointCommand, text);
     }
@@ -138,7 +131,7 @@ public class CommandPointPolicy {
      * @param descriptor 描述符
      * @return 签到是否成立
      */
-    private boolean isSignIn(CommandDescriptor descriptor) {
+    public boolean isSignIn(CommandDescriptor descriptor) {
         return SystemCommandCodes.SIGN_IN.equalsIgnoreCase(descriptor.code());
     }
 }

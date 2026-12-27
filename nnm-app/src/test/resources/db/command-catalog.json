@@ -84,6 +84,11 @@
   "gameCode" : "warframe",
   "matchType" : "EXACT"
 }, {
+  "code" : "fencing",
+  "name" : "击剑",
+  "gameCode" : "system",
+  "matchType" : "PREFIX"
+}, {
   "code" : "fissures",
   "name" : "裂隙",
   "gameCode" : "warframe",
@@ -169,6 +174,16 @@
   "gameCode" : "warframe",
   "matchType" : "PREFIX"
 }, {
+  "code" : "market-trend",
+  "name" : "商品走势",
+  "gameCode" : "warframe",
+  "matchType" : "PREFIX"
+}, {
+  "code" : "natahgasa",
+  "name" : "娜塔喀萨",
+  "gameCode" : "warframe",
+  "matchType" : "EXACT"
+}, {
   "code" : "news",
   "name" : "新闻",
   "gameCode" : "warframe",
@@ -183,6 +198,21 @@
   "name" : "希图斯",
   "gameCode" : "warframe",
   "matchType" : "EXACT"
+}, {
+  "code" : "propose-acrithis",
+  "name" : "补录言录使",
+  "gameCode" : "warframe",
+  "matchType" : "PREFIX"
+}, {
+  "code" : "propose-descendia-reward",
+  "name" : "补录沉沦之地",
+  "gameCode" : "warframe",
+  "matchType" : "PREFIX"
+}, {
+  "code" : "propose-weapon-bonus",
+  "name" : "补录玄骸武器",
+  "gameCode" : "warframe",
+  "matchType" : "PREFIX"
 }, {
   "code" : "relics",
   "name" : "遗物",

@@ -6,8 +6,8 @@ import java.util.Set;
 public enum BotPlatform {
     ONEBOT(BotChannelCapability.TEXT_MESSAGE, BotChannelCapability.IMAGE_MESSAGE, BotChannelCapability.FILE_MESSAGE,
         BotChannelCapability.GROUP_MEMBER_LIST, BotChannelCapability.GROUP_MEMBER_DETAIL,
-        BotChannelCapability.GROUP_DISCOVERY, BotChannelCapability.GROUP_LIST,
-        BotChannelCapability.GROUP_MEMBER_EVENTS),
+        BotChannelCapability.GROUP_DISCOVERY, BotChannelCapability.GROUP_LIST, BotChannelCapability.GROUP_MEMBER_EVENTS,
+        BotChannelCapability.GROUP_MENTION_ALL),
     QQ_OFFICIAL(BotChannelCapability.TEXT_MESSAGE, BotChannelCapability.IMAGE_MESSAGE,
         BotChannelCapability.FILE_MESSAGE, BotChannelCapability.MARKDOWN_MESSAGE,
         BotChannelCapability.GROUP_MEMBER_EVENTS, BotChannelCapability.BOT_GROUP_MEMBERSHIP_EVENTS);

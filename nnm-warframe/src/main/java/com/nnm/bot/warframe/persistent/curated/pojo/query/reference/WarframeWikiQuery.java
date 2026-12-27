@@ -1,10 +1,7 @@
 package com.nnm.bot.warframe.persistent.curated.pojo.query.reference;
 
-/**
- * Wiki 聊天命令的查询词和候选序号。
- *
- * @param keyword 去除选择参数后的关键词
- * @param choice 从 1 开始的候选序号
- */
-public record WarframeWikiQuery(String keyword, int choice) {
+import com.nnm.bot.warframe.constant.WarframeWikiSection;
+
+/** 网页候选使用从 1 开始的序号，资料视图使用页码。等级与对比对象仅在对应视图生效。 */
+public record WarframeWikiQuery(String keyword, int choice, WarframeWikiSection section, Integer rank, String other) {
 }

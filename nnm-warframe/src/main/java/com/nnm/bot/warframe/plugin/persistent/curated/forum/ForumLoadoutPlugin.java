@@ -1,23 +1,23 @@
 package com.nnm.bot.warframe.plugin.persistent.curated.forum;
 
-import com.nnm.bot.core.plugin.api.PagedCommand;
-import cn.hutool.core.text.CharSequenceUtil;
-
 import cn.hutool.core.collection.CollUtil;
-import com.nnm.bot.core.plugin.constant.MatchType;
+import cn.hutool.core.text.CharSequenceUtil;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants;
+import com.nnm.bot.core.messaging.model.RelatedCommand;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
-import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.core.plugin.api.ReplyBlock;
-import com.nnm.bot.warframe.persistent.curated.config.forum.ForumProperties;
-import com.nnm.bot.warframe.constant.WarframeCommandCodes;
-import com.nnm.bot.warframe.persistent.curated.pojo.vo.forum.ForumArticleVO;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.forum.ForumLoadoutCommandDTO;
-import com.nnm.bot.core.messaging.model.BotMarkdownMessage;
 import com.nnm.bot.core.plugin.api.CommandPage;
+import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.core.plugin.api.PagedCommand;
 import com.nnm.bot.core.plugin.api.ReplyAction;
+import com.nnm.bot.core.plugin.api.ReplyBlock;
+import com.nnm.bot.core.plugin.constant.MatchType;
+import com.nnm.bot.warframe.constant.WarframeCommandCodes;
+import com.nnm.bot.warframe.persistent.curated.config.forum.ForumProperties;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.forum.ForumLoadoutCommandDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.query.forum.ForumArticleSearchQuery;
+import com.nnm.bot.warframe.persistent.curated.pojo.vo.forum.ForumArticleVO;
 import com.nnm.bot.warframe.persistent.curated.service.forum.ForumArticleService;
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
@@ -30,10 +30,6 @@ import java.util.Locale;
 @BotPluginCommand(code = WarframeCommandCodes.FORUM_LOADOUT, matchType = MatchType.PREFIX)
 // wf_forum_article：按标题、分类和标签检索文章 URL；正文只保留在文章页面，不作为机器人数据返回。
 public class ForumLoadoutPlugin extends BotPlugin<ForumLoadoutCommandDTO> implements PagedCommand {
-
-    /** 原生键盘限五行，多页时最后一行留给上一页、下一页。 */
-    private static final int KEYBOARD_ROWS = 5;
-    private static final int MAX_LABEL_LENGTH = 80;
 
     /**
      * 提供命令的使用说明回复块。
@@ -88,32 +84,37 @@ public class ForumLoadoutPlugin extends BotPlugin<ForumLoadoutCommandDTO> implem
         if (CollUtil.isEmpty(articles)) {
             return null;
         }
-        int pageSize = articles.size() > KEYBOARD_ROWS ? KEYBOARD_ROWS - 1 : KEYBOARD_ROWS;
+        int rows = BotMessageConstants.MAX_KEYBOARD_ROWS;
+        int pageSize = articles.size() > rows ? rows - 1 : rows;
         CommandPage page = CommandPage.select(invocation, articles.size(), pageSize);
-        List<BotMarkdownMessage.Button> buttons = new ArrayList<>();
+        List<ReplyAction> links = new ArrayList<>();
         StringBuilder summary = new StringBuilder("找到 ").append(articles.size()).append(" 篇相关配装文章");
         if (page.total() > 1)
             summary.append(" · ").append(page.number()).append(" / ").append(page.total());
         for (ForumArticleVO article : articles.subList(page.start(), page.end())) {
             String category = CharSequenceUtil.blankToDefault(article.category(), "未分类");
-            String label = (article.title() + " · " + category).replaceAll("(?U)\s+", " ").strip();
-            if (label.length() > MAX_LABEL_LENGTH) {
-                summary.append("\n").append(page.start() + buttons.size() + 1).append(". ").append(label);
-                label = "打开第 " + (page.start() + buttons.size() + 1) + " 篇配装";
+            String label = (article.title() + " · " + category).replaceAll("(?U)\\s+", " ").strip();
+            if (label.length() > BotMessageConstants.MAX_BUTTON_LABEL_LENGTH) {
+                summary.append("\n").append(page.start() + links.size() + 1).append(". ").append(label);
+                label = "打开第 " + (page.start() + links.size() + 1) + " 篇配装";
             }
-            buttons.add(new BotMarkdownMessage.Button(label, forumProperties.publicArticleUrl(article.id()), true,
-                buttons.size()));
+            links.add(new ReplyAction.Link(label, forumProperties.publicArticleUrl(article.id()), true));
         }
-        // 与 Wiki 共用渠道规划，QQ 保留链接按钮，OneBot 展开标题和可点击的 URL。
-        int row = buttons.size();
-        List<ReplyAction> navigation = page.navigation(invocation);
-        if (page.total() > 1 && navigation.isEmpty())
+        // 文章链接是查询结果，翻页是可选操作；无键盘时仍要保留完整 URL。
+        // 配装搜索支持带引号的标题与分类，沿用本次解析前的检索串，不能拆词后重组。
+        // 为本次触发词和最大页码留足空间，超长查询保留原文并提示手动翻页。
+        int longestPageLength = invocation.matchedAlias().length() + 1 + invocation.arguments().length()
+            + (" 第" + page.total() + "页").length();
+        List<RelatedCommand> paging = longestPageLength > BotMessageConstants.MAX_COMMAND_ACTION_LENGTH ? List.of()
+            : CommandPage.navigation(invocation.commandCode(), invocation.arguments(), page.number(), page.total());
+        if (page.total() > 1 && paging.isEmpty())
             summary.append("\n翻页请在原命令后加「第N页」。");
-        for (ReplyAction action : navigation)
-            buttons.add(new BotMarkdownMessage.Button(action.label(), action.value(), false, row));
-        String text = summary.toString();
-        return CommandResult
-            .of(List.of(new ReplyBlock.Markdown(BotMarkdownMessage.content(text).withButtons(buttons), text)));
+        List<ReplyBlock> blocks = new ArrayList<>();
+        blocks.add(new ReplyBlock.Text(summary.toString()));
+        blocks.add(new ReplyBlock.Actions(1, links));
+        if (!paging.isEmpty())
+            blocks.add(navigation(paging.size(), paging));
+        return CommandResult.of(blocks);
     }
 
     /**

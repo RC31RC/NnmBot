@@ -191,7 +191,6 @@ public class WarframeCommunityImportParser {
         Class<? extends WarframeCommunityInputDTO> type = switch (dataset) {
             case ALIAS -> WarframeCommunityRecordDTO.AliasDTO.class;
             case TERM -> WarframeCommunityRecordDTO.TermDTO.class;
-            case ARBITRATION_ESSENCE -> WarframeCommunityRecordDTO.EssenceDTO.class;
             case RIVEN_ALIAS -> WarframeCommunityRecordDTO.RivenAliasDTO.class;
             case RIVEN_SPLICE -> WarframeCommunityRecordDTO.RivenSpliceDTO.class;
             case REFERENCE_MAPPING -> WarframeCommunityRecordDTO.ReferenceMappingDTO.class;
@@ -225,15 +224,6 @@ public class WarframeCommunityImportParser {
                 warframeCommunityInput =
                     new WarframeCommunityRecordDTO.TermDTO(group, item.englishText(), item.chineseText());
                 yield group + ":" + item.englishText();
-            }
-            case WarframeCommunityRecordDTO.EssenceDTO item -> {
-                text(item.nodeKey(), "nodeKey", false);
-                text(item.nodeName(), "nodeName", false);
-                check(
-                    (item.essenceAmount() == null || item.essenceAmount() >= 0)
-                        && (item.essenceAmount() != null || item.efficiencyGrade() != null),
-                    CommunityInputErrorCode.ESSENCE_AMOUNT_INVALID);
-                yield item.nodeKey();
             }
             case WarframeCommunityRecordDTO.RivenAliasDTO item -> {
                 text(item.attributeCode(), "attributeCode", false);

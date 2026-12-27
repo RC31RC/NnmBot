@@ -15,12 +15,14 @@ import java.util.stream.Stream;
  * @param planet 经代码簿解析的星球，用于高效筛选
  * @param nodeReference 文本上游的原始星图键；直接给出展示字段的 JSON 上游为空
  * @param boundsJson 上游边界信息；arbys.txt 未提供时保留空对象，不推算补造
- * @param essenceAmount 社区维护的每小时精华估值；没有可信估值时为空
+ * @param essenceAmount 公开战绩的每小时精华中位数；没有可信估值时为空
+ * @param upperQuartileAmount 每小时收益第 75 百分位，样本不足时为空
+ * @param sampleCount 该节点的去重战绩数，未提供场数时为空
  * @param efficiencyGrade 社区评级代码；没有评级资料时为空
  */
 public record ArbitrationScheduleEntryDTO(String id, Instant activation, Instant expiry, String node,
     String missionType, String enemy, String planet, String boundsJson, String nodeReference, Integer essenceAmount,
-    String efficiencyGrade) {
+    Integer upperQuartileAmount, Integer sampleCount, String efficiencyGrade) {
 
     /**
      * @return 仲裁命令允许检索的节点、任务、阵营和星球显示名
@@ -30,14 +32,17 @@ public record ArbitrationScheduleEntryDTO(String id, Instant activation, Instant
     }
 
     /**
-     * 添加当前节点的社区参考信息，不改变原始排期字段。
+     * 添加当前节点的战绩统计，不改变原始排期字段。
      *
      * @param amount 精华每小时估值。
-     * @param grade 社区效率评级。
-     * @return 附带社区参考信息的排期行。
+     * @param upperQuartile 高效收益。
+     * @param samples 统计样本数。
+     * @param grade 战绩效率评级。
+     * @return 附带战绩统计的排期行。
      */
-    public ArbitrationScheduleEntryDTO withCommunityReference(Integer amount, String grade) {
+    public ArbitrationScheduleEntryDTO withRating(Integer amount, Integer upperQuartile, Integer samples,
+        String grade) {
         return new ArbitrationScheduleEntryDTO(id, activation, expiry, node, missionType, enemy, planet, boundsJson,
-            nodeReference, amount, grade);
+            nodeReference, amount, upperQuartile, samples, grade);
     }
 }

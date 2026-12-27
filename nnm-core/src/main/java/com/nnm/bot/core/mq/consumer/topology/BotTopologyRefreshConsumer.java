@@ -1,21 +1,21 @@
 package com.nnm.bot.core.mq.consumer.topology;
 
-import com.nnm.bot.core.mq.message.topology.BotTopologyRefreshMessage;
-
 import com.nnm.bot.core.channel.topology.BotTopologyStore;
-import com.nnm.bot.core.mq.messagedescriptor.topology.BotTopologyRefreshMessageDescriptor;
 import com.nnm.bot.core.mq.consumerdescriptor.topology.BotTopologyRefreshConsumerDescriptor;
+import com.nnm.bot.core.mq.message.topology.BotTopologyRefreshMessage;
+import com.nnm.bot.core.mq.messagedescriptor.topology.BotTopologyRefreshMessageDescriptor;
+import com.nnm.bot.core.plugin.response.CommandTemplateCache;
 import io.github.rdt.queue.RdtMessageConsumer;
 import io.github.rdt.spring.annotation.RdtQueueListener;
-import com.nnm.bot.core.plugin.response.CommandTemplateCache;
 import jakarta.annotation.Resource;
 
-/** 接收集群拓扑版本广播并触发本节点快照刷新。 */
+/** 区分模板主题变更与群组拓扑变更，分别刷新本机缓存。 */
 @RdtQueueListener(topic = BotTopologyRefreshMessageDescriptor.TOPIC, group = BotTopologyRefreshConsumerDescriptor.GROUP)
 public class BotTopologyRefreshConsumer implements RdtMessageConsumer<BotTopologyRefreshMessage> {
-    /** 配置提交或收到跨节点广播后切换模板缓存版本。 */
+    /** 跨节点通知只刷新指定主题。 */
     @Resource
     private CommandTemplateCache commandTemplateCache;
+    /** 群组和渠道变更沿用原有拓扑校验。 */
     @Resource
     private BotTopologyStore botTopologyStore;
 
@@ -26,9 +26,11 @@ public class BotTopologyRefreshConsumer implements RdtMessageConsumer<BotTopolog
      */
     @Override
     public void consume(BotTopologyRefreshMessage message) {
-        if (BotTopologyRefreshMessage.TEMPLATES.equals(message.payload()))
-            commandTemplateCache.refresh();
-        else
+        Long themeId = message.templateThemeId();
+        if (themeId != null) {
+            commandTemplateCache.refreshTheme(themeId);
+        } else {
             botTopologyStore.refreshIfChanged(message.payload());
+        }
     }
 }

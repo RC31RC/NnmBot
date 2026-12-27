@@ -5,9 +5,7 @@ import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.core.util.ObjUtil;
 import com.nnm.bot.common.response.PageResult;
 import com.nnm.bot.common.validation.BusinessAssert;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO.EssenceDTO;
-import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
+import com.nnm.bot.warframe.runtime.cache.arbitration.WarframeArbitrationRatingCache;
 import com.nnm.bot.warframe.runtime.cache.arbitration.WarframeArbitrationSnapshotStore;
 import com.nnm.bot.warframe.runtime.cache.arbitration.WarframeArbitrationSnapshotStore.Snapshot;
 import com.nnm.bot.warframe.runtime.config.arbitration.WarframeArbitrationProperties;
@@ -15,11 +13,14 @@ import com.nnm.bot.warframe.runtime.config.arbitration.WarframeArbitrationSource
 import com.nnm.bot.warframe.runtime.constant.ArbitrationConstants.QueryType;
 import com.nnm.bot.warframe.runtime.constant.WarframeArbitrationErrorCode;
 import com.nnm.bot.warframe.runtime.parser.arbitration.WarframeArbitrationScheduleParser;
+import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationRatingsDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationRatingsDTO.RatingDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleEntryDTO;
 import com.nnm.bot.warframe.runtime.pojo.query.arbitration.WarframeArbitrationQuery;
 import com.nnm.bot.warframe.runtime.pojo.vo.arbitration.WarframeArbitrationManagementVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.arbitration.WarframeArbitrationManagementVO.EntryVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.arbitration.WarframeArbitrationManagementVO.RatingVO;
 import com.nnm.bot.warframe.runtime.service.arbitration.WarframeArbitrationService;
 import jakarta.annotation.Resource;
 import java.time.Clock;
@@ -27,9 +28,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
@@ -55,8 +54,9 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
     private Clock warframeClock;
     @Resource
     private WarframeArbitrationSourceProperties warframeArbitrationSourceProperties;
+    /** 与排期分开发布，查询只读本地已完成的统计。 */
     @Resource
-    private WarframeCommunityCatalogService warframeCommunityCatalogService;
+    private WarframeArbitrationRatingCache warframeArbitrationRatingCache;
 
     /**
      * 按真实查询范围筛选最近一次成功的 JVM 内存快照，不在机器人请求中下载来源。
@@ -73,8 +73,9 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
             case TOMORROW -> today.plusDays(1);
             default -> null;
         };
-        Instant from =
-            requestedDay == null ? now : requestedDay.atStartOfDay(warframeArbitrationProperties.getZone()).toInstant();
+        // 今天只检查剩余时段的覆盖情况。按结束时间筛选，保留已开场且尚未到期的任务。
+        Instant from = query == QueryType.TOMORROW
+            ? requestedDay.atStartOfDay(warframeArbitrationProperties.getZone()).toInstant() : now;
         Snapshot snapshot = warframeArbitrationSnapshotStore.current();
         Instant until = switch (query) {
             case CURRENT -> now.plusNanos(1);
@@ -94,7 +95,7 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
                 log.warn("仲裁静态引用重投影失败，使用有效快照", exception);
             }
         }
-        // 命令拿完整的自然日或未来时段，具体筛选与展示条数由插件决定。
+        // 命令拿所查时段内的全部场次，具体筛选与展示条数由插件决定。
         List<ArbitrationScheduleEntryDTO> entries = switch (query) {
             case CURRENT -> all.stream().limit(1).toList();
             case UPCOMING -> all.stream().limit(warframeArbitrationProperties.getPreviewLimit()).toList();
@@ -108,8 +109,9 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
             notices.add("所查范围暂无已收录排期。");
         else if ((requestedDay != null || query == QueryType.UPCOMING) && !covers(all, from, until))
             notices.add("所查时间范围排期不完整。");
-        return new ArbitrationScheduleDTO(withCommunityReferences(entries), String.join(" ", notices), fetchedAt,
-            warframeArbitrationProperties.getZone(), now);
+        ArbitrationRatingsDTO ratings = warframeArbitrationRatingCache.current();
+        return new ArbitrationScheduleDTO(withRatings(entries, ratings), String.join(" ", notices), fetchedAt,
+            warframeArbitrationProperties.getZone(), now, ratings != null);
     }
 
     /** {@inheritDoc} 使用排期刷新时去重的内存词表。 */
@@ -156,11 +158,12 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
                 log.warn("仲裁管理页静态引用重投影失败，保留有效快照", exception);
             }
         }
-        page = withCommunityReferences(page);
+        ArbitrationRatingsDTO ratings = warframeArbitrationRatingCache.current();
+        page = withRatings(page, ratings);
         List<EntryVO> records = page.stream()
             .map(entry -> new EntryVO(entry.id(), entry.activation(), entry.expiry(), entry.node(), entry.missionType(),
                 entry.enemy(), entry.planet(), entry.boundsJson(), entry.nodeReference(), entry.essenceAmount(),
-                entry.efficiencyGrade()))
+                entry.upperQuartileAmount(), entry.sampleCount(), entry.efficiencyGrade()))
             .toList();
         Instant fetchedAt = snapshot.fetchedAt();
         boolean stale = fetchedAt != null
@@ -169,7 +172,8 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
         Instant until = CollUtil.isEmpty(snapshot.entries()) ? null : snapshot.entries().getLast().expiry();
         return new WarframeArbitrationManagementVO(fetchedAt != null, stale,
             warframeArbitrationSourceProperties.requestUrl().toString(), fetchedAt, from, until,
-            PageResult.of(records, current, size, matches.size()), "第三方预测排期，以游戏内实际任务为准；当前页面只查询本实例快照。");
+            PageResult.of(records, current, size, matches.size()), "第三方预测排期，以游戏内实际任务为准；当前页面只查询本实例快照。",
+            ratingSummary(ratings));
     }
 
     /**
@@ -191,29 +195,28 @@ public class WarframeArbitrationServiceImpl implements WarframeArbitrationServic
         return !end.isBefore(until);
     }
 
-    /** 仅把已入库的节点估值与评级附加到本次结果，不改变上游排期快照。 */
-    private List<ArbitrationScheduleEntryDTO> withCommunityReferences(List<ArbitrationScheduleEntryDTO> entries) {
-        List<WarframeCommunityRecordDTO<EssenceDTO>> records = warframeCommunityCatalogService.arbitrationEssences();
-        if (records.isEmpty())
+    /** 同一页和表头只取一次评级快照，过期时保留上次结果。 */
+    private RatingVO ratingSummary(ArbitrationRatingsDTO ratings) {
+        if (ratings == null)
+            return null;
+        long sampled = ratings.ratings().values().stream().filter(value -> value.count() > 0).count();
+        long rated = ratings.ratings().values().stream().filter(value -> value.grade() != null).count();
+        boolean stale = warframeClock.instant().isAfter(ratings.publishedAt().plus(1, ChronoUnit.DAYS));
+        return new RatingVO(ratings.from(), ratings.through(), ratings.publishedAt(), ratings.samples(), sampled, rated,
+            stale);
+    }
+
+    /** 仅在返回行附上评级，首次采集未完成时不改变排期、顺序和节点身份。 */
+    private List<ArbitrationScheduleEntryDTO> withRatings(List<ArbitrationScheduleEntryDTO> entries,
+        ArbitrationRatingsDTO ratings) {
+        if (ratings == null)
             return entries;
-        Map<String, EssenceDTO> byNode = new LinkedHashMap<>();
-        for (WarframeCommunityRecordDTO<EssenceDTO> record : records) {
-            EssenceDTO details = record.details();
-            String nodeKey = CharSequenceUtil.isNotBlank(details.nodeKey()) ? details.nodeKey() : record.recordKey();
-            if (CharSequenceUtil.isNotBlank(nodeKey))
-                byNode.putIfAbsent(nodeKey, details);
-        }
         return entries.stream().map(entry -> {
-            EssenceDTO details = entry.nodeReference() == null ? null : byNode.get(entry.nodeReference());
-            if (details == null) {
-                details = records.stream().map(WarframeCommunityRecordDTO::details)
-                    .filter(value -> CharSequenceUtil.equalsIgnoreCase(value.nodeName(), entry.node())).findFirst()
-                    .orElse(null);
-            }
-            if (details == null)
+            RatingDTO rating = ratings.rating(entry);
+            if (rating == null)
                 return entry;
-            String grade = details.efficiencyGrade() == null ? null : details.efficiencyGrade().code();
-            return entry.withCommunityReference(details.essenceAmount(), grade);
+            return entry.withRating(rating.median(), rating.upperQuartile(), rating.count(),
+                rating.grade() == null ? null : rating.grade().code());
         }).toList();
     }
 }

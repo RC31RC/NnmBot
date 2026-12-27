@@ -43,7 +43,7 @@ public final class AdminBotCommandViewAssembler {
             botCommandDTO.gameCode(), botCommandDTO.description(), botCommandDTO.matchType(), botCommandDTO.enabled(),
             botCommandDTO.triggers() == null ? null
                 : botCommandDTO.triggers().stream().map(AdminBotCommandViewAssembler::toBotCommandTriggerVO).toList(),
-            botCommandDTO.cooldownSeconds(), botCommandDTO.mentionInvoker(), botCommandDTO.supportsLeadingArguments(),
+            botCommandDTO.preferredTrigger(), botCommandDTO.cooldownSeconds(), botCommandDTO.mentionInvoker(),
             botCommandDTO.leadingArgumentsEnabled(), botCommandDTO.permissionOverride(),
             botCommandDTO.systemRoles().stream()
                 .map(role -> new BotCommandVO.SystemRoleVO(role.id(), role.name(), role.enabled())).toList(),

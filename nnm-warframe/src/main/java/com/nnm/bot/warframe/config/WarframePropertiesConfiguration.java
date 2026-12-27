@@ -1,6 +1,7 @@
 package com.nnm.bot.warframe.config;
 
 import com.nnm.bot.warframe.runtime.config.arbitration.WarframeArbitrationProperties;
+import com.nnm.bot.warframe.runtime.config.arbitration.WarframeArbitrationRatingProperties;
 import com.nnm.bot.warframe.runtime.config.arbitration.WarframeArbitrationSourceProperties;
 import com.nnm.bot.warframe.persistent.curated.config.reference.WarframeCommunityProperties;
 import com.nnm.bot.warframe.runtime.config.cache.WarframeCacheProperties;
@@ -218,6 +219,12 @@ public class WarframePropertiesConfiguration {
     @Bean
     public WarframeArbitrationSourceProperties warframeArbitrationSourceProperties() {
         return new WarframeArbitrationSourceProperties();
+    }
+
+    /** @return 独立于仲裁排期的排行榜采集配置。 */
+    @Bean
+    public WarframeArbitrationRatingProperties warframeArbitrationRatingProperties() {
+        return new WarframeArbitrationRatingProperties();
     }
 
     /**

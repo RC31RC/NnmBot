@@ -34,9 +34,10 @@ class WarframeMarketScreenshotReader {
     private static final int SHEET_CELL_PADDING = 9;
     private static final int MAX_RECHECK_CELLS = 12;
     /** 整图没有文字时允许 OCR 的原有增强识别。 */
-    private static final OcrProfile FIRST_PASS = new OcrProfile(result -> result.lines().isEmpty() ? 0 : 1, 1, 0, true);
+    private static final OcrProfile FIRST_PASS =
+        new OcrProfile(result -> result.lines().isEmpty() ? 0 : 1, 1, 0, true, OcrProfile.NO_REVIEW);
     /** 补读图已经过针对性放大，只运行一遍。 */
-    private static final OcrProfile LABEL_PASS = new OcrProfile(result -> 1, 1, 0, false);
+    private static final OcrProfile LABEL_PASS = new OcrProfile(result -> 1, 1, 0, false, OcrProfile.NO_REVIEW);
 
     /** 与其他命令共用受限的 OCR 执行器。 */
     @Resource
@@ -46,19 +47,22 @@ class WarframeMarketScreenshotReader {
     WarframeMarketScreenshotDTO read(byte[] screenshot, Predicate<String> knownName) {
         OcrTextResult recognition = ocrService.recognize(screenshot, FIRST_PASS);
         boolean rewardSelection = WarframeMarketScreenshotNames.rewardSelection(recognition);
-        List<Cell> cells = WarframeMarketScreenshotNames.layout(recognition, knownName);
+        List<Cell> cells = WarframeMarketScreenshotNames.layout(recognition, knownName, rewardSelection);
         List<String> labels = new ArrayList<>(cells.stream().map(Cell::label).toList());
         List<Integer> unsure = new ArrayList<>();
         for (int index = 0; index < cells.size() && unsure.size() < MAX_RECHECK_CELLS; index++) {
             Cell cell = cells.get(index);
-            if (cell.bounds() != null && !knownName.test(cell.label()))
+            String label = cell.label();
+            if (cell.bounds() != null && !knownName.test(label)
+                && (label.isEmpty() || WarframeMarketScreenshotNames.isPartFragment(label)
+                    || WarframeMarketScreenshotNames.resemblesPart(label)))
                 unsure.add(index);
         }
         if (!unsure.isEmpty())
             refine(screenshot, knownName, cells, labels, unsure);
-        // 奖励下方还有玩家名，不能将其当作商品别名模糊查询或计入物品数量。
-        List<String> names = labels.stream().filter(label -> !label.isEmpty())
-            .filter(label -> !rewardSelection || knownName.test(label)).toList();
+        // 只提交物品标签。保留格子顺序和重复数量，玩家名等杂字不进入商品纠错与库存合计。
+        List<String> names = labels.stream()
+            .filter(label -> knownName.test(label) || WarframeMarketScreenshotNames.resemblesPart(label)).toList();
         return new WarframeMarketScreenshotDTO(names, rewardSelection);
     }
 

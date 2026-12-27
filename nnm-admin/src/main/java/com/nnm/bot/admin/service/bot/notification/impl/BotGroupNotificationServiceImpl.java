@@ -14,6 +14,7 @@ import com.nnm.bot.admin.repository.bot.channel.BotChannelInstanceRepository;
 import com.nnm.bot.admin.service.bot.notification.BotGroupNotificationService;
 import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.common.validation.BusinessAssert;
+import com.nnm.bot.core.channel.constant.BotChannelCapability;
 import com.nnm.bot.core.channel.model.BotChannelKey;
 import com.nnm.bot.core.channel.notification.constant.NotificationConstants.GroupResultStatus;
 import com.nnm.bot.core.channel.notification.store.GroupNotificationResultStore;
@@ -30,6 +31,7 @@ import com.nnm.bot.core.messaging.model.BotProactiveTarget;
 import com.nnm.bot.core.mq.message.notification.GroupNotificationDTO;
 import com.nnm.bot.core.mq.message.notification.GroupNotificationMessage;
 import com.nnm.bot.core.mq.message.notification.NotificationResourceManifest;
+import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.api.ReplyBlock.Image;
 import com.nnm.bot.core.plugin.api.ReplyBlock.Markdown;
 import com.nnm.bot.core.plugin.api.ReplyBlock.Text;
@@ -113,26 +115,45 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
     public List<BotNotificationPreviewDTO> preview(long ownerId, BotGroupNotificationDTO botGroupNotification) {
         botGroupNotification.content().validate(replyProperties);
         botGroupNotification.content().resourceIds().forEach(id -> notificationResourceStorage.owned(ownerId, id));
-        return targets(botGroupNotification,
-            notificationResourceStorage.drafts(ownerId, botGroupNotification.content().resourceIds()))
+        return targets(
+            botGroupNotification, notificationResourceStorage.drafts(ownerId,
+                botGroupNotification.content().resourceIds()))
             .stream()
-            .map(target -> new BotNotificationPreviewDTO(target.group().getId(), target.group().getName(),
-                target.platform(), target.target() == null ? "" : target.target().botAccountId(),
-                target.conversationId(), !target.plans().isEmpty(), target.reason(),
-                target.plans().stream().map(plan -> new BotNotificationPreviewDTO.MessageDTO(plan.logicalMessage(),
-                    plan.part(), plan.blocks().stream().map(block -> switch (block) {
-                        case Text ignored -> "TEXT";
-                        case Image ignored -> "IMAGE";
-                        case Markdown ignored -> "MARKDOWN";
-                        default -> throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID,
-                            "Unsupported notification preview block");
-                    }).toList(), plan.text(), markdownContent(plan),
-                    plan.actions().stream()
-                        .map(action -> new BotNotificationPreviewDTO.ActionDTO(action.action().label(),
-                            action.action().value(), action.presentation()))
+            .map(
+                target -> new BotNotificationPreviewDTO(target.group().getId(), target.group().getName(),
+                    target.platform(), target
+                        .target() == null ? "" : target.target()
+                            .botAccountId(),
+                    target.conversationId(), !target.plans()
+                        .isEmpty(),
+                    target.reason(),
+                    target.plans().stream()
+                        .map(plan -> new BotNotificationPreviewDTO.MessageDTO(plan.logicalMessage(), plan.part(),
+                            previewBlocks(target, plan), plan.text(), markdownContent(plan),
+                            plan.actions().stream()
+                                .map(action -> new BotNotificationPreviewDTO.ActionDTO(action.action().label(),
+                                    action.action().value(), action.presentation()))
+                                .toList()))
                         .toList()))
-                    .toList()))
             .toList();
+    }
+
+    /** 预览按实际投递顺序展示提醒和内容块，图片单独成条时也只提醒一次。 */
+    private static List<String> previewBlocks(Target target, ResponsePlan plan) {
+        List<String> blocks = new ArrayList<>();
+        if (target.target().mentionAll() && plan == target.plans().getFirst()) {
+            blocks.add("MENTION_ALL");
+        }
+        for (ReplyBlock block : plan.blocks()) {
+            blocks.add(switch (block) {
+                case Text ignored -> "TEXT";
+                case Image ignored -> "IMAGE";
+                case Markdown ignored -> "MARKDOWN";
+                default -> throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID,
+                    "Unsupported notification preview block");
+            });
+        }
+        return List.copyOf(blocks);
     }
 
     /**
@@ -263,13 +284,21 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
             .map(bot -> new BotChannelKey(bot.getPlatform(), bot.getBotAccountId())).distinct().toList());
         Map<String, Target> destinations = new LinkedHashMap<>();
         HashSet<Long> represented = new HashSet<Long>();
+        boolean mentionAll = botGroupNotificationDTO.mentionAll();
         for (BotGroupBot binding : candidates) {
             BotGroup group = selected.get(binding.getGroupId());
             BotChannelInstance bot = bots.get(binding.getBotInstanceId());
             if (group == null || !group.isEnabled() || bot == null || !bot.isEnabled())
                 continue;
+            // 在选路前按协议能力过滤。双渠道群不会额外收到一份无提醒的普通消息。
+            if (mentionAll && !bot.getPlatform().capabilities().contains(BotChannelCapability.GROUP_MENTION_ALL))
+                continue;
+            // 绑定完成但尚未激活的群没有可发送的会话标识，继续检查同群的其他绑定。
+            String scopeKey = binding.getScopeKey();
+            if (scopeKey == null || scopeKey.isBlank())
+                continue;
             BotProactiveTarget botProactiveTarget =
-                new BotProactiveTarget(bot.getPlatform(), bot.getBotAccountId(), binding.getScopeKey(), List.of());
+                new BotProactiveTarget(bot.getPlatform(), bot.getBotAccountId(), scopeKey, List.of(), mentionAll);
             represented.add(group.getId());
             Target existing = destinations.get(botProactiveTarget.identity());
             if (existing != null && !existing.plans().isEmpty())
@@ -278,14 +307,16 @@ public class BotGroupNotificationServiceImpl implements BotGroupNotificationServ
             List<ResponsePlan> plans = owner != null
                 ? proactiveReplyDispatcher.preview(botProactiveTarget, botGroupNotificationDTO.content(), manifest)
                 : List.of();
-            destinations.put(botProactiveTarget.identity(), new Target(group, bot.getPlatform().name(),
-                binding.getScopeKey(), botProactiveTarget, owner, plans, plans.isEmpty() ? "没有在线且满足完整展示方案的机器人" : ""));
+            destinations.put(botProactiveTarget.identity(), new Target(group, bot.getPlatform().name(), scopeKey,
+                botProactiveTarget, owner, plans, plans.isEmpty() ? "没有在线且满足完整展示方案的机器人" : ""));
         }
         List<Target> result = new ArrayList<>(destinations.values());
         for (Long id : ids) {
             BotGroup group = selected.get(id);
-            if (!represented.contains(id))
-                result.add(new Target(group, "", "", null, null, List.of(), group.isEnabled() ? "没有可用群组绑定" : "群组已停用"));
+            if (!represented.contains(id)) {
+                String reason = mentionAll ? "没有支持 @全体成员 的可用群组绑定" : "没有可用群组绑定";
+                result.add(new Target(group, "", "", null, null, List.of(), group.isEnabled() ? reason : "群组已停用"));
+            }
         }
         return List.copyOf(result);
     }

@@ -21,6 +21,7 @@ import com.nnm.bot.core.plugin.api.CommandPolicyDTO;
 import com.nnm.bot.core.plugin.api.CommandTrigger;
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -74,7 +75,7 @@ public class DatabaseCommandConfigurationProvider implements CommandConfiguratio
                     botCommand.getPermissionOverride(), botCommand.getCooldownSeconds(), botCommand.isMentionInvoker(),
                     botCommand.isLeadingArgumentsEnabled(), policies.get(botCommand.getId()));
             CommandDefinitionDTO definition = new CommandDefinitionDTO(botCommand.getCode(), botCommand.getName(),
-                botCommand.getGameCode(), botCommand.getDescription(), configuration);
+                botCommand.getGameCode(), botCommand.getDescription(), botCommand.getPreferredTrigger(), configuration);
             definitions.put(StrUtil.trim(botCommand.getCode()).toLowerCase(Locale.ROOT), definition);
         }
         return Map.copyOf(definitions);
@@ -120,7 +121,10 @@ public class DatabaseCommandConfigurationProvider implements CommandConfiguratio
      */
     private Map<Long, List<CommandTrigger>> triggersByCommand() {
         Map<Long, List<CommandTrigger>> result = new HashMap<>();
-        for (BotCommandAlias alias : botCommandAliasRepository.findAll()) {
+        // 仅保持别名展示顺序。首选入口由命令配置独立决定。
+        List<BotCommandAlias> aliases =
+            botCommandAliasRepository.findAll().stream().sorted(Comparator.comparing(BotCommandAlias::getId)).toList();
+        for (BotCommandAlias alias : aliases) {
             result.computeIfAbsent(alias.getCommandId(), ignored -> new ArrayList<>())
                 .add(new CommandTrigger(alias.getAliasName(), alias.getBoundaryPolicy()));
         }

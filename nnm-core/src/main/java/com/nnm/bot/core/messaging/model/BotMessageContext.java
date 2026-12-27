@@ -1,5 +1,6 @@
 package com.nnm.bot.core.messaging.model;
 
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandExecutionSource;
 import cn.hutool.core.text.CharSequenceUtil;
 
 import com.nnm.bot.common.error.BusinessException;
@@ -22,6 +23,8 @@ import org.springframework.util.Assert;
  */
 public final class BotMessageContext {
 
+    /** 当次执行入口，平台和群身份不随授权方式改变。 */
+    private final CommandExecutionSource executionSource;
     /** 消息来源平台。 */
     private final BotPlatform platform;
     /** 消息所在作用域类型。 */
@@ -55,6 +58,10 @@ public final class BotMessageContext {
     /** 核心命令执行阶段附加的已解析上下文。 */
     private final CommandExecutionContext execution;
     private final SenderGroupRole senderGroupRole;
+    /** 群名片优先的发送者显示名，不参与身份解析和权限判断。 */
+    private final String senderDisplayName;
+    /** 本条消息显式提及的群成员，不含机器人自身。 */
+    private final List<String> mentionedMemberIds;
 
     /**
      * 初始化机器人消息上下文持有的状态与依赖。
@@ -74,7 +81,8 @@ public final class BotMessageContext {
         String conversationId, String messageId, String rawMessage, String message, Object nativeSource,
         List<BotIncomingAttachment> attachments) {
         this(platform, scope, botAccountId, senderId, conversationId, messageId, rawMessage, message, nativeSource,
-            attachments, UUID.randomUUID().toString(), null, System.currentTimeMillis(), null, null, null, null);
+            attachments, UUID.randomUUID().toString(), null, System.currentTimeMillis(), null, null, null, null, null,
+            List.of(), CommandExecutionSource.BOT_MESSAGE);
     }
 
     /**
@@ -97,12 +105,17 @@ public final class BotMessageContext {
      * @param reference 引用
      * @param referenceIndex 引用索引
      * @param senderGroupRole 发送器群内角色
+     * @param senderDisplayName 群内显示名，可空
+     * @param mentionedMemberIds 群内提及的成员身份
+     * @param executionSource 由内部入口确定的执行来源
      */
     private BotMessageContext(BotPlatform platform, BotMessageScope scope, String botAccountId, String senderId,
         String conversationId, String messageId, String rawMessage, String message, Object nativeSource,
         List<BotIncomingAttachment> attachments, String invocationId, String dispatchId, long receivedAt,
         CommandExecutionContext execution, BotMessageReference reference, String referenceIndex,
-        SenderGroupRole senderGroupRole) {
+        SenderGroupRole senderGroupRole, String senderDisplayName, List<String> mentionedMemberIds,
+        CommandExecutionSource executionSource) {
+        this.executionSource = executionSource;
         this.platform = platform;
         this.scope = scope;
         this.botAccountId = botAccountId;
@@ -120,6 +133,8 @@ public final class BotMessageContext {
         this.reference = reference;
         this.referenceIndex = referenceIndex;
         this.senderGroupRole = senderGroupRole;
+        this.senderDisplayName = senderDisplayName;
+        this.mentionedMemberIds = List.copyOf(mentionedMemberIds);
     }
 
     /**
@@ -171,6 +186,18 @@ public final class BotMessageContext {
             Objects.requireNonNullElse(rawMessage, ""), normalizeMessage(message), nativeSource, attachments);
     }
 
+    /** 创建受托子命令。独立回执，不继承原消息内容、附件、渠道回调或过期的执行视图。 */
+    public BotMessageContext forMcpCommand(String eventId, String commandCode) {
+        return new BotMessageContext(platform, scope, botAccountId, senderId, conversationId, eventId, commandCode,
+            commandCode, null, List.of(), UUID.randomUUID().toString(), null, System.currentTimeMillis(), null, null,
+            null, senderGroupRole, null, List.of(), CommandExecutionSource.MCP);
+    }
+
+    /** 区分分派来源，不根据文本、消息编号或参数格式猜测。 */
+    public boolean isMcpCommand() {
+        return executionSource == CommandExecutionSource.MCP;
+    }
+
     /**
      * 规范化消息。
      *
@@ -190,7 +217,7 @@ public final class BotMessageContext {
     public BotMessageContext withDispatchId(String id) {
         return new BotMessageContext(platform, scope, botAccountId, senderId, conversationId, messageId, rawMessage,
             message, nativeSource, attachments, invocationId, id, receivedAt, execution, reference, referenceIndex,
-            senderGroupRole);
+            senderGroupRole, senderDisplayName, mentionedMemberIds, executionSource);
     }
 
     /**
@@ -203,7 +230,7 @@ public final class BotMessageContext {
         Assert.isTrue(timestamp > 0, "receivedAt must be positive");
         return new BotMessageContext(platform, scope, botAccountId, senderId, conversationId, messageId, rawMessage,
             message, nativeSource, attachments, invocationId, dispatchId, timestamp, execution, reference,
-            referenceIndex, senderGroupRole);
+            referenceIndex, senderGroupRole, senderDisplayName, mentionedMemberIds, executionSource);
     }
 
     /**
@@ -215,14 +242,28 @@ public final class BotMessageContext {
     public BotMessageContext withExecution(CommandExecutionContext commandExecutionContext) {
         return new BotMessageContext(platform, scope, botAccountId, senderId, conversationId, messageId, rawMessage,
             message, nativeSource, attachments, invocationId, dispatchId, receivedAt, commandExecutionContext,
-            reference, referenceIndex, senderGroupRole);
+            reference, referenceIndex, senderGroupRole, senderDisplayName, mentionedMemberIds, executionSource);
     }
 
     /** 复制平台引用元数据，不发起网络读取。 */
     public BotMessageContext withReference(BotMessageReference botMessageReference, String index) {
         return new BotMessageContext(platform, scope, botAccountId, senderId, conversationId, messageId, rawMessage,
             message, nativeSource, attachments, invocationId, dispatchId, receivedAt, execution, botMessageReference,
-            index, senderGroupRole);
+            index, senderGroupRole, senderDisplayName, mentionedMemberIds, executionSource);
+    }
+
+    /** 适配器附加本条消息的目标，不改变通用命令的匹配文本。 */
+    public BotMessageContext withMentionedMemberIds(List<String> identities) {
+        if (identities.isEmpty() && mentionedMemberIds.isEmpty())
+            return this;
+        return new BotMessageContext(platform, scope, botAccountId, senderId, conversationId, messageId, rawMessage,
+            message, nativeSource, attachments, invocationId, dispatchId, receivedAt, execution, reference,
+            referenceIndex, senderGroupRole, senderDisplayName, identities, executionSource);
+    }
+
+    /** 保留多目标信息，调用方可拒绝歧义操作。 */
+    public List<String> mentionedMemberIds() {
+        return mentionedMemberIds;
     }
 
     /** 返回显式引用；普通消息为空。 */
@@ -236,15 +277,21 @@ public final class BotMessageContext {
     }
 
     /**
-     * 将渠道在群消息事件中报告的角色附加到上下文。
+     * 将渠道在群消息事件中报告的角色和显示名附加到上下文。
      *
      * @param role 发送者角色，渠道未提供时为空
+     * @param displayName 群名片或昵称，缺失时为空
      * @return 新的消息上下文
      */
-    public BotMessageContext withSenderGroupRole(SenderGroupRole role) {
+    public BotMessageContext withGroupSender(SenderGroupRole role, String displayName) {
         return new BotMessageContext(platform, scope, botAccountId, senderId, conversationId, messageId, rawMessage,
             message, nativeSource, attachments, invocationId, dispatchId, receivedAt, execution, reference,
-            referenceIndex, role);
+            referenceIndex, role, displayName, mentionedMemberIds, executionSource);
+    }
+
+    /** @return 群内发送者展示名称，不提供时为空 */
+    public String senderDisplayName() {
+        return senderDisplayName;
     }
 
     /** @return 发送者在这条群消息中的角色，渠道未提供时为空 */

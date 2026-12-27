@@ -13,7 +13,6 @@ import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommun
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO.*;
 import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeCommunityAliasRepository;
-import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeCommunityArbitrationEssenceRepository;
 import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeCommunityRivenAliasRepository;
 import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeCommunityTermRepository;
 import com.nnm.bot.warframe.persistent.curated.repository.reference.WarframeCommunityReferenceMappingRepository;
@@ -52,8 +51,6 @@ public class WarframeCommunityCatalogServiceImpl implements WarframeCommunityCat
     /** 读取独立融合配方，不经过世界状态解析映射。 */
     @Resource
     private WarframeCommunityRivenSpliceRepository warframeCommunityRivenSpliceRepository;
-    @Resource
-    private WarframeCommunityArbitrationEssenceRepository warframeCommunityArbitrationEssenceRepository;
     @Resource
     private WarframeCommunityRivenAliasRepository warframeCommunityRivenAliasRepository;
 
@@ -152,23 +149,6 @@ public class WarframeCommunityCatalogServiceImpl implements WarframeCommunityCat
                 index.replaceAll((scope, targets) -> freeze(targets));
                 return Map.copyOf(index);
             });
-    }
-
-    /**
-     * 读取社区人工维护的仲裁节点精华资料。
-     *
-     * @return 按当前条件筛选或转换后的数据集合。
-     */
-    @Override
-    public List<WarframeCommunityRecordDTO<EssenceDTO>> arbitrationEssences() {
-        return warframeDatasetCache
-            .snapshot(WarframeDatasetCacheNames.community(WarframeCommunityDataset.ARBITRATION_ESSENCE),
-                WarframeDatasetCacheNames.CATALOG,
-                () -> warframeCommunityArbitrationEssenceRepository.findAllProjectedByOrderByRecordKeyAsc().stream()
-                    .map(row -> new WarframeCommunityRecordDTO<>(row.getId(), row.getRecordKey(),
-                        new EssenceDTO(row.getNodeKey() == null ? row.getRecordKey() : row.getNodeKey(),
-                            row.getNodeName(), row.getSystemName(), row.getEssenceAmount(), row.getEfficiencyGrade())))
-                    .toList());
     }
 
     /**

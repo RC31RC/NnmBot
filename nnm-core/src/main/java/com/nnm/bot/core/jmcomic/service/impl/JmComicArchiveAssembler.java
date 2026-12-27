@@ -158,7 +158,7 @@ class JmComicArchiveAssembler {
     }
 
     /**
-     * 处理{@code assemble}已有PDF相关状态。
+     * 以统一的页宽和打开方式重排上游单章 PDF。
      *
      * @param file 文件
      * @param workspace 工作区
@@ -167,17 +167,13 @@ class JmComicArchiveAssembler {
      * @throws IOException 发生读取、写入或传输错误
      */
     private void assembleExistingPdf(Path file, Path workspace, Path target, Limits limits) throws IOException {
-        try (PDDocument chapter = openPdf(file, workspace)) {
+        // 单页上游也可能自带白边或以整页缩放打开，统一通过连续画布处理。
+        try (PDDocument chapter = openPdf(file, workspace);
+            PDDocument document = new PDDocument(pdfScratch(workspace))) {
             limits.addChapterPages(chapter.getNumberOfPages());
-            if (chapter.getNumberOfPages() > 1) {
-                try (PDDocument pdDocument = new PDDocument(pdfScratch(workspace))) {
-                    jmComicPdfService.appendChapter(pdDocument, chapter);
-                    pdDocument.save(target.toFile());
-                    return;
-                }
-            }
+            jmComicPdfService.appendChapter(document, chapter);
+            document.save(target.toFile());
         }
-        Files.move(file, target);
     }
 
     /**

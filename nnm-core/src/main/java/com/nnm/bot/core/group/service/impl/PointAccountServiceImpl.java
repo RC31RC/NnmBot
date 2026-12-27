@@ -1,26 +1,27 @@
 package com.nnm.bot.core.group.service.impl;
 
 import cn.hutool.core.text.CharSequenceUtil;
-
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.core.group.constant.GroupPointConstants.PointErrorCode;
 import com.nnm.bot.core.group.constant.GroupPointConstants.TransactionType;
 import com.nnm.bot.core.group.domain.BotGroupMember;
-import com.nnm.bot.core.group.domain.BotGroupPointTransaction;
-import com.nnm.bot.core.group.repository.BotGroupMemberRepository;
-import com.nnm.bot.core.group.repository.BotGroupPointTransactionRepository;
-import com.nnm.bot.core.group.service.CanonicalMemberResolver;
-import com.nnm.bot.core.group.service.PointAccountService;
+import com.nnm.bot.core.group.domain.RecentOperationKeys;
 import com.nnm.bot.core.group.pojo.dto.PointBalanceDTO;
 import com.nnm.bot.core.group.pojo.dto.PointChangeResultDTO;
 import com.nnm.bot.core.group.pojo.dto.PointOperationDTO;
+import com.nnm.bot.core.group.repository.BotGroupMemberRepository;
+import com.nnm.bot.core.group.service.CanonicalMemberResolver;
+import com.nnm.bot.core.group.service.CommandPointPolicy;
+import com.nnm.bot.core.group.service.PointAccountService;
 import jakarta.annotation.Resource;
 import jakarta.persistence.EntityManager;
-import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import static com.nnm.bot.core.group.constant.GroupPointConstants.SIGN_IN_COINS;
 
 /** 数据库积分账户实现，所有余额变更都在短事务内持锁完成。 */
 @Service
@@ -31,12 +32,10 @@ public class PointAccountServiceImpl implements PointAccountService {
     @Resource
     private EntityManager entityManager;
     @Resource
-    private BotGroupPointTransactionRepository botGroupPointTransactionRepository;
-    @Resource
     private CanonicalMemberResolver canonicalMemberResolver;
 
     /**
-     * 返回{@code earn}。
+     * 获得积分。行锁内检查近期摘要和签到日，成功后同步累计收入。
      *
      * @param operation 操作
      * @return 积分变化结果
@@ -45,22 +44,27 @@ public class PointAccountServiceImpl implements PointAccountService {
     @Transactional
     public PointChangeResultDTO earn(PointOperationDTO operation) {
         BotGroupMember member = lockedMember(operation.groupId(), operation.memberId());
-        // 行锁后再查流水，等待前一事务提交的重试才能看到已经落库的幂等记录。
-        if (existsByIdempotencyKey(operation.idempotencyKey())) {
-            return repeated(operation.idempotencyKey(), member);
-        }
+        if (RecentOperationKeys.contains(member.getRecentPointKeys(), operation.idempotencyKey()))
+            return PointChangeResultDTO.repeated(snapshot(member));
         if (!member.isEnabled())
             throw new BusinessException(PointErrorCode.ACCOUNT_UNAVAILABLE);
+        // 日签到独立于近期去重窗口，避免高频消费淘汰当天的签到键。
+        if (operation.transactionType() == TransactionType.SIGN_IN) {
+            LocalDate today = LocalDate.now(CommandPointPolicy.BUSINESS_ZONE);
+            if (today.equals(member.getLastSignIn()))
+                return PointChangeResultDTO.repeated(snapshot(member));
+            member.setLastSignIn(today);
+            member.setCoins(Math.addExact(member.getCoins(), SIGN_IN_COINS));
+            member.setSignInDays(Math.incrementExact(member.getSignInDays()));
+        }
         long points = Math.addExact(member.getPoints(), operation.amount());
         member.setPoints(points);
         member.setTotalEarned(Math.addExact(member.getTotalEarned(), operation.amount()));
-        botGroupMemberRepository.save(member);
-        BotGroupPointTransaction transaction = saveTransaction(operation, member, operation.amount());
-        return PointChangeResultDTO.applied(snapshot(member), transaction.getId());
+        return remember(member, operation.idempotencyKey());
     }
 
     /**
-     * 返回{@code spend}。
+     * 扣除积分。余额不足时不占用去重窗口。
      *
      * @param operation 操作
      * @return 积分变化结果
@@ -69,10 +73,8 @@ public class PointAccountServiceImpl implements PointAccountService {
     @Transactional
     public PointChangeResultDTO spend(PointOperationDTO operation) {
         BotGroupMember member = lockedMember(operation.groupId(), operation.memberId());
-        // 行锁后再查流水，等待前一事务提交的重试才能看到已经落库的幂等记录。
-        if (existsByIdempotencyKey(operation.idempotencyKey())) {
-            return repeated(operation.idempotencyKey(), member);
-        }
+        if (RecentOperationKeys.contains(member.getRecentPointKeys(), operation.idempotencyKey()))
+            return PointChangeResultDTO.repeated(snapshot(member));
         if (!member.isEnabled())
             throw new BusinessException(PointErrorCode.ACCOUNT_UNAVAILABLE);
         if (member.getPoints() < operation.amount()) {
@@ -81,25 +83,21 @@ public class PointAccountServiceImpl implements PointAccountService {
         }
         member.setPoints(member.getPoints() - operation.amount());
         member.setTotalSpent(Math.addExact(member.getTotalSpent(), operation.amount()));
-        botGroupMemberRepository.save(member);
-        BotGroupPointTransaction transaction = saveTransaction(operation, member, -operation.amount());
-        return PointChangeResultDTO.applied(snapshot(member), transaction.getId());
+        return remember(member, operation.idempotencyKey());
     }
 
     /**
-     * 返回{@code adjust}。
+     * 将余额调整到指定值，即使余额未变也记录本次去重摘要。
      *
      * @param groupId 群组标识
      * @param memberId 群成员标识
      * @param targetPoints 目标积分
      * @param idempotencyKey 幂等键
-     * @param description 说明
      * @return 积分变化结果
      */
     @Override
     @Transactional
-    public PointChangeResultDTO adjust(long groupId, long memberId, long targetPoints, String idempotencyKey,
-        String description) {
+    public PointChangeResultDTO adjust(long groupId, long memberId, long targetPoints, String idempotencyKey) {
         if (groupId <= 0 || memberId <= 0) {
             throw new BusinessException(PointErrorCode.ACCOUNT_ID_INVALID);
         }
@@ -108,9 +106,8 @@ public class PointAccountServiceImpl implements PointAccountService {
         }
         String normalizedIdempotencyKey = requireText(idempotencyKey);
         BotGroupMember member = lockedMember(groupId, memberId);
-        if (existsByIdempotencyKey(normalizedIdempotencyKey)) {
-            return repeated(normalizedIdempotencyKey, member);
-        }
+        if (RecentOperationKeys.contains(member.getRecentPointKeys(), normalizedIdempotencyKey))
+            return PointChangeResultDTO.repeated(snapshot(member));
         long amount = Math.subtractExact(targetPoints, member.getPoints());
         if (amount > 0) {
             member.setTotalEarned(Math.addExact(member.getTotalEarned(), amount));
@@ -118,19 +115,21 @@ public class PointAccountServiceImpl implements PointAccountService {
             member.setTotalSpent(Math.addExact(member.getTotalSpent(), Math.abs(amount)));
         }
         member.setPoints(targetPoints);
-        botGroupMemberRepository.save(member);
-
-        PointOperationDTO operation = new PointOperationDTO(groupId, member.getId(), null, TransactionType.ADMIN_ADJUST,
-            Math.abs(amount), normalizedIdempotencyKey, description);
-        BotGroupPointTransaction transaction = saveTransaction(operation, member, amount);
-        return PointChangeResultDTO.applied(snapshot(member), transaction.getId());
+        return remember(member, normalizedIdempotencyKey);
     }
 
-    /** 每日签到幂等键保证重复请求只产生一条流水。 */
+    /** 余额与去重摘要由同一行锁保护，事务回滚时两者都不生效。 */
+    private PointChangeResultDTO remember(BotGroupMember member, String key) {
+        member.setRecentPointKeys(RecentOperationKeys.add(member.getRecentPointKeys(), key));
+        botGroupMemberRepository.save(member);
+        return PointChangeResultDTO.applied(snapshot(member));
+    }
+
+    /** 直接读取累计值，不保留逐次签到明细。 */
     @Override
     public long countSignInDays(long groupId, long memberId) {
-        return botGroupPointTransactionRepository.countByGroupIdAndMemberIdAndTransactionType(groupId,
-            canonicalMemberId(groupId, memberId), TransactionType.SIGN_IN.name());
+        return botGroupMemberRepository.findById(canonicalMemberId(groupId, memberId))
+            .filter(member -> member.getGroupId().equals(groupId)).map(BotGroupMember::getSignInDays).orElse(0L);
     }
 
     /**
@@ -148,19 +147,7 @@ public class PointAccountServiceImpl implements PointAccountService {
     }
 
     /**
-     * 按幂等键检查是否存在积分账号。
-     *
-     * @param idempotencyKey 幂等键
-     * @return 检查通过时返回 true
-     */
-    @Override
-    public boolean existsByIdempotencyKey(String idempotencyKey) {
-        return CharSequenceUtil.isNotBlank(idempotencyKey)
-            && botGroupPointTransactionRepository.existsByIdempotencyKey(idempotencyKey);
-    }
-
-    /**
-     * 返回{@code locked}成员。
+     * 锁定合并后的有效成员账户，刷新等待行锁前已经加载的余额。
      *
      * @param groupId 群组标识
      * @param memberId 群成员标识
@@ -198,35 +185,14 @@ public class PointAccountServiceImpl implements PointAccountService {
     }
 
     /**
-     * 保存事务。
-     *
-     * @param operation 操作
-     * @param member 成员
-     * @param amount 数量
-     * @return 机器人业务群积分事务
-     */
-    private BotGroupPointTransaction saveTransaction(PointOperationDTO operation, BotGroupMember member, long amount) {
-        BotGroupPointTransaction transaction = new BotGroupPointTransaction();
-        transaction.setGroupId(operation.groupId());
-        transaction.setMemberId(member.getId());
-        transaction.setCommandCode(operation.commandCode());
-        transaction.setTransactionType(operation.transactionType().name());
-        transaction.setAmount(amount);
-        transaction.setBalanceAfter(member.getPoints());
-        transaction.setIdempotencyKey(operation.idempotencyKey());
-        transaction.setDescription(operation.description());
-        transaction.setCreatedAt(LocalDateTime.now());
-        return botGroupPointTransactionRepository.save(transaction);
-    }
-
-    /**
      * 返回快照。
      *
      * @param member 成员
      * @return 积分余额
      */
     private PointBalanceDTO snapshot(BotGroupMember member) {
-        return new PointBalanceDTO(member.getPoints(), member.getTotalEarned(), member.getTotalSpent());
+        return new PointBalanceDTO(member.getPoints(), member.getTotalEarned(), member.getTotalSpent(),
+            member.getCoins());
     }
 
     /**
@@ -240,20 +206,5 @@ public class PointAccountServiceImpl implements PointAccountService {
             throw new BusinessException(PointErrorCode.IDEMPOTENCY_KEY_REQUIRED);
         }
         return CharSequenceUtil.trim(value);
-    }
-
-    /**
-     * 返回{@code repeated}。
-     *
-     * @param idempotencyKey 幂等键
-     * @param member 成员
-     * @return 积分变化结果
-     */
-    private PointChangeResultDTO repeated(String idempotencyKey, BotGroupMember member) {
-        BotGroupPointTransaction transaction = botGroupPointTransactionRepository.findByIdempotencyKey(idempotencyKey)
-            .orElseThrow(() -> new SystemException(PointErrorCode.LEDGER_INCONSISTENT, "幂等流水不存在"));
-        if (!member.getGroupId().equals(transaction.getGroupId()) || !member.getId().equals(transaction.getMemberId()))
-            throw new SystemException(PointErrorCode.LEDGER_INCONSISTENT, "幂等键属于其他积分账户");
-        return PointChangeResultDTO.repeated(snapshot(member), transaction.getId());
     }
 }

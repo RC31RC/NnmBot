@@ -1,13 +1,11 @@
 package com.nnm.bot.warframe.plugin.runtime.market;
 
-import static com.nnm.bot.warframe.persistent.official.constant.WarframeTextIconKeys.RIVEN;
-
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.text.CharSequenceUtil;
+import com.nnm.bot.core.messaging.model.RelatedCommand;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.core.plugin.api.RelatedCommand;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
@@ -28,6 +26,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+
+import static com.nnm.bot.warframe.persistent.official.constant.WarframeTextIconKeys.RIVEN;
 
 /** 拍卖命令公共入口：按拍卖目录识别武器，将武器、词条和页码封装为查询对象。 */
 @BotPluginCommand(code = WarframeCommandCodes.MARKET_RIVEN, matchType = MatchType.PREFIX)
@@ -51,7 +51,7 @@ public final class MarketRivenPlugin extends AbstractMarketPlugin<WarframeMarket
     /** {@inheritDoc} 命令结果头部只保留一个带词条及页码的简短示例。 */
     @Override
     public String resultUsage(CommandInvocation invocation) {
-        return "「zk 多重 野猪 2」";
+        return "「%s 多重 野猪 2」".formatted(invocation.matchedAlias());
     }
 
     /**
@@ -146,8 +146,8 @@ public final class MarketRivenPlugin extends AbstractMarketPlugin<WarframeMarket
         warframeMarketAuctionPage.auctions().records().stream()
             .filter(auction -> CharSequenceUtil.isNotBlank(auction.userName()) && auction.buyoutPrice() != null
                 && auction.buyoutPrice() > 0)
-            .findFirst()
-            .ifPresent(auction -> blocks.add(new ReplyBlock.Text(MarketTradeWhisper.riven(weapon, auction), true)));
+            .findFirst().ifPresent(
+                auction -> blocks.add(new ReplyBlock.Text(MarketTradeWhisper.riven(weapon, auction), true, List.of())));
         int totalPages = Math.max(1, (int)Math.ceil((double)warframeMarketAuctionPage.auctions().total()
             / Math.max(1, warframeMarketAuctionPage.auctions().size())));
         List<RelatedCommand> links = auctionPages(invocation.commandCode(), arguments,

@@ -2,29 +2,26 @@ package com.nnm.bot.core.plugin.response;
 
 import cn.hutool.core.collection.CollUtil;
 import com.nnm.bot.core.config.ReplyProperties;
-import com.nnm.bot.core.messaging.model.BotMessageContext;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants;
+import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.api.ReplyAction;
+import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 import jakarta.annotation.Resource;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.stereotype.Component;
-
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.stereotype.Component;
 
 /** 按命令配置解析可用的关联操作，交给回复规划选择按钮或文字。 */
 @Slf4j
 @Component
 public class RelatedActionAppender {
-    /** 一条消息可编排的按钮总数上限。 */
-    private static final int MAX_BUTTONS = 25;
-
-    /** 为当前命令提供已通过权限校验的关联操作。 */
+    /** 解析已启用的关联命令，点击时由命令入口按实际点击者鉴权。 */
     @Resource
     private ObjectProvider<CommandRelatedActionProvider> commandRelatedActionProviderLookup;
 
@@ -35,30 +32,36 @@ public class RelatedActionAppender {
     /**
      * 将导航替换成可由回复规划器编排的操作，可选导航失败时保留业务正文。
      *
-     * @param origin 命令来源及发起者上下文
+     * @param invocation 命令来源和实际命中词
      * @param runtimeCommand 运行时命令
      * @param commandResult 命令结果
      * @return 包含业务状态和待回复内容的命令结果
      */
-    CommandResult resolve(BotMessageContext origin, RuntimeCommand runtimeCommand, CommandResult commandResult) {
+    CommandResult resolve(CommandInvocation invocation, RuntimeCommand runtimeCommand, CommandResult commandResult) {
         if (commandResult.blocks().stream().noneMatch(ReplyBlock.Navigation.class::isInstance))
             return commandResult;
         CommandRelatedActionProvider actionProvider = commandRelatedActionProviderLookup.getIfAvailable();
         List<ReplyBlock> blocks = new ArrayList<>(commandResult.blocks().size());
-        int existingButtons = commandResult.blocks().stream().filter(ReplyBlock.Markdown.class::isInstance)
-            .map(ReplyBlock.Markdown.class::cast).mapToInt(block -> block.message().buttons().size()).sum();
-        int available = Math.max(0, Math.min(replyProperties.getMaxActions(), MAX_BUTTONS) - existingButtons);
+        // 外部链接可能是查询结果本身，优先留足容量。命令按插件声明的顺序编排。
+        int existingButtons = commandResult.blocks().stream().filter(ReplyBlock.Actions.class::isInstance)
+            .map(ReplyBlock.Actions.class::cast).mapToInt(group -> group.items().size()).sum();
+        int available = Math.max(0,
+            Math.min(replyProperties.getMaxActions(), BotMessageConstants.MAX_KEYBOARD_BUTTONS) - existingButtons);
         Map<String, ReplyAction> resolved = new LinkedHashMap<>();
         for (ReplyBlock block : commandResult.blocks()) {
             if (!(block instanceof ReplyBlock.Navigation navigation)) {
                 blocks.add(block);
                 continue;
             }
-            if (actionProvider == null || !commandResult.successful() || resolved.size() >= available)
+            if (actionProvider == null || !runtimeCommand.configuration().enabled() || !commandResult.successful()
+                || resolved.size() >= available) {
+                log.debug("跳过导航 命令={} 解析器可用={} 业务成功={} 剩余按钮数={}", invocation.commandCode(), actionProvider != null,
+                    commandResult.successful(), available - resolved.size());
                 continue;
+            }
             List<ReplyAction> actions;
             try {
-                actions = actionProvider.actions(origin, runtimeCommand, navigation.commands());
+                actions = actionProvider.actions(invocation, navigation.commands());
             } catch (RuntimeException exception) {
                 // 可选导航无法解析时继续发送原业务内容。
                 log.warn("关联命令解析失败 command={}", runtimeCommand.descriptor().code(), exception);
@@ -71,6 +74,9 @@ public class RelatedActionAppender {
                 if (resolved.putIfAbsent(action.value(), action) == null)
                     resolvedNavigation.add(action);
             }
+            if (resolvedNavigation.size() < navigation.commands().size())
+                log.info("导航精简 命令={} 声明={} 解析={} 容量={} 去重限额后={}", invocation.commandCode(),
+                    navigation.commands().size(), CollUtil.size(actions), available, resolvedNavigation.size());
             if (!resolvedNavigation.isEmpty())
                 blocks.add(new ReplyBlock.Actions(navigation.columns(), resolvedNavigation));
         }

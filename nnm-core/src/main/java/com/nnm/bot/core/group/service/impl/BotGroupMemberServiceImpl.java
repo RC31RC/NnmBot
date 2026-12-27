@@ -5,7 +5,6 @@ import com.nnm.bot.core.group.event.BotGroupMemberDeletingEvent;
 import com.nnm.bot.core.group.pojo.dto.BotGroupMemberCountDTO;
 import com.nnm.bot.core.group.repository.BotGroupMemberMergeRepository;
 import com.nnm.bot.core.group.repository.BotGroupMemberRepository;
-import com.nnm.bot.core.group.repository.BotGroupPointTransactionRepository;
 import com.nnm.bot.core.group.service.BotGroupMemberService;
 import jakarta.annotation.Resource;
 import java.util.Collection;
@@ -24,9 +23,6 @@ public class BotGroupMemberServiceImpl implements BotGroupMemberService {
     /** 群成员身份、订阅目标与成员清理。 */
     @Resource
     private BotGroupMemberRepository botGroupMemberRepository;
-    /** 清理成员积分流水。 */
-    @Resource
-    private BotGroupPointTransactionRepository botGroupPointTransactionRepository;
     /** 清理成员合并关系。 */
     @Resource
     private BotGroupMemberMergeRepository botGroupMemberMergeRepository;
@@ -99,7 +95,6 @@ public class BotGroupMemberServiceImpl implements BotGroupMemberService {
         Long groupId = botGroupMember.getGroupId();
         Long memberId = botGroupMember.getId();
         applicationEventPublisher.publishEvent(new BotGroupMemberDeletingEvent(groupId, memberId));
-        botGroupPointTransactionRepository.deleteAllByGroupIdAndMemberId(groupId, memberId);
         botGroupMemberMergeRepository.deleteAliases(groupId, memberId);
         botGroupMemberRepository.delete(botGroupMember);
     }

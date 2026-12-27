@@ -13,8 +13,6 @@ import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeCommuni
 import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeCommunityPreviewPageVO;
 import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeCommunityRecordVO;
 import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeCommunityRivenAttributeVO;
-import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeCommunityArbitrationGradeVO;
-import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeCommunityArbitrationNodeVO;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityDataService;
 import jakarta.annotation.Resource;
 import java.util.List;
@@ -47,28 +45,6 @@ public class WarframeCommunityDataController {
     @SaCheckPermission("warframe:community:view")
     public ApiResponse<List<WarframeCommunityRivenAttributeVO>> rivenAttributes() {
         return ApiResponse.ok(warframeCommunityDataService.rivenAttributes());
-    }
-
-    /**
-     * 查询已采纳官方星图节点，供仲裁社区资料选择。
-     *
-     * @return 官方节点键、显示名和星系。
-     */
-    @PostMapping("/arbitration-nodes/query")
-    @SaCheckPermission("warframe:community:view")
-    public ApiResponse<List<WarframeCommunityArbitrationNodeVO>> arbitrationNodes() {
-        return ApiResponse.ok(warframeCommunityDataService.arbitrationNodes());
-    }
-
-    /**
-     * 查询仲裁社区资料可配置的效率评级。
-     *
-     * @return 评级代码和显示名。
-     */
-    @PostMapping("/arbitration-grades/query")
-    @SaCheckPermission("warframe:community:view")
-    public ApiResponse<List<WarframeCommunityArbitrationGradeVO>> arbitrationGrades() {
-        return ApiResponse.ok(warframeCommunityDataService.arbitrationEfficiencyGrades());
     }
 
     /**

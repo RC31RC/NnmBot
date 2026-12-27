@@ -1,12 +1,14 @@
 package com.nnm.bot.core.plugin.api;
 
 import cn.hutool.core.text.CharSequenceUtil;
-
 import com.nnm.bot.common.error.SystemException;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants;
 import com.nnm.bot.core.messaging.model.BotMarkdownMessage;
+import com.nnm.bot.core.messaging.model.BotMemberMention;
+import com.nnm.bot.core.messaging.model.RelatedCommand;
 import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandErrorCode;
-import com.nnm.bot.core.plugin.constant.CommandTemplateScene;
 import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
+import com.nnm.bot.core.plugin.constant.CommandTemplateScene;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -18,24 +20,26 @@ import java.util.Objects;
 public sealed interface ReplyBlock {
     /** 校验命令声明的原生键盘列数。 */
     private static void checkColumns(int columns) {
-        if (columns < 1 || columns > 5)
+        if (columns < 1 || columns > BotMessageConstants.MAX_KEYBOARD_COLUMNS)
             throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Invalid keyboard columns");
     }
 
     /** 普通文本内容。 */
-    record Text(String content, boolean copyable) implements ReplyBlock {
+    record Text(String content, boolean copyable, List<BotMemberMention> mentions) implements ReplyBlock {
         /** 普通正文可以与图片、按钮一起呈现。 */
         public Text(String content) {
-            this(content, false);
+            this(content, false, List.of());
         }
 
         /**
          * 初始化文本持有的状态与依赖。
          *
          * @param content 内容
+         * @param mentions 正文中按位置排列的群成员提及
          * @param copyable 文本需要逐字复制时保留其字面含义
          */
         public Text {
+            mentions = List.copyOf(mentions);
             Objects.requireNonNull(content, "content");
             if (CharSequenceUtil.isBlank(content))
                 throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Empty text block");
@@ -45,9 +49,10 @@ public sealed interface ReplyBlock {
     /** 命令编排中独立的分页和关联导航，具体呈现由回复层选择。 */
     record Navigation(int columns, List<RelatedCommand> commands) implements ReplyBlock {
         /**
-         * 初始化导航持有的状态与依赖。
+         * 业务插件只给出分组建议，出站阶段根据标签宽度和渠道能力决定实际行数。
          *
-         * @param commands 命令
+         * @param columns 期望的最大列数
+         * @param commands 按显示顺序排列的命令声明
          */
         public Navigation {
             checkColumns(columns);
@@ -55,10 +60,10 @@ public sealed interface ReplyBlock {
         }
     }
 
-    /** 已鉴权的关联操作，编排时随正文生成按钮或可用的文字命令。 */
+    /** 已组装的关联操作，触发后再以实际调用者身份执行命令校验。 */
     record Actions(int columns, List<ReplyAction> items) implements ReplyBlock {
         /**
-         * 保存通过配置和权限检查的操作。
+         * 保存按命令声明生成的操作。
          *
          * @param items 按展示顺序排列的操作
          */

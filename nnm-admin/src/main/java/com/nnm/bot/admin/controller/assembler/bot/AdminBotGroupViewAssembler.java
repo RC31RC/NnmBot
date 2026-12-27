@@ -63,8 +63,9 @@ public final class AdminBotGroupViewAssembler {
         if (botBinding == null)
             return null;
         return new BotGroupVO.BotBindingVO(botBinding.id(), botBinding.botInstanceId(), botBinding.instanceId(),
-            botBinding.displayName(), botBinding.platform(), botBinding.enabled(), botBinding.replyPriority(),
-            botBinding.runtimeStatus(), botBinding.runtimeStatusChangedAt(), botBinding.lastError());
+            botBinding.displayName(), botBinding.platform(), botBinding.enabled(), botBinding.canMentionAll(),
+            botBinding.replyPriority(), botBinding.runtimeStatus(), botBinding.runtimeStatusChangedAt(),
+            botBinding.lastError());
     }
 
     /**

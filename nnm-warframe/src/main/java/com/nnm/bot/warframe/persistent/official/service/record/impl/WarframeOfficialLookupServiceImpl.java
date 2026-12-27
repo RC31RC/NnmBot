@@ -20,11 +20,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 
 @Service
 public class WarframeOfficialLookupServiceImpl implements WarframeOfficialLookupService {
+    /** 源力石名称前的图标不属于外部商品名；仅为本地化表补充索引，保留带标记原名。 */
+    private static final Pattern SHARD_MARKER = Pattern.compile("^<SHARD_[A-Z]+_SIMPLE>\\s*");
+
     @Resource
     private WarframeDatasetCache warframeDatasetCache;
     @Resource
@@ -55,9 +59,12 @@ public class WarframeOfficialLookupServiceImpl implements WarframeOfficialLookup
             String key = WarframeOfficialNameIndexDTO.identity(domain.domainCode(), warframeOfficialName.bkey());
             items.put(key, warframeOfficialName);
             String terminal = warframeOfficialName.bkey().substring(warframeOfficialName.bkey().lastIndexOf('/') + 1);
+            String english = warframeOfficialName.officialName();
+            String shardName = domain == WarframeOfficialDataDomain.ITEM_LOCALIZATION && english != null
+                && english.startsWith("<SHARD_") ? SHARD_MARKER.matcher(english).replaceFirst("") : null;
             Stream
                 .concat(WarframeOfficialReferenceKeys.identities(domain, warframeOfficialName.bkey()).stream(),
-                    Stream.of(warframeOfficialName.officialName(), warframeOfficialName.localizedName(), terminal))
+                    Stream.of(english, warframeOfficialName.localizedName(), terminal, shardName))
                 .filter(Objects::nonNull).flatMap(value -> WarframeNameNormalizer.itemSearchNames(value).stream())
                 .map(WarframeNameNormalizer::item).filter(value -> !CharSequenceUtil.isBlank(value)).distinct()
                 .forEach(name -> names.computeIfAbsent(name, ignored -> new ArrayList<>()).add(key));

@@ -4,11 +4,14 @@ import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.core.channel.constant.BotChannelErrorCode;
+import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.config.ReplyProperties;
+import com.nnm.bot.core.messaging.exception.BotMessageQuotaExceededException;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.core.messaging.model.BotMessageSendPermit;
 import com.nnm.bot.core.messaging.model.PreparedBotMessage;
 import com.nnm.bot.core.metrics.BotMetrics;
+import com.nnm.bot.core.messaging.exception.BotMessageDiagnostics;
 import com.nnm.bot.core.plugin.CommandLog;
 import com.nnm.bot.core.plugin.api.CommandAttachment;
 import com.nnm.bot.core.plugin.api.CommandExecutionConfigurationDTO;
@@ -16,12 +19,12 @@ import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.core.plugin.api.ReplyBlock.File;
 import com.nnm.bot.core.plugin.api.ReplyBlock.Image;
-import com.nnm.bot.core.plugin.api.ReplyBlock.Text;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.constant.CommandDeliveryConstants.DeliveryStatus;
 import com.nnm.bot.core.plugin.constant.CommandDeliveryConstants.ReplyStage;
 import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandErrorCode;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
+import com.nnm.bot.core.plugin.response.CommandReplyRouter.ReplyTargetLostException;
 import com.nnm.bot.core.plugin.response.CommandReplyRouter.Selection;
 import com.nnm.bot.core.plugin.response.DeliveryReport.Item;
 import com.nnm.bot.core.plugin.response.receipt.DeliveryReceiptContextDTO;
@@ -114,6 +117,8 @@ public class CommandResponseDispatcher {
         RuntimeCommand runtimeCommand, CommandExecutionConfigurationDTO configuration, CommandResult commandResult,
         ResourceScope scope) {
         String trace = origin.traceId();
+        Long groupId = origin.execution() != null && origin.execution().groupView() != null
+            ? origin.execution().groupView().id() : null;
         String commandCode = runtimeCommand == null ? "系统提示" : runtimeCommand.descriptor().code();
         ReplyStage stage = ReplyStage.COMPOSE;
         long started = System.nanoTime();
@@ -126,7 +131,6 @@ public class CommandResponseDispatcher {
         Set<CommandAttachment> resources = new LinkedHashSet<>(commandResult.resources());
         ReplyResourceValidator validator = new ReplyResourceValidator(replyProperties, runtimeCommand != null);
         List<PreparedBotMessage> transmissions = new ArrayList<>();
-        List<BotMessageSendPermit> permits = List.of();
         List<ResponsePlan> prepared = List.of();
         Selection selection = null;
         BotMessageContext botMessageContext = origin;
@@ -137,7 +141,7 @@ public class CommandResponseDispatcher {
             if (!configuration.enabled())
                 throw new BusinessException(CommandErrorCode.COMMAND_DISABLED);
             if (runtimeCommand != null)
-                commandResult = relatedActionAppender.resolve(origin, runtimeCommand, commandResult);
+                commandResult = relatedActionAppender.resolve(invocation, runtimeCommand, commandResult);
             stage = ReplyStage.RENDER;
             CommandResult content = commandResult;
             if (runtimeCommand != null)
@@ -156,40 +160,72 @@ public class CommandResponseDispatcher {
                     || commandResult.resources().equals(content.resources()))
                     throw unavailable;
                 ReplyBlock.HtmlData<?> data = commandReplyRenderer.htmlData(content);
-                selection = commandReplyRouter.select(origin, runtimeCommand.descriptor(), configuration,
-                    commandReplyRenderer.textFallback(content, data));
+                commandResult = commandReplyRenderer.textFallback(content, data);
+                selection =
+                    commandReplyRouter.select(origin, runtimeCommand.descriptor(), configuration, commandResult);
             }
-            botMessageContext = selection.context();
-            permits = selection.permits();
-            prepared = replyPlanner.compile(botMessageContext, prepare(selection.plans(), resources, validator));
-            if (permits.size() < prepared.size())
-                throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "回复发送许可不足以覆盖已准备的消息");
-            log.info("回复已选定渠道 trace={} 命令={} 渠道={} 机器人={} 会话={} 消息数={}", trace, commandCode,
-                botMessageContext.platform(), botMessageContext.botAccountId(), botMessageContext.scope(),
-                prepared.size());
-            stage = ReplyStage.PREPARE;
-            prepareStarted = System.nanoTime();
-            for (int index = 0; index < prepared.size(); index++) {
-                ResponsePlan plan = prepared.get(index);
-                commandReplyRouter.validate(selection, runtimeCommand == null ? null : runtimeCommand.descriptor());
-                log.info("准备渠道素材 trace={} 命令={} 渠道={} 第{}条 内容类型={}", trace, commandCode, botMessageContext.platform(),
-                    index + 1, plan.blocks().stream().map(block -> block.getClass().getSimpleName()).toList());
-                transmissions.add(replyDeliveryExecutor.prepare(botMessageContext, plan, permits.get(index)));
-            }
-            stage = ReplyStage.SEND;
-            sendStarted = System.nanoTime();
-            for (int index = 0; index < prepared.size(); index++) {
-                // 准备耗时可能跨越 owner/配置变更；检查失败属于未提交，不是结果未知。
-                commandReplyRouter.validate(selection, runtimeCommand == null ? null : runtimeCommand.descriptor());
-                attempted = index;
-                log.info("向渠道发送回复 trace={} 命令={} 渠道={} 第{}条", trace, commandCode, botMessageContext.platform(),
-                    index + 1);
-                Item accepted = replyDeliveryExecutor.send(transmissions.get(index), prepared.get(index),
-                    botMessageContext.botAccountId());
-                items.add(accepted);
-                log.info("渠道已确认回复 trace={} 命令={} 渠道={} 出站回执={}", trace, commandCode, botMessageContext.platform(),
-                    CommandLog.receiptKey(accepted.platformMessageId()));
-                attempted = -1;
+            while (true) {
+                botMessageContext = selection.context();
+                List<BotMessageSendPermit> permits = selection.permits();
+                scope.addAll(resources);
+                scope.addAll(permits);
+                validateAttachments(selection.plans(), resources, validator);
+                prepared = replyPlanner.compile(botMessageContext, selection.plans());
+                if (permits.size() < prepared.size())
+                    throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "回复发送许可不足以覆盖已准备的消息");
+                log.info("回复已选定渠道 trace={} 命令={} groupId={} 渠道={} 机器人={} 会话={} 消息数={}", trace, commandCode, groupId,
+                    botMessageContext.platform(), botMessageContext.botAccountId(), botMessageContext.scope(),
+                    prepared.size());
+                try {
+                    stage = ReplyStage.PREPARE;
+                    prepareStarted = System.nanoTime();
+                    for (int index = 0; index < prepared.size(); index++) {
+                        ResponsePlan plan = prepared.get(index);
+                        commandReplyRouter.validate(selection,
+                            runtimeCommand == null ? null : runtimeCommand.descriptor());
+                        log.info("准备渠道素材 trace={} 命令={} 渠道={} 第{}条 内容类型={} 导航呈现={}", trace, commandCode,
+                            botMessageContext.platform(), index + 1,
+                            plan.blocks().stream().map(block -> block.getClass().getSimpleName()).toList(),
+                            plan.actions().stream().map(PlannedReplyAction::presentation).toList());
+                        transmissions
+                            .add(scope.add(replyDeliveryExecutor.prepare(botMessageContext, plan, permits.get(index))));
+                    }
+                    stage = ReplyStage.SEND;
+                    sendStarted = System.nanoTime();
+                    for (int index = 0; index < prepared.size(); index++) {
+                        // 准备耗时可能跨越 owner/配置变更；检查失败属于未提交，不是结果未知。
+                        commandReplyRouter.validate(selection,
+                            runtimeCommand == null ? null : runtimeCommand.descriptor());
+                        attempted = index;
+                        log.info("向渠道发送回复 trace={} 命令={} 渠道={} 第{}条", trace, commandCode, botMessageContext.platform(),
+                            index + 1);
+                        Item accepted = replyDeliveryExecutor.send(transmissions.get(index), prepared.get(index),
+                            botMessageContext.botAccountId());
+                        items.add(accepted);
+                        log.info("渠道已确认回复 trace={} 命令={} 渠道={} 出站回执={}", trace, commandCode,
+                            botMessageContext.platform(), CommandLog.receiptKey(accepted.platformMessageId()));
+                        attempted = -1;
+                    }
+                    break;
+                } catch (ReplyTargetLostException | BotMessageQuotaExceededException notDelivered) {
+                    // 仅首条提交前丢失目标或被平台明确拒绝时切换。已受理和结果未知都不能重发。
+                    if (!items.isEmpty() || runtimeCommand == null || !origin.isGroupMessage()
+                        || botMessageContext.platform() != BotPlatform.QQ_OFFICIAL)
+                        throw notDelivered;
+                    log.warn("QQ 群回复未送出，尝试同群 OneBot trace={} 命令={} 原因={}", trace, commandCode,
+                        BotMessageDiagnostics.reason(notDelivered));
+                    try {
+                        selection = commandReplyRouter.selectOneBot(origin, runtimeCommand.descriptor(), configuration,
+                            commandResult);
+                    } catch (BusinessException unavailable) {
+                        notDelivered.addSuppressed(unavailable);
+                        throw notDelivered;
+                    }
+                    // 复用已结算和渲染的业务结果。旧许可与素材继续由本次投递的资源作用域统一释放。
+                    attempted = -1;
+                    prepared = List.of();
+                    transmissions.clear();
+                }
             }
         } catch (RuntimeException exception) {
             primary = failure = exception;
@@ -208,8 +244,6 @@ public class CommandResponseDispatcher {
         } finally {
             cleanupStarted = System.nanoTime();
             scope.addAll(resources);
-            scope.addAll(permits);
-            scope.addAll(transmissions);
             cleanupResources(trace, scope, primary, cleanupFailures);
         }
         DeliveryReceiptContextDTO receiptContext = new DeliveryReceiptContextDTO(botMessageContext.platform(),
@@ -219,9 +253,9 @@ public class CommandResponseDispatcher {
         long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
         BotMetrics.event(meterRegistry, failure == null ? "delivery.success" : "delivery.failure");
         if (failure != null) {
-            log.warn("回复投递失败 trace={} 命令={} 渠道={} 阶段={} 结果={} 原因={} 耗时ms={} 清理失败数={}", trace, commandCode,
-                botMessageContext.platform(), stage.getLabel(), report.outcome().getLabel(), CommandLog.reason(failure),
-                elapsed, cleanupFailures.size());
+            log.warn("回复投递失败 trace={} 命令={} groupId={} 渠道={} 阶段={} 结果={} 原因={} 耗时ms={} 清理失败数={}", trace, commandCode,
+                groupId, botMessageContext.platform(), stage.getLabel(), report.outcome().getLabel(),
+                BotMessageDiagnostics.reason(failure), elapsed, cleanupFailures.size());
             throw new ReplyDeliveryException(report, failure);
         }
         String channel = botMessageContext.platform().name();
@@ -272,58 +306,21 @@ public class CommandResponseDispatcher {
         return new DeliveryReport.Item(plan.logicalMessage(), plan.part(), target.botAccountId(), null, status, reason);
     }
 
-    /**
-     * 合并连续文本并校验待发送的附件。
-     *
-     * @param plans 计划集合
-     * @param resources 资源集合
-     * @param commandReply 当前回复是否由命令产生
-     * @return 匹配到的响应方案列表
-     */
-    private List<ResponsePlan> prepare(List<ResponsePlan> plans, Set<CommandAttachment> resources,
+    /** 文本已由 ReplyPlanner 合并，此处只登记和校验附件，保留可复制标记、提及位置和独立键盘。 */
+    private void validateAttachments(List<ResponsePlan> plans, Set<CommandAttachment> resources,
         ReplyResourceValidator replyResourceValidator) {
-        List<ResponsePlan> prepared = new ArrayList<>();
         for (ResponsePlan plan : plans) {
-            List<ReplyBlock> blocks = new ArrayList<>();
-            StringBuilder text = new StringBuilder();
             for (ReplyBlock block : plan.blocks()) {
-                if (block instanceof Text part) {
-                    if (CharSequenceUtil.isNotEmpty(text))
-                        text.append('\n');
-                    text.append(part.content());
-                } else {
-                    flushText(blocks, text);
-                    blocks.add(block);
-                }
-                CommandAttachment commandAttachment = switch (block) {
+                CommandAttachment attachment = switch (block) {
                     case Image image -> image.resource();
                     case File file -> file.resource();
                     default -> null;
                 };
-                if (commandAttachment != null) {
-                    resources.add(commandAttachment);
-                    replyResourceValidator.validate(commandAttachment, block instanceof ReplyBlock.Image);
+                if (attachment != null) {
+                    resources.add(attachment);
+                    replyResourceValidator.validate(attachment, block instanceof Image);
                 }
             }
-            flushText(blocks, text);
-            prepared.add(new ResponsePlan(plan.logicalMessage(), 0, blocks, plan.actions(), plan.mentionUserId(),
-                plan.composition(), plan.plainMarkdown()));
         }
-        return List.copyOf(prepared);
-    }
-
-    /**
-     * 把积累的文本写入回复计划，并清空临时缓冲。
-     *
-     * @param blocks 内容块
-     * @param text 文本
-     */
-    private void flushText(List<ReplyBlock> blocks, StringBuilder text) {
-        if (CharSequenceUtil.isEmpty(text))
-            return;
-        if (text.length() > replyProperties.getMaxTextCharacters())
-            throw new SystemException(CommandErrorCode.DELIVERY_PLAN_INVALID, "Rendered text limit exceeded");
-        blocks.add(new ReplyBlock.Text(text.toString()));
-        text.setLength(0);
     }
 }

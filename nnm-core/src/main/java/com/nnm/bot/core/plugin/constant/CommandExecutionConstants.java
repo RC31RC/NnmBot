@@ -11,6 +11,11 @@ public final class CommandExecutionConstants {
     /** 此类型通过静态成员使用，无需创建实例。 */
     private CommandExecutionConstants() {}
 
+    /** 调用来源由 Java 入口确定，与渠道身份和参数格式彼此独立。 */
+    public enum CommandExecutionSource {
+        BOT_MESSAGE, MCP
+    }
+
     /** 只决定参数是否需要文本解析，不改变准入、事务与异常处理边界。 */
     public enum CommandInputMode {
         TEXT, STRUCTURED
@@ -76,6 +81,13 @@ public final class CommandExecutionConstants {
     @Getter
     @RequiredArgsConstructor
     public enum CommandErrorCode implements ErrorCode {
+        TOOL_COOLDOWN(42951, "命令仍在冷却时间内，请稍后再试", HttpStatus.TOO_MANY_REQUESTS),
+        TOOL_DUPLICATE(40951, "本次请求已处理，请勿重复操作", HttpStatus.CONFLICT),
+        TOOL_CHANGED(40952, "命令配置已变更，请重新查询", HttpStatus.CONFLICT), TOOL_DISABLED(40953, "该命令已停用", HttpStatus.CONFLICT),
+        TOOL_GROUP_DISABLED(40351, "当前群绑定已变更或停用", HttpStatus.FORBIDDEN),
+        TOOL_ACCESS_DENIED(40352, "当前成员没有执行该命令的权限", HttpStatus.FORBIDDEN),
+        MAINTENANCE_PERMISSION_REQUIRED(40353, "请绑定具有维护权限的后台账号", HttpStatus.FORBIDDEN),
+        MAINTENANCE_POINTS_INVALID(40954, "后台维护命令必须关闭积分收支", HttpStatus.CONFLICT),
         COMMAND_DISABLED(40930, "命令已禁用，无法发送回复", HttpStatus.CONFLICT),
         SOURCE_GROUP_UNAVAILABLE(40938, "来源群组绑定已变更或停用，无法发送回复", HttpStatus.CONFLICT),
         MATCH_RESULT_INVALID(50030, "命令匹配状态无效", HttpStatus.INTERNAL_SERVER_ERROR),

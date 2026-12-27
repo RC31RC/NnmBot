@@ -1,26 +1,31 @@
 package com.nnm.bot.warframe.plugin.persistent.curated.watch;
 
 import com.nnm.bot.common.validation.BusinessAssert;
-import com.nnm.bot.core.messaging.model.BotMarkdownMessage;
-import com.nnm.bot.core.messaging.model.BotMarkdownMessage.Button;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants.CommandDisplay;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants;
+import com.nnm.bot.core.messaging.model.RelatedCommand;
+import com.nnm.bot.core.messaging.render.ButtonLayout;
+import com.nnm.bot.core.plugin.api.BotPlugin;
+import com.nnm.bot.core.plugin.api.CommandPage;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
-import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic;
+import com.nnm.bot.warframe.constant.WarframeCommandCodes;
+import com.nnm.bot.warframe.runtime.constant.WarframeArbitrationEfficiencyGrade;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic.FissureMode;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic.Mission;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeWatchErrorCode;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionCommandDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionNodeDTO;
-import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeSubscriptionUsageVO;
 import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeSubscriptionUsageVO.ExampleVO;
+import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeSubscriptionUsageVO;
 import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeSubscriptionNodeService;
-import com.nnm.bot.warframe.persistent.curated.constant.WarframeArbitrationEfficiencyGrade;
-import java.util.LinkedHashSet;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -28,13 +33,8 @@ import java.util.stream.Collectors;
 final class SubscriptionMenu {
     private static final String ANY_TIER = "不限纪元";
     private static final List<String> TIERS = List.of("古纪", "前纪", "中纪", "后纪", "安魂", "全能", ANY_TIER);
-    private static final int MAX_ROWS = 5;
     /** 子菜单仅在末尾加一个空格和右尖括号。 */
     private static final String SUBMENU_LABEL = "%s 〉";
-    /** 按约 20 个汉字的可用宽度估算，半角为一个单位，按钮内边距和间隔另计。 */
-    private static final int ROW_WIDTH = 40;
-    private static final int BUTTON_PADDING = 4;
-    private static final int MAX_LABEL_LENGTH = 80;
 
     /** 菜单不保留成员状态。 */
     private SubscriptionMenu() {}
@@ -44,44 +44,48 @@ final class SubscriptionMenu {
         WarframeSubscriptionNodeService warframeSubscriptionNodeService,
         ReplyBlock.HtmlData<WarframeSubscriptionUsageVO> usage) {
         List<String> path = input.path();
-        List<ExampleVO> choices = new ArrayList<>();
-        String prefix = alias + " 选择";
+        List<Choice> choices = new ArrayList<>();
+        String prefix = "选择";
         if (path.isEmpty()) {
             for (WarframeSubscriptionTopic topic : WarframeSubscriptionTopic.configurableTopics().stream()
                 .sorted(Comparator.comparing(SubscriptionMenu::hasSubmenu).reversed()).toList()) {
                 if (topic.isWebOnly() || topic == WarframeSubscriptionTopic.OSTRONS)
                     continue;
                 boolean more = hasSubmenu(topic);
-                choices.add(new ExampleVO(
-                    more ? SUBMENU_LABEL.formatted(
-                        topic == WarframeSubscriptionTopic.HEX_CACHES ? "补给箱" : topic.getLabel()) : topic.getLabel(),
-                    (more ? prefix : alias) + " " + topic.getLabel(), topic.getDescription()));
+                String label = topic == WarframeSubscriptionTopic.HEX_CACHES ? "补给箱" : topic.getLabel();
+                String arguments = topic.getLabel();
+                choices
+                    .add(more ? Choice.browse(label, arguments, prefix + " " + topic.getLabel(), topic.getDescription())
+                        : Choice.submit(label, arguments, topic.getDescription()));
             }
         } else if (path.equals(List.of("仲裁"))) {
-            choices.add(new ExampleVO("全部仲裁", alias + " 仲裁", "不限评级"));
+            choices.add(Choice.submit("全部仲裁", "仲裁", "不限评级"));
             for (WarframeArbitrationEfficiencyGrade grade : WarframeArbitrationEfficiencyGrade.values()) {
                 String label = grade.code() + "级";
-                choices.add(new ExampleVO(label, alias + " 仲裁 " + label, "仅提醒该评级"));
-                if (grade != WarframeArbitrationEfficiencyGrade.A)
-                    choices.add(new ExampleVO(label + "以上", alias + " 仲裁 " + label + "及以上", "包含该评级"));
+                choices.add(Choice.submit(label, "仲裁 " + label, "仅提醒该评级"));
+                if (grade != WarframeArbitrationEfficiencyGrade.S)
+                    choices.add(Choice.submit(label + "以上", "仲裁 " + label + "及以上", "包含该评级"));
             }
         } else if (path.equals(List.of("六人组箱"))) {
             for (String mission : List.of(Mission.生存.name(), Mission.歼灭.name(), "全部任务"))
-                choices.add(new ExampleVO(mission, alias + " 六人组箱" + ("全部任务".equals(mission) ? "" : " " + mission),
-                    "只匹配六人组补给箱赏金"));
+                choices
+                    .add(Choice.submit(mission, "六人组箱" + ("全部任务".equals(mission) ? "" : " " + mission), "只匹配六人组补给箱赏金"));
         } else {
-            BusinessAssert.isTrue(path.size() <= 5 && path.getFirst().equals("裂缝"),
+            BusinessAssert.isTrue(
+                path.size() <= 5 && path.getFirst().equals(WarframeSubscriptionTopic.FISSURES.getLabel()),
                 WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
-            fissures(alias, path, warframeSubscriptionNodeService, choices);
+            fissures(path, warframeSubscriptionNodeService, choices);
         }
         String section = String.join(" · ", path);
-        String hint = path.isEmpty() ? "带 〉 的主题可继续筛选" : section + " · 请选择";
-        if (path.size() >= 3 && !ANY_TIER.equals(path.get(2)))
-            hint = section + " · " + (choices.size() == 1 && path.size() < 5 ? "本轮暂无可细分节点" : "本轮节点");
+        String hint = "直接发送下方命令即可订阅，带 〉 的按钮可继续筛选。";
+        if (path.equals(List.of(WarframeSubscriptionTopic.FISSURES.getLabel())))
+            hint = "完整示例「" + alias + " 裂缝 " + WarframeSubscriptionTopic.FISSURES.getExampleArguments() + "」。不限制的条件可省略。";
+        if (path.size() >= 3 && path.size() < 5 && !ANY_TIER.equals(path.get(2)) && choices.size() == 1)
+            hint = "本轮暂无可细分节点，仍可按下方条件订阅后续任务。";
         WarframeSubscriptionUsageVO card = path.isEmpty() ? usage.data()
-            : new WarframeSubscriptionUsageVO(section, "点击下方按钮，或发送对应命令。", choices, List.of(), "可选条件");
-        return page(card, choices, input.page(), prefix + (path.isEmpty() ? "" : " " + String.join(" ", path)), hint,
-            false, 5);
+            : new WarframeSubscriptionUsageVO(section, hint, List.of(), List.of(), "订阅命令", "");
+        return page(card, choices, input.page(), alias, prefix + (path.isEmpty() ? "" : " " + String.join(" ", path)),
+            null);
     }
 
     /** 可继续筛选的主题排在前面，直接订阅的主题保持目录顺序。 */
@@ -92,75 +96,76 @@ final class SubscriptionMenu {
     /** 平原夜晚和地球赏金分开提交，其他集团保留各自的默认规则。 */
     static CommandResult bounties(String alias, WarframeSubscriptionCommandDTO input, WarframeSubscriptionTopic topic,
         List<String> filters) {
-        List<ExampleVO> choices = new ArrayList<>();
+        List<Choice> choices = new ArrayList<>();
         if (topic == WarframeSubscriptionTopic.OSTRONS)
-            choices.add(new ExampleVO("夜晚预告", alias + " 平原", "夜灵平原入夜前提醒"));
-        String submit = alias + " " + topic.getLabel();
+            choices.add(Choice.submit("夜晚预告", "平原", "夜灵平原入夜前提醒"));
+        String submit = topic.getLabel();
         String defaultLabel = switch (topic) {
             case OSTRONS, SOLARIS, ENTRATI -> "全部赏金";
             default -> "最高档歼灭";
         };
-        choices.add(new ExampleVO(defaultLabel, submit, topic.getDescription()));
+        choices.add(Choice.submit(defaultLabel, submit, topic.getDescription()));
         for (String filter : filters)
-            choices.add(new ExampleVO(filter, submit + " " + filter, "匹配该条件时提醒"));
+            choices.add(Choice.submit(filter, submit + " " + filter, "匹配该条件时提醒"));
         String hint = filters.isEmpty() ? "当前暂无可选赏金条件，可手动输入任务名" : "可选本轮条件，后续轮次命中也会提醒";
         String title = input.path().getFirst() + " · 赏金";
-        WarframeSubscriptionUsageVO card = new WarframeSubscriptionUsageVO(title, hint, choices, List.of(), "可选条件");
-        return page(card, choices, input.page(), alias + " 选择 " + input.path().getFirst(), hint, false, 5);
+        WarframeSubscriptionUsageVO card =
+            new WarframeSubscriptionUsageVO(title, hint, List.of(), List.of(), "可选条件", "");
+        return page(card, choices, input.page(), alias, "选择 " + input.path().getFirst(), null);
     }
 
     /** 默认特殊奖励与单项奖励共用提醒配置，避免中英文重复按钮。 */
     static CommandResult invasions(String alias, WarframeSubscriptionCommandDTO input, List<String> rewards) {
-        List<ExampleVO> choices = new ArrayList<>();
-        choices.add(new ExampleVO("特殊奖励", alias + " 入侵", "匹配任一特殊奖励"));
+        List<Choice> choices = new ArrayList<>();
+        choices.add(Choice.submit("特殊奖励", "入侵", "匹配任一特殊奖励"));
         for (String reward : rewards.stream().distinct().toList()) {
             if (reward.codePoints().anyMatch(code -> Character.UnicodeScript.of(code) == Character.UnicodeScript.HAN))
-                choices.add(new ExampleVO(reward, alias + " 入侵 " + reward, "匹配进攻方或防守方奖励"));
+                choices.add(Choice.submit(reward, "入侵 " + reward, "匹配进攻方或防守方奖励"));
         }
         String hint = "也可发送「" + alias + " 入侵 物品名」";
-        WarframeSubscriptionUsageVO card = new WarframeSubscriptionUsageVO("入侵", hint, choices, List.of(), "奖励");
-        return page(card, choices, input.page(), alias + " 选择 入侵", hint, false, 5);
+        WarframeSubscriptionUsageVO card = new WarframeSubscriptionUsageVO("入侵", hint, List.of(), List.of(), "奖励", "");
+        return page(card, choices, input.page(), alias, "选择 入侵", null);
     }
 
     /** 先选达标百分比，再选任意武器或指定商品。 */
     static CommandResult weapons(String alias, WarframeSubscriptionCommandDTO input, WarframeSubscriptionTopic topic,
         List<String> weapons) {
-        String prefix = alias + " 选择 " + topic.getLabel();
-        String submit = alias + " " + topic.getLabel();
-        List<ExampleVO> choices = new ArrayList<>();
+        String prefix = "选择 " + topic.getLabel();
+        String submit = topic.getLabel();
+        List<Choice> choices = new ArrayList<>();
         LinkedHashSet<String> thresholds =
             new LinkedHashSet<>(List.of(topic.getDefaultBonus(), "50", "55", "58", "60"));
         String hint;
         if (input.path().size() == 1) {
             for (String threshold : thresholds)
-                choices.add(new ExampleVO(SUBMENU_LABEL.formatted(threshold + "%"), prefix + " " + threshold,
+                choices.add(Choice.browse(threshold + "%", submit + " " + threshold, prefix + " " + threshold,
                     "加成达到 " + threshold + "% 时提醒"));
-            hint = "选择最低加成，或发送「" + submit + " " + topic.getDefaultBonus() + " 武器名」";
+            hint = "选择最低加成，或发送「" + alias + " " + submit + " " + topic.getDefaultBonus() + " 武器名」";
         } else {
             String threshold = input.path().getLast();
             BusinessAssert.isTrue(input.path().size() == 2 && thresholds.contains(threshold),
                 WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
             prefix += " " + threshold;
             submit += " " + threshold;
-            choices.add(new ExampleVO("任意武器", submit, "不限武器"));
+            choices.add(Choice.submit("任意武器", submit, "不限武器"));
             for (String weapon : weapons)
-                choices.add(new ExampleVO(weapon, submit + " " + weapon, "仅提醒该武器"));
+                choices.add(Choice.submit(weapon, submit + " " + weapon, "仅提醒该武器"));
             hint = "加成 ≥ " + threshold + "% · " + (weapons.isEmpty() ? "暂无武器列表，可手输名称" : "选择武器");
         }
         WarframeSubscriptionUsageVO card =
-            new WarframeSubscriptionUsageVO(topic.getLabel(), hint, choices, List.of(), "可选条件");
-        return page(card, choices, input.page(), prefix, hint, false, 5);
+            new WarframeSubscriptionUsageVO(topic.getLabel(), hint, List.of(), List.of(), "可选条件", "");
+        return page(card, choices, input.page(), alias, prefix, null);
     }
 
     /** 纪元限定当前可选节点，最终规则仍按后续每次世界状态匹配。 */
-    private static void fissures(String alias, List<String> path,
-        WarframeSubscriptionNodeService warframeSubscriptionNodeService, List<ExampleVO> choices) {
-        String submit = alias + " 裂缝";
-        String select = alias + " 选择 裂缝 ";
+    private static void fissures(List<String> path, WarframeSubscriptionNodeService warframeSubscriptionNodeService,
+        List<Choice> choices) {
+        String submit = "裂缝";
+        String select = "选择 裂缝 ";
         if (path.size() == 1) {
             for (FissureMode mode : FissureMode.values())
-                choices.add(new ExampleVO(SUBMENU_LABEL.formatted(mode.name()), select + mode, "继续选纪元"));
-            choices.add(new ExampleVO("全部裂缝", submit, "包含普通、钢铁及九重天"));
+                choices.add(Choice.browse(mode.name(), submit + " " + mode, select + mode, "不限纪元、任务和地点"));
+            choices.add(Choice.submit("全部裂缝", submit, "包含普通、钢铁及九重天"));
             return;
         }
         String mode = path.get(1);
@@ -170,9 +175,15 @@ final class SubscriptionMenu {
         submit += " " + mode;
         select += mode + " ";
         if (path.size() == 2) {
-            for (String tier : TIERS)
-                choices.add(new ExampleVO(SUBMENU_LABEL.formatted(tier), select + tier,
-                    ANY_TIER.equals(tier) ? "浏览完整星图" : "按本轮纪元筛选，古纪含安魂和全能"));
+            for (String tier : TIERS) {
+                String description = switch (tier) {
+                    case ANY_TIER -> "该模式全部任务";
+                    case "古纪" -> "含安魂和全能任务";
+                    default -> "该纪元全部任务";
+                };
+                choices.add(Choice.browse(tier, ANY_TIER.equals(tier) ? submit : submit + " " + tier, select + tier,
+                    description));
+            }
             return;
         }
         String tier = path.get(2);
@@ -189,8 +200,8 @@ final class SubscriptionMenu {
             : matching.stream().map(WarframeSubscriptionNodeDTO::mission).distinct().toList();
         if (path.size() == 3) {
             for (String mission : missions)
-                choices.add(new ExampleVO(SUBMENU_LABEL.formatted(mission), select + mission, "继续选星球"));
-            choices.add(new ExampleVO("全部任务", submit, "不限任务、星球和节点"));
+                choices.add(Choice.browse(mission, submit + " " + mission, select + mission, "不限星球和节点"));
+            choices.add(Choice.submit("全部任务", submit, "不限任务、星球和节点"));
             return;
         }
         String mission = path.get(3);
@@ -199,100 +210,141 @@ final class SubscriptionMenu {
         submit += " " + mission;
         matching = matching.stream().filter(node -> mission.equals(node.mission())).toList();
         if (path.size() == 4) {
-            choices.add(new ExampleVO("不限星球", submit, "该类别下的所有" + mission + "裂缝"));
-            for (String planet : matching.stream().map(WarframeSubscriptionNodeDTO::planet).distinct().toList())
-                choices.add(new ExampleVO(SUBMENU_LABEL.formatted(planet), select + planet.replace(" ", ""), "继续选择节点"));
+            choices.add(Choice.submit("不限星球", submit, "该类别下的所有" + mission + "裂缝"));
+            for (String planet : matching.stream().map(WarframeSubscriptionNodeDTO::planet).distinct().toList()) {
+                String name = planet.replace(" ", "");
+                choices.add(Choice.browse(planet, submit + " " + name, select + name, "该星球全部对应节点"));
+            }
             return;
         }
         String planet = path.getLast();
         matching = matching.stream().filter(node -> planet.equals(node.planet().replace(" ", ""))).toList();
         BusinessAssert.isTrue(!matching.isEmpty(), WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
-        choices.add(new ExampleVO("全星球", submit + " " + planet, "该星球所有对应任务"));
+        choices.add(Choice.submit("全部节点", submit + " " + planet, "该星球所有对应任务"));
         for (WarframeSubscriptionNodeDTO node : matching)
-            choices.add(new ExampleVO(node.name(), submit + " " + node.name().replace(" ", ""), "仅在该节点出现对应裂缝时提醒"));
+            choices.add(Choice.submit(node.name(), submit + " " + node.name().replace(" ", ""), "仅提醒该节点的对应裂缝"));
     }
 
-    /** 回执始终列出本群本人所有启用项，取消按钮按主键定位，避免按序号误删。 */
-    static CommandResult current(String title, List<WarframeGroupWatchRuleDTO> rules, int page, String cancelAlias) {
-        List<ExampleVO> rows = rules.stream().sorted(Comparator.comparing(WarframeGroupWatchRuleDTO::getId))
-            .map(rule -> new ExampleVO(WarframeSubscriptionUsageVO.ruleLabel(rule), cancelAlias + " #" + rule.getId(),
-                rule.isNotifyEnabled() ? "提醒已开启" : "通知已暂停"))
-            .toList();
-        String hint = rows.isEmpty() ? "本群暂无启用的订阅。发送「订阅」添加，发送「取消订阅」查看并取消。"
-            : "点击按钮只取消对应的一项，也可发送「" + cancelAlias + " 主题 [原条件]」，例如「" + cancelAlias + " 六人组箱 生存」。";
+    /** 三种入口共用同一份列表。按钮只带可精确还原的条件，成员身份由点击时的上下文决定。 */
+    static CommandResult current(Common scene, String title, String subject, List<WarframeGroupWatchRuleDTO> rules,
+        int page, String cancelAlias) {
+        List<ExampleVO> rows = new ArrayList<>();
+        List<Choice> choices = new ArrayList<>();
+        for (WarframeGroupWatchRuleDTO rule : rules.stream()
+            .sorted(Comparator.comparing(WarframeGroupWatchRuleDTO::getId)).toList()) {
+            String label = WarframeSubscriptionUsageVO.ruleLabel(rule);
+            String arguments = WarframeSubscriptionCommandDTO.commandArguments(rule);
+            // 卡片展示可直接输入的短命令。群内共享按钮仍按完整条件操作，点击者不能借用别人的编号。
+            String example = cancelAlias.isBlank() ? "" : cancelAlias + " #" + rule.getId();
+            ExampleVO row =
+                new ExampleVO(label, example, rule.isNotifyEnabled() ? "提醒已开启" : "通知已暂停", rule.isNotifyEnabled());
+            rows.add(row);
+            if (!cancelAlias.isBlank() && arguments != null)
+                choices.add(Choice.submit(label, arguments, row.description()));
+        }
+        String hint =
+            rows.isEmpty() ? "你在本群暂无订阅。" : cancelAlias.isBlank() ? "当前未开放群聊取消命令。" : "按 #编号 或完整条件取消，仅限自己在本群的订阅。";
         WarframeSubscriptionUsageVO card =
-            new WarframeSubscriptionUsageVO(title, hint, rows, List.of(), "本群我的订阅 · " + rows.size() + " 项");
-        return page(card, rows, page, cancelAlias, "点击取消对应订阅", true, 1);
-    }
-
-    /** 半角字符和分隔符按一个单位计算。 */
-    private static int labelWidth(String label) {
-        return label.codePoints().map(code -> code < 128 || code == '·' ? 1 : 2).sum();
+            new WarframeSubscriptionUsageVO(title, hint, rows, List.of(), "本群订阅 · " + rows.size() + " 项", subject);
+        return page(card, choices, page, cancelAlias, "", scene);
     }
 
     /** 按同行最长标签估算等宽按钮，超过行宽或列数时换行。 */
-    private static List<List<ExampleVO>> buttonRows(List<ExampleVO> choices, boolean cancel, int maxColumns) {
-        List<List<ExampleVO>> rows = new ArrayList<>();
-        List<ExampleVO> row = new ArrayList<>();
+    private static List<List<Choice>> buttonRows(List<Choice> choices, int maxColumns) {
+        List<List<Choice>> rows = new ArrayList<>();
+        List<Choice> row = new ArrayList<>();
         int widest = 0;
-        for (ExampleVO choice : choices) {
-            String label = (cancel ? "取消 · " : "") + choice.label();
-            if (label.length() > MAX_LABEL_LENGTH) {
-                String suffix = cancel ? "… " + choice.example().substring(choice.example().lastIndexOf(' ') + 1) : "…";
-                label = label.substring(0, MAX_LABEL_LENGTH - suffix.length()) + suffix;
-            }
-            int width = BUTTON_PADDING + labelWidth(label);
+        for (Choice choice : choices) {
+            int width = ButtonLayout.width(choice.buttonLabel());
             if (!row.isEmpty()
-                && (row.size() == maxColumns || Math.max(widest, width) * (row.size() + 1) > ROW_WIDTH)) {
+                && (row.size() == maxColumns || Math.max(widest, width) * (row.size() + 1) > ButtonLayout.ROW_WIDTH)) {
                 row = new ArrayList<>();
                 widest = 0;
             }
             if (row.isEmpty())
                 rows.add(row);
             widest = Math.max(widest, width);
-            row.add(
-                label.equals(choice.label()) ? choice : new ExampleVO(label, choice.example(), choice.description()));
+            row.add(choice);
         }
         return rows;
     }
 
+    /** 直达参数供卡片示例使用，浏览路径只进入菜单。两者都不保存触发词或成员身份。 */
+    private record Choice(String label, String arguments, String description, String path) {
+        /** 直接提交当前条件。 */
+        static Choice submit(String label, String arguments, String description) {
+            return new Choice(label, arguments, description, null);
+        }
+
+        /** 点击继续筛选，直接发送示例可立即订阅。 */
+        static Choice browse(String label, String arguments, String path, String description) {
+            return new Choice(label, arguments, description, path);
+        }
+
+        /** 装饰符仅供用户区分子菜单，不进入命令参数。 */
+        String buttonLabel() {
+            return path == null ? label : SUBMENU_LABEL.formatted(label);
+        }
+
+        /** 只有人读的卡片示例需要当前入口，真正的命令由核心在出站时组装。 */
+        ExampleVO example(String alias) {
+            return new ExampleVO(label, alias + " " + arguments, description, null);
+        }
+    }
+
     /** 长短混排导致翻页时尝试按宽度排列，行数减少才采用。取消列表始终按规则编号排序。 */
-    private static CommandResult page(WarframeSubscriptionUsageVO card, List<ExampleVO> choices, int requested,
-        String prefix, String hint, boolean cancel, int maxColumns) {
-        List<List<ExampleVO>> rows = buttonRows(choices, cancel, maxColumns);
-        if (!cancel && rows.size() > MAX_ROWS) {
-            List<ExampleVO> ordered =
-                choices.stream().sorted(Comparator.comparingInt(choice -> labelWidth(choice.label()))).toList();
-            List<List<ExampleVO>> compact = buttonRows(ordered, false, maxColumns);
+    private static CommandResult page(WarframeSubscriptionUsageVO card, List<Choice> choices, int requested,
+        String alias, String pageArguments, Common receiptScene) {
+        boolean cancel = receiptScene != null;
+        int maxColumns = cancel ? 1 : BotMessageConstants.MAX_KEYBOARD_COLUMNS;
+        List<List<Choice>> rows = buttonRows(choices, maxColumns);
+        if (!cancel && rows.size() > BotMessageConstants.MAX_KEYBOARD_ROWS) {
+            List<Choice> ordered = choices.stream()
+                .sorted(Comparator.comparingInt(choice -> ButtonLayout.width(choice.buttonLabel()))).toList();
+            List<List<Choice>> compact = buttonRows(ordered, maxColumns);
             if (compact.size() < rows.size())
                 rows = compact;
         }
-        int rowsPerPage = rows.size() <= MAX_ROWS ? MAX_ROWS : MAX_ROWS - 1;
+        int rowLimit = BotMessageConstants.MAX_KEYBOARD_ROWS;
+        int rowsPerPage = rows.size() <= rowLimit ? rowLimit : rowLimit - 1;
         int pages = Math.max(1, Math.ceilDiv(rows.size(), rowsPerPage));
         int page = Math.min(requested, pages);
         int start = (page - 1) * rowsPerPage;
-        List<List<ExampleVO>> visibleRows = rows.subList(start, Math.min(start + rowsPerPage, rows.size()));
-        if (!cancel && !prefix.endsWith(" 选择")) {
-            List<ExampleVO> visible = visibleRows.stream().flatMap(List::stream).toList();
-            card = new WarframeSubscriptionUsageVO(card.title(), card.usage(), visible, List.of(), card.sectionTitle());
-        }
-        String fallback = card.title() + "\n" + card.usage() + card.chatExamples().stream()
-            .map(option -> "\n" + option.label() + "  " + option.example()).collect(Collectors.joining());
+        List<List<Choice>> visibleRows = rows.subList(start, Math.min(start + rowsPerPage, rows.size()));
+        // 首页展示所有主题的示例，回执保留所有个人规则，筛选页仅展示当前可选项。
+        List<ExampleVO> examples = card.chatExamples().isEmpty()
+            ? visibleRows.stream().flatMap(List::stream).map(choice -> choice.example(alias)).toList()
+            : card.chatExamples();
+        String section = pages > 1 ? card.sectionTitle() + " · " + page + "/" + pages + " 页" : card.sectionTitle();
+        card = new WarframeSubscriptionUsageVO(card.title(), card.usage(), examples, card.webExamples(), section,
+            card.subject());
+        String fallback = card.title() + (card.subject().isBlank() ? "" : "\n" + card.subject()) + "\n" + card.usage()
+            + card.chatExamples().stream().map(
+                option -> "\n" + option.label() + (cancel ? "  " + option.description() : "") + "  " + option.example())
+                .collect(Collectors.joining());
         List<ReplyBlock> blocks = new ArrayList<>();
-        blocks.add(new ReplyBlock.HtmlData<>(Common.USAGE, card, fallback));
-        List<Button> buttons = new ArrayList<>();
-        for (int index = 0; index < visibleRows.size(); index++) {
-            for (ExampleVO choice : visibleRows.get(index))
-                buttons.add(new Button(choice.label(), choice.example(), false, index));
+        blocks.add(new ReplyBlock.HtmlData<>(cancel ? receiptScene : Common.USAGE, card, fallback));
+        // 查看和回执都通过取消命令翻页，避免翻页时再次执行原来的订阅写操作。
+        String target = cancel ? WarframeCommandCodes.UNSUBSCRIBE : WarframeCommandCodes.SUBSCRIBE;
+        CommandDisplay display = cancel ? CommandDisplay.MENU_WITH_TRIGGER : CommandDisplay.MENU;
+        for (List<Choice> row : visibleRows) {
+            List<RelatedCommand> commands = new ArrayList<>(row.size());
+            for (Choice choice : row) {
+                String arguments = choice.path() == null ? choice.arguments() : choice.path();
+                RelatedCommand.query(target, choice.buttonLabel(), display, arguments).ifPresent(commands::add);
+            }
+            if (!commands.isEmpty())
+                blocks.add(BotPlugin.navigation(commands.size(), commands));
         }
-        int navigationRow = visibleRows.size();
-        if (page > 1)
-            buttons.add(new Button("上一页", prefix + " 第" + (page - 1) + "页", false, navigationRow));
-        if (page < pages)
-            buttons.add(new Button("下一页", prefix + " 第" + (page + 1) + "页", false, navigationRow));
-        if (!buttons.isEmpty()) {
-            String prompt = pages > 1 ? hint + "  " + page + "/" + pages : hint;
-            blocks.add(new ReplyBlock.Markdown(BotMarkdownMessage.content(prompt).withButtons(buttons), prompt));
+        List<RelatedCommand> navigation = CommandPage.navigation(target, pageArguments, page, pages);
+        if (!navigation.isEmpty())
+            blocks.add(BotPlugin.navigation(navigation.size(), navigation));
+        // 导航只占空闲行，翻页优先。由统一回复链从配置解析触发词并交给渠道呈现。
+        if (navigation.isEmpty() && visibleRows.size() < BotMessageConstants.MAX_KEYBOARD_ROWS) {
+            RelatedCommand related =
+                cancel ? new RelatedCommand(WarframeCommandCodes.SUBSCRIBE, "添加订阅", CommandDisplay.OPTIONAL, List.of())
+                    : new RelatedCommand(WarframeCommandCodes.WATCH_LIST, "我的订阅", CommandDisplay.OPTIONAL, List.of());
+            blocks.add(BotPlugin.navigation(1, List.of(related)));
         }
         return CommandResult.of(blocks);
     }

@@ -3,6 +3,7 @@ package com.nnm.bot.warframe.runtime.config;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeRotationWikiProperties;
 import com.nnm.bot.common.http.NnmRestClientFactory;
 import com.nnm.bot.warframe.runtime.client.arbitration.WarframeArbitrationHttpExchange;
+import com.nnm.bot.warframe.runtime.client.arbitration.WarframeArbitrationRatingHttpExchange;
 import com.nnm.bot.warframe.runtime.client.kuva.WarframeKuvaMissionHttpExchange;
 import com.nnm.bot.warframe.runtime.client.market.exchange.WarframeMarketV1HttpExchange;
 import com.nnm.bot.warframe.runtime.client.market.exchange.WarframeMarketV2HttpExchange;
@@ -15,6 +16,7 @@ import com.nnm.bot.warframe.runtime.client.worldstate.exchange.WarframeFornaxWik
 import com.nnm.bot.warframe.runtime.client.worldstate.exchange.WarframeInvasionHttpExchange;
 import com.nnm.bot.warframe.runtime.client.worldstate.exchange.WarframeSteamItemStoreHttpExchange;
 import com.nnm.bot.warframe.runtime.client.worldstate.exchange.WarframeWorldStateHttpExchange;
+import com.nnm.bot.warframe.runtime.config.arbitration.WarframeArbitrationRatingProperties;
 import com.nnm.bot.warframe.runtime.config.arbitration.WarframeArbitrationSourceProperties;
 import com.nnm.bot.warframe.runtime.config.kuva.WarframeKuvaMissionProperties;
 import com.nnm.bot.warframe.runtime.config.market.WarframeMarketApiProperties;
@@ -165,6 +167,17 @@ public class WarframeClientConfiguration {
         WarframeArbitrationSourceProperties warframeArbitrationSourceProperties) {
         return nnmRestClientFactory.createClientWithResponseLimit(warframeArbitrationSourceProperties.requestUrl(),
             WarframeArbitrationHttpExchange.class, warframeArbitrationSourceProperties.getMaxResponseBytes());
+    }
+
+    /** @return 有独立读取超时和单页大小限制的仲裁战绩客户端。 */
+    @Bean
+    public WarframeArbitrationRatingHttpExchange warframeArbitrationRatingHttpExchange(
+        NnmRestClientFactory nnmRestClientFactory,
+        WarframeArbitrationRatingProperties warframeArbitrationRatingProperties) {
+        return nnmRestClientFactory.createClientWithResponseLimitAndTimeout(
+            warframeArbitrationRatingProperties.getBaseUrl(), WarframeArbitrationRatingHttpExchange.class,
+            warframeArbitrationRatingProperties.getMaxResponseBytes(),
+            warframeArbitrationRatingProperties.getReadTimeout());
     }
 
     /**

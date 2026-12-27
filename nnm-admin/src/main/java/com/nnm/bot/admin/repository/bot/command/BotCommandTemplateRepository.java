@@ -1,8 +1,7 @@
 package com.nnm.bot.admin.repository.bot.command;
 
+import com.nnm.bot.admin.pojo.dto.bot.command.BotTemplateBodyDTO;
 import com.nnm.bot.admin.pojo.entity.bot.command.BotCommandTemplate;
-import com.nnm.bot.core.plugin.api.CommandTemplateEntryDTO;
-import com.nnm.bot.core.plugin.api.CommandTemplateLoader;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -10,7 +9,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 /** 查询与维护主题下的命令场景模板。 */
-public interface BotCommandTemplateRepository extends JpaRepository<BotCommandTemplate, Long>, CommandTemplateLoader {
+public interface BotCommandTemplateRepository extends JpaRepository<BotCommandTemplate, Long> {
 
     /**
      * 查找机器人命令模板，并按主题标识升序、模板编码升序排序。
@@ -70,13 +69,19 @@ public interface BotCommandTemplateRepository extends JpaRepository<BotCommandTe
         """)
     boolean existsWithActiveScene(long themeId, long commandId, String scene, long exceptId);
 
-    /** 单条投影查询，避免加载管理实体或按群重复读取正文。 */
-    @Override
+    /** 只查有启用模板的主题，按主键顺序逐个装载。 */
     @Query("""
-        select new com.nnm.bot.core.plugin.api.CommandTemplateEntryDTO(
-            template.themeId, command.code, template.scene, template.templateCode, template.htmlContent)
-        from BotCommandTemplate template join BotCommand command on command.id = template.commandId
-        where template.enabled = true
+        select distinct template.themeId from BotCommandTemplate template
+        where template.enabled = true order by template.themeId
         """)
-    List<CommandTemplateEntryDTO> loadActiveTemplates();
+    List<Long> findActiveThemeIds();
+
+    /** 一次查询完整主题，命令编码与正文来自同一条语句的快照。 */
+    @Query("""
+        select new com.nnm.bot.admin.pojo.dto.bot.command.BotTemplateBodyDTO(
+            command.code, template.scene, template.templateCode, template.htmlContent)
+        from BotCommandTemplate template join BotCommand command on command.id = template.commandId
+        where template.enabled = true and template.themeId = :themeId
+        """)
+    List<BotTemplateBodyDTO> loadThemeTemplates(long themeId);
 }

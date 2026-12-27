@@ -1,34 +1,49 @@
 package com.nnm.bot.warframe.plugin.persistent.official.reference;
 
 import cn.hutool.core.util.StrUtil;
+import com.nnm.bot.common.response.PageResult;
+import com.nnm.bot.common.validation.BusinessAssert;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.core.plugin.api.ReplyAction;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
-import com.nnm.bot.core.messaging.model.BotMarkdownMessage;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
+import com.nnm.bot.warframe.constant.WarframeCommandInputConstants.BareNumber;
 import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
+import com.nnm.bot.warframe.constant.WarframeManagementErrorCode;
+import com.nnm.bot.warframe.constant.WarframeWikiSection;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeWikiPageDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.query.reference.WarframeWikiQuery;
+import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeWikiPageVO;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeWikiSearchService;
-import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
-import com.nnm.bot.warframe.constant.WarframeCommandInputConstants.BareNumber;
+import com.nnm.bot.warframe.persistent.official.pojo.vo.crafting.WarframeRecipeVO;
+import com.nnm.bot.warframe.persistent.official.service.crafting.WarframeRecipeService;
+import com.nnm.bot.warframe.persistent.official.service.reference.WarframeCatalogService;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments.PagedInput;
+import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
 import jakarta.annotation.Resource;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.web.util.UriUtils;
 
-/** 将 Wiki 候选输出为统一的 Markdown 跳转按钮。 */
+/** 普通消息返回 Wiki 跳转按钮，结构化查询返回对应的已采纳资料。 */
 @BotPluginCommand(code = WarframeCommandCodes.WIKI, matchType = MatchType.PREFIX)
 public class WikiPlugin extends BotPlugin<WarframeWikiQuery> {
     private static final String WIKI_ARTICLE_BASE_URL = "https://warframe.huijiwiki.com/wiki/";
-    // 每个候选占一行，按 QQ 原生键盘的最大行数分页。
-    private static final int CANDIDATES_PER_REPLY = 5;
-    private static final int MAX_BUTTON_LABEL_LENGTH = 80;
+    // 每个候选占一行，按统一操作行数分页。
+    private static final int CANDIDATES_PER_REPLY = BotMessageConstants.MAX_KEYBOARD_ROWS;
+
+    /** 结构化资料查询与网页搜索共用 Wiki 的命令准入、冷却及计费。 */
+    @Resource
+    private WarframeCatalogService warframeCatalogService;
+    /** 配方沿用已采纳资料的制作与道场视图。 */
+    @Resource
+    private WarframeRecipeService warframeRecipeService;
 
     /** 从已确认的 Wiki 页名中提供稳定排序的候选。 */
     @Resource
@@ -56,20 +71,52 @@ public class WikiPlugin extends BotPlugin<WarframeWikiQuery> {
         if (commandArguments.length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH)
             return null;
         PagedInput parsed = WarframeCommandArguments.page(commandArguments, BareNumber.SUFFIX);
-        return parsed.page() > 0 ? new WarframeWikiQuery(parsed.keyword(), parsed.page()) : null;
+        // 先让受管的完整标题消除尾部数字歧义，例如 Update 43。未命中时仍按候选序号解析。
+        if (!commandArguments.equals(parsed.keyword())
+            && !warframeWikiSearchService.findExactTitles(commandArguments).isEmpty())
+            return new WarframeWikiQuery(commandArguments, 1, WarframeWikiSection.PAGE_LINKS, null, null);
+        return parsed.page() > 0
+            ? new WarframeWikiQuery(parsed.keyword(), parsed.page(), WarframeWikiSection.PAGE_LINKS, null, null) : null;
     }
 
     /**
-     * 将当前页的 Wiki 直达按钮放进一个 Markdown 回复块，每个按钮单独占一行。
+     * 普通消息生成一组直达链接，结构化查询按指定视图返回页名或游戏资料。
      *
      * @param commandInvocation 当前命令的触发上下文
      * @param warframeWikiQuery 关键词及请求显示的候选
-     * @return 当前组的链接按钮，无对应页面时静默结束
+     * @return 链接按钮或结构化查询结果，无内容时返回空值
      */
     @Override
     public CommandResult handle(CommandInvocation commandInvocation, WarframeWikiQuery warframeWikiQuery) {
         if (warframeWikiQuery == null || StrUtil.isBlank(warframeWikiQuery.keyword()))
             return null;
+        // 普通消息只能进入 PAGE_LINKS，其他视图由受控的结构化调用选择，空结果不结算。
+        if (warframeWikiQuery.section() == WarframeWikiSection.PAGE_CANDIDATES) {
+            // 工具先用名称索引，只有未命中才计算模糊建议。唯一建议也不能授权自动读取。
+            String keyword = warframeWikiQuery.keyword();
+            List<String> exactTitles = warframeWikiSearchService.findExactTitles(keyword);
+            boolean exact = !exactTitles.isEmpty();
+            List<String> titles = exact ? exactTitles
+                : warframeWikiSearchService.search(keyword).stream().map(WarframeWikiPageDTO::pageTitle).toList();
+            PageResult<String> page = PageResult.slice(titles, warframeWikiQuery.choice(), CANDIDATES_PER_REPLY);
+            return page.records().isEmpty() ? null : CommandResult.html(
+                page.mapRecords(title -> new WarframeWikiPageVO(title, articleUrl(title), exact, titles.size() > 1)));
+        }
+        if (warframeWikiQuery.section() == WarframeWikiSection.GET_BLUEPRINT) {
+            WarframeRecipeVO recipes =
+                warframeRecipeService.page(warframeWikiQuery.keyword(), null, warframeWikiQuery.choice());
+            return recipes.items().isEmpty() ? null : CommandResult.html(recipes);
+        }
+        if (warframeWikiQuery.section() != WarframeWikiSection.PAGE_LINKS) {
+            PageResult<?> details = warframeWikiQuery.section() == WarframeWikiSection.GET_DROP_SOURCES
+                ? warframeCatalogService.drops(warframeWikiQuery.keyword(), warframeWikiQuery.choice())
+                : warframeCatalogService.lookup(warframeWikiQuery);
+            // 解析未命中允许继续核对 Wiki。明确说明原因，不能将鉴权或冷却失败当成名称未收录。
+            if (warframeWikiQuery.section() == WarframeWikiSection.RESOLVE_ENTITY)
+                BusinessAssert.isTrue(!details.records().isEmpty(),
+                    WarframeManagementErrorCode.ENTITY_NAME_NOT_MATCHED);
+            return details.records().isEmpty() ? null : CommandResult.html(details);
+        }
         List<WarframeWikiPageDTO> pages = warframeWikiSearchService.search(warframeWikiQuery.keyword());
         int choice = warframeWikiQuery.choice();
         if (choice < 1 || choice > pages.size())
@@ -79,11 +126,11 @@ public class WikiPlugin extends BotPlugin<WarframeWikiQuery> {
         List<WarframeWikiPageDTO> shown = new ArrayList<>(pages.subList(start, end));
         WarframeWikiPageDTO selected = shown.remove(choice - start - 1);
         shown.addFirst(selected);
-        List<BotMarkdownMessage.Button> buttons = new ArrayList<>(shown.size());
+        List<ReplyAction> links = new ArrayList<>(shown.size());
         for (WarframeWikiPageDTO warframeWikiPage : shown) {
             String pageTitle = warframeWikiPage.pageTitle();
-            buttons.add(new BotMarkdownMessage.Button(StrUtil.subPre(pageTitle, MAX_BUTTON_LABEL_LENGTH),
-                WIKI_ARTICLE_BASE_URL + UriUtils.encodePath(pageTitle, StandardCharsets.UTF_8), true, buttons.size()));
+            links.add(new ReplyAction.Link(StrUtil.subPre(pageTitle, BotMessageConstants.MAX_BUTTON_LABEL_LENGTH),
+                articleUrl(pageTitle), true));
         }
         String text = "Warframe Wiki";
         if (pages.size() > 1)
@@ -91,7 +138,11 @@ public class WikiPlugin extends BotPlugin<WarframeWikiQuery> {
         if (end < pages.size())
             text += "\n更多结果可用「%s %s %d」查看。".formatted(commandInvocation.matchedAlias(), warframeWikiQuery.keyword(),
                 end + 1);
-        return CommandResult
-            .of(List.of(new ReplyBlock.Markdown(BotMarkdownMessage.content(text).withButtons(buttons), text)));
+        return CommandResult.of(List.of(new ReplyBlock.Text(text), new ReplyBlock.Actions(1, links)));
+    }
+
+    /** 消息按钮和工具回执使用同一受管站点，页名中的查询串和锚点字符不得改变目标。 */
+    private static String articleUrl(String pageTitle) {
+        return WIKI_ARTICLE_BASE_URL + UriUtils.encodePath(pageTitle, StandardCharsets.UTF_8);
     }
 }

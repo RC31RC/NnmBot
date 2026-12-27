@@ -1,21 +1,24 @@
 package com.nnm.bot.core.group.service;
 
-import com.nnm.bot.core.group.constant.GroupPointConstants.TransactionType;
+import cn.hutool.core.util.ObjUtil;
+import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.validation.BusinessAssert;
 import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.group.constant.GroupPointConstants.PointErrorCode;
-import com.nnm.bot.common.error.BusinessException;
-import cn.hutool.core.util.ObjUtil;
+import com.nnm.bot.core.group.constant.GroupPointConstants.TransactionType;
+import com.nnm.bot.core.group.domain.BotGroupMember;
+import com.nnm.bot.core.group.domain.RecentOperationKeys;
+import com.nnm.bot.core.group.pojo.dto.PointChangeResultDTO;
+import com.nnm.bot.core.group.pojo.dto.PointOperationDTO;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.core.plugin.api.CommandCostConfigurationDTO;
 import com.nnm.bot.core.plugin.api.CommandCostGuard;
 import com.nnm.bot.core.plugin.api.CommandCostReservationDTO;
 import com.nnm.bot.core.plugin.api.CommandDescriptor;
 import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.core.group.domain.BotGroupMember;
-import com.nnm.bot.core.group.pojo.dto.PointChangeResultDTO;
-import com.nnm.bot.core.group.pojo.dto.PointOperationDTO;
+import com.nnm.bot.core.plugin.constant.SystemCommandCodes;
 import jakarta.annotation.Resource;
+import java.time.LocalDate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,15 +47,16 @@ public class GroupCommandCostGuard implements CommandCostGuard {
     @Override
     public void checkCostAvailability(BotMessageContext context, CommandDescriptor descriptor,
         CommandCostConfigurationDTO cost) {
-        if (!cost.active())
+        if (SystemCommandCodes.FENCING.equalsIgnoreCase(descriptor.code()) || !cost.active())
             return;
         long groupId = requireGroup(context).group().getId();
         BotGroupMember member = requirePointMember(groupId, context);
-        if (cost.chargeable() && !(cost.rewardable() && commandPointPolicy.allowsRepeatedReward(descriptor))) {
-            if (member.getPoints() < cost.costPoints())
-                throw new BusinessException(PointErrorCode.INSUFFICIENT_POINTS,
-                    PointErrorCode.INSUFFICIENT_POINTS.getMessage().formatted(cost.costPoints()));
-        }
+        // 重复签到只返回当天的余额，即使关闭了积分奖励也不再收取签到费用。
+        boolean signedToday = commandPointPolicy.isSignIn(descriptor)
+            && LocalDate.now(CommandPointPolicy.BUSINESS_ZONE).equals(member.getLastSignIn());
+        if (cost.chargeable() && !signedToday && member.getPoints() < cost.costPoints())
+            throw new BusinessException(PointErrorCode.INSUFFICIENT_POINTS,
+                PointErrorCode.INSUFFICIENT_POINTS.getMessage().formatted(cost.costPoints()));
     }
 
     /**
@@ -67,7 +71,9 @@ public class GroupCommandCostGuard implements CommandCostGuard {
     @Transactional
     public CommandCostReservationDTO reserve(BotMessageContext context, CommandDescriptor descriptor,
         CommandCostConfigurationDTO cost) {
-        if (!cost.active()) {
+        // 签到即使关闭积分奖励，也要按业务日结算金币。击剑只走独立的金币结算。
+        boolean signIn = commandPointPolicy.isSignIn(descriptor);
+        if (SystemCommandCodes.FENCING.equalsIgnoreCase(descriptor.code()) || (!signIn && !cost.active())) {
             return CommandCostReservationDTO.none();
         }
         long groupId = requireGroup(context).group().getId();
@@ -75,17 +81,18 @@ public class GroupCommandCostGuard implements CommandCostGuard {
 
         String costKey = cost.chargeable()
             ? commandPointPolicy.costIdempotencyKey(context, descriptor, groupId, member.getId()) : null;
-        String rewardKey = cost.rewardable()
+        String rewardKey = signIn || cost.rewardable()
             ? commandPointPolicy.rewardIdempotencyKey(context, descriptor, groupId, member.getId()) : null;
-        boolean repeatedReward = exists(rewardKey);
-        if (exists(costKey) || (repeatedReward && !commandPointPolicy.allowsRepeatedReward(descriptor))) {
+        boolean signedToday = signIn && LocalDate.now(CommandPointPolicy.BUSINESS_ZONE).equals(member.getLastSignIn());
+        boolean repeatedReward = signedToday || RecentOperationKeys.contains(member.getRecentPointKeys(), rewardKey);
+        if (RecentOperationKeys.contains(member.getRecentPointKeys(), costKey) || (repeatedReward && !signIn)) {
             return denied("该消息已经处理过");
         }
 
-        boolean skipRepeatedRewardCost = repeatedReward && commandPointPolicy.allowsRepeatedReward(descriptor);
+        boolean skipRepeatedRewardCost = repeatedReward && signIn;
         if (cost.chargeable() && !skipRepeatedRewardCost) {
             PointChangeResultDTO spendResult = pointAccountService.spend(new PointOperationDTO(groupId, member.getId(),
-                descriptor.code(), TransactionType.COMMAND_COST, cost.costPoints(), costKey, "命令积分消耗"));
+                TransactionType.COMMAND_COST, cost.costPoints(), costKey));
             if (!spendResult.allowed()) {
                 return denied(spendResult.message());
             }
@@ -93,7 +100,7 @@ public class GroupCommandCostGuard implements CommandCostGuard {
                 return denied("该消息已经处理过");
             }
         }
-        return CommandCostReservationDTO.approved(cost.rewardPoints(), rewardKey);
+        return CommandCostReservationDTO.approved(cost.rewardable() ? cost.rewardPoints() : 0, rewardKey);
     }
 
     /**
@@ -162,15 +169,4 @@ public class GroupCommandCostGuard implements CommandCostGuard {
     private CommandCostReservationDTO denied(String reason) {
         return CommandCostReservationDTO.denied(reason);
     }
-
-    /**
-     * 检查{@code exists}是否满足条件。
-     *
-     * @param idempotencyKey 幂等键
-     * @return 检查通过时返回 true
-     */
-    private boolean exists(String idempotencyKey) {
-        return pointAccountService.existsByIdempotencyKey(idempotencyKey);
-    }
-
 }

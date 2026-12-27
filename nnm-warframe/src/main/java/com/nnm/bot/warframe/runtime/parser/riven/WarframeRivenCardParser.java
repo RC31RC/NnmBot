@@ -3,6 +3,7 @@ package com.nnm.bot.warframe.runtime.parser.riven;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.common.ocr.OcrTextResult;
+import com.nnm.bot.common.ocr.OcrTextResult.TextRegion;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenAttributeDTO;
 import com.nnm.bot.warframe.runtime.parser.riven.WarframeRivenAttributeParser.ParsedAttributes;
@@ -80,16 +81,104 @@ public final class WarframeRivenCardParser {
     public WarframeRivenCardDTO parse(OcrTextResult ocrTextResult) {
         String rawText = ocrTextResult == null ? "" : CharSequenceUtil.nullToEmpty(ocrTextResult.text());
         List<String> rawLines = cleanLines(ocrTextResult == null ? List.of() : ocrTextResult.lines(), rawText);
-        List<String> lines =
-            rawLines.stream().filter(line -> !REROLL_INTERFACE_LINE.matcher(normalize(line)).find()).toList();
         boolean photo = ocrTextResult != null && !ocrTextResult.regions().isEmpty();
-        List<TitleDTO> titles = identifyTitleLines(lines, photo);
-        ParsedAttributes parsed = WarframeRivenAttributeParser.parseAttributes(lines, titles, attributes);
+        List<TitleDTO> titles = identifyTitleLines(rawLines, photo);
+        List<String> input =
+            photo && !titles.isEmpty() ? photoLines(rawLines, ocrTextResult.regions(), titles) : rawLines;
+        List<String> lines =
+            input.stream().filter(line -> !REROLL_INTERFACE_LINE.matcher(normalize(line)).find()).toList();
+        // 标题包含行索引，仅在筛选改变了行序时重新定位。
+        if (!lines.equals(rawLines))
+            titles = identifyTitleLines(lines, photo);
+        return parseLines(rawText, rawLines, lines, titles, photo);
+    }
+
+    /**
+     * 在识别卡型之前按卡名、属性列和段位行确定范围。整图即使凑足了合法的三条属性， 其中也可能有一条来自旁边的配装面板。坐标缺失或顺序不一致时不按位置裁剪。
+     */
+    private List<String> photoLines(List<String> lines, List<TextRegion> regions, List<TitleDTO> titles) {
+        if (regions.size() != lines.size())
+            return lines;
+        for (int index = 0; index < regions.size(); index++) {
+            TextRegion region = regions.get(index);
+            if (!lines.get(index).equals(region.text()) || region.left() >= region.right()
+                || region.top() >= region.bottom())
+                return lines;
+        }
+        List<String> selected = null;
+        for (TitleDTO title : titles) {
+            List<String> candidate = columnLines(regions, title.firstLine());
+            if (titles.size() == 1)
+                return candidate;
+            if (candidate.isEmpty())
+                continue;
+            // 存在两张独立的卡片时不跨卡拼接，交由命令提示用户重新提供单卡。
+            if (selected != null)
+                return List.of();
+            selected = candidate;
+        }
+        return selected == null ? List.of() : selected;
+    }
+
+    /** 以标题中心和实际字号估计卡片横向范围。保留同列的折行、锁图标和未识别数值，不按词条白名单删行。 */
+    private List<String> columnLines(List<TextRegion> regions, int titleIndex) {
+        TextRegion title = regions.get(titleIndex);
+        int height = title.bottom() - title.top();
+        int center = (title.left() + title.right()) / 2;
+        int radius = Math.max(height * 2, (title.right() - title.left() + height) / 2);
+        List<String> column = new ArrayList<>();
+        int lastBottom = title.bottom();
+        int values = 0;
+        for (int index = titleIndex; index < regions.size(); index++) {
+            TextRegion region = regions.get(index);
+            if (Math.abs((region.left() + region.right()) / 2 - center) > radius)
+                continue;
+            // 段位可能被裁掉。与前一行相隔多行的页脚、水印不属于连续的卡面文字。
+            if (region.top() - lastBottom > height * 2)
+                break;
+            String line = region.text();
+            // OCR 有时把图标两侧拆成两个框。仅在同一列、同一文字行且紧邻时复原，保留 rawLines 供核对。
+            if (index > titleIndex + 1 && column.getLast().equals(regions.get(index - 1).text())
+                && adjacentOnSameRow(regions.get(index - 1), region)
+                && WarframeRivenAttributeParser.isSplitPhotoStat(column.getLast(), line, attributes)) {
+                column.set(column.size() - 1, column.getLast() + " " + line);
+                lastBottom = Math.max(lastBottom, region.bottom());
+                continue;
+            }
+            column.add(line);
+            lastBottom = Math.max(lastBottom, region.bottom());
+            if (index == titleIndex)
+                continue;
+            if (WarframeRivenCardText.masteryRank(List.of(line), null) != null)
+                return column;
+            if (WarframeRivenAttributeParser.containsStatValue(line))
+                values++;
+        }
+        return values > 0 ? column : List.of();
+    }
+
+    /** 两框高度至少重叠一半，水平间隔不超过一个字高，允许检测框边缘略有交叠。 */
+    private static boolean adjacentOnSameRow(TextRegion left, TextRegion right) {
+        int height = Math.min(left.bottom() - left.top(), right.bottom() - right.top());
+        int overlap = Math.min(left.bottom(), right.bottom()) - Math.max(left.top(), right.top());
+        int gap = right.left() - left.right();
+        return overlap * 2 >= height && gap >= -height / 2 && gap <= height;
+    }
+
+    /** 仅筛选解析输入，原始 OCR 行及数值仍保留给分析结果和问题复核。 */
+    private WarframeRivenCardDTO parseLines(String rawText, List<String> rawLines, List<String> lines,
+        List<TitleDTO> titles, boolean photo) {
+        ParsedAttributes parsed = WarframeRivenAttributeParser.parseAttributes(lines, titles, attributes, photo);
         boolean negativeAny = containsAnyNegative(lines);
         Integer rank = WarframeRivenCardText.cardRank(lines);
         String lastPhotoAttribute = photo && !titles.isEmpty() && !parsed.attributes().isEmpty()
             ? parsed.attributes().getLast().sourceLine() : null;
         Integer masteryRank = WarframeRivenCardText.masteryRank(lines, lastPhotoAttribute);
+        // 商品奖励和装备菜单同样可能出现武器名。截图缺少带值的属性和卡底证据时不据此生成紫卡推荐。
+        if (photo && (masteryRank == null || titles.isEmpty())
+            && parsed.attributes().stream().noneMatch(row -> row.value() != null))
+            return new WarframeRivenCardDTO(rawText.strip(), rawLines, List.of(), List.of(), List.of(), List.of(),
+                false, false, null, true, false, LayoutDTO.from(List.of(), false, null));
         boolean invalidRank = rank != null && rank > MAX_RANK;
         boolean masked = titles.stream().anyMatch(TitleDTO::masked);
         boolean hiddenNegative = masked && titles.size() == 1 && hasHiddenNegative(lines, titles.getFirst(), parsed);

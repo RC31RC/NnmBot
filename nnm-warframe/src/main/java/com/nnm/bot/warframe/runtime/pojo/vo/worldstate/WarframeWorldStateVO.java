@@ -72,15 +72,17 @@ public record WarframeWorldStateVO(@JsonPropertyDescription("项目") List<?> it
         @JsonPropertyDescription("剩余") String remaining) {
     }
 
+    /** 仲裁排期与社区统计，场数不足时不展示高效收益和评级。 */
     @CommandTextInline
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     public record ArbitrationMissionVO(@JsonPropertyDescription("节点") String node,
         @JsonPropertyDescription("星球") String planet, @JsonPropertyDescription("时段") String label,
         @JsonPropertyDescription("倒计时") String countdown, @JsonPropertyDescription("任务") String missionType,
-        @JsonPropertyDescription("阵营") String faction, @JsonPropertyDescription("预估精华/小时") String essenceAmount,
-        @JsonPropertyDescription("效率等级") String efficiencyGrade, @CommandTextHidden String essenceImageUrl,
-        @JsonPropertyDescription("状态") String status, @JsonPropertyDescription("开始") String activation,
-        @JsonPropertyDescription("结束") String expiry) {
+        @JsonPropertyDescription("阵营") String faction, @JsonPropertyDescription("典型精华/小时") String essenceAmount,
+        @JsonPropertyDescription("高效精华/小时") String upperQuartileAmount,
+        @JsonPropertyDescription("样本场次") String sampleCount, @JsonPropertyDescription("效率等级") String efficiencyGrade,
+        @CommandTextHidden String essenceImageUrl, @JsonPropertyDescription("状态") String status,
+        @JsonPropertyDescription("开始") String activation, @JsonPropertyDescription("结束") String expiry) {
     }
 
     @CommandTextInline

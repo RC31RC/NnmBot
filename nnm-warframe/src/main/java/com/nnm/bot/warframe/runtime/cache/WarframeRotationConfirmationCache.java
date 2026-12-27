@@ -1,16 +1,17 @@
 package com.nnm.bot.warframe.runtime.cache;
 
+import com.nnm.bot.warframe.runtime.pojo.dto.vendor.AcrithisSelectionDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.vendor.WarframeVendorObservationDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaRewardSelectionDTO;
 import io.github.rdt.support.JsonCodec;
 import io.github.rdt.support.KeySpace;
 import jakarta.annotation.Resource;
 import java.time.Instant;
-import com.nnm.bot.warframe.runtime.pojo.dto.vendor.AcrithisSelectionDTO;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.redisson.api.BatchOptions;
 import org.redisson.api.RBatch;
+import org.redisson.api.RFuture;
 import org.redisson.api.RMapAsync;
 import org.redisson.api.RedissonClient;
 import org.redisson.client.codec.StringCodec;
@@ -69,6 +70,35 @@ public class WarframeRotationConfirmationCache {
     public void saveDescendiaSelection(DescendiaRewardSelectionDTO selection, Instant expiry) {
         put(keySpace.key(DESCENDIA_REWARDS, selection.week()),
             descendiaField(selection.floor(), selection.difficulty()), selection.optionKey(), expiry);
+    }
+
+    /** 与后台共用原字段及截止时间。条件写入防止用户确认期间另一实例已填入新的值。 */
+    public boolean saveMissingDescendiaSelection(DescendiaRewardSelectionDTO selection, Instant expiry) {
+        return putMissing(keySpace.key(DESCENDIA_REWARDS, selection.week()),
+            descendiaField(selection.floor(), selection.difficulty()), selection.optionKey(), expiry);
+    }
+
+    /** 言录使按整组确认，不合并或覆盖管理端结果。 */
+    public boolean saveMissingAcrithis(AcrithisSelectionDTO selection) {
+        return putMissing(keySpace.key(ACRITHIS, selection.expiry().toString()), SELECTION, jsonCodec.write(selection),
+            selection.expiry());
+    }
+
+    /** 同一轮同一把武器最多补录一次。 */
+    public boolean saveMissingVendorObservation(WarframeVendorObservationDTO observation, Instant expiry) {
+        return putMissing(keySpace.key(VENDOR_OBSERVATIONS, observation.vendor() + ':' + observation.round()),
+            observation.weaponKey(), jsonCodec.write(observation), expiry);
+    }
+
+    /** 条件插入与绝对过期时间原子提交，多个实例同时确认时只接受第一个。 */
+    private boolean putMissing(String key, String field, String value, Instant expiry) {
+        RBatch batch = cacheRedisClient
+            .createBatch(BatchOptions.defaults().executionMode(BatchOptions.ExecutionMode.REDIS_WRITE_ATOMIC));
+        RMapAsync<String, String> confirmations = batch.getMap(key, StringCodec.INSTANCE);
+        RFuture<Boolean> inserted = confirmations.fastPutIfAbsentAsync(field, value);
+        confirmations.expireAsync(expiry);
+        batch.execute();
+        return inserted.toCompletableFuture().join();
     }
 
     /** 构造同一周内唯一的楼层与难度字段。 */

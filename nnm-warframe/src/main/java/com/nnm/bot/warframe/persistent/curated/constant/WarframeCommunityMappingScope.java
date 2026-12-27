@@ -11,6 +11,7 @@ import java.util.Optional;
 
 /** 解析使用的字段作用域，按调用入口限定原值及目标的含义。 */
 public enum WarframeCommunityMappingScope {
+    FACTION_LANGUAGE("faction-language", true), SYNDICATE_LANGUAGE("syndicate-language", true),
     TWITCH_DROP("twitch-drop", true), MISSION_TYPE("mission-type", false), CIRCUIT("circuit", false),
     BOUNTY_POOL("bounty-pool", false), BOUNTY_DIFFICULTY("bounty-difficulty", false),
     WORLD_STATE_IMAGE("worldstate-image", false), ITEM_ICON("item-icon", false),
@@ -72,6 +73,7 @@ public enum WarframeCommunityMappingScope {
     /** @param target 目标字段；@return 满足该作用域的目标格式时为真。 */
     public boolean acceptsTarget(String target) {
         return switch (this) {
+            case FACTION_LANGUAGE, SYNDICATE_LANGUAGE -> target.matches("/Lotus/Language/[A-Za-z0-9_/]+");
             case MISSION_TYPE -> target.matches("MT_[A-Z0-9_]+");
             case CIRCUIT -> target.startsWith("/Lotus/Weapons/");
             case BOUNTY_POOL -> target.startsWith("rewardPools/") || target.startsWith("/Lotus/");

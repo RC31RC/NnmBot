@@ -353,7 +353,7 @@ public class BotNotificationJobServiceImpl implements BotNotificationJobService 
         int actions =
             botGroupNotificationDTO.content().messages().stream().mapToInt(message -> message.actions().size()).sum();
         return "messages=" + botGroupNotificationDTO.content().messages().size() + " blocks=" + blocks + " actions="
-            + actions;
+            + actions + " mentionAll=" + botGroupNotificationDTO.mentionAll();
     }
 
     /**

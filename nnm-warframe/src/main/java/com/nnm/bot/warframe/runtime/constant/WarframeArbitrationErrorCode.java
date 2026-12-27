@@ -11,7 +11,7 @@ import org.springframework.http.HttpStatus;
 public enum WarframeArbitrationErrorCode implements ErrorCode {
     QUERY_INVALID(400213, "仲裁查询页码或大小不合法", HttpStatus.BAD_REQUEST),
     TIME_RANGE_INVALID(400214, "结束时间必须晚于开始时间", HttpStatus.BAD_REQUEST),
-    COMMAND_DAY_CONFLICT(400217, "一次只能查询今天或明天。例如「仲裁 明天 防御 谷神星」", HttpStatus.BAD_REQUEST);
+    COMMAND_DAY_CONFLICT(400217, "一次只能查询今天或明天。参数示例「明天 防御 谷神星」", HttpStatus.BAD_REQUEST);
 
     private final int code;
     private final String message;

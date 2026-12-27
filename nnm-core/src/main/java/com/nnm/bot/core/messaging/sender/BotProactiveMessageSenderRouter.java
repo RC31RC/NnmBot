@@ -1,26 +1,39 @@
 package com.nnm.bot.core.messaging.sender;
 
-import com.nnm.bot.core.messaging.constant.BotMessageConstants.PartKind;
 import com.nnm.bot.common.error.BusinessException;
+import com.nnm.bot.core.channel.constant.BotChannelCapability;
 import com.nnm.bot.core.channel.constant.BotChannelErrorCode;
 import com.nnm.bot.core.channel.constant.BotPlatform;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants.PartKind;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants;
+import com.nnm.bot.core.messaging.exception.BotMessageDiagnostics;
+import com.nnm.bot.core.messaging.model.BotMessagePart;
 import com.nnm.bot.core.messaging.model.BotProactiveGroupMessage;
 import com.nnm.bot.core.messaging.model.BotProactiveTarget;
-import com.nnm.bot.core.messaging.model.BotMessagePart;
 import com.nnm.bot.core.messaging.model.PreparedBotMessage;
-import com.nnm.bot.core.channel.constant.BotChannelCapability;
+import com.nnm.bot.core.messaging.model.RelatedCommand;
+import com.nnm.bot.core.plugin.response.CommandRelatedActionProvider;
+import com.nnm.bot.core.plugin.response.ReplyPlanner;
 import com.nnm.bot.core.plugin.response.ReplyTarget;
-import org.springframework.stereotype.Component;
-
+import jakarta.annotation.Resource;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Supplier;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.stereotype.Component;
 
 /** 按平台路由主动消息发送器。 */
+@Slf4j
 @Component
 public class BotProactiveMessageSenderRouter {
 
     private final Map<BotPlatform, BotProactiveMessageSender> senders;
+    /** 插件注册完成后才读取导航解析器，避免主动发送器与命令注册表相互初始化。 */
+    @Resource
+    private ObjectProvider<CommandRelatedActionProvider> commandRelatedActionProviderLookup;
 
     /**
      * 初始化机器人主动消息发送器路由器持有的状态与依赖。
@@ -48,10 +61,66 @@ public class BotProactiveMessageSenderRouter {
      */
     public void sendGroupText(BotPlatform platform, BotProactiveGroupMessage message) {
         BotProactiveTarget botProactiveTarget = new BotProactiveTarget(platform, message.botAccountId(),
-            message.conversationId(), message.mentionUserIds());
+            message.conversationId(), message.mentionUserIds(), false);
         try (PreparedBotMessage prepared =
             prepare(botProactiveTarget, List.of(new BotMessagePart.Text(message.text())))) {
             prepared.send();
+        }
+    }
+
+    /** 每项的一组操作必须随对应收件人整组投递。无键盘渠道沿用正文容量。 */
+    public int cardBatchSize(BotProactiveTarget target, int actionsPerItem, int contentLimit) {
+        if (actionsPerItem < 1 || contentLimit < 1)
+            throw new IllegalArgumentException("卡片操作数和正文容量必须为正数");
+        if (!target(target).supports(BotChannelCapability.NATIVE_KEYBOARD))
+            return contentLimit;
+        return Math.min(contentLimit, Math.max(1, BotMessageConstants.MAX_KEYBOARD_ROWS / actionsPerItem));
+    }
+
+    /** 仅在支持原生操作时才读取触发词。可选导航异常不能中断已经认领的任务提醒。 */
+    private BotMessagePart.Keyboard cardKeyboard(Supplier<List<RelatedCommand>> navigation) {
+        try {
+            CommandRelatedActionProvider provider = commandRelatedActionProviderLookup.getObject();
+            return ReplyPlanner.cardKeyboard(provider.actions(null, navigation.get())).orElse(null);
+        } catch (RuntimeException failure) {
+            log.warn("主动卡片导航解析失败，保留正文 原因={}", BotMessageDiagnostics.reason(failure));
+            return null;
+        }
+    }
+
+    /**
+     * 以同一份卡片内容按实际渠道能力准备消息。各分支按需取值，纯文字渠道不启动渲染。 仅在发送前允许图片降级，发送异常由上层根据回执决定是否切换目标。
+     */
+    public void sendCard(BotProactiveTarget target, Supplier<Optional<BotMessagePart.Image>> imageSupplier,
+        Supplier<String> textSupplier, Supplier<List<RelatedCommand>> navigation) {
+        ReplyTarget capabilities = target(target);
+        BotMessagePart.Keyboard keyboard =
+            capabilities.supports(BotChannelCapability.NATIVE_KEYBOARD) ? cardKeyboard(navigation) : null;
+        PreparedBotMessage prepared = null;
+        if (capabilities.supportsComposition(List.of(PartKind.IMAGE))) {
+            try {
+                Optional<BotMessagePart.Image> image = imageSupplier.get();
+                if (image.isPresent()) {
+                    boolean withKeyboard = keyboard != null
+                        && capabilities.supportsComposition(List.of(PartKind.IMAGE, PartKind.KEYBOARD));
+                    prepared = prepare(target, withKeyboard ? List.of(image.get(), keyboard) : List.of(image.get()));
+                }
+            } catch (RuntimeException failure) {
+                log.warn("主动卡片图片准备失败，使用文字 渠道={} 原因={}", target.platform(), BotMessageDiagnostics.reason(failure),
+                    failure);
+            }
+        }
+        if (prepared == null) {
+            String text = textSupplier.get();
+            if (keyboard == null || !capabilities.supportsComposition(List.of(PartKind.TEXT, PartKind.KEYBOARD))) {
+                sendGroupText(target.platform(), new BotProactiveGroupMessage(target.botAccountId(),
+                    target.conversationId(), text, target.mentionUserIds()));
+                return;
+            }
+            prepared = prepare(target, List.of(new BotMessagePart.Text(text), keyboard));
+        }
+        try (PreparedBotMessage message = prepared) {
+            message.send();
         }
     }
 

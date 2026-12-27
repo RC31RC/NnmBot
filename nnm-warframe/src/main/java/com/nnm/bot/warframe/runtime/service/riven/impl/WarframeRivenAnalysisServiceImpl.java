@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -180,7 +181,50 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
             if (confirmed && rivenCard.complete())
                 return COMPLETE_CARD;
             return (confirmed ? 10 : 0) + Math.min(rivenCard.valueCount(), 4);
-        }, COMPLETE_CARD, PHOTO_CROP_START, false);
+        }, COMPLETE_CARD, PHOTO_CROP_START, false,
+            original -> missingNegativeReview(original, rivenCardParser, rivenWeaponMatcher));
+    }
+
+    /** 仅当无负面卡型无法解释正面数值，而带负面的系数可以解释时，才复核一次。 */
+    private Predicate<OcrTextResult> missingNegativeReview(OcrTextResult original, WarframeRivenCardParser parser,
+        WarframeRivenWeaponMatcher matcher) {
+        WarframeRivenCardDTO card = parser.parse(original);
+        LayoutDTO layout = card.layout();
+        if (!card.photo() || !card.complete() || layout.negativeCount() != 0 || card.invalidRank())
+            return null;
+        WeaponMatch weapon = matcher.match(card, parser, false);
+        if (!weapon.confirmed() || CharSequenceUtil.isBlank(weapon.key()))
+            return null;
+        WarframeRivenFamilyDTO family = warframeRivenWeaponService.family(weapon.key()).orElse(null);
+        if (family == null || family.disposition() == null)
+            return null;
+        WarframeRivenStatType type =
+            WarframeRivenStatType.resolve(family, warframeCommunityCatalogService.mappingTargets());
+        double disposition = family.disposition().doubleValue();
+        Map<String, WarframeRivenAttributeDTO> definitions = parser.definitions();
+        if (!WarframeRivenCardRules.possibleRanks(card.attributes(), definitions, layout, type, disposition).isEmpty()
+            || !WarframeRivenCardRules.corroboratesPhotoWeapon(card.attributes(), definitions,
+                layout.withHiddenNegative(), type, disposition))
+            return null;
+
+        // 假设只用于触发复读。武器、原词条和倍率必须保持一致，不能靠系数虚构负面。
+        return result -> {
+            WarframeRivenCardDTO detail = parser.parse(result);
+            if (!detail.complete() || detail.invalidRank() || detail.layout().negative().size() != 1
+                || !layout.positive().equals(detail.layout().positive())
+                || !Objects.equals(card.masteryRank(), detail.masteryRank())
+                || !Objects.equals(layout.rank(), detail.layout().rank())
+                || !weapon.key().equals(matcher.match(detail, parser, false).key()))
+                return false;
+            for (AttributeDTO row : card.attributes()) {
+                if (detail.attributes().stream()
+                    .noneMatch(item -> item.code().equals(row.code()) && Objects.equals(item.value(), row.value())
+                        && Objects.equals(item.observedUnit(), row.observedUnit())))
+                    return false;
+            }
+            return WarframeRivenCardRules.corroboratesPhotoWeapon(detail.attributes(), definitions, detail.layout(),
+                type, disposition);
+        };
     }
 
     /** 卡型和融合预览使用本地证据，推荐只按确认后的武器身份查询。 */

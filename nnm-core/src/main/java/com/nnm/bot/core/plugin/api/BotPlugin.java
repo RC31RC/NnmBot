@@ -1,5 +1,6 @@
 package com.nnm.bot.core.plugin.api;
 
+import com.nnm.bot.core.messaging.model.RelatedCommand;
 import java.util.List;
 
 /**
@@ -19,14 +20,23 @@ public abstract class BotPlugin<A> {
         return true;
     }
 
-    /** 只校验触发词两侧合并后的完整参数。禁止查库或调用外部接口，默认拒绝。 */
-    public boolean acceptsLeadingArguments(String alias, String arguments) {
-        return false;
+    /** 前置和后置复用同一入站校验。需要额外防误触的命令可收紧条件，禁止查库或远程调用。 */
+    public boolean acceptsLeadingArguments(String arguments) {
+        return acceptsArguments(arguments);
     }
 
     /** 开启前置匹配时追加的简短示例，使用当前生效的触发词。 */
     public String leadingArgumentsExample(CommandInvocation invocation) {
         return "";
+    }
+
+    /**
+     * 可选的子命令入口，仅根据参数返回目标编码和剩余参数。匹配时只转交一次，由目标命令完成准入和解析。
+     *
+     * @return 无独立目标时返回 null
+     */
+    public CommandTargetDTO argumentTarget(String arguments) {
+        return null;
     }
 
     /** 无参数时是否需要执行插件来组装个性化说明或交互菜单。 */
@@ -71,13 +81,13 @@ public abstract class BotPlugin<A> {
     }
 
     /**
-     * 将同一回复的分页或其他关联操作组合成一个导航块。
+     * 关联命令的统一入口。只声明目标编码和参数，回复层再解析当前触发词和渠道呈现。
      *
      * @param columns 本组每行按钮数，范围 1 至 5
      * @param commands 按展示顺序排列的目标命令及参数
      * @return 由回复层按渠道编译的导航块
      */
-    protected final ReplyBlock.Navigation navigation(int columns, List<RelatedCommand> commands) {
+    public static ReplyBlock.Navigation navigation(int columns, List<RelatedCommand> commands) {
         return new ReplyBlock.Navigation(columns, commands);
     }
 

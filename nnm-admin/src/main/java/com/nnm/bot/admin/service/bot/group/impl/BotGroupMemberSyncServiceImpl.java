@@ -1,5 +1,6 @@
 package com.nnm.bot.admin.service.bot.group.impl;
 
+import com.nnm.bot.core.group.cache.GroupMemberNameCache;
 import cn.hutool.core.util.StrUtil;
 import com.nnm.bot.admin.service.bot.group.BotGroupMemberSyncService;
 import com.nnm.bot.core.channel.constant.BotPlatform;
@@ -17,10 +18,10 @@ import com.nnm.bot.core.group.service.BotGroupBindingService;
 import com.nnm.bot.core.group.service.BotGroupMemberIdentityResolver;
 import com.nnm.bot.core.group.service.BotGroupMemberService;
 import jakarta.annotation.Resource;
-import java.util.HashSet;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +37,9 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
     /** 按逻辑群组维护已有成员及积分账户关联。 */
     @Resource
     private BotGroupMemberService botGroupMemberService;
+    /** 群内名片仅用于本机展示，不参与成员身份关联。 */
+    @Resource
+    private GroupMemberNameCache groupMemberNameCache;
 
     /** 在名单返回后校验该机器人仍绑定到同一个群。 */
     @Resource
@@ -101,7 +105,7 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
                             .filter(binding -> binding.isEnabled()
                                 && binding.getId().equals(botChannelTarget.binding().getId()))
                             .isPresent()) {
-                        reconcile(groupId, botMemberQueryResult.members(), botMemberQueryResult.complete());
+                        reconcile(group, botMemberQueryResult.members(), botMemberQueryResult.complete());
                     }
                 });
             }
@@ -120,30 +124,32 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
     @Override
     @Transactional
     public void synchronize(long groupId, List<BotDiscoveredMember> discoveredMembers, boolean membersComplete) {
-        botGroupMemberIdentityResolver.lockForIdentityWrite(groupId);
-        reconcile(groupId, discoveredMembers, membersComplete);
+        BotGroup group = botGroupMemberIdentityResolver.lockForIdentityWrite(groupId);
+        reconcile(group, discoveredMembers, membersComplete);
     }
 
-    /**
-     * 处理{@code reconcile}相关状态。
-     *
-     * @param groupId 群组标识
-     * @param discoveredMembers {@code discovered}成员集合
-     * @param membersComplete 成员集合完成
-     */
-    private void reconcile(long groupId, List<BotDiscoveredMember> discoveredMembers, boolean membersComplete) {
-        Set<String> discoveredIds = new HashSet<>();
-        discoveredMembers.forEach(discovered -> {
-            if (StrUtil.isBlank(discovered.platformUserId())) {
-                return;
-            }
-            discoveredIds.add(discovered.platformUserId());
-            findOrCreate(groupId, discovered.platformUserId());
-        });
-
-        if (membersComplete) {
-            removeMissingOneBotMembers(groupId, discoveredIds);
+    /** 一次读取本群已有成员，名单不完整时只更新已见成员，绝不据此停用缺席者。 */
+    private void reconcile(BotGroup group, List<BotDiscoveredMember> discoveredMembers, boolean membersComplete) {
+        long groupId = group.getId();
+        Map<String, BotGroupMember> byQq = new HashMap<>();
+        for (BotGroupMember member : botGroupMemberService.membersOfGroup(groupId)) {
+            if (StrUtil.isNotBlank(member.getQqId()))
+                byQq.put(member.getQqId(), member);
         }
+        Map<String, BotDiscoveredMember> reported = new LinkedHashMap<>();
+        for (BotDiscoveredMember discovered : discoveredMembers) {
+            if (StrUtil.isNotBlank(discovered.platformUserId()))
+                reported.put(discovered.platformUserId(), discovered);
+        }
+        for (BotDiscoveredMember discovered : reported.values()) {
+            String qqId = discovered.platformUserId();
+            BotGroupMember member = byQq.remove(qqId);
+            if (member == null)
+                createMember(groupId, qqId);
+            groupMemberNameCache.observeOneBotMember(group.getOneBotGroupId(), qqId, discovered.displayName());
+        }
+        if (membersComplete)
+            byQq.values().forEach(member -> member.setEnabled(false));
     }
 
     /**
@@ -156,23 +162,15 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
     @Transactional
     public void memberJoined(long groupId, String qqId) {
         botGroupMemberIdentityResolver.lockForIdentityWrite(groupId);
-        findOrCreate(groupId, qqId).setEnabled(true);
+        botGroupMemberService.findByQqId(groupId, qqId).orElseGet(() -> createMember(groupId, qqId)).setEnabled(true);
     }
 
-    /**
-     * 查找或创建。
-     *
-     * @param groupId 群组标识
-     * @param qqId QQ标识
-     * @return 机器人业务群成员
-     */
-    private BotGroupMember findOrCreate(long groupId, String qqId) {
-        return botGroupMemberService.findByQqId(groupId, qqId).orElseGet(() -> {
-            BotGroupMember member = new BotGroupMember();
-            member.setGroupId(groupId);
-            member.setQqId(qqId);
-            return botGroupMemberService.saveMember(member);
-        });
+    /** 仅保存成员身份，渠道名片随本机缓存过期。 */
+    private BotGroupMember createMember(long groupId, String qqId) {
+        BotGroupMember member = new BotGroupMember();
+        member.setGroupId(groupId);
+        member.setQqId(qqId);
+        return botGroupMemberService.saveMember(member);
     }
 
     /**
@@ -186,17 +184,5 @@ public class BotGroupMemberSyncServiceImpl implements BotGroupMemberSyncService 
     public void remove(long groupId, String platformUserId) {
         botGroupMemberIdentityResolver.lockForIdentityWrite(groupId);
         botGroupMemberService.findByQqId(groupId, platformUserId).ifPresent(member -> member.setEnabled(false));
-    }
-
-    /**
-     * 移除{@code Missing}OneBot成员集合。
-     *
-     * @param groupId 群组标识
-     * @param discoveredIds {@code discovered}标识集合
-     */
-    private void removeMissingOneBotMembers(long groupId, Set<String> discoveredIds) {
-        botGroupMemberService.membersOfGroup(groupId).stream()
-            .filter(member -> member.getQqId() != null && !discoveredIds.contains(member.getQqId()))
-            .forEach(member -> member.setEnabled(false));
     }
 }

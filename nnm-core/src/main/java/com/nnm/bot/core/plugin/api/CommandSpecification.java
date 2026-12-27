@@ -15,6 +15,11 @@ public interface CommandSpecification {
     /** 返回展示及前缀匹配优先级，数值越小越优先。 */
     int order();
 
+    /** 免费后台维护命令的强制权限。普通命令默认没有此额外门槛。 */
+    default String maintenancePermission() {
+        return "";
+    }
+
     /** @return 命令在帮助菜单中的业务分组名称 */
     default String helpSection() {
         return "机器人功能";

@@ -23,17 +23,17 @@ QQ Markdown 关联按钮目前仅有
 
 ## 配置分层
 
-运行配置统一放在 `nnm-app/src/main/resources/`，仅保留三个 YAML 文件：
+项目默认运行配置放在 `nnm-app/src/main/resources/` 下的三个 YAML 文件中。
 
 | 文件 | 职责 |
 | --- | --- |
 | [`application.yml`](nnm-app/src/main/resources/application.yml) | 基础设施，包括 Spring、数据库、Redis、Sa-Token、对象存储与 RDT。 |
-| [`application-system.yml`](nnm-app/src/main/resources/application-system.yml) | `nnm.*` 应用配置，包括机器人渠道、通知、业务线程池、HTTP、OCR、渲染及管理端。 |
+| [`application-system.yml`](nnm-app/src/main/resources/application-system.yml) | `nnm.*` 应用配置，包括 Agent 授权、机器人渠道、通知、业务线程池、HTTP、OCR、渲染及管理端。 |
 | [`application-warframe.yml`](nnm-app/src/main/resources/application-warframe.yml) | Warframe 业务差异；由各业务配置属性分别绑定论坛、拉取、查询和缓存。 |
 
 `application.yml` 显式导入另两个文件，正常启动不需要额外激活 profile。
 Warframe 来源地址、刷新策略和静态数据导入位于 `warframe.pull.*`。`HttpExchange` 声明固定协议，通用 HTTP 策略由 `nnm.system.http` 提供。
-各 `@ConfigurationProperties` 类型提供默认值。YAML 列出常用覆盖项、环境变量入口和执行资源预算。
+各 `@ConfigurationProperties` 类型提供默认值。常用配置和执行资源预算直接填写在 YAML 中，无需创建 `.env` 或设置 IDEA 环境变量。`${user.dir}` 表示当前 JVM 的工作目录。
 NnmBot 始终使用 Redis 与多实例协调，包括仅运行一个实例。租约、超时和保留参数使用 `nnm.cluster.*`，没有本地运行开关。
 需要离线测试模式时分别关闭两者；RDT 节点身份租约与机器人 owner lease 也分别管理。
 
@@ -45,7 +45,6 @@ Warframe 属性由 `WarframePropertiesConfiguration` 集中注册，各业务域
 - `warframe.cache.*` 管理 JVM 本地业务缓存。WorldState 与仲裁等快照由各 JVM 保存在内存。
 - `warframe.community.*` 管理人工资料导入与预览。
 
-外部 YAML 或启动参数应同步使用新前缀；既有显式 `NNM_WARFRAME_*` 环境变量继续可用。
 `storage.*` 由应用绑定并传给 MinIO SDK。论坛附件策略使用独立的 `warframe.forum.storage.*`。
 
 `nnm.bot.channels.onebot` 保存 OneBot 共用的协议与传输参数，启动时由 Java 映射其中的 Shiro 参数。
@@ -56,11 +55,27 @@ Warframe 属性由 `WarframePropertiesConfiguration` 集中注册，各业务域
 `nnm.executor` 是本机共享线程池、调度器和并发背压预算，位于 `application-system.yml`。
 RDT 执行策略和 Warframe 拉取周期分别放在对应配置文件。
 
+### AstrBot 联调
+
+`application-system.yml` 的 `nnm.agent` 定义会话时限和调用预算。共享密钥默认留空，Java 拒绝签发 Agent 会话，普通命令仍可用。
+
+[命令与 MCP 开发指南](nnm-mcp/README.md) 包含调用顺序、身份核验和调试方法。普通消息继续按实例能力分工，MCP 使用 `nnm.agent.tools` 下的 `world-state`、`market`、`wiki`、`subscription`、`maintenance` 五个开关。两端共用命令启用状态、人员权限、冷却和积分策略。群工具要求机器人与群已绑定。免费公开查询可由未绑定个人账号的发言人使用，订阅和积分操作沿用原命令的成员要求。AstrBot 通过 OneBot 或 QQ 官方适配器转交本条群角色，Java 无需同时收到消息。发送「nnm 状态」检查入口与角色，发送「nnm 工具列表」查看实际授权范围。
+
+在 Java 启动工作目录的 `config/application.yml` 填写以下内容。IDEA 默认从仓库根目录启动，使用 `config/application.yml`。若从 `nnm-app` 目录启动，则使用 `nnm-app/config/application.yml`。两个路径均已被 Git 忽略，只需填写实际工作目录下的那一份。
+
+```yaml
+nnm:
+  agent:
+    secret: ''
+```
+
+把 AstrBot 进程的 `NNM_AGENT_SECRET` 原值填入单引号内，至少 32 个字符。首次部署时只生成一次随机值，两端共用。不要把真实密钥写入受版本管理的配置、日志或聊天。重启 Java 后在已绑定的群内单独发送 `nnm 状态`，验证服务认证、群身份和工具目录，不消耗积分。
+
 ### 执行资源预算
 
-每个 JVM 的 Hikari 连接上限默认 100，最小空闲 2，分别由 `NNM_DB_MAX_POOL_SIZE` 和 `NNM_DB_MIN_IDLE` 控制。
+每个 JVM 的 Hikari 连接上限默认 100，最小空闲 2，分别由 `spring.datasource.hikari.maximum-pool-size` 和 `spring.datasource.hikari.minimum-idle` 控制。
 多实例共享数据库的连接总额，按各实例峰值、其他客户端和管理预留分配。RDT 默认采样当前 JVM 的 CPU，
-`NNM_RDT_CPU_SOURCE` 可选 `PROCESS`、`SYSTEM` 和 `MAX`，数据库有连接等待者时也会暂停新任务准入。
+`rdt.admission.cpu-source` 可选 `PROCESS`、`SYSTEM` 和 `MAX`，数据库有连接等待者时也会暂停新任务准入。
 
 | 入口 | 当前预算 | 执行方式 |
 | --- | --- | --- |
@@ -108,6 +123,8 @@ RDT 执行策略和 Warframe 拉取周期分别放在对应配置文件。
 sh mvnw -pl nnm-app -am -Dmaven.test.skip=true spring-boot:run
 ```
 
+IDEA 的 `NnmBotApplication` 和 Maven 的 `spring-boot:run` 默认使用 256 MiB 初始堆、1,280 MiB 最大堆。G1 的堆空闲比例范围为 30%～50%，周期回收按 JDK 21 默认设置关闭，常规垃圾回收照常运行。直接运行 Java 进程时需由启动器传入 JVM 参数。
+
 When `../redis-distributed-toolkit/rdt-queue-spring-boot-starter/pom.xml` exists, the
 `local-rdt` Maven profile includes the RDT modules used by NnmBot. Run the two
 repositories' Maven commands sequentially because they share RDT output directories.
@@ -116,7 +133,7 @@ capacity-rejected group notifications is off by default. To enable it, use
 `outbox.sql` and `inbox.sql` from the matching RDT version under
 `rdt-consistency-jdbc-starter/src/main/resources/sql/postgresql/`.
 Qualify the table references with the `nnmbot` schema and run both scripts
-in the application database. Then set `NNM_RDT_OUTBOX_ENABLED=true` and restart
+in the application database. Then set `rdt.consistency.enabled: true` and restart
 the participating nodes.
 The relay stores the original envelope, including notification content, and keeps
 published rows for one hour. Inspect exhausted deliveries separately. Do not
@@ -132,7 +149,7 @@ Robot instances and protocol connection settings are created in the admin UI and
 PostgreSQL. YAML files are not a robot-instance configuration source.
 
 Distributed business mode is enabled in `application-system.yml`; RDT infrastructure is configured independently in `application.yml`. Each concurrent application
-node needs a unique, stable `INSTANCE_ID`; the local default is `local-1`.
+node needs a unique, stable `rdt.instance.id`. The local default is `nnmbot-1`.
 See `docs/RDT接入与多实例运行.md` for module boundaries,
 queue semantics, shared storage requirements and two-node verification.
 
@@ -175,17 +192,10 @@ module JARs from the local Maven repository and does not create a production pac
 
 ## Render Engine
 
-The render engine is auto-selected based on environment:
-- **openhtmltopdf** (default): Lightweight, CSS3 support, zero external dependencies
-- **Playwright**: Full Chrome rendering, set `nnm.system.render.engine=playwright` in config
-
-Override via `application-system.yml`:
-```yaml
-nnm:
-  system:
-    render:
-      engine: auto  # auto | openhtmltopdf | playwright
-```
+Playwright is the built-in image renderer. The default `nnm.system.render.engine=auto`
+selects an available provider in priority order. Set it to `playwright` to choose Chromium
+explicitly. Templates declaring `nnm-card-layout` use the shared Chromium workers.
+PDFBox handles JM document assembly separately.
 
 Trusted external render engines can implement `RenderEngineProvider` and register through
 Java `ServiceLoader`. External JAR discovery is disabled by default; see
@@ -195,9 +205,9 @@ Java `ServiceLoader`. External JAR discovery is disabled by default; see
 
 ### 调度和缓存
 
-固定刷新周期随任务代码维护。每个节点启动时加载全部启用模板，保存模板后立即刷新并广播，每 20 分钟整体重载一次，失败时保留上次快照。性能快照上报和官方审批轮询分别由各自的调度器每 5 秒触发。
+固定刷新周期随任务代码维护。节点启动及每 20 分钟定时检查时，先查启用主题清单，再按主题串行加载。单个主题的全部场景一起替换，失败时保留该主题上次的快照。保存模板后本节点和广播接收节点只刷新受影响的主题。性能快照上报和官方审批轮询分别由各自的调度器每 5 秒触发。
 
-WM 普通订单和拍卖各缓存最多 32 份分页前的快照，默认分别保留 30 秒和 60 秒，可通过 `NNM_MARKET_ORDERS_TTL` 和 `NNM_MARKET_AUCTIONS_TTL` 调整。先查询数据，再按命令、模板及完整展示数据的摘要查找成图。
+WM 普通订单和拍卖各缓存最多 32 份分页前的快照，默认分别保留 30 秒和 60 秒，可通过 `warframe.cache.market-orders.expire-after-write` 和 `warframe.cache.market-auctions.expire-after-write` 调整。先查询数据，再按命令、模板及完整展示数据的摘要查找成图。
 
 | 命令 | 成图默认保留上限 |
 |---|---|
@@ -206,16 +216,16 @@ WM 普通订单和拍卖各缓存最多 32 份分页前的快照，默认分别�
 | 大学习、仲裁、日历、回廊、氏族、沉沦之地、武器商人、排行榜、紫卡走势、Wiki、帮助 | 1 小时 |
 | 其他命令 | 2 分钟 |
 
-秒级或分钟级倒计时进一步缩短保留时间。所有命令共享 32 条、32 MiB 的成图预算，`NNM_IMAGE_CACHE_TTL` 控制全局上限，默认 1 小时。通过 `nnm.image.requests` 的 `command` 和 `event` 标签区分命中、重新渲染及并发合并。
+秒级或分钟级倒计时进一步缩短保留时间。所有命令共享 32 条、32 MiB 的成图预算，`warframe.cache.world-state-images.expire-after-write` 控制全局上限，默认 1 小时。通过 `nnm.image.requests` 的 `command` 和 `event` 标签区分命中、重新渲染及并发合并。
 
-Playwright 的公共图片缓存由工作实例共享，默认使用 16 MiB 内存和 128 MiB 本地磁盘，重启后按需读回。最多保留 7 天，来源剩余有效期更短时提前失效。每个实例使用独立的 `data/render-assets` 目录。可通过 `NNM_RENDER_ASSET_CACHE_DIR`、`NNM_RENDER_ASSET_CACHE_TTL` 和 `NNM_RENDER_ASSET_DISK_BYTES` 调整目录、期限和磁盘预算，磁盘预算为 0 时仅保留内存缓存。渲染日志分别记录浏览器初始化、素材加载与截图耗时。
+Playwright 的公共图片缓存由工作实例共享，默认使用 16 MiB 内存和 128 MiB 本地磁盘，重启后按需读回。最多保留 7 天，来源剩余有效期更短时提前失效。每个实例使用独立的 `data/render-assets` 目录。可通过 `nnm.system.render.playwright` 下的 `asset-cache-directory`、`asset-cache-ttl` 和 `max-disk-asset-cache-bytes` 调整目录、期限和磁盘预算，磁盘预算为 0 时仅保留内存缓存。渲染日志分别记录浏览器初始化、素材加载与截图耗时。
 WM 的 MOD 和赋能优先使用已采纳交易目录的完整图。若本机访问图片受限，可用 `nnm.system.render.playwright.chromium-args` 配置 Chromium 的网络代理，保留当前需要的启动参数。该配置只影响浏览器，地址按实际环境设置。
 
 ### 截图与轮换数据
 
 截图通过 Playwright Java 无头启动完整 Chromium。使用对应版本的 Playwright Java CLI 执行 `install --no-shell chromium`，安装和运行使用同一用户或相同的 `PLAYWRIGHT_BROWSERS_PATH`。Linux 需安装 Chromium 系统依赖。
 
-[Wiki 轮换仓库](https://github.com/RC31RC/warframe-wiki-rotation-nnm) 独立采集玩家上报。机器人启动 30 秒后首次拉取，此后每小时检查标签，仅在版本改变时下载 JSON。设置 `NNM_WARFRAME_ROTATION_WIKI_ENABLED=false` 只用人工确认。
+[Wiki 轮换仓库](https://github.com/RC31RC/warframe-wiki-rotation-nnm) 独立采集玩家上报。机器人启动 30 秒后首次拉取，此后每小时检查标签，仅在版本改变时下载 JSON。设置 `warframe.pull.rotation-wiki.enabled: false` 只用人工确认。
 
 For the current backend module and responsibility map, see
 `docs/项目架构与开发约定.md`.

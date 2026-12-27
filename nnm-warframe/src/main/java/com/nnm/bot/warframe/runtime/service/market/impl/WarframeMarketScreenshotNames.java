@@ -23,8 +23,11 @@ final class WarframeMarketScreenshotNames {
     private static final Pattern LETTER = Pattern.compile("\\p{L}");
     private static final Pattern REPEATED_PRIME = Pattern.compile("(?i)prime.*prime");
 
-    /** 数量前缀、勾选图标和省略号不参与物品格排版。 */
-    private static final Pattern REWARD_STATUS = Pattern.compile("已\\s*拥\\s*有|(?:载\\s*入|加\\s*载)\\s*中");
+    /** 奖励界面的状态只用于定位名称行，不能作为商品参与匹配。 */
+    private static final Pattern REWARD_STATUS = Pattern.compile("已\\s*(?:拥\\s*有|制\\s*造)|(?:载\\s*入|加\\s*载)\\s*中");
+    /** Prime 部件有时会识别错一个字，仍需让已有的商品纠错器核对名称。 */
+    private static final Pattern PART_LABEL =
+        Pattern.compile("(?i)\\p{L}\\h*prime\\h*\\p{L}|\\p{L}\\h*(?:蓝图|神经光元|枪管|枪机|枪托|握柄|连接器)$");
 
     /** 仅提供图片名称组装。 */
     private WarframeMarketScreenshotNames() {}
@@ -34,19 +37,33 @@ final class WarframeMarketScreenshotNames {
      *
      * @param recognition 含文字位置的 OCR 结果
      * @param knownName 可在已采纳的市场目录中确认的名称
-     * @return 物品格，纯文字结果按行返回
+     * @param rewardSelection 奖励选择界面只保留一排商品
+     * @return 物品格，缺少坐标时只采用目录已确认的名称
      */
-    static List<Cell> layout(OcrTextResult recognition, Predicate<String> knownName) {
-        List<Cell> best = recognition.lines().stream().map(WarframeMarketScreenshotNames::clean)
-            .filter(WarframeMarketScreenshotNames::hasName).map(name -> new Cell(name, null, 0)).toList();
+    static List<Cell> layout(OcrTextResult recognition, Predicate<String> knownName, boolean rewardSelection) {
         List<TextRegion> regions = recognition.regions().stream().filter(region -> nameText(clean(region.text())))
             .filter(region -> region.right() > region.left() && region.bottom() > region.top())
             .sorted(Comparator.comparingInt(TextRegion::top)).toList();
-        if (regions.size() < 2)
-            return best;
+        if (regions.isEmpty())
+            return recognition.lines().stream().map(WarframeMarketScreenshotNames::clean).filter(knownName)
+                .map(name -> new Cell(name, null, 0)).toList();
+
         int[] heights = regions.stream().mapToInt(region -> region.bottom() - region.top()).sorted().toArray();
         int lineHeight = heights[heights.length / 2];
-        List<List<TextRegion>> rows = rows(regions, lineHeight * 2);
+        // 用本图字号区分同格换行与下一排玩家。先选物品行，再算列宽，避免旁边的聊天、头像和水印拉宽网格。
+        List<List<TextRegion>> rows = rows(regions, lineHeight + lineHeight / 3);
+        rows.removeIf(row -> rowScore(row, knownName) == 0);
+        if (rows.isEmpty())
+            return List.of();
+        if (rewardSelection && rows.size() > 1) {
+            // 奖励只出现一排。即使玩家昵称恰好等于商品名，也不能让它单独形成一行奖励。
+            rows = List.of(rows.stream().max(Comparator.comparingInt(row -> rowScore(row, knownName))).orElseThrow());
+        }
+        regions = rows.stream().flatMap(List::stream).toList();
+        List<Cell> best = regions.stream().map(region -> clean(region.text()))
+            .filter(WarframeMarketScreenshotNames::hasName).map(name -> new Cell(name, null, 0)).toList();
+        if (regions.size() == 1)
+            return best;
         int left = regions.stream().mapToInt(TextRegion::left).min().orElseThrow();
         int right = regions.stream().mapToInt(TextRegion::right).max().orElseThrow();
         // 同分时保留可补读的网格位置，纯文本方案没有位置信息。
@@ -62,6 +79,27 @@ final class WarframeMarketScreenshotNames {
             }
         }
         return best;
+    }
+
+    /** 未直接命中目录的格子只接收有部件特征的标签，不把整段界面文字送入商品纠错器。 */
+    static boolean resemblesPart(String label) {
+        return hasName(label) && PART_LABEL.matcher(label).find() && !REPEATED_PRIME.matcher(label).find();
+    }
+
+    /** 完整目录名称优先于仍需纠错的部件名。 */
+    private static int rowScore(List<TextRegion> row, Predicate<String> knownName) {
+        int score = 0;
+        for (TextRegion region : row) {
+            String label = clean(region.text());
+            if (knownName.test(label))
+                score += 2;
+            else if (PART_LABEL.matcher(label).find())
+                score++;
+        }
+        // 单件物品也可能在名称中间换行，不能要求某一行本身就是目录全名。
+        if (score == 0 && row.size() > 1 && knownName.test(join(row, 0)))
+            return 2;
+        return score;
     }
 
     /** 按文本顶部间距合并同一物品行的文本带。 */

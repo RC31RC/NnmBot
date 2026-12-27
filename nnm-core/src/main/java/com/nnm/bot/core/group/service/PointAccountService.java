@@ -31,11 +31,9 @@ public interface PointAccountService {
      * @param memberId 群成员标识
      * @param targetPoints 目标积分
      * @param idempotencyKey 幂等键
-     * @param description 说明
      * @return 积分变化结果
      */
-    PointChangeResultDTO adjust(long groupId, long memberId, long targetPoints, String idempotencyKey,
-        String description);
+    PointChangeResultDTO adjust(long groupId, long memberId, long targetPoints, String idempotencyKey);
 
     /** 按群成员统计已结算的签到天数。 */
     long countSignInDays(long groupId, long memberId);
@@ -48,12 +46,4 @@ public interface PointAccountService {
      * @return 匹配到的结果，找不到时为空
      */
     Optional<PointBalanceDTO> balance(long groupId, long memberId);
-
-    /**
-     * 按幂等键检查是否存在积分账号。
-     *
-     * @param idempotencyKey 幂等键
-     * @return 检查通过时返回 true
-     */
-    boolean existsByIdempotencyKey(String idempotencyKey);
 }

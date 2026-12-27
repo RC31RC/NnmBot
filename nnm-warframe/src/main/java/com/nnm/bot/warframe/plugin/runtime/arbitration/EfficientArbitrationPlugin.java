@@ -18,6 +18,8 @@ public class EfficientArbitrationPlugin extends AbstractArbitrationCommandPlugin
     @Override
     public CommandResult handle(CommandInvocation invocation, Void parsed) {
         ArbitrationScheduleDTO schedule = warframeArbitrationService.query(QueryType.COMMAND_TIMELINE);
+        if (!schedule.ratingsAvailable() && !schedule.entries().isEmpty())
+            return result(schedule, List.of(), RATINGS_PENDING);
         List<Map<String, Object>> rows =
             schedule.entries().stream().filter(entry -> entry.activation().isAfter(schedule.evaluatedAt()))
                 .filter(EfficientArbitrationPlugin::isEfficient).limit(EFFICIENT_LIMIT)

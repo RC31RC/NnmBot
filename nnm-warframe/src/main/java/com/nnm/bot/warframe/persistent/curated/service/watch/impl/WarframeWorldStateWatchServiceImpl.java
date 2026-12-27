@@ -13,7 +13,9 @@ import com.nnm.bot.core.channel.model.BotChannelInstanceMetadata;
 import com.nnm.bot.core.channel.model.BotChannelInstanceRecord;
 import com.nnm.bot.core.channel.model.BotChannelKey;
 import com.nnm.bot.core.channel.model.BotChannelSnapshot;
-import com.nnm.bot.core.channel.model.BotChannelTarget;
+import com.nnm.bot.core.messaging.exception.BotMessageQuotaExceededException;
+import com.nnm.bot.core.channel.port.BotInstanceCommandCapability;
+import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.core.channel.port.BotChannelInstanceIdentityResolver;
 import com.nnm.bot.core.channel.port.BotChannelInstanceProvider;
 import com.nnm.bot.core.channel.registry.BotChannelRegistry;
@@ -23,15 +25,14 @@ import com.nnm.bot.core.group.domain.BotGroupBot;
 import com.nnm.bot.core.group.domain.BotGroupMember;
 import com.nnm.bot.core.group.service.BotGroupBindingService;
 import com.nnm.bot.core.group.service.BotGroupMemberService;
-import com.nnm.bot.core.messaging.constant.BotMessageConstants.PartKind;
-import com.nnm.bot.core.messaging.model.BotMessagePart;
-import com.nnm.bot.core.messaging.model.BotProactiveGroupMessage;
+import com.nnm.bot.core.messaging.model.RelatedCommand;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants.CommandDisplay;
 import com.nnm.bot.core.messaging.model.BotProactiveTarget;
-import com.nnm.bot.core.messaging.model.PreparedBotMessage;
 import com.nnm.bot.core.messaging.sender.BotProactiveMessageSenderRouter;
+import com.nnm.bot.core.messaging.exception.BotMessageDiagnostics;
 import com.nnm.bot.warframe.persistent.curated.cache.watch.WarframeSubscriptionEventMemory;
 import com.nnm.bot.warframe.persistent.curated.config.watch.WarframeSubscriptionProperties;
-import com.nnm.bot.warframe.persistent.curated.constant.WarframeArbitrationEfficiencyGrade;
+import com.nnm.bot.warframe.runtime.constant.WarframeArbitrationEfficiencyGrade;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionSpecDTO;
@@ -93,17 +94,15 @@ import org.springframework.stereotype.Service;
 @Slf4j
 @Service
 public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWatchService {
-
     /** 按本轮任务路径批量读取已采纳的赏金名称。 */
     @Resource
     private WarframeBountyDefinitionService warframeBountyDefinitionService;
 
-    /** 一个条件占订阅、取消两行，原生键盘的五行不能拆散同一对操作。 */
-    private static final int KEYBOARD_ROWS = 5;
-    private static final int ROWS_PER_CONDITION = 2;
-    /** 无键盘渠道保持原有单批容量，避免增加群消息。 */
+    /** 同一条件的订阅、取消操作必须与本批任务、收件人一起交付，具体容量由目标渠道决定。 */
+    private static final List<String> REMINDER_COMMANDS =
+        List.of(WarframeCommandCodes.SUBSCRIBE, WarframeCommandCodes.UNSUBSCRIBE);
+    /** 每批正文最多承载五组条件。 */
     private static final int CONDITIONS_PER_NOTICE = 5;
-    private static final int MAX_BUTTON_LABEL = 80;
     private static final int MAX_LOG_VALUE_LENGTH = 160;
     @Resource
     private WarframeGroupWatchRuleService warframeGroupWatchRuleService;
@@ -131,6 +130,9 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
     private ObjectProvider<ClusterBotRuntime> clusterBotRuntimeProvider;
     @Resource
     private BotChannelTargetSelector botChannelTargetSelector;
+    /** 订阅插件也使用本服务，在实际推送时才读取注册表关联的权限策略。 */
+    @Resource
+    private ObjectProvider<BotInstanceCommandCapability> botInstanceCommandCapabilityProvider;
     @Resource
     private WarframeSubscriptionProperties warframeSubscriptionProperties;
     @Resource
@@ -263,12 +265,12 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
     }
 
     /**
-     * 匹配单一仲裁评级或最低评级。未采纳评级的节点只参与普通节点规则。
+     * 匹配单一仲裁评级或最低评级。无评级的节点只参与普通节点规则。
      *
      * @param requestedCode 规则中的评级编码
      * @param minimum 是否将更高评级一并纳入
      * @param candidate 当前通知候选
-     * @return 采纳的社区评级满足规则时为真
+     * @return 已发布的战绩评级满足规则时为真
      */
     private static boolean matchesArbitrationGrade(String requestedCode, boolean minimum, WatchCandidate candidate) {
         if (candidate.type() != WarframeSubscriptionTopic.ARBITRATION
@@ -465,7 +467,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
      * @param horizon 提前提醒的最晚开始时间
      */
     private void addUpcomingArbitration(List<TypedProjection> projections, Instant now, Instant horizon) {
-        // PHP 可能完全不下发仲裁，直接从已采纳排期获取节点及社区评级。
+        // PHP 可能完全不下发仲裁，直接从仲裁查询获取节点和同一批战绩评级。
         try {
             ArbitrationScheduleDTO schedule = warframeArbitrationService.query(QueryType.UPCOMING);
             if (schedule == null)
@@ -496,6 +498,8 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
         row.put("expiryInstant", entry.expiry().toString());
         row.put(WarframeSubscriptionSpecDTO.ARBITRATION_GRADE, entry.efficiencyGrade());
         row.put("essenceAmount", entry.essenceAmount());
+        row.put("upperQuartileAmount", entry.upperQuartileAmount());
+        row.put("sampleCount", entry.sampleCount());
         return row;
     }
 
@@ -650,7 +654,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
         Map<Long, List<BotChannelKey>> nonLocal = new LinkedHashMap<>();
         for (long groupId : groupIds) {
             List<BotGroupBot> groupBindings = bindings.getOrDefault(groupId, List.of());
-            if (selectChannel(groupBindings, instances).isPresent()) {
+            if (!availableChannels(groupBindings, instances).isEmpty()) {
                 local.add(groupId);
                 continue;
             }
@@ -658,7 +662,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                 BotChannelInstanceRecord instance = instances.get(binding.getBotInstanceId());
                 return instance != null && instance.platform().name().equals(binding.getPlatform())
                     && CharSequenceUtil.isNotBlank(binding.getScopeKey()) ? instance : null;
-            }).filter(Objects::nonNull)
+            }).filter(Objects::nonNull).filter(instance -> authorized(instance.platform(), instance.botAccountId()))
                 .filter(instance -> instance.platform().capabilities().contains(BotChannelCapability.TEXT_MESSAGE))
                 .map(instance -> new BotChannelKey(instance.platform(), instance.botAccountId())).distinct().toList();
             nonLocal.put(groupId, keys);
@@ -717,32 +721,20 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                 if (activeMembers.isEmpty()) {
                     continue;
                 }
-                Optional<SelectedChannel> selected =
-                    selectChannel(bindingsByGroup.getOrDefault(notification.groupId(), List.of()), instances);
-                if (selected.isEmpty()) {
-                    log.warn("No connected bot for Warframe watch notification: groupId={}", notification.groupId());
+                List<BotProactiveTarget> channels =
+                    availableChannels(bindingsByGroup.getOrDefault(notification.groupId(), List.of()), instances);
+                if (channels.isEmpty()) {
+                    log.warn("订阅提醒无可用且已授权的渠道 groupId={}", notification.groupId());
                     continue;
                 }
-                SelectedChannel channel = selected.get();
-                Map<Long, String> mentions = new LinkedHashMap<>();
-                for (Long id : activeMembers) {
-                    BotGroupMember member = members.get(id);
-                    String identity = switch (channel.platform()) {
-                        case ONEBOT -> member.getQqId();
-                        case QQ_OFFICIAL -> member.getMemberOpenid();
-                    };
-                    if (CharSequenceUtil.isNotBlank(identity))
-                        mentions.put(id, identity);
-                }
-                BotProactiveTarget target = new BotProactiveTarget(channel.platform(),
-                    channel.instance().botAccountId(), channel.binding().getScopeKey(), List.of());
                 List<MatchedSubscription> subscriptions = notification.subscriptions(activeMembers);
                 deliveries.add(watchDeliveryExecutor.submitCompletable(() -> {
                     try {
                         Instant now = warframeClock.instant();
-                        sendMatches(target, notification.groupId(), subscriptions, mentions, now);
+                        sendMatches(channels, notification.groupId(), subscriptions, members, now);
                     } catch (RuntimeException failure) {
-                        log.warn("订阅推送失败，保留本次认领 groupId={}", notification.groupId(), failure);
+                        log.warn("订阅推送失败，保留本次认领 groupId={} 渠道={} 原因={}", notification.groupId(),
+                            channels.getFirst().platform(), BotMessageDiagnostics.reason(failure), failure);
                     }
                 }));
             } catch (RuntimeException exception) {
@@ -754,9 +746,10 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
     }
 
     /** 先过滤失效事件，再按原始条件合并不同成员。每批保留事件与条件的对应关系。 */
-    private void sendMatches(BotProactiveTarget target, long groupId, List<MatchedSubscription> subscriptions,
-        Map<Long, String> mentions, Instant now) {
-        Map<ReminderAction, Set<String>> recipients = new LinkedHashMap<>();
+    private void sendMatches(List<BotProactiveTarget> channels, long groupId, List<MatchedSubscription> subscriptions,
+        Map<Long, BotGroupMember> members, Instant now) {
+        BotProactiveTarget target = channels.getFirst();
+        Map<ReminderAction, Set<Long>> recipients = new LinkedHashMap<>();
         Map<ReminderAction, Map<String, WatchCandidate>> grouped = new LinkedHashMap<>();
         for (MatchedSubscription subscription : subscriptions) {
             WarframeGroupWatchRuleDTO rule = subscription.rule();
@@ -766,9 +759,7 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                 Instant expiry = candidate.expiry();
                 if (expiry != null && !expiry.isAfter(now))
                     continue;
-                String mention = mentions.get(rule.getMemberId());
-                if (mention != null)
-                    recipients.computeIfAbsent(action, ignored -> new LinkedHashSet<>()).add(mention);
+                recipients.computeIfAbsent(action, ignored -> new LinkedHashSet<>()).add(rule.getMemberId());
                 grouped.computeIfAbsent(action, ignored -> new LinkedHashMap<>()).putIfAbsent(candidate.stableKey(),
                     candidate);
             }
@@ -776,9 +767,8 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
         List<ReminderAction> actions = List.copyOf(grouped.keySet());
         if (actions.isEmpty())
             return;
-        boolean nativeKeyboard =
-            botProactiveMessageSenderRouter.target(target).supports(BotChannelCapability.NATIVE_KEYBOARD);
-        int batchSize = nativeKeyboard ? KEYBOARD_ROWS / ROWS_PER_CONDITION : CONDITIONS_PER_NOTICE;
+        int batchSize =
+            botProactiveMessageSenderRouter.cardBatchSize(target, REMINDER_COMMANDS.size(), CONDITIONS_PER_NOTICE);
         for (int first = 0; first < actions.size(); first += batchSize) {
             List<ReminderAction> page = actions.subList(first, Math.min(first + batchSize, actions.size()));
             Map<String, WatchCandidate> unique = new LinkedHashMap<>();
@@ -789,79 +779,70 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                 for (int index = 0; index < page.size(); index++) {
                     ReminderAction action = page.get(index);
                     if (grouped.get(action).containsKey(key))
-                        conditions.add(action.label(index));
+                        conditions.add(action.condition());
                 }
                 rows.add(candidate.displayRow(now, String.join("；", conditions)));
             });
-            // 多批键盘只提及本批命中者，单批发送失败不重试，也不阻断后续批次。
-            List<String> batchMentions =
+            // 只为本批条件计算收件人，跨渠道时由同一个成员记录重新取得 QQ 号。
+            List<Long> memberIds =
                 page.stream().flatMap(action -> recipients.getOrDefault(action, Set.of()).stream()).distinct().toList();
-            BotProactiveTarget batchTarget = new BotProactiveTarget(target.platform(), target.botAccountId(),
-                target.conversationId(), batchMentions);
             try {
-                sendNotification(batchTarget, groupId, rows, nativeKeyboard ? page : List.of());
+                try {
+                    sendBatch(target, groupId, rows, page, memberIds, members);
+                } catch (BotMessageQuotaExceededException quota) {
+                    if (target.platform() != BotPlatform.QQ_OFFICIAL)
+                        throw quota;
+                    target = channels.stream().filter(channel -> channel.platform() == BotPlatform.ONEBOT).findFirst()
+                        .orElseThrow(() -> quota);
+                    log.warn("订阅本批被明确限流，改由同群 OneBot 投递 groupId={} 原因={}", groupId, BotMessageDiagnostics.reason(quota));
+                    // 后续批次也走 OneBot，已收到回执的前序批次不重放。
+                    sendBatch(target, groupId, rows, page, memberIds, members);
+                }
             } catch (RuntimeException failure) {
-                log.warn("订阅批次推送失败，保留本次认领 groupId={} first={}", groupId, first, failure);
+                // 复用命令回复的脱敏诊断，区分平台业务码与 HTTP 状态，保留认领防止重复投递。
+                log.warn("订阅批次推送失败，保留本次认领 groupId={} 渠道={} first={} 原因={}", groupId, target.platform(), first,
+                    BotMessageDiagnostics.reason(failure), failure);
             }
         }
     }
 
-    /** 共享群消息不能携带他人的规则编号。超出渠道标签上限时，按钮编号对应卡片中的完整原条件。 */
+    /** 出站前复查群绑定、连接归属和订阅授权，禁止跨平台复用用户标识。 */
+    private void sendBatch(BotProactiveTarget target, long groupId, List<Map<String, Object>> rows,
+        List<ReminderAction> actions, List<Long> memberIds, Map<Long, BotGroupMember> members) {
+        BotChannelKey key = new BotChannelKey(target.platform(), target.botAccountId());
+        if (!botChannelTargetSelector.isGroupTargetAvailable(groupId, key, target.conversationId())
+            || !authorized(target.platform(), target.botAccountId())) {
+            log.warn("订阅投递目标已失效 groupId={} 渠道={}", groupId, target.platform());
+            return;
+        }
+        List<String> mentions = memberIds.stream().map(members::get).filter(Objects::nonNull)
+            .filter(member -> Objects.equals(member.getGroupId(), groupId) && member.isEnabled())
+            .map(member -> target.platform() == BotPlatform.ONEBOT ? member.getQqId() : member.getMemberOpenid())
+            .filter(CharSequenceUtil::isNotBlank).distinct().toList();
+        BotProactiveTarget recipient =
+            new BotProactiveTarget(target.platform(), target.botAccountId(), target.conversationId(), mentions, false);
+        // 保留同一批任务和收件人，渠道仅解析自己可以展示的内容。
+        botProactiveMessageSenderRouter.sendCard(recipient,
+            () -> warframeSubscriptionNotificationImageProvider.render(groupId, rows),
+            () -> rows.stream().map(WatchCandidate::messageLine).collect(Collectors.joining("\n")),
+            () -> reminderCommands(actions));
+    }
+
+    /** 同一条件下的成员共用一对命令，声明不携带成员身份和个人订阅编号。 */
     private record ReminderAction(String condition, String arguments) {
-        /** 卡片中的条件序号与本批按钮对一一对应。 */
-        private String label(int index) {
-            return (index + 1) + " · " + condition;
-        }
-
-        /** 同一对按钮只改变动作，成员和群由点击时的消息上下文解析。 */
-        private void addButtons(List<BotMessagePart.Button> buttons, int index) {
-            if (arguments == null)
-                return;
-            String subject =
-                condition.length() + "取消订阅 · ".length() <= MAX_BUTTON_LABEL ? condition : "条件 " + (index + 1);
-            buttons.add(new BotMessagePart.Button("订阅 · " + subject, "订阅 " + arguments, false, buttons.size()));
-            buttons.add(new BotMessagePart.Button("取消订阅 · " + subject, "取消订阅 " + arguments, false, buttons.size()));
-        }
     }
 
-    /** 图片、文字共用同一组操作。只在发送前降级，避免渠道已受理后重复投递。 */
-    private void sendNotification(BotProactiveTarget target, long groupId, List<Map<String, Object>> rows,
-        List<ReminderAction> actions) {
-        List<BotMessagePart.Button> options = new ArrayList<>();
-        for (int index = 0; index < actions.size(); index++)
-            actions.get(index).addButtons(options, index);
-        BotMessagePart.Keyboard keyboard = options.isEmpty() ? null : new BotMessagePart.Keyboard(options);
-        PreparedBotMessage preparedImage = null;
-        if (botProactiveMessageSenderRouter.target(target).supportsComposition(List.of(PartKind.IMAGE))) {
-            try {
-                Optional<BotMessagePart.Image> image =
-                    warframeSubscriptionNotificationImageProvider.render(groupId, rows);
-                if (image.isPresent())
-                    preparedImage = botProactiveMessageSenderRouter.prepare(target,
-                        keyboard != null && botProactiveMessageSenderRouter.target(target)
-                            .supportsComposition(List.of(PartKind.IMAGE, PartKind.KEYBOARD))
-                                ? List.of(image.get(), keyboard) : List.of(image.get()));
-            } catch (RuntimeException exception) {
-                log.warn("订阅图片准备失败，使用文字通知", exception);
-            }
+    /** 只声明可精确还原的条件。目标启用状态、触发词和实际展示交由公共消息链处理。 */
+    private static List<RelatedCommand> reminderCommands(List<ReminderAction> actions) {
+        List<RelatedCommand> commands = new ArrayList<>(actions.size() * REMINDER_COMMANDS.size());
+        for (ReminderAction action : actions) {
+            if (action.arguments() == null)
+                continue;
+            for (String code : REMINDER_COMMANDS)
+                RelatedCommand.query(code, action.condition(), CommandDisplay.MENU_WITH_TRIGGER, action.arguments())
+                    .ifPresent(commands::add);
         }
-        if (preparedImage != null) {
-            try (PreparedBotMessage message = preparedImage) {
-                message.send();
-            }
-            return;
-        }
-        String text = rows.stream().map(WatchCandidate::messageLine).collect(Collectors.joining("\n"));
-        if (keyboard != null && botProactiveMessageSenderRouter.target(target)
-            .supportsComposition(List.of(PartKind.TEXT, PartKind.KEYBOARD))) {
-            try (PreparedBotMessage message = botProactiveMessageSenderRouter.prepare(target,
-                List.of(new BotMessagePart.Text(text, false), keyboard))) {
-                message.send();
-            }
-            return;
-        }
-        botProactiveMessageSenderRouter.sendGroupText(target.platform(), new BotProactiveGroupMessage(
-            target.botAccountId(), target.conversationId(), text, target.mentionUserIds()));
+        return commands;
     }
 
     /**
@@ -888,17 +869,22 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
      * @param instances 实例。
      * @return 匹配的业务结果；没有有效数据时为空。
      */
-    private Optional<SelectedChannel> selectChannel(List<BotGroupBot> bindings,
+    private List<BotProactiveTarget> availableChannels(List<BotGroupBot> bindings,
         Map<Long, BotChannelInstanceRecord> instances) {
-        Optional<BotChannelTarget> selected =
-            botChannelTargetSelector
-                .targetsWithRequiredCapabilities(bindings, instances, Set.of(BotChannelCapability.TEXT_MESSAGE))
-                .stream()
-                .filter(target -> connected(
-                    new SelectedChannel(target.binding(), target.instance(), target.instance().platform())))
-                .findFirst();
-        return selected
-            .map(target -> new SelectedChannel(target.binding(), target.instance(), target.instance().platform()));
+        return botChannelTargetSelector
+            .targetsWithRequiredCapabilities(bindings, instances, Set.of(BotChannelCapability.TEXT_MESSAGE)).stream()
+            .map(target -> new SelectedChannel(target.binding(), target.instance(), target.instance().platform()))
+            .filter(this::connected)
+            .filter(channel -> authorized(channel.platform(), channel.instance().botAccountId()))
+            .map(channel -> new BotProactiveTarget(channel.platform(), channel.instance().botAccountId(),
+                channel.binding().getScopeKey(), List.of(), false))
+            .toList();
+    }
+
+    /** 订阅推送不重新执行订阅命令，只判断候选实例的业务权限。 */
+    private boolean authorized(BotPlatform platform, String account) {
+        BotInstanceCommandCapability policy = botInstanceCommandCapabilityProvider.getIfAvailable();
+        return policy != null && policy.canHandle(platform, account, WarframeCommandCodes.SUBSCRIBE);
     }
 
     /**
@@ -1218,6 +1204,10 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                     fields.put("评级", rating.label());
                 if (values.get("essenceAmount") instanceof Number amount)
                     fields.put("社区估值", amount + " 精华/小时（社区估值）");
+                if (values.get("upperQuartileAmount") instanceof Number upperQuartile)
+                    fields.put("高效收益", upperQuartile + " 精华/小时");
+                if (values.get("sampleCount") instanceof Number samples)
+                    fields.put("样本", samples + " 场");
             }
             Object node = values.getOrDefault("nodeName", values.get("node"));
             String event = CharSequenceUtil.blankToDefault(Objects.toString(node, ""), type.getNotificationLabel());

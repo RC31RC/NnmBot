@@ -14,6 +14,7 @@ import jakarta.annotation.Resource;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 
 /**
@@ -115,8 +116,20 @@ public class BotGroupCommandContextResolver {
      * @return 已连接实例的平台列表，保留同平台多个实例
      */
     public List<BotPlatform> connectedPlatforms(long groupId) {
+        return connectedPlatforms(groupId, null);
+    }
+
+    /** 只在候选实例已获该命令授权时才将其计为可接管的渠道。 */
+    public boolean hasCapableOneBot(long groupId, Set<Long> capableInstanceIds) {
+        return !capableInstanceIds.isEmpty()
+            && connectedPlatforms(groupId, capableInstanceIds).contains(BotPlatform.ONEBOT);
+    }
+
+    /** 关联回执需要全部连接，未配对消息的分流则需要按命令授权过滤。 */
+    private List<BotPlatform> connectedPlatforms(long groupId, Set<Long> authorized) {
         BotTopologySnapshot snapshot = botTopologyStore.snapshot();
         return snapshot.bindings().getOrDefault(groupId, List.of()).stream().filter(Binding::enabled)
+            .filter(binding -> authorized == null || authorized.contains(binding.botInstanceId()))
             .map(binding -> snapshot.metadata().get(binding.botInstanceId()))
             .filter(instance -> instance != null && instance.enabled())
             .filter(instance -> botChannelRegistry.find(new BotChannelKey(instance.platform(), instance.botAccountId()))

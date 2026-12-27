@@ -7,7 +7,6 @@ import com.nnm.bot.core.render.RenderEngine;
 import java.util.Locale;
 import cn.hutool.core.util.ObjUtil;
 
-import com.nnm.bot.core.render.engine.OpenHtmlToPdfEngine;
 import com.nnm.bot.core.render.engine.PlaywrightEngine;
 import com.nnm.bot.core.render.config.RenderPluginProperties;
 import lombok.extern.slf4j.Slf4j;
@@ -48,7 +47,6 @@ public class RenderEngineProviderLoader {
     public List<RenderEngineProvider> load(RenderPluginProperties renderPluginProperties) {
         renderPluginProperties.validate();
         LinkedHashMap<String, RenderEngineProvider> providers = new LinkedHashMap<>();
-        add(providers, new OpenHtmlToPdfProvider());
         add(providers, new PlaywrightProvider());
         if (renderPluginProperties.isEnabled() && renderPluginProperties.isExternalEnabled()) {
             loadExternal(renderPluginProperties.getDirectory(), providers);
@@ -155,52 +153,6 @@ public class RenderEngineProviderLoader {
             }
         }
         classLoaders.clear();
-    }
-
-    /** 为默认轻量引擎提供 SPI 适配。 */
-    private static final class OpenHtmlToPdfProvider implements RenderEngineProvider {
-        /**
-         * 返回标识。
-         *
-         * @return 标识文本
-         */
-        @Override
-        public String id() {
-            return "openhtmltopdf";
-        }
-
-        /**
-         * 返回OpenHTMLToPDF提供器在加载或分发时使用的排序值。
-         *
-         * @return 订单
-         */
-        @Override
-        public int order() {
-            return 20;
-        }
-
-        /**
-         * 判断可用是否成立。
-         *
-         * @param context 当前操作使用的渲染引擎提供器上下文
-         * @return 可用是否成立
-         */
-        @Override
-        public boolean isAvailable(RenderEngineProviderContext context) {
-            return true;
-        }
-
-        /**
-         * 创建渲染引擎。
-         *
-         * @param renderEngineProviderContext 渲染引擎提供器上下文
-         * @return 渲染引擎
-         */
-        @Override
-        public RenderEngine create(RenderEngineProviderContext renderEngineProviderContext) {
-            return new OpenHtmlToPdfEngine(renderEngineProviderContext.templateBaseUri(),
-                renderEngineProviderContext.fontPaths());
-        }
     }
 
     /** 为高保真浏览器引擎提供 SPI 适配。 */

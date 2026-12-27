@@ -1,78 +1,64 @@
 package com.nnm.bot.core.plugin.response;
 
-import com.nnm.bot.core.plugin.constant.CommandPresentationConstants;
-
-import com.nnm.bot.core.plugin.constant.MatchType;
-import com.nnm.bot.core.group.service.BotGroupCommandContextResolver;
-import com.nnm.bot.core.group.service.BotGroupMemberIdentityResolver;
-import com.nnm.bot.core.messaging.model.BotMessageContext;
-import com.nnm.bot.core.plugin.api.CommandAccessPolicy;
-import com.nnm.bot.core.plugin.api.RelatedCommand;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants.CommandDisplay;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants;
+import com.nnm.bot.core.messaging.model.RelatedCommand;
+import com.nnm.bot.core.messaging.render.ButtonLayout;
+import com.nnm.bot.core.plugin.api.CommandInvocation;
+import com.nnm.bot.core.plugin.api.CommandPage;
+import com.nnm.bot.core.plugin.api.PagedCommand;
 import com.nnm.bot.core.plugin.api.ReplyAction;
-import com.nnm.bot.core.plugin.registry.RuntimeCommand;
+import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.core.plugin.registry.CommandRegistry;
+import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.List;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
-import com.nnm.bot.core.group.service.BotGroupCommandContext;
-import java.util.Optional;
 
-/** 将当前回复中的导航目标解析为命令；目标命令仍按实际身份逐项校验。 */
+/** 群内按钮对所有人可见。这里只编译命令声明，点击时由命令执行链按点击者的身份鉴权。 */
+@Slf4j
 @Component
 public class PluginCommandRelatedActionProvider implements CommandRelatedActionProvider {
+    /** 读取目标命令的当前触发词、匹配方式和启用状态。 */
     @Resource
     private CommandRegistry commandRegistry;
-    @Resource
-    private CommandAccessPolicy commandAccessPolicy;
-    @Resource
-    private BotGroupCommandContextResolver botGroupCommandContextResolver;
-    @Resource
-    private BotGroupMemberIdentityResolver botGroupMemberIdentityResolver;
 
-    /**
-     * 提供当前场景可用的交互操作。
-     *
-     * @param context 当前操作使用的机器人消息上下文
-     * @param current 当前
-     * @param related 关联
-     * @return 当前场景可用的交互操作
-     */
+    /** 跳过已下线或无法按声明组装的目标，不预先查询成员、积分或角色。 */
     @Override
-    public List<ReplyAction> actions(BotMessageContext context, RuntimeCommand current, List<RelatedCommand> related) {
-        if (context == null || related.isEmpty() || !current.configuration().enabled() || !groupAvailable(context))
+    public List<ReplyAction> actions(CommandInvocation invocation, List<RelatedCommand> related) {
+        if (related.isEmpty())
             return List.of();
         List<ReplyAction> actions = new ArrayList<>();
         for (RelatedCommand link : related) {
             RuntimeCommand runtimeCommand = commandRegistry.command(link.targetCode()).orElse(null);
-            if (runtimeCommand == null || !runtimeCommand.configuration().enabled()
-                || !commandAccessPolicy.allowed(context, runtimeCommand.descriptor(), runtimeCommand.configuration()))
+            if (runtimeCommand == null || !runtimeCommand.configuration().enabled()) {
+                log.debug("跳过导航 目标={} 原因=未注册或已停用", link.targetCode());
                 continue;
-            String trigger = runtimeCommand.descriptor().code().equals(current.descriptor().code())
-                ? runtimeCommand.descriptor().name() : runtimeCommand.descriptor().lookupTriggers().getFirst().name();
-            if (runtimeCommand.descriptor().matchType() == MatchType.EXACT && !link.arguments().isEmpty())
-                continue;
+            }
+            String trigger = runtimeCommand.descriptor().replyTrigger(invocation);
             StringBuilder text = new StringBuilder(trigger);
             for (RelatedCommand.Argument argument : link.arguments())
                 text.append(' ').append(argument.value());
-            if (text.length() <= CommandPresentationConstants.MAX_RELATED_ACTION_TEXT_LENGTH)
-                actions.add(new ReplyAction.Command(link.title(), text.toString(), false));
+            String value = text.toString();
+            // 精确命令只有实现 PagedCommand 后才允许独立的页码后缀，与入站注册表规则保持一致。
+            if (runtimeCommand.descriptor().matchType() == MatchType.EXACT && !link.arguments().isEmpty()
+                && (!(runtimeCommand.plugin() instanceof PagedCommand)
+                    || !trigger.equals(CommandPage.withoutSuffix(value)))) {
+                log.warn("跳过导航 目标={} 原因=精确匹配命令不接受该参数", link.targetCode());
+                continue;
+            }
+            String label = link.display() == CommandDisplay.MENU_WITH_TRIGGER
+                ? ButtonLayout.actionLabel(trigger, link.title()) : link.title();
+            if (value.length() > BotMessageConstants.MAX_COMMAND_ACTION_LENGTH
+                || label.length() > BotMessageConstants.MAX_BUTTON_LABEL_LENGTH
+                || label.chars().anyMatch(Character::isISOControl)) {
+                log.debug("跳过导航 目标={} 原因=操作无法完整呈现", link.targetCode());
+                continue;
+            }
+            actions.add(new ReplyAction.Command(label, value, link.display()));
         }
         return List.copyOf(actions);
-    }
-
-    /**
-     * 检查组可用是否满足条件。
-     *
-     * @param botMessageContext 机器人消息上下文
-     * @return 检查通过时返回 true
-     */
-    private boolean groupAvailable(BotMessageContext botMessageContext) {
-        if (!botMessageContext.isGroupMessage())
-            return true;
-        Optional<BotGroupCommandContext> scope = botGroupCommandContextResolver.resolve(botMessageContext);
-        return scope.isPresent()
-            && botGroupMemberIdentityResolver.findByContext(scope.get().group().getId(), botMessageContext)
-                .filter(member -> !member.isEnabled()).isEmpty();
     }
 }

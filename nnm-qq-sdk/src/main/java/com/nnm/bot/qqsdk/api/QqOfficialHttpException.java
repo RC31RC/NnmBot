@@ -1,9 +1,11 @@
 package com.nnm.bot.qqsdk.api;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import com.nnm.bot.qqsdk.api.dto.QqOfficialApiResponseDTO.MessageDTO;
 import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
@@ -13,8 +15,9 @@ public final class QqOfficialHttpException extends RuntimeException {
     private static final ObjectMapper ERROR_MAPPER = new ObjectMapper();
 
     /** 仅输出预定义关键词，避免上游错误消息回显文件名、签名或用户身份。 */
-    private static final List<String> UPLOAD_HINTS = List.of("文件名", "file_name", "filename", "大小", "容量", "限额",
-        "file_size", "quota", "格式", "类型", "权限", "频率", "审核", "违规", "风控", "禁止", "安全", "超时", "md5", "sha1");
+    private static final List<String> DIAGNOSTIC_HINTS = List.of("文件名", "file_name", "filename", "大小", "容量", "限额",
+        "file_size", "quota", "格式", "类型", "权限", "频率", "审核", "违规", "风控", "禁止", "安全", "超时", "md5", "sha1", "敏感", "拦截",
+        "限频", "过期", "重复", "频控", "msg_id", "msg_seq", "markdown", "openid");
 
     private final int status;
     /** 已受传输层大小限制的正文，用于判断签名过期等特定协议情形。 */
@@ -35,8 +38,13 @@ public final class QqOfficialHttpException extends RuntimeException {
         this.status = status;
         this.responseBody = responseBody;
         this.error = errorPayload(responseBody);
-        String trace = headerTraceId != null ? headerTraceId : error == null ? null : error.traceId();
-        this.traceId = trace != null && trace.matches("[A-Za-z0-9_-]{1,128}") ? trace : null;
+        String trace = validTrace(headerTraceId) || error == null ? headerTraceId : error.traceId();
+        this.traceId = validTrace(trace) ? trace : null;
+    }
+
+    /** 日志只接收有限长度的追踪标识，拒绝控制字符和任意正文。 */
+    private static boolean validTrace(String trace) {
+        return trace != null && trace.matches("[A-Za-z0-9_-]{1,128}");
     }
 
     /**
@@ -54,16 +62,24 @@ public final class QqOfficialHttpException extends RuntimeException {
      * @return QQ API 错误码
      */
     public Integer qqCode() {
-        return error == null ? null : error.errCode();
+        if (error == null)
+            return null;
+        return error.errCode() != null && error.errCode() != 0 ? error.errCode() : error.code();
+    }
+
+    /** 消息创建也可能在 2xx 响应里返回 code。其他接口的 code 字段不作为统一错误标志。 */
+    static boolean hasBusinessError(JsonNode payload, Class<?> responseType) {
+        return payload.path("err_code").asInt() != 0 || responseType == MessageDTO.class
+            && payload.path("code").asInt() != 0 && payload.path("id").asText("").isBlank();
     }
 
     /** 只标出平台原文提及的字段，不将关键词推断为失败原因。 */
-    List<String> uploadHints() {
+    public List<String> diagnosticHints() {
         if (error == null) {
             return List.of();
         }
         String message = (error.errMsg() + " " + error.message()).toLowerCase(Locale.ROOT);
-        return UPLOAD_HINTS.stream().filter(message::contains).toList();
+        return DIAGNOSTIC_HINTS.stream().filter(message::contains).toList();
     }
 
     /**
@@ -105,6 +121,6 @@ public final class QqOfficialHttpException extends RuntimeException {
     /** 平台返回的错误字段。 */
     @JsonIgnoreProperties(ignoreUnknown = true)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    private record ErrorDTO(Integer errCode, String traceId, String errMsg, String message) {
+    private record ErrorDTO(Integer errCode, Integer code, String traceId, String errMsg, String message) {
     }
 }

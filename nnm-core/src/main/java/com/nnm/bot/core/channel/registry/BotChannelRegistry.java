@@ -151,8 +151,8 @@ public class BotChannelRegistry {
      * @param key 用于检索或存储的键
      * @param error 触发本次处理的异常或失败原因
      */
-    public void failed(BotChannelKey key, Throwable error) {
-        update(key, BotChannelStatus.ERROR, ObjUtil.isNull(error) ? null : error.getMessage());
+    public void failed(BotChannelKey key, String error) {
+        update(key, BotChannelStatus.ERROR, error);
     }
 
     /**

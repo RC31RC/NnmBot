@@ -1,5 +1,6 @@
 package com.nnm.bot.admin.service.bot.command.impl;
 
+import com.nnm.bot.core.plugin.constant.SystemCommandCodes;
 import cn.hutool.core.text.CharSequenceUtil;
 
 import com.nnm.bot.admin.constant.bot.BotManagementErrorCode;
@@ -34,7 +35,6 @@ import com.nnm.bot.admin.repository.system.SysRoleRepository;
 import com.nnm.bot.admin.service.bot.command.BotCommandManagementService;
 import com.nnm.bot.core.plugin.constant.CommandBoundaryPolicy;
 import com.nnm.bot.core.plugin.api.CommandTrigger;
-import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.core.plugin.api.CommandDescriptor;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandMetadataDTO;
@@ -120,18 +120,23 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
         CommandDescriptor descriptor = commandRegistry.command(code).map(RuntimeCommand::descriptor).orElseGet(() -> {
             CommandMetadataDTO metadata = commandRegistry.metadata(plugin);
             return new CommandDescriptor(metadata.code(), metadata.name(), List.of(), "", "", metadata.matchType(),
-                metadata.order());
+                metadata.order(), null);
         });
         boolean leading = Boolean.TRUE.equals(botCommandSaveDTO.leadingArgumentsEnabled());
-        if (leading && (descriptor.matchType() != MatchType.PREFIX
-            || !commandRegistry.metadata(plugin).supportsLeadingArguments()))
-            throw new BusinessException(BotManagementErrorCode.COMMAND_LEADING_UNSUPPORTED);
         Map<String, BotCommandTriggerSaveDTO> triggers = normalizeTriggers(botCommandSaveDTO.triggers());
         // 保存时从当前事务重新读取触发词，避免并发编辑使用尚未刷新的注册表快照。
         botCommandRepository.findFirstByOrderByIdAsc();
         BotCommand botCommand = botCommandRepository.findByCodeIgnoreCase(code).orElseGet(BotCommand::new);
         String name = valueOr(botCommandSaveDTO.name(), descriptor.name());
-        validateTriggerOwnership(plugin, descriptor.code(), name, triggers, leading);
+        Map<String, CommandTrigger> requested = CommandTrigger.index(name,
+            triggers.values().stream().map(alias -> new CommandTrigger(alias.name(), alias.boundaryPolicy())).toList());
+        validateTriggerOwnership(plugin, descriptor.code(), requested, leading);
+        // 只允许选择本次提交的有效入口。名称为默认项，改名时无需同步旧名称。
+        String selected = CharSequenceUtil.trim(botCommandSaveDTO.preferredTrigger());
+        CommandTrigger preferred = requested.get(normalize(selected));
+        BusinessAssert.isTrue(CharSequenceUtil.isBlank(selected) || preferred != null,
+            BotManagementErrorCode.COMMAND_PREFERRED_TRIGGER_INVALID);
+        botCommand.setPreferredTrigger(preferred == null || name.equalsIgnoreCase(selected) ? null : preferred.name());
         botCommand.setLeadingArgumentsEnabled(leading);
         botCommand.setCode(descriptor.code());
         botCommand.setName(name);
@@ -326,6 +331,8 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
     public void updateCost(String code, BotCommandCostSaveDTO botCommandCostSaveDTO) {
         BotCommand command = botCommandRepository.findByCodeIgnoreCase(code)
             .orElseThrow(() -> new BusinessException(BotManagementErrorCode.COMMAND_NOT_FOUND));
+        BusinessAssert.isTrue(!SystemCommandCodes.FENCING.equalsIgnoreCase(command.getCode()),
+            BotManagementErrorCode.FENCING_COST_FORBIDDEN);
         BotCommandCost existing = botCommandCostRepository.findByCommandId(command.getId()).orElse(null);
         boolean enabled = BooleanUtil.isTrue(botCommandCostSaveDTO.enabled());
         if (enabled && (existing == null || !existing.isEnabled())) {
@@ -342,11 +349,8 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
     }
 
     /** 自身同名别名可以单独指定边界。跨命令则同时检查显式名称和插件认可的前置组合。 */
-    private void validateTriggerOwnership(BotPlugin<?> plugin, String code, String name,
-        Map<String, BotCommandTriggerSaveDTO> triggers, boolean leading) {
-        Map<String, CommandTrigger> requested = new LinkedHashMap<>();
-        triggers.forEach((key, value) -> requested.put(key, new CommandTrigger(value.name(), value.boundaryPolicy())));
-        requested.putIfAbsent(normalize(name), new CommandTrigger(name, null));
+    private void validateTriggerOwnership(BotPlugin<?> plugin, String code, Map<String, CommandTrigger> requested,
+        boolean leading) {
         if (leading) {
             for (CommandTrigger trigger : requested.values()) {
                 if (requested.keySet().stream()
@@ -365,19 +369,17 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             if (otherCode.equals(normalize(code)))
                 continue;
             BotPlugin<?> otherPlugin = plugins.remove(otherCode);
-            Map<String, CommandTrigger> existing = new LinkedHashMap<>();
-            for (BotCommandAlias alias : aliases.getOrDefault(other.getId(), List.of()))
-                existing.put(normalize(alias.getAliasName()),
-                    new CommandTrigger(alias.getAliasName(), alias.getBoundaryPolicy()));
-            existing.putIfAbsent(normalize(other.getName()), new CommandTrigger(other.getName(), null));
+            Map<String, CommandTrigger> existing =
+                CommandTrigger.index(other.getName(), aliases.getOrDefault(other.getId(), List.of()).stream()
+                    .map(alias -> new CommandTrigger(alias.getAliasName(), alias.getBoundaryPolicy())).toList());
             checkTriggerOverlap(requested, leading ? plugin : null, existing,
                 other.isLeadingArgumentsEnabled() ? otherPlugin : null);
         }
-        // 尚未落库的插件仍会以目录显示名注册。
+        // 即使插件尚未配置，目录显示名也需要保留，避免下次注册时产生冲突。
         for (BotPlugin<?> registered : plugins.values()) {
-            String displayName = commandRegistry.metadata(registered).name();
-            checkTriggerOverlap(requested, leading ? plugin : null,
-                Map.of(normalize(displayName), new CommandTrigger(displayName, null)), null);
+            CommandMetadataDTO metadata = commandRegistry.metadata(registered);
+            checkTriggerOverlap(requested, leading ? plugin : null, CommandTrigger.index(metadata.name(), List.of()),
+                null);
         }
     }
 
@@ -463,9 +465,9 @@ public class BotCommandManagementServiceImpl implements BotCommandManagementServ
             ObjUtil.isNull(command) ? metadata.name() : command.getName(), gameCode,
             ObjUtil.isNull(command) ? "" : command.getDescription(), metadata == null ? null : metadata.matchType(),
             ObjUtil.isNotNull(command) && command.isEnabled(), triggers,
+            command == null ? null : command.getPreferredTrigger(),
             ObjUtil.isNull(command) ? 0 : command.getCooldownSeconds(),
             ObjUtil.isNotNull(command) && command.isMentionInvoker(),
-            metadata != null && metadata.supportsLeadingArguments(),
             command != null && command.isLeadingArgumentsEnabled(),
             ObjUtil.isNull(command) || ObjUtil.isNull(command.getPermissionOverride()) ? ""
                 : command.getPermissionOverride(),

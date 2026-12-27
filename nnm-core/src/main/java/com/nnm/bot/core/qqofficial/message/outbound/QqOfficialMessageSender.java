@@ -131,6 +131,9 @@ public class QqOfficialMessageSender implements BotMessageSender {
     @Override
     public PreparedBotMessage prepare(BotMessageContext context, List<BotMessagePart> blocks, String mentionUserId,
         BotMessageSendPermit permit) {
+        if (context.isGroupMessage() && blocks.stream()
+            .anyMatch(block -> block instanceof BotMessagePart.Text text && !text.mentions().isEmpty()))
+            blocks = blocks.stream().map(QqOfficialMemberMarkdown::render).toList();
         return this.qqOfficialGatewayClient.apiClient(context.botAccountId())
             .prepare(context.nativeSource(QqOfficialMessageSource.class), blocks, permit);
     }

@@ -1,33 +1,48 @@
 package com.nnm.bot.warframe.runtime.service.vendor.impl;
 
-import com.nnm.bot.warframe.runtime.pojo.dto.vendor.AcrithisSelectionDTO;
-import com.nnm.bot.warframe.runtime.pojo.vo.vendor.AcrithisVO;
-import com.nnm.bot.warframe.runtime.pojo.vo.vendor.AcrithisVO.OfferVO;
-import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiRotationRawData.Reward;
-import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiRotationRawData;
-import com.nnm.bot.warframe.runtime.client.worldstate.WarframeRotationWikiSource;
 import cn.hutool.core.util.StrUtil;
 import com.nnm.bot.common.validation.BusinessAssert;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityMappingScope;
+import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
 import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialReferenceKeys;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameIndexDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.reference.OfficialItemLocalizationDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialVendorDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialVendorDTO.ItemsDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialVendorDTO.ItemsItemPricesItemReferencesDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialVendorDTO.ItemsItemReferencesDTO;
 import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
+import com.nnm.bot.warframe.runtime.cache.WarframeRotationConfirmationCache;
+import com.nnm.bot.warframe.runtime.client.worldstate.WarframeRotationWikiSource;
 import com.nnm.bot.warframe.runtime.constant.WarframeValenceElement;
 import com.nnm.bot.warframe.runtime.constant.WarframeWeaponVendor;
 import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateErrorCode;
+import com.nnm.bot.warframe.runtime.constant.WikiRefreshStatus;
 import com.nnm.bot.warframe.runtime.mapper.WarframeTimeDisplay;
+import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateMarkupCleaner;
 import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateProjector;
-import com.nnm.bot.warframe.runtime.cache.WarframeRotationConfirmationCache;
+import com.nnm.bot.warframe.runtime.ocr.WarframeRotationScreenshot;
+import com.nnm.bot.warframe.runtime.pojo.dto.vendor.AcrithisSelectionDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.vendor.WarframeVendorObservationDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.RotationProposalDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.AcrithisVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.AcrithisVO.OfferVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.NatahgasaCardVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.NatahgasaCardVO.CostVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO.ElementVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO.VendorVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO.WeaponVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldPriceVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateCommandVO;
+import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiRotationRawData;
+import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiRotationRawData.Reward;
+import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiSnapshotRawData.Ware;
+import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiSnapshotRawData.Wares;
 import com.nnm.bot.warframe.runtime.service.vendor.WarframeVendorRotationService;
 import jakarta.annotation.Resource;
 import java.math.BigDecimal;
@@ -43,14 +58,18 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialVendorDTO.ItemsItemPricesItemReferencesDTO;
 
 /** 官方商品顺序和分组按采用版本读取，人工加成只保留当前四日窗口。 */
 @Service
 public class WarframeVendorRotationServiceImpl implements WarframeVendorRotationService {
+    private static final String WARE_IMAGE_PREFIX = "natahgasa:";
+    /** 只在官方本地化记录无图时读取已审核的商品配图，不替换官方名称。 */
+    @Resource
+    private WarframeCommunityCatalogService warframeCommunityCatalogService;
+
     private static final String ACRITHIS_VENDOR = "/Lotus/Types/Game/VendorManifests/Duviri/AcrithisVendorManifest";
     private static final BigDecimal WEEK_HOURS = BigDecimal.valueOf(168);
     /** 查询后台采集的社区数据，人工结果优先。 */
@@ -65,6 +84,7 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
     private static final int WEEK_DAYS = 7;
     private static final String CURRENT_STEEL_OFFER = "本周轮换";
     private static final int WEAPON_ROTATION_DAYS = 4;
+    private static final String MANUAL_SOURCE = "人工确认";
     private static final BigDecimal MIN_BONUS = BigDecimal.valueOf(25);
     private static final BigDecimal MAX_BONUS = BigDecimal.valueOf(60);
 
@@ -79,6 +99,75 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
     /** 按轮次读取和写入各实例共用的人工确认。 */
     @Resource
     private WarframeRotationConfirmationCache warframeRotationConfirmationCache;
+
+    /** 兑换页只提供英文名称。合并商品和材料后一次查索引、一次批量补图，避免逐件查库。 */
+    @Override
+    public NatahgasaCardVO natahgasa() {
+        Wares wares = warframeRotationWikiSource.natahgasa().orElse(null);
+        if (wares == null)
+            return new NatahgasaCardVO(
+                WarframeTimeDisplay.formatMinute(WikiRotationRawData.nextMonday(clock.instant())), "本周商品待确认",
+                List.of());
+        Set<String> names = new HashSet<>();
+        for (Ware ware : wares.offers()) {
+            names.add(ware.name());
+            ware.costs().forEach(cost -> names.add(cost.name()));
+        }
+        Map<String, WareLabel> labels = wareLabels(names);
+        List<NatahgasaCardVO.OfferVO> offers = new ArrayList<>();
+        for (Ware ware : wares.offers()) {
+            WareLabel item = labels.get(ware.name());
+            List<CostVO> costs = ware.costs().stream().map(cost -> {
+                WareLabel material = labels.get(cost.name());
+                return new CostVO(material.name(), material.iconUrl(), cost.count());
+            }).toList();
+            offers
+                .add(new NatahgasaCardVO.OfferVO(item.name(), item.iconUrl(), ware.count(), ware.multiplier(), costs));
+        }
+        return new NatahgasaCardVO(WarframeTimeDisplay.formatMinute(wares.expiry()), "社区上报", List.copyOf(offers));
+    }
+
+    /** 只有英文全名唯一命中时才绑定图标。同名不同礼包仅使用一致的译名，不指定具体业务键。 */
+    private Map<String, WareLabel> wareLabels(Set<String> names) {
+        WarframeOfficialDataDomain domain = WarframeOfficialDataDomain.ITEM_LOCALIZATION;
+        WarframeOfficialNameIndexDTO index = warframeOfficialLookupService.nameIndex(domain);
+        Map<String, WareLabel> labels = new LinkedHashMap<>();
+        Map<String, String> keys = new LinkedHashMap<>();
+        for (String name : names) {
+            List<WarframeOfficialNameDTO> matches =
+                index.matches(domain, name).stream().map(index.items()::get).filter(Objects::nonNull)
+                    .filter(row -> name.equalsIgnoreCase(WarframeWorldStateMarkupCleaner.clean(row.officialName())))
+                    .toList();
+            List<String> translations = matches.stream()
+                .map(row -> WarframeWorldStateMarkupCleaner.clean(row.localizedName())).distinct().toList();
+            String label = translations.size() == 1 && StrUtil.isNotBlank(translations.getFirst())
+                ? translations.getFirst() : name;
+            labels.put(name, new WareLabel(label, null));
+            if (matches.size() == 1)
+                keys.put(name, matches.getFirst().bkey().toLowerCase(Locale.ROOT));
+        }
+        if (!keys.isEmpty()) {
+            Map<String, WarframeOfficialRecordReadDTO> records =
+                warframeOfficialLookupService.records(domain, keys.values());
+            keys.forEach((name, key) -> {
+                WarframeOfficialRecordReadDTO record = records.get(key);
+                if (record != null && record.data() instanceof OfficialItemLocalizationDTO item)
+                    labels.put(name, new WareLabel(labels.get(name).name(), item.getIconUrl()));
+            });
+        }
+        // 同名礼包也可以共用一种配图；只允许显式的商人作用域映射，不用模糊名称猜图。
+        if (labels.values().stream().anyMatch(label -> StrUtil.isBlank(label.iconUrl()))) {
+            Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings =
+                warframeCommunityCatalogService.mappingTargets();
+            labels.replaceAll((name, label) -> StrUtil.isNotBlank(label.iconUrl()) ? label : new WareLabel(label.name(),
+                warframeCommunityCatalogService.imageUrl(mappings, WARE_IMAGE_PREFIX + name)));
+        }
+        return labels;
+    }
+
+    /** 当次查询内复用的展示信息，不缓存官方资料实体。 */
+    private record WareLabel(String name, String iconUrl) {
+    }
 
     /**
      * 返回钢铁之路。
@@ -237,7 +326,62 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
     /** 只接受当前目录的键，换周后拒绝旧表单。 */
     @Override
     public AcrithisVO confirmAcrithis(AcrithisSelectionDTO selection) {
+        validateSelection(acrithis(), selection);
+        warframeRotationConfirmationCache.saveAcrithis(selection);
+        return acrithis();
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public WikiRefreshStatus refreshPublishedRotation() {
+        return warframeRotationWikiSource.refresh();
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public RotationProposalDTO<AcrithisSelectionDTO> prepareAcrithis(List<String> names) {
+        return matchWeeklyOffers(acrithis(), names);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public RotationProposalDTO<AcrithisSelectionDTO>
+        prepareAcrithisFromScreenshot(WarframeRotationScreenshot screenshot) {
         AcrithisVO current = acrithis();
+        List<String> candidates = current.options().stream().map(OfferVO::name).toList();
+        return matchWeeklyOffers(current, screenshot.matchDistinctOffers(candidates));
+    }
+
+    /** 同一次提案中的商品名、目录和到期时刻必须来自同一周。 */
+    private static RotationProposalDTO<AcrithisSelectionDTO> matchWeeklyOffers(AcrithisVO current, List<String> names) {
+        BusinessAssert.isTrue(!current.manual(), WarframeWorldStateErrorCode.VENDOR_ALREADY_CONFIRMED);
+        BusinessAssert.isTrue(current.limit() > 0 && names.size() == current.limit(),
+            WarframeWorldStateErrorCode.ACRITHIS_INCOMPLETE);
+        List<String> keys = new ArrayList<>();
+        for (String name : names) {
+            List<String> matches = current.options().stream().filter(item -> name.equalsIgnoreCase(item.name()))
+                .map(OfferVO::key).toList();
+            BusinessAssert.isTrue(matches.size() == 1, WarframeWorldStateErrorCode.ACRITHIS_INCOMPLETE);
+            keys.add(matches.getFirst());
+        }
+        AcrithisSelectionDTO selection = new AcrithisSelectionDTO(current.expiry(), List.copyOf(keys));
+        validateSelection(current, selection);
+        return new RotationProposalDTO<>(selection, "本周言录使整组商品 · " + String.join("、", names));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void confirmMissingAcrithis(AcrithisSelectionDTO selection) {
+        AcrithisVO current = acrithis();
+        validateSelection(current, selection);
+        BusinessAssert.isTrue(current.limit() > 0 && selection.keys().size() == current.limit(),
+            WarframeWorldStateErrorCode.ACRITHIS_INCOMPLETE);
+        BusinessAssert.isTrue(warframeRotationConfirmationCache.saveMissingAcrithis(selection),
+            WarframeWorldStateErrorCode.VENDOR_ALREADY_CONFIRMED);
+    }
+
+    /** 后台允许清空或部分选择，补录在此基础上另行要求整组齐全。 */
+    private static void validateSelection(AcrithisVO current, AcrithisSelectionDTO selection) {
         BusinessAssert.isTrue(selection != null && current.expiry().equals(selection.expiry()),
             WarframeWorldStateErrorCode.ACRITHIS_WEEK_CHANGED);
         List<String> selected = selection.keys();
@@ -246,8 +390,6 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
                 && selected.stream().distinct().count() == selected.size()
                 && current.options().stream().map(OfferVO::key).collect(Collectors.toSet()).containsAll(selected),
             WarframeWorldStateErrorCode.ACRITHIS_SELECTION_INVALID);
-        warframeRotationConfirmationCache.saveAcrithis(selection);
-        return acrithis();
     }
 
     /**
@@ -274,6 +416,67 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
     @Override
     public WarframeWeaponVendorVO observe(WarframeVendorObservationDTO observation) {
         ObservationInput observationInput = validateObservation(observation);
+        Rotation rotation = requireActiveRotation(observation, observationInput);
+        Bonus bonus = observationInput.bonus();
+        warframeRotationConfirmationCache.saveVendorObservation(
+            new WarframeVendorObservationDTO(observationInput.vendor().name(), rotation.id(), observation.weaponKey(),
+                bonus == null ? null : bonus.element().name(), bonus == null ? null : bonus.percentage()),
+            rotation.expiry());
+        return weapons();
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public RotationProposalDTO<WarframeVendorObservationDTO> prepareObservation(String weapon, String element,
+        BigDecimal percent) {
+        return matchCurrentWeapon(weapon::equalsIgnoreCase, element, percent);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public RotationProposalDTO<WarframeVendorObservationDTO>
+        prepareObservationFromScreenshot(WarframeRotationScreenshot screenshot) {
+        return matchCurrentWeapon(screenshot::containsName, screenshot.weaponElement(), screenshot.weaponPercent());
+    }
+
+    /** 按本轮在售清单确定唯一武器，确认文案只使用匹配后的名称、元素及核验过的数值。 */
+    private RotationProposalDTO<WarframeVendorObservationDTO> matchCurrentWeapon(Predicate<String> matches,
+        String element, BigDecimal percent) {
+        WarframeValenceElement selected = Arrays.stream(WarframeValenceElement.values())
+            .filter(value -> value.getLabel().equals(element) || value.name().equalsIgnoreCase(element)).findFirst()
+            .orElse(null);
+        BusinessAssert.isTrue(validBonus(selected, percent), WarframeWorldStateErrorCode.VENDOR_OBSERVATION_INVALID);
+        List<RotationProposalDTO<WarframeVendorObservationDTO>> proposals = new ArrayList<>();
+        for (VendorVO vendor : weapons().vendors()) {
+            for (WeaponVO item : vendor.weapons()) {
+                if (matches.test(item.name())) {
+                    BusinessAssert.isTrue(!MANUAL_SOURCE.equals(item.bonusSource()),
+                        WarframeWorldStateErrorCode.VENDOR_ALREADY_CONFIRMED);
+                    WarframeVendorObservationDTO observation = new WarframeVendorObservationDTO(vendor.code(),
+                        vendor.round(), item.key(), selected.name(), percent);
+                    proposals.add(new RotationProposalDTO<>(observation,
+                        "本轮 " + item.name() + " · " + selected.getLabel() + " " + percent.toPlainString() + "%"));
+                }
+            }
+        }
+        BusinessAssert.isTrue(proposals.size() == 1, WarframeWorldStateErrorCode.VENDOR_OBSERVATION_INVALID);
+        return proposals.getFirst();
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void confirmMissingObservation(WarframeVendorObservationDTO observation) {
+        ObservationInput input = validateObservation(observation);
+        BusinessAssert.isTrue(input.bonus() != null, WarframeWorldStateErrorCode.VENDOR_OBSERVATION_INVALID);
+        Rotation rotation = requireActiveRotation(observation, input);
+        BusinessAssert.isTrue(
+            warframeRotationConfirmationCache.saveMissingVendorObservation(observation, rotation.expiry()),
+            WarframeWorldStateErrorCode.VENDOR_ALREADY_CONFIRMED);
+    }
+
+    /** 两个写入口均在查验有效武器之后再检查换轮。 */
+    private Rotation requireActiveRotation(WarframeVendorObservationDTO observation,
+        ObservationInput observationInput) {
         Rotation rotation = weaponRound(observationInput.vendor(), clock.instant());
         BusinessAssert.isTrue(rotation.id().equals(observation.round()),
             WarframeWorldStateErrorCode.VENDOR_ROUND_CHANGED);
@@ -281,12 +484,7 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
             WarframeWorldStateErrorCode.VENDOR_OBSERVATION_INVALID);
         BusinessAssert.isTrue(weaponRound(observationInput.vendor(), clock.instant()).equals(rotation),
             WarframeWorldStateErrorCode.VENDOR_ROUND_CHANGED);
-        Bonus bonus = observationInput.bonus();
-        warframeRotationConfirmationCache.saveVendorObservation(
-            new WarframeVendorObservationDTO(observationInput.vendor().name(), rotation.id(), observation.weaponKey(),
-                bonus == null ? null : bonus.element().name(), bonus == null ? null : bonus.percentage()),
-            rotation.expiry());
-        return weapons();
+        return rotation;
     }
 
     /**
@@ -361,7 +559,7 @@ public class WarframeVendorRotationServiceImpl implements WarframeVendorRotation
                 : new Bonus(WarframeValenceElement.find(manual.element()), manual.bonusPercent());
             return new WeaponVO(item.key(), item.name(), item.image(), item.displayPrices(),
                 bonus == null ? null : bonus.element().name(), bonus == null ? null : bonus.percentage(),
-                bonus == null ? null : manual == null ? "社区上报" : "人工确认");
+                bonus == null ? null : manual == null ? "社区上报" : MANUAL_SOURCE);
         }).toList();
         return new VendorVO(vendor.name(), vendor.getLabel(), rotation.id(), rotation.expiry(), batch, weapons);
     }

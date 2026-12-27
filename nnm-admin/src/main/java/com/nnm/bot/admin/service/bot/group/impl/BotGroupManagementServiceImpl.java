@@ -21,6 +21,7 @@ import com.nnm.bot.admin.service.bot.group.BotGroupMemberSyncService;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.validation.BusinessAssert;
 import com.nnm.bot.core.channel.constant.BotChannelErrorCode;
+import com.nnm.bot.core.channel.constant.BotChannelCapability;
 import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.channel.model.BotChannelKey;
 import com.nnm.bot.core.channel.model.BotChannelSnapshot;
@@ -471,7 +472,7 @@ public class BotGroupManagementServiceImpl implements BotGroupManagementService 
         // 账户服务自行开启短事务，确保事务提交后才退出其 RDT 锁作用域。
         group(groupId);
         pointAccountService.adjust(groupId, memberId, botGroupMemberPointsUpdate.points(),
-            "ADMIN_ADJUSTMENT:" + groupId + ":" + memberId + ":" + UUID.randomUUID(), "后台管理员调整成员积分");
+            "ADMIN_ADJUSTMENT:" + groupId + ":" + memberId + ":" + UUID.randomUUID());
     }
 
     /**
@@ -483,10 +484,13 @@ public class BotGroupManagementServiceImpl implements BotGroupManagementService 
      */
     private BotGroupDTO.BotBindingDTO binding(BotGroupBot binding, BotChannelInstance instance) {
         BotChannelSnapshot botChannelSnapshot = channelSnapshot(instance).orElse(null);
+        boolean canMentionAll = instance != null && instance.isEnabled() && binding.isEnabled()
+            && instance.getPlatform().capabilities().contains(BotChannelCapability.GROUP_MENTION_ALL);
         return new BotGroupDTO.BotBindingDTO(binding.getId(), binding.getBotInstanceId(),
             ObjUtil.isNull(instance) ? "-" : instance.getInstanceId(),
             ObjUtil.isNull(instance) ? "-" : instance.getDisplayName(), binding.getPlatform(), binding.isEnabled(),
-            binding.getReplyPriority(), ObjUtil.isNull(botChannelSnapshot) ? null : botChannelSnapshot.status(),
+            canMentionAll, binding.getReplyPriority(),
+            ObjUtil.isNull(botChannelSnapshot) ? null : botChannelSnapshot.status(),
             ObjUtil.isNull(botChannelSnapshot) ? null : botChannelSnapshot.statusChangedAt(),
             ObjUtil.isNull(botChannelSnapshot) ? null : botChannelSnapshot.lastError());
     }
