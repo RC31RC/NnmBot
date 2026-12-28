@@ -36,10 +36,11 @@ public enum WarframeCommunityMappingScope {
 
     /** 单独使用的展示位没有前缀，新增时需同时核对模板消费入口。 */
     private static final Set<String> IMAGE_ROLES = Set.of("credit-bundle", "aya", "regal-aya", "frame-arcane-base",
-        WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY, WarframeWorldStateDisplayConstants.DUCATS_CURRENCY_KEY,
+        WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY,
+        WarframeWorldStateDisplayConstants.DUCATS_CURRENCY_KEY,
         WarframeWorldStateDisplayConstants.MARKET_REPUTATION_IMAGE);
-    private static final Pattern IMAGE_SLOT = Pattern.compile(
-        "command:[a-z0-9-]+(?::[a-z0-9-]+)*|fissure-tier:VoidT[1-9][0-9]*|"
+    private static final Pattern IMAGE_SLOT =
+        Pattern.compile("command:[a-z0-9-]+(?::[a-z0-9-]+)*|fissure-tier:VoidT[1-9][0-9]*|"
             + "frame-mod-(?:bronze|silver|gold|legendary|amalgam|galvanized|peculiar)-(?:top|bottom)");
 
     private final String code;
@@ -58,25 +59,35 @@ public enum WarframeCommunityMappingScope {
     }
 
     /** @return 管理端名称。 */
-    public String label() { return label; }
+    public String label() {
+        return label;
+    }
 
     /** @return 按用途分组的名称。 */
-    public String category() { return category; }
+    public String category() {
+        return category;
+    }
 
     /** @return 原值录入提示。 */
-    public String sourceHint() { return sourceHint; }
+    public String sourceHint() {
+        return sourceHint;
+    }
 
     /** @return 目标录入提示。 */
-    public String targetHint() { return targetHint; }
+    public String targetHint() {
+        return targetHint;
+    }
 
     /** @return 是否按稳定序号维护多条不同候选。 */
-    public boolean multiple() { return this == BOUNTY_ARCANE; }
+    public boolean multiple() {
+        return this == BOUNTY_ARCANE;
+    }
 
     /** 协议与展示短语保留标点；物品检索才允许折叠分隔符。 */
     private boolean phraseKey() {
         return switch (this) {
-            case ARCHIMEDEA, BOUNTY_STAGE, BOUNTY_ALLY, SORTIE_MODIFIER, ISOLATION_VAULT_PHASE,
-                TWITCH_DROP, RIVEN_STAT_TYPE, RIVEN_WFSIM, RIVEN_ATTRIBUTE_TAG -> true;
+            case ARCHIMEDEA, BOUNTY_STAGE, BOUNTY_ALLY, SORTIE_MODIFIER, ISOLATION_VAULT_PHASE, TWITCH_DROP,
+                RIVEN_STAT_TYPE, RIVEN_WFSIM, RIVEN_ATTRIBUTE_TAG -> true;
             default -> false;
         };
     }
@@ -123,8 +134,8 @@ public enum WarframeCommunityMappingScope {
     public List<String> sources() {
         return switch (this) {
             case BOUNTY_POOL -> Arrays.stream(Syndicate.values()).map(Syndicate::code).toList();
-            case BOUNTY_LEVEL_OFFSET -> Arrays.stream(Syndicate.values()).map(Syndicate::code)
-                .filter(Syndicate::supportsOracleJobs).toList();
+            case BOUNTY_LEVEL_OFFSET ->
+                Arrays.stream(Syndicate.values()).map(Syndicate::code).filter(Syndicate::supportsOracleJobs).toList();
             case BOUNTY_FIXED, BOUNTY_ARCANE -> List.of(Syndicate.FORNAX.code());
             case ISOLATION_VAULT_PHASE -> List.of("BAIT", "TOXICITY", "GUARDIANS", "BONUS");
             default -> List.of();
@@ -163,7 +174,8 @@ public enum WarframeCommunityMappingScope {
 
     /** 非空单行文本，首尾空白和控制符会使记录键与查找键不一致。 */
     private static boolean plain(String value) {
-        return StrUtil.isNotBlank(value) && value.equals(value.strip()) && value.chars().noneMatch(Character::isISOControl);
+        return StrUtil.isNotBlank(value) && value.equals(value.strip())
+            && value.chars().noneMatch(Character::isISOControl);
     }
 
     /** @return 目标符合该解析入口的类型约束。官方记录存在性另按批次核对。 */
@@ -179,15 +191,15 @@ public enum WarframeCommunityMappingScope {
             case RIVEN_ATTRIBUTE_TAG -> target.matches("[A-Za-z][A-Za-z0-9_]*");
             case RIVEN_WFSIM -> target.matches("[a-z0-9_]+");
             case TWITCH_DROP, ARCHIMEDEA, BOUNTY_STAGE, BOUNTY_ALLY, SORTIE_MODIFIER, ISOLATION_VAULT_PHASE ->
-                target.length() <= 240 && !target.startsWith("/") && !target.contains("://")
-                    && !target.contains("<") && !target.contains(">");
+                target.length() <= 240 && !target.startsWith("/") && !target.contains("://") && !target.contains("<")
+                    && !target.contains(">");
         };
     }
 
     /** @return 官方资产业务键，排除网址、相对路径及查询串。 */
     private static boolean isAssetPath(String target) {
-        return (target.startsWith("/Lotus/") || target.startsWith("/EE/"))
-            && !target.contains("..") && !target.contains("?") && !target.contains("#");
+        return (target.startsWith("/Lotus/") || target.startsWith("/EE/")) && !target.contains("..")
+            && !target.contains("?") && !target.contains("#");
     }
 
     /** @param group 术语分组；@return 分组属于解析映射时为真。 */

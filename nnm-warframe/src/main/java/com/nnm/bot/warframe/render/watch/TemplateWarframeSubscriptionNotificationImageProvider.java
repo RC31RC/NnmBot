@@ -45,9 +45,9 @@ public class TemplateWarframeSubscriptionNotificationImageProvider
                 variables.put("items", events);
                 if (events.stream().anyMatch(row -> row.containsKey("essenceAmount")))
                     variables.put("essenceImageUrl", warframeWorldStateRecordEnrichmentService.vitusEssenceImage());
-                RenderedCommandImage image = worldStateCommandImageCache.renderIfSupported(
-                    WarframeCommandCodes.SUBSCRIBE, SubscriptionTemplateScene.NOTIFICATION, template, variables,
-                    botImageRenderer).orElseThrow();
+                RenderedCommandImage image =
+                    worldStateCommandImageCache.renderIfSupported(WarframeCommandCodes.SUBSCRIBE,
+                        SubscriptionTemplateScene.NOTIFICATION, template, variables, botImageRenderer).orElseThrow();
                 return new Image(new BotFile("warframe-subscription.png", "image/png", image.content()));
             });
     }

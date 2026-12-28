@@ -214,23 +214,29 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
             scopes.add(scope.code());
             String source = mapping.sourceKey();
             String target = mapping.targetKey();
-            BusinessAssert.isTrue(identities.add(scope.identity(source, target)), CommunityInputErrorCode.MAPPING_CONFLICT);
+            BusinessAssert.isTrue(identities.add(scope.identity(source, target)),
+                CommunityInputErrorCode.MAPPING_CONFLICT);
             switch (scope) {
                 case WORLD_STATE_IMAGE -> {
                     if (!TemplateAssetConstants.BUILT_IN_ASSET_URI.matcher(target).matches())
-                        references.computeIfAbsent(WarframeOfficialDataDomain.IMAGE, ignored -> new HashSet<>()).add(target);
+                        references.computeIfAbsent(WarframeOfficialDataDomain.IMAGE, ignored -> new HashSet<>())
+                            .add(target);
                 }
-                case ITEM_ICON -> references.computeIfAbsent(WarframeOfficialDataDomain.ITEM_LOCALIZATION,
-                    ignored -> new HashSet<>()).addAll(List.of(source, target));
+                case ITEM_ICON ->
+                    references.computeIfAbsent(WarframeOfficialDataDomain.ITEM_LOCALIZATION, ignored -> new HashSet<>())
+                        .addAll(List.of(source, target));
                 case REWARD_IDENTITY -> {
                     rewards.put(source, target);
                     WarframeOfficialDataDomain domain = target.startsWith("/Lotus/Upgrades/Mods/FusionBundles/")
                         ? WarframeOfficialDataDomain.FUSION_BUNDLES : WarframeOfficialDataDomain.RESOURCES;
                     references.computeIfAbsent(domain, ignored -> new HashSet<>()).add(target);
                 }
-                case BOUNTY_POOL -> references.computeIfAbsent(WarframeOfficialDataDomain.BOUNTY, ignored -> new HashSet<>()).add(target);
-                case BOUNTY_FIXED -> references.computeIfAbsent(WarframeOfficialDataDomain.RESOURCES, ignored -> new HashSet<>()).add(target);
-                case BOUNTY_ARCANE -> references.computeIfAbsent(WarframeOfficialDataDomain.ARCANE, ignored -> new HashSet<>()).add(target);
+                case BOUNTY_POOL -> references
+                    .computeIfAbsent(WarframeOfficialDataDomain.BOUNTY, ignored -> new HashSet<>()).add(target);
+                case BOUNTY_FIXED -> references
+                    .computeIfAbsent(WarframeOfficialDataDomain.RESOURCES, ignored -> new HashSet<>()).add(target);
+                case BOUNTY_ARCANE -> references
+                    .computeIfAbsent(WarframeOfficialDataDomain.ARCANE, ignored -> new HashSet<>()).add(target);
                 case RIVEN_STAT_TYPE -> weaponSlugs.add(source);
                 case RIVEN_WFSIM, RIVEN_ATTRIBUTE_TAG -> {
                     references.computeIfAbsent(WarframeOfficialDataDomain.RIVEN_ATTRIBUTE, ignored -> new HashSet<>())
@@ -239,19 +245,22 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
                         rivenTags.add(target);
                 }
                 case ISOLATION_VAULT_REWARD -> groups.put(source, Integer.valueOf(target));
-                default -> { /* 纯文本和外部协议值只接受各自作用域的输入规则。 */ }
+                default -> {
+                    /* 纯文本和外部协议值只接受各自作用域的输入规则。 */ }
             }
         });
-        for (WarframeCommunityReferenceMappingDTO row :
-            warframeCommunityReferenceMappingRepository.findAllProjectedByMappingScopeIn(scopes)) {
+        for (WarframeCommunityReferenceMappingDTO row : warframeCommunityReferenceMappingRepository
+            .findAllProjectedByMappingScopeIn(scopes)) {
             if (incoming.containsKey(row.getRecordKey()))
                 continue;
-            WarframeCommunityMappingScope scope = WarframeCommunityMappingScope.fromCode(row.getMappingScope()).orElseThrow();
+            WarframeCommunityMappingScope scope =
+                WarframeCommunityMappingScope.fromCode(row.getMappingScope()).orElseThrow();
             BusinessAssert.isTrue(!identities.contains(scope.identity(row.getSourceKey(), row.getTargetKey())),
                 CommunityInputErrorCode.MAPPING_CONFLICT);
         }
-        references.forEach((domain, keys) -> BusinessAssert.isTrue(
-            warframeOfficialReferenceReviewService.containsKeys(domain, keys), CommunityInputErrorCode.MAPPING_REFERENCE_MISSING));
+        references.forEach(
+            (domain, keys) -> BusinessAssert.isTrue(warframeOfficialReferenceReviewService.containsKeys(domain, keys),
+                CommunityInputErrorCode.MAPPING_REFERENCE_MISSING));
         if (!rewards.isEmpty())
             BusinessAssert.isTrue(warframeOfficialReferenceReviewService.requiresRewardMappings(rewards),
                 CommunityInputErrorCode.MAPPING_REWARD_REDUNDANT);
@@ -298,7 +307,8 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
         List<WarframeCommunityDatasetVO> result = new ArrayList<>();
         for (WarframeCommunityDataset dataset : WarframeCommunityDataset.values())
             result.add(new WarframeCommunityDatasetVO(dataset.code(), dataset.label(), dataset.description(),
-                repository(dataset).count(), true, dataset == WarframeCommunityDataset.REFERENCE_MAPPING
+                repository(dataset).count(), true,
+                dataset == WarframeCommunityDataset.REFERENCE_MAPPING
                     ? Arrays.stream(WarframeCommunityMappingScope.values()).map(MappingScopeVO::from).toList()
                     : List.of()));
         return result;
@@ -325,7 +335,8 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
             case ALIAS -> warframeCommunityAliasRepository.query(keyword, pageable);
             case TERM -> warframeCommunityTermRepository.query(keyword, pageable);
             case RIVEN_ALIAS -> warframeCommunityRivenAliasRepository.query(keyword, pageable);
-            case REFERENCE_MAPPING -> warframeCommunityReferenceMappingRepository.query(warframeCommunityQuery, pageable);
+            case REFERENCE_MAPPING ->
+                warframeCommunityReferenceMappingRepository.query(warframeCommunityQuery, pageable);
             case RIVEN_SPLICE -> warframeCommunityRivenSpliceRepository.query(keyword, pageable);
             case DESCENDIA_REWARD -> warframeCommunityDescendiaRewardRepository.query(keyword, pageable);
         };
@@ -580,8 +591,8 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
         validateDescendiaPools(dataset, selectedValues);
         // 采纳允许部分勾选，在数据集锁内用本次选择重新计算最终状态。
         if (dataset == WarframeCommunityDataset.REFERENCE_MAPPING)
-            validateMappings(selected.stream().collect(Collectors.toMap(WarframeCommunityOperationDTO::key,
-                WarframeCommunityOperationDTO::value)));
+            validateMappings(selected.stream()
+                .collect(Collectors.toMap(WarframeCommunityOperationDTO::key, WarframeCommunityOperationDTO::value)));
         // 一个根事务包住全部批次；任何后续冲突或写入失败都回滚此前批次的 flush。
         for (int start = 0; start < selected.size(); start += BATCH_SIZE) {
             List<WarframeCommunityOperationDTO> batch =

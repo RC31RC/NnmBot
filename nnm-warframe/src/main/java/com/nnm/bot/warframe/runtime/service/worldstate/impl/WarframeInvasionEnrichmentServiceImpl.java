@@ -108,8 +108,11 @@ public class WarframeInvasionEnrichmentServiceImpl implements WarframeInvasionEn
                 MissionCodes codes = row.completed() ? null : missionsByInvasion.get(InvasionIdentity.of(row));
                 if (codes == null || (codes.attack().isEmpty() && codes.defense().isEmpty()))
                     return row;
-                return row.withMissions(codes.attack().stream().map(code -> missions.getOrDefault(WarframeNameNormalizer.item(code), code)).toList(),
-                    codes.defense().stream().map(code -> missions.getOrDefault(WarframeNameNormalizer.item(code), code)).toList());
+                return row.withMissions(
+                    codes.attack().stream().map(code -> missions.getOrDefault(WarframeNameNormalizer.item(code), code))
+                        .toList(),
+                    codes.defense().stream().map(code -> missions.getOrDefault(WarframeNameNormalizer.item(code), code))
+                        .toList());
             }).toList();
             return updated.equals(official.invasions()) ? official : official.withInvasions(updated);
         } catch (RuntimeException exception) {

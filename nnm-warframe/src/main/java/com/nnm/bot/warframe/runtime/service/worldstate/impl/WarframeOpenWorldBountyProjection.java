@@ -68,8 +68,10 @@ final class WarframeOpenWorldBountyProjection {
         WarframeCommunityMappingScope scope = WarframeCommunityMappingScope.BOUNTY_ARCANE;
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings =
             warframeCommunityCatalogService.mappingTargets();
-        String fixed = WarframeCommunityMappingScope.BOUNTY_FIXED.target(mappings, Syndicate.FORNAX.code()).orElse(null);
-        List<String> candidates = scope.targets(mappings).getOrDefault(scope.normalize(Syndicate.FORNAX.code()), List.of());
+        String fixed =
+            WarframeCommunityMappingScope.BOUNTY_FIXED.target(mappings, Syndicate.FORNAX.code()).orElse(null);
+        List<String> candidates =
+            scope.targets(mappings).getOrDefault(scope.normalize(Syndicate.FORNAX.code()), List.of());
         if (fixed == null || candidates.isEmpty())
             return null;
         WarframeOfficialRecordReadDTO resource = warframeOfficialLookupService

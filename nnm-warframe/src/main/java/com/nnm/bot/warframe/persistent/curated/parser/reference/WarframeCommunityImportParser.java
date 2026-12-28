@@ -281,9 +281,11 @@ public class WarframeCommunityImportParser {
         check(CharSequenceUtil.isNotBlank(key) && key.length() <= MAX_RECORD_KEY_LENGTH,
             CommunityInputErrorCode.RECORD_KEY_INVALID);
         if (warframeCommunityInput instanceof WarframeCommunityRecordDTO.ReferenceMappingDTO mapping)
-            check(WarframeCommunityMappingScope.fromCode(mapping.mappingScope())
-                .filter(scope -> scope.accepts(mapping.sourceKey(), mapping.targetKey(), key)).isPresent()
-                && (dictionaryKey == null || dictionaryKey.equals(key)), CommunityInputErrorCode.REFERENCE_MAPPING_INVALID);
+            check(
+                WarframeCommunityMappingScope.fromCode(mapping.mappingScope())
+                    .filter(scope -> scope.accepts(mapping.sourceKey(), mapping.targetKey(), key)).isPresent()
+                    && (dictionaryKey == null || dictionaryKey.equals(key)),
+                CommunityInputErrorCode.REFERENCE_MAPPING_INVALID);
         check(!rows.records.containsKey(key), CommunityInputErrorCode.RECORD_KEY_DUPLICATE);
         rows.records.put(key, warframeCommunityInput);
     }

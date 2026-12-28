@@ -43,10 +43,11 @@ public interface WarframeCommunityReferenceMappingRepository
 
     /** 将精确作用域和关键词一起交给数据库筛选，分页统计与列表保持一致。 */
     default Page<WarframeCommunityReferenceMappingDTO> query(WarframeCommunityQuery filter, Pageable pageable) {
-        Specification<WarframeCommunityReferenceMapping> criteria = CommunitySpecifications.contains(
-            filter == null ? null : filter.keyword(), List.of("mappingScope", "sourceKey", "targetKey"));
+        Specification<WarframeCommunityReferenceMapping> criteria = CommunitySpecifications
+            .contains(filter == null ? null : filter.keyword(), List.of("mappingScope", "sourceKey", "targetKey"));
         if (filter != null && filter.mappingScope() != null && !filter.mappingScope().isBlank())
-            criteria = criteria.and((root, query, builder) -> builder.equal(root.get("mappingScope"), filter.mappingScope()));
+            criteria =
+                criteria.and((root, query, builder) -> builder.equal(root.get("mappingScope"), filter.mappingScope()));
         return findBy(criteria, query -> query.as(WarframeCommunityReferenceMappingDTO.class).page(pageable));
     }
 }

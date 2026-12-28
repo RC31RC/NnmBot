@@ -118,8 +118,8 @@ class CommandReplyRenderer {
     }
 
     /** 以插件提供的完整展示数据查找缓存或渲染一次。 */
-    private RenderedCommandImage renderCard(String commandCode, CommandTemplateScene scene,
-        CommandTemplateDTO template, Map<String, Object> data, BotImageRenderer renderer) {
+    private RenderedCommandImage renderCard(String commandCode, CommandTemplateScene scene, CommandTemplateDTO template,
+        Map<String, Object> data, BotImageRenderer renderer) {
         for (CommandImageCache commandImageCache : commandImageCaches) {
             Optional<RenderedCommandImage> cached =
                 commandImageCache.renderIfSupported(commandCode, scene, template, data, renderer);

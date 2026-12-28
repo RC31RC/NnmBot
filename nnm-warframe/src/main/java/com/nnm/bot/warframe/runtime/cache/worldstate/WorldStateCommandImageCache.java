@@ -51,13 +51,12 @@ public class WorldStateCommandImageCache implements CommandImageCache {
     private MeterRegistry meterRegistry;
 
     /** 遗物先查询当页报价，再对完整展示快照取摘要，价格变化立即换键。 */
-    private static final Set<String> STATIC_COMMANDS =
-        Set.of(SystemCommandCodes.HELP, WarframeCommandCodes.TRANSLATION, WarframeCommandCodes.RIVEN_SPLICE,
-            WarframeCommandCodes.RELICS);
+    private static final Set<String> STATIC_COMMANDS = Set.of(SystemCommandCodes.HELP, WarframeCommandCodes.TRANSLATION,
+        WarframeCommandCodes.RIVEN_SPLICE, WarframeCommandCodes.RELICS);
 
     /** 个性化结果直接交给原渲染器，避免保留头像、个人订阅和随机插画。 */
-    private static final Set<String> PERSONAL_COMMANDS = Set.of(SystemCommandCodes.SIGN_IN, SystemCommandCodes.FENCING,
-        WarframeCommandCodes.WATCH_LIST);
+    private static final Set<String> PERSONAL_COMMANDS =
+        Set.of(SystemCommandCodes.SIGN_IN, SystemCommandCodes.FENCING, WarframeCommandCodes.WATCH_LIST);
 
     /** 普通成图和跨群通知复用同一有界 cache2k 区域。 */
     @Resource

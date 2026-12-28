@@ -47,9 +47,12 @@ public class WarframeOfficialReferenceReviewServiceImpl implements WarframeOffic
     /** {@inheritDoc} 先按主表的采纳规则筛选，避免命中已被自维护版本覆盖的旧市场编码。 */
     @Override
     public boolean containsWeaponSlugs(Set<String> slugs) {
-        List<Long> ids = officialRivenWeaponRepository.findBy(officialRivenWeaponRepository.preferredEnabled()
-            .and((root, query, builder) -> root.join("officialRivenWeaponMarketListingsItemsRows").get("slug").in(slugs)),
-            query -> query.as(OfficialNameDTO.class).all()).stream().map(OfficialNameDTO::getId).distinct().toList();
+        List<Long> ids = officialRivenWeaponRepository
+            .findBy(officialRivenWeaponRepository.preferredEnabled()
+                .and((root, query, builder) -> root.join("officialRivenWeaponMarketListingsItemsRows").get("slug")
+                    .in(slugs)),
+                query -> query.as(OfficialNameDTO.class).all())
+            .stream().map(OfficialNameDTO::getId).distinct().toList();
         Set<String> found = new HashSet<>();
         for (WarframeOfficialRecordReadDTO record : warframeOfficialRecordReadService
             .recordsByIds(WarframeOfficialDataDomain.RIVEN_WEAPON, ids)) {
@@ -65,7 +68,8 @@ public class WarframeOfficialReferenceReviewServiceImpl implements WarframeOffic
         Set<String> found = new HashSet<>();
         for (WarframeOfficialRecordReadDTO record : warframeOfficialRecordReadService
             .records(WarframeOfficialDataDomain.RIVEN_DEFINITION)) {
-            if (record.data() instanceof OfficialRivenDefinitionDTO definition && definition.getUpgradeEntries() != null)
+            if (record.data() instanceof OfficialRivenDefinitionDTO definition
+                && definition.getUpgradeEntries() != null)
                 definition.getUpgradeEntries().stream()
                     .filter(entry -> entry.getUpgradeValues() != null && !entry.getUpgradeValues().isEmpty())
                     .forEach(entry -> found.add(entry.getTag()));
@@ -76,13 +80,17 @@ public class WarframeOfficialReferenceReviewServiceImpl implements WarframeOffic
     /** {@inheritDoc} 只在维护同名奖励时读取轻量资源目录，不允许把玩家别名混入解析规则。 */
     @Override
     public boolean requiresRewardMappings(Map<String, String> rewards) {
-        Map<String, WarframeOfficialRecordDTO> labels = officialRepositoryRegistry
-            .require(WarframeOfficialDataDomain.ITEM_LOCALIZATION).findPreferredSummariesByKeys(rewards.values())
-            .stream().collect(Collectors.toMap(WarframeOfficialRecordDTO::getBkey, Function.identity()));
+        Map<String,
+            WarframeOfficialRecordDTO> labels = officialRepositoryRegistry
+                .require(WarframeOfficialDataDomain.ITEM_LOCALIZATION).findPreferredSummariesByKeys(rewards.values())
+                .stream().collect(Collectors.toMap(WarframeOfficialRecordDTO::getBkey, Function.identity()));
         Map<String, Set<String>> resources = new HashMap<>();
-        for (WarframeOfficialNameDTO item : warframeOfficialRecordReadService.names(WarframeOfficialDataDomain.RESOURCES)) {
-            resources.computeIfAbsent(WarframeNameNormalizer.item(item.officialName()), ignored -> new HashSet<>()).add(item.bkey());
-            resources.computeIfAbsent(WarframeNameNormalizer.item(item.localizedName()), ignored -> new HashSet<>()).add(item.bkey());
+        for (WarframeOfficialNameDTO item : warframeOfficialRecordReadService
+            .names(WarframeOfficialDataDomain.RESOURCES)) {
+            resources.computeIfAbsent(WarframeNameNormalizer.item(item.officialName()), ignored -> new HashSet<>())
+                .add(item.bkey());
+            resources.computeIfAbsent(WarframeNameNormalizer.item(item.localizedName()), ignored -> new HashSet<>())
+                .add(item.bkey());
         }
         for (Map.Entry<String, String> entry : rewards.entrySet()) {
             WarframeOfficialRecordDTO target = labels.get(entry.getValue());
@@ -106,15 +114,15 @@ public class WarframeOfficialReferenceReviewServiceImpl implements WarframeOffic
     /** {@inheritDoc} */
     @Override
     public boolean containsRewardGroups(Map<String, Integer> groups) {
-        List<WarframeOfficialRecordReadDTO> pools = warframeOfficialRecordReadService
-            .recordsByKeys(WarframeOfficialDataDomain.REWARD_POOL, groups.keySet());
+        List<WarframeOfficialRecordReadDTO> pools =
+            warframeOfficialRecordReadService.recordsByKeys(WarframeOfficialDataDomain.REWARD_POOL, groups.keySet());
         if (pools.size() != groups.size())
             return false;
         for (WarframeOfficialRecordReadDTO record : pools) {
             Integer index = groups.get(record.bkey());
             if (index == null || index < 0 || !(record.data() instanceof OfficialRewardPoolDTO pool)
-                || pool.getStages() == null || index >= pool.getStages().size()
-                || pool.getStages().get(index) == null || pool.getStages().get(index).isEmpty())
+                || pool.getStages() == null || index >= pool.getStages().size() || pool.getStages().get(index) == null
+                || pool.getStages().get(index).isEmpty())
                 return false;
         }
         return true;

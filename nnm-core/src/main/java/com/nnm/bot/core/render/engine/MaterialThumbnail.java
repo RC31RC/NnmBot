@@ -60,7 +60,8 @@ final class MaterialThumbnail {
                     Math.max(1, height * EDGE / longest), BufferedImage.TYPE_INT_ARGB);
                 Graphics2D graphics = scaled.createGraphics();
                 try {
-                    graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                    graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                        RenderingHints.VALUE_INTERPOLATION_BICUBIC);
                     graphics.drawImage(reader.read(0), 0, 0, scaled.getWidth(), scaled.getHeight(), null);
                 } finally {
                     graphics.dispose();

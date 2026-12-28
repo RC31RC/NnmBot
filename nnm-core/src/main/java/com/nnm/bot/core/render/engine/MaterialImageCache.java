@@ -161,7 +161,8 @@ final class MaterialImageCache {
     }
 
     /** 仅按页面序号从新页等待旧页，避免两页交叉请求不同图标时相互等待。 */
-    private record Download(long owner, CompletableFuture<CachedImage> result) {}
+    private record Download(long owner, CompletableFuture<CachedImage> result) {
+    }
 
     /** 页面级下载占位随渲染结束释放，不随浏览器进程常驻。 */
     final class PageAssets implements AutoCloseable {

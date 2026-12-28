@@ -72,7 +72,8 @@ public class WarframeCacheConfiguration {
         return builder.name(WarframeCacheNames.WORLD_STATE_IMAGES).expireAfterWrite(images.getExpireAfterWrite())
             // 同一预算内按用途缩短通知有效期，过期读取不能复用旧图。
             .expiryPolicy(WorldStateCommandImageCache.expiryPolicy(images.getExpireAfterWrite(),
-                warframeCacheProperties.getNotificationImageTtl())).sharpExpiry(true)
+                warframeCacheProperties.getNotificationImageTtl()))
+            .sharpExpiry(true)
             // 小容量成图集中计算权重，避免按 CPU 划分多个小分区后提前驱逐大图。
             .strictEviction(true).maximumWeight(budget)
             .weigher((key, value) -> Math.max(minimumWeight, ((RenderedCommandImage)value).content().length));

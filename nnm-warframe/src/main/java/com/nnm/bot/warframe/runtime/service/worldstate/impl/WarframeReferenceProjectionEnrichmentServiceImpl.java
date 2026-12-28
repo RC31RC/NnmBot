@@ -248,8 +248,7 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
             if (!(value instanceof Map<?, ?> row) || Boolean.FALSE.equals(row.get("incarnon"))
                 || !(row.get("item") instanceof String name) || name.startsWith("/"))
                 return value;
-            Optional<String> target = weapons.uniqueNameKey(name)
-                .filter(path -> path.startsWith("/Lotus/Weapons/"));
+            Optional<String> target = weapons.uniqueNameKey(name).filter(path -> path.startsWith("/Lotus/Weapons/"));
             if (target.isEmpty())
                 return value;
             Map<String, Object> item = stringKeys(row);
