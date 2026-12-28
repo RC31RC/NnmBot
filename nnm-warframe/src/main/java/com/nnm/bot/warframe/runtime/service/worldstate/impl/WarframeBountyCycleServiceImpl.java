@@ -77,7 +77,6 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
     private static final List<BountyDifficultyDTO> FORNAX_STEEL_PATH =
         List.of(new BountyDifficultyDTO(170, 175, 1500), new BountyDifficultyDTO(180, 185, 3000),
             new BountyDifficultyDTO(190, 195, 4500), new BountyDifficultyDTO(200, 205, 6000));
-    private static final String STEEL_PATH_DIFFICULTY = "steel-path";
     /** 只缓存当轮校验成功的外部任务，保留每次刷新重新关联本地资料的能力。 */
     private final Map<BountyRound, BountyCycleRawData> oracleRounds = new LinkedHashMap<>();
     /** 只串行保护同一来源的轮换状态，上一轮超时退出不阻塞其他来源。 */
@@ -229,8 +228,13 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
     private static BountyStaticPoolDTO pool(BountyPoolDTO pool, Map<String, String> sites, String syndicate,
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
         String site = Syndicate.FORNAX.matches(syndicate) ? fornaxSite(pool.sourceName()) : null;
-        BountyDifficultyDTO steelPath = pool.minLevel() != null && pool.maxLevel() != null ? difficulty(mappings,
-            syndicate + "/" + pool.minLevel() + "-" + pool.maxLevel() + "/" + STEEL_PATH_DIFFICULTY) : null;
+        // 一条经审核的集团增量作用于同一奖池的所有档位，不外推到其他集团或推算声望。
+        WarframeCommunityMappingScope scope = WarframeCommunityMappingScope.BOUNTY_LEVEL_OFFSET;
+        BountyDifficultyDTO steelPath = scope.target(mappings, syndicate).filter(scope::acceptsTarget)
+            .filter(value -> pool.minLevel() != null && pool.maxLevel() != null && pool.minLevel() <= pool.maxLevel())
+            .map(Integer::valueOf)
+            .map(offset -> new BountyDifficultyDTO(pool.minLevel() + offset, pool.maxLevel() + offset, null))
+            .orElse(null);
         return new BountyStaticPoolDTO(pool.id(), pool.name(), site == null ? null : FORNAX_SITE_TAG_PREFIX + site,
             site == null ? null : sites.getOrDefault(site, site), pool.minLevel(), pool.maxLevel(), steelPath,
             pool.rewards());
@@ -469,7 +473,7 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
         Map<String, List<String>> allyNames, Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
         // 熔城掉落表只区分据点和档位，没有本轮奖励标识。
         boolean fornax = Syndicate.FORNAX.matches(official.syndicate());
-        Map<String, String> siteNames = fornax ? fornaxSiteNames(mappings) : Map.of();
+        Map<String, String> siteNames = fornax ? fornaxSiteNames() : Map.of();
         List<BountyStaticPoolDTO> pools = index.pools().getOrDefault(official.syndicate(), List.of()).stream()
             .map(pool -> pool(pool, siteNames, official.syndicate(), mappings)).toList();
         List<BountyCycleJobDTO> jobs = new ArrayList<>();
@@ -530,14 +534,12 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
     }
 
     /** 任务和静态奖池共用同一批据点译名，Wiki 不可用时仍可显示奖池。 */
-    private Map<String, String>
-        fornaxSiteNames(Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
+    private Map<String, String> fornaxSiteNames() {
         Map<String, String> siteNames = new LinkedHashMap<>();
         Map<String, String> languageKeys = new LinkedHashMap<>();
         for (String tag : FORNAX_SITE_TAGS) {
             String site = tag.substring(FORNAX_SITE_TAG_PREFIX.length());
-            WarframeCommunityMappingScope.BOUNTY_POOL.target(mappings, Syndicate.FORNAX.code() + "/" + site)
-                .filter(key -> key.startsWith("/Lotus/Language/")).ifPresent(key -> languageKeys.put(site, key));
+            languageKeys.put(site, "/Lotus/Language/TauMafia/Hub" + site + "Name");
         }
         if (!languageKeys.isEmpty()) {
             try {
@@ -585,16 +587,4 @@ public class WarframeBountyCycleServiceImpl implements WarframeBountyCycleServic
         return new FornaxRound(sites, WarframeBountySupplementStatus.FORNAX_WIKI);
     }
 
-    /** 将已审核的等级区间及可选声望转换为难度配置，缺项时保留已证实的任务。 */
-    private static BountyDifficultyDTO
-        difficulty(Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings, String key) {
-        WarframeCommunityMappingScope scope = WarframeCommunityMappingScope.BOUNTY_DIFFICULTY;
-        return scope.target(mappings, key).filter(scope::acceptsTarget).map(value -> {
-            String[] values = value.split("[-/]");
-            int minimum = Integer.parseInt(values[0]);
-            int maximum = Integer.parseInt(values[1]);
-            return maximum < minimum ? null
-                : new BountyDifficultyDTO(minimum, maximum, values.length == 3 ? Integer.valueOf(values[2]) : null);
-        }).orElse(null);
-    }
 }

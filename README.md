@@ -34,6 +34,9 @@ QQ Markdown 关联按钮目前仅有
 `application.yml` 显式导入另两个文件，正常启动不需要额外激活 profile。
 Warframe 来源地址、刷新策略和静态数据导入位于 `warframe.pull.*`。`HttpExchange` 声明固定协议，通用 HTTP 策略由 `nnm.system.http` 提供。
 各 `@ConfigurationProperties` 类型提供默认值。常用配置和执行资源预算直接填写在 YAML 中，无需创建 `.env` 或设置 IDEA 环境变量。`${user.dir}` 表示当前 JVM 的工作目录。
+
+可执行 JAR 默认写入同级目录下的 `logs/nnmbot.log`，IDE 或 Maven 启动时使用工作目录下的 `logs/`。可用 `logging.file.path` 指定其他可写目录。跨日后第一条日志或当日分片达到 5 MB 时，Logback 将旧文件压缩为 `yyyy-MM-dd.序号.log.gz`，归档保留最多 14 天、合计最多 200 MB。旧版未压缩的历史文件保持原样。
+
 NnmBot 始终使用 Redis 与多实例协调，包括仅运行一个实例。租约、超时和保留参数使用 `nnm.cluster.*`，没有本地运行开关。
 需要离线测试模式时分别关闭两者；RDT 节点身份租约与机器人 owner lease 也分别管理。
 
@@ -158,6 +161,10 @@ Database schemas are managed manually during the current development phase. Exec
 Hibernate validates entity mappings at startup and does not create or update tables
 automatically. Application tables use the `nnmbot` schema.
 
+### 社区解析映射
+
+解析映射只补充官方目录无法唯一确认的关联、业务规则和展示文本。新增类型先明确调用方、允许的原值、目标数据集和候选数量，再更新 `WarframeCommunityMappingScope`、管理端校验、消费方及 SQL 约束。管理页使用后端下发的类型分组与录入提示。当前升级顺序见 [数据库说明](sql/README.md#开发库)。
+
 ### PostgreSQL permissions
 
 The role in `spring.datasource.username` must be able to use the application schema and modify
@@ -207,18 +214,28 @@ Java `ServiceLoader`. External JAR discovery is disabled by default; see
 
 固定刷新周期随任务代码维护。节点启动及每 20 分钟定时检查时，先查启用主题清单，再按主题串行加载。单个主题的全部场景一起替换，失败时保留该主题上次的快照。保存模板后本节点和广播接收节点只刷新受影响的主题。性能快照上报和官方审批轮询分别由各自的调度器每 5 秒触发。
 
-WM 普通订单和拍卖各缓存最多 32 份分页前的快照，默认分别保留 30 秒和 60 秒，可通过 `warframe.cache.market-orders.expire-after-write` 和 `warframe.cache.market-auctions.expire-after-write` 调整。先查询数据，再按命令、模板及完整展示数据的摘要查找成图。
+WM 普通订单和拍卖各缓存最多 32 份分页前的快照，默认分别保留 30 秒和 60 秒，可通过 `warframe.cache.market-orders.expire-after-write` 和 `warframe.cache.market-auctions.expire-after-write` 调整。业务查询和展示映射完成后，按命令、场景、模板正文和完整展示快照复用本机成图。
 
-| 命令 | 成图默认保留上限 |
+| 场景 | 默认复用时长 |
 |---|---|
-| WM、批量查价 | 跟随普通订单，默认 30 秒 |
-| 紫卡、玄骸拍卖 | 跟随拍卖，默认 60 秒 |
-| 大学习、仲裁、日历、回廊、氏族、沉沦之地、武器商人、排行榜、紫卡走势、Wiki、帮助 | 1 小时 |
-| 其他命令 | 2 分钟 |
+| 使用说明、帮助、翻译、紫卡融合、遗物查询 | 写入后 1 小时，含动态时间字段时仅合并在途渲染 |
+| 跨群订阅通知 | 写入后 30 秒，由 `warframe.cache.notification-image-ttl` 配置 |
+| 行情、世界状态等其余查询 | 仅同时渲染相同内容时合并，完成即释放 |
+| 签到、击剑、个人订阅列表的业务结果 | 独立渲染 |
 
-秒级或分钟级倒计时进一步缩短保留时间。所有命令共享 32 条、32 MiB 的成图预算，`warframe.cache.world-state-images.expire-after-write` 控制全局上限，默认 1 小时。通过 `nnm.image.requests` 的 `command` 和 `event` 标签区分命中、重新渲染及并发合并。
+所有保留的 PNG 共享 32 条、32 MiB 的预算。`warframe.cache.world-state-images.expire-after-write` 是全局有效期上限，默认 1 小时。命中不续期，素材不齐全的图不写缓存。模板正文、报价、订阅条件或倒计时变化时会换键。各群独立选择模板、收件人和按钮，复用范围仅限图片。通过 `nnm.image.requests` 的 `command` 和 `event` 标签区分命中、重新渲染及并发合并。
 
 Playwright 的公共图片缓存由工作实例共享，默认使用 16 MiB 内存和 128 MiB 本地磁盘，重启后按需读回。最多保留 7 天，来源剩余有效期更短时提前失效。每个实例使用独立的 `data/render-assets` 目录。可通过 `nnm.system.render.playwright` 下的 `asset-cache-directory`、`asset-cache-ttl` 和 `max-disk-asset-cache-bytes` 调整目录、期限和磁盘预算，磁盘预算为 0 时仅保留内存缓存。渲染日志分别记录浏览器初始化、素材加载与截图耗时。
+
+多个 Chromium 实例请求同一公共图标时，新页面可等待旧页面已解码并通过缓存校验的结果。每页共用 `nnm.system.render.playwright.asset-join-timeout` 等待预算，默认 350 毫秒，设为 0 可关闭合并。超时、上游不允许缓存或首个页面退出时由原页面自行加载。不会跨线程使用 Playwright 对象。
+
+模板在小尺寸的 `img` 上用 `data-nnm-thumbnail` 标出允许缩放的位置。大学习、裂缝、入侵、商店、材料和紫卡等场景的货币、元素与物品小图适用。首次请求仍加载原图。再次访问已缓存的公共位图时，长边大于 160 且不超过 2048 像素的图标可生成等比缩略图。缩略图和原图使用独立键，共用字节预算和到期时刻。同一页面还需要大图或缩放失败时仍使用原图。
+
+新增标记前按「最大 CSS 长边 × 截图倍率」核对像素需求。以 2 倍截图为例，80 CSS 像素正好用满 160 像素。更大的封面、战甲立绘、卡面和带文字的图片保留原图。缩略图减少重复解码大图的开销，仍需浏览器排版和截图。放大查看或提高截图倍率时可能损失细节，调整样式后应复查尺寸。
+
+- `nnm.bot.event` 按 `event` 统计 `asset.memory.hit`、`asset.disk.hit`、`asset.thumbnail.hit`、`asset.join`、`asset.join.timeout`、`asset.miss`。按 `asset.hit / (asset.hit + asset.miss)` 计算参与复用的请求中免回源的比例，缩略图命中可能同时计入内存或磁盘命中。
+- `nnm.bot.stage` 按 `stage` 记录 `renderWait`、`workerWait`、`asset.download`、`asset.join.wait`、`asset.disk.read`、`asset.disk.write`、`asset.thumbnail`、`asset.decode`、`layout` 和 `capture`。解码指标取单页从图片加载完成到解码就绪的最大等待，包含调度延迟。截图含 PNG 编码，原 `screenshot` 仍含布局。并行阶段和汇总阶段不能相加。
+
 WM 的 MOD 和赋能优先使用已采纳交易目录的完整图。若本机访问图片受限，可用 `nnm.system.render.playwright.chromium-args` 配置 Chromium 的网络代理，保留当前需要的启动参数。该配置只影响浏览器，地址按实际环境设置。
 
 ### 截图与轮换数据

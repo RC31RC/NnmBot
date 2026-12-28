@@ -45,14 +45,16 @@ public record WarframeUpgradeVO(String query, String category, List<EntryVO> ite
         return page + "/" + totalPages + " 页，共 " + totalCount + " 条";
     }
 
-    public record EntryVO(String uniqueName, String name, String description, String upgradeType, String rarity,
-        Integer baseDrain, String polarity, String compatibility, Integer fusionLimit, Integer rank, String rankUnit,
-        List<String> effects, String imageReference, String iconUrl, String sourceCode, String resolutionMode) {
+    public record EntryVO(String uniqueName, String name, String english, String description, String upgradeType,
+        String rarity, Integer baseDrain, String polarity, String compatibility, Integer fusionLimit, Integer rank,
+        String rankUnit, List<String> effects, String imageReference, String iconUrl, String sourceCode,
+        String resolutionMode) {
         /**
          * 构造条目展示对象，并保存初始化参数。
          *
          * @param uniqueName 唯一名称。
          * @param name 当前业务对象的名称。
+         * @param english 同一官方记录的英文原名，用于跨语言核对效果。
          * @param description 说明。
          * @param upgradeType 升级类型。
          * @param rarity 稀有度。

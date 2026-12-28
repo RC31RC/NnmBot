@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -30,6 +31,7 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @Component
 class WarframeRivenMarketGuidance {
+    private static final int DIAGNOSTIC_LIMIT = 10;
     private static final String GUIDANCE_KEY = "market-guidance-v2:";
     private static final String SOURCE = "Warframe Market";
 
@@ -59,9 +61,9 @@ class WarframeRivenMarketGuidance {
      * @return 对应的推荐键
      */
     String guidanceKey(WarframeRivenInsightsQuery warframeRivenInsightsQuery) {
-        String target = CharSequenceUtil.blankToDefault(warframeRivenInsightsQuery.recommendationVariantNameEn(),
-            warframeRivenInsightsQuery.weaponEnglishName());
-        return GUIDANCE_KEY + warframeRivenInsightsQuery.marketSlug() + ":" + target;
+        // 代表名称是已有缓存键的一部分，同族所有入口均使用同一名称，不合并重复的历史票数。
+        return GUIDANCE_KEY + warframeRivenInsightsQuery.marketSlug() + ":"
+            + warframeRivenInsightsQuery.weaponEnglishName();
     }
 
     /**
@@ -93,38 +95,62 @@ class WarframeRivenMarketGuidance {
     WarframeRivenMarketGuidancePublicationDTO calculate(LocalDate day,
         WarframeRivenInsightsQuery warframeRivenInsightsQuery, WarframeRivenMarketSampleDTO sample) {
         String key = guidanceKey(warframeRivenInsightsQuery);
-        Set<String> combination = WarframeRivenMarketRanking.recurrentPositiveCombination(sample.allListings());
-        WarframeRivenMarketGuidanceDTO daily = calculateDaily(day, warframeRivenInsightsQuery, sample, combination);
-        // 组合证据在单轮入榜时已用完。历史榜保持原样，所有名次都按相同的跨日规则复核。
+        DailyRanking ranking = calculateDaily(day, warframeRivenInsightsQuery, sample);
+        WarframeRivenMarketGuidanceDTO daily = ranking.board();
+        // 单轮已完成组合复核。跨日只累计有效新挂牌，不重复累计组合次数。
         WarframeRivenMarketGuidancePublicationDTO previous =
             warframeRivenSharedCache.marketGuidancePublication(key).orElse(null);
         WarframeRivenMarketGuidancePublicationDTO stable =
-            WarframeRivenMarketStability.update(day, previous, daily, sample.listings());
-        // 独占挂牌在发布后即回收。只记录组合或跨日复核影响的候选及其支持数，不保留挂牌明细。
+            WarframeRivenMarketStability.update(day, previous, daily, sample.listings(), ranking.polarityFactors());
+        // 所有分片按同一业务日切换。日常计票照常完成，已发布家族仍由原有轮次认领机制去重。
+        if (sample.complete() && day.equals(warframeRivenMarketProperties.getPositiveReorderOn())
+            && daily.positive().size() == WarframeRivenMarketRanking.DISPLAY_LIMIT
+            && !daily.positive().equals(stable.guidance().positive())) {
+            stable = WarframeRivenMarketStability.adoptDailyPositive(stable, daily);
+            log.info("紫卡按指定轮次采用单轮正面榜 轮次={} 武器={}", day, key);
+        }
+        // 发布后会回收挂牌。每轮保留有限的候选顺序，榜单不变时也能追踪榜外词条。
         List<String> selected = stable.guidance().positive();
-        if (log.isInfoEnabled() && (!combination.isEmpty() || !daily.positive().equals(selected))) {
+        if (log.isInfoEnabled() && (!daily.positive().isEmpty() || !daily.negative().isEmpty())) {
             List<Long> counts = selected.stream()
                 .map(code -> sample.listings().stream().filter(listing -> listing.positive().contains(code)).count())
                 .toList();
-            log.info("紫卡热门复核 轮次={} 武器={} 单轮正面={} 组合={} 复核正面={} 各项挂牌数={} 高价样本数={}", day, key, daily.positive(),
-                combination, selected, counts, sample.listings().size());
+            log.info("紫卡热门复核 轮次={} 武器={} 单轮正面={} 单轮负面={} 主流组合覆盖={} 复核正面={} 复核负面={} 复核正面挂牌数={} 高价样本数={} 正面折算系数={}", day,
+                key, diagnosticCodes(daily.positive(), ranking.positive()),
+                diagnosticCodes(daily.negative(), ranking.negative()), ranking.recurring(), selected,
+                stable.guidance().negative(), counts, sample.listings().size(), ranking.polarityFactors());
         }
         return stable;
     }
 
-    /** 用本轮高价挂牌、同配置价差和参考分档计算候选，常见组合只辅助榜尾准入。 */
-    private WarframeRivenMarketGuidanceDTO calculateDaily(LocalDate day,
-        WarframeRivenInsightsQuery warframeRivenInsightsQuery, WarframeRivenMarketSampleDTO sample,
-        Set<String> combination) {
+    /** 诊断先列出真实入选项，再按基础评分补足榜外候选。补充项不参与跨日复核。 */
+    static List<String> diagnosticCodes(List<String> selected, List<StatScore> ranked) {
+        return Stream.concat(selected.stream(), ranked.stream().map(StatScore::code)).distinct().limit(DIAGNOSTIC_LIMIT)
+            .toList();
+    }
+
+    /** 仅在当次计算内保留原始候选顺序，缓存和发布只使用前五榜单。 */
+    private record DailyRanking(WarframeRivenMarketGuidanceDTO board, List<StatScore> positive,
+        List<StatScore> negative, Map<String, Double> polarityFactors, Map<String, Integer> recurring) {
+    }
+
+    /** 用本轮高价挂牌、同配置价差和参考分档计算候选，主流组合只辅助相近候选。 */
+    private DailyRanking calculateDaily(LocalDate day, WarframeRivenInsightsQuery warframeRivenInsightsQuery,
+        WarframeRivenMarketSampleDTO sample) {
         String slug = warframeRivenInsightsQuery.marketSlug();
         if (sample.listings().size() < WarframeRivenMarketSampler.MIN_LISTINGS)
-            return new WarframeRivenMarketGuidanceDTO(List.of(), List.of(), "本次高价挂牌样本不足");
+            return new DailyRanking(new WarframeRivenMarketGuidanceDTO(List.of(), List.of(), "本次高价挂牌样本不足"), List.of(),
+                List.of(), Map.of(), Map.of());
         List<WarframeRivenMarketListingDTO> base = sample.listings();
 
         Set<String> hints = warframeRivenSaleHints.forWeapon(slug);
         Evidence reference = warframeRivenLensGuidance.marketEvidence(day, warframeRivenInsightsQuery);
-        List<StatScore> positive =
-            WarframeRivenMarketRanking.positive(base, hints, warframeRivenMarketProperties.getSaleHintMaxWeight());
+        double saleHintMaxWeight = warframeRivenMarketProperties.getSaleHintMaxWeight();
+        Map<String, Double> factors = WarframeRivenMarketRanking.polarityFactors(base);
+        // 依赖搭配的额外加分只影响单轮选词，跨日复核仍然只使用词条自身的正负分歧。
+        List<StatScore> positive = WarframeRivenMarketRanking.positive(sample, hints, saleHintMaxWeight, factors);
+        WarframeRivenMarketConsensus consensus =
+            WarframeRivenMarketConsensus.observe(sample.allListings(), factors.keySet());
         List<RivenSpliceDTO> recipes = warframeCommunityCatalogService.rivenSplices();
         List<StatScore> shortlist =
             WarframeRivenMarketFusionEvidence.shortlist(warframeRivenInsightsQuery.statType(), positive, hints, recipes,
@@ -132,18 +158,19 @@ class WarframeRivenMarketGuidance {
         boolean admittedFusion =
             !shortlist.equals(positive.stream().limit(WarframeRivenMarketRanking.DISPLAY_LIMIT).toList());
         List<WarframeRivenMarketListingDTO> reorderListings = sample.reorderListings();
-        List<StatScore> reviewed = WarframeRivenMarketAdmission.review(positive, shortlist, base, reorderListings,
-            combination, hints, reference, warframeRivenMarketProperties.getSaleHintMaxWeight());
+        List<StatScore> reviewed = WarframeRivenMarketAdmission.review(positive, shortlist, sample, reorderListings,
+            consensus, hints, reference, saleHintMaxWeight);
         if (reviewed.equals(shortlist)) {
             reviewed = WarframeRivenMarketFusionEvidence.admitSupportedStrongFusion(
                 warframeRivenInsightsQuery.statType(), positive, shortlist, recipes, reorderListings, hints, reference);
             admittedFusion |= !reviewed.equals(shortlist);
         }
+        reviewed = WarframeRivenMarketAdmission.reviewCloseCandidates(positive, reviewed, reorderListings, consensus);
         Instant observedAt = clock.instant();
         shortlist = WarframeRivenMarketOrder.reorder(reviewed, reorderListings, observedAt, reference,
-            warframeRivenMarketProperties.getLensMaxWeight());
+            warframeRivenMarketProperties.getLensMaxWeight(), consensus);
         shortlist = WarframeRivenMarketOrder.reviewTail(shortlist, sample, observedAt, reference,
-            warframeRivenMarketProperties.getFusionAdmissionPremiumRatio());
+            warframeRivenMarketProperties.getFusionAdmissionPremiumRatio(), consensus);
         List<StatScore> negative = WarframeRivenMarketRanking.negative(reorderListings, reference.negativeTiers(),
             warframeRivenMarketProperties.getNegativeLayoutWeight(),
             warframeRivenMarketProperties.getNegativePriceWeight(),
@@ -161,9 +188,10 @@ class WarframeRivenMarketGuidance {
         }
         if (usesReference)
             notice += " · RivenLens 分档参考（" + CharSequenceUtil.blankToDefault(reference.weapon(), "已确认武器") + "）";
-        return new WarframeRivenMarketGuidanceDTO(
+        WarframeRivenMarketGuidanceDTO board = new WarframeRivenMarketGuidanceDTO(
             shortlist.stream().limit(WarframeRivenMarketRanking.DISPLAY_LIMIT).map(StatScore::code).toList(),
             negative.stream().limit(WarframeRivenMarketRanking.DISPLAY_LIMIT).map(StatScore::code).toList(), notice);
+        return new DailyRanking(board, positive, negative, factors, consensus.recurring());
     }
 
     /**

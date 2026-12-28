@@ -99,23 +99,24 @@ public class WikiPlugin extends BotPlugin<WarframeWikiQuery> {
             List<String> titles = exact ? exactTitles
                 : warframeWikiSearchService.search(keyword).stream().map(WarframeWikiPageDTO::pageTitle).toList();
             PageResult<String> page = PageResult.slice(titles, warframeWikiQuery.choice(), CANDIDATES_PER_REPLY);
-            return page.records().isEmpty() ? null : CommandResult.html(
+            BusinessAssert.isTrue(!page.records().isEmpty(), WarframeManagementErrorCode.ENTITY_NAME_NOT_MATCHED);
+            return CommandResult.html(
                 page.mapRecords(title -> new WarframeWikiPageVO(title, articleUrl(title), exact, titles.size() > 1)));
         }
         if (warframeWikiQuery.section() == WarframeWikiSection.GET_BLUEPRINT) {
             WarframeRecipeVO recipes =
                 warframeRecipeService.page(warframeWikiQuery.keyword(), null, warframeWikiQuery.choice());
-            return recipes.items().isEmpty() ? null : CommandResult.html(recipes);
+            BusinessAssert.isTrue(!recipes.items().isEmpty(), WarframeManagementErrorCode.ENTITY_NAME_NOT_MATCHED);
+            return CommandResult.html(recipes);
         }
         if (warframeWikiQuery.section() != WarframeWikiSection.PAGE_LINKS) {
-            PageResult<?> details = warframeWikiQuery.section() == WarframeWikiSection.GET_DROP_SOURCES
-                ? warframeCatalogService.drops(warframeWikiQuery.keyword(), warframeWikiQuery.choice())
-                : warframeCatalogService.lookup(warframeWikiQuery);
-            // 解析未命中允许继续核对 Wiki。明确说明原因，不能将鉴权或冷却失败当成名称未收录。
-            if (warframeWikiQuery.section() == WarframeWikiSection.RESOLVE_ENTITY)
-                BusinessAssert.isTrue(!details.records().isEmpty(),
-                    WarframeManagementErrorCode.ENTITY_NAME_NOT_MATCHED);
-            return details.records().isEmpty() ? null : CommandResult.html(details);
+            PageResult<?> details = switch (warframeWikiQuery.section()) {
+                case GET_DROP_SOURCES, GET_SOURCE_DROPS -> warframeCatalogService.drops(warframeWikiQuery);
+                default -> warframeCatalogService.lookup(warframeWikiQuery);
+            };
+            // 结构化资料缺失时返回明确原因，便于调用方继续查证，不把鉴权或冷却失败误判成未收录。
+            BusinessAssert.isTrue(!details.records().isEmpty(), WarframeManagementErrorCode.ENTITY_NAME_NOT_MATCHED);
+            return CommandResult.html(details);
         }
         List<WarframeWikiPageDTO> pages = warframeWikiSearchService.search(warframeWikiQuery.keyword());
         int choice = warframeWikiQuery.choice();

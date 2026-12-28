@@ -27,7 +27,7 @@ public class BotFencingItem {
     @Column(length = 16)
     private String icon;
     @Enumerated(EnumType.STRING)
-    @Column(length = 16)
+    @Column(length = 64)
     private Effect effect;
     private int tier;
     private int price;

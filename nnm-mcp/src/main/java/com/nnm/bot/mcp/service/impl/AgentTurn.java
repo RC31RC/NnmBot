@@ -2,8 +2,10 @@ package com.nnm.bot.mcp.service.impl;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.nnm.bot.mcp.constant.AgentTool;
 import com.nnm.bot.mcp.service.impl.AgentCommandExecutor.Actor;
 import java.time.Instant;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -24,6 +26,8 @@ final class AgentTurn {
     /** 公平排队，独占操作不会被后续的查询一直插队。 */
     private final Semaphore permits = new Semaphore(READ_LIMIT, true);
     private final Map<String, Receipt> receipts = new LinkedHashMap<>();
+    /** 网页查证可能跨越配置刷新。曾向本轮声明免费的查询不能在补查时变成收费操作。 */
+    private final EnumSet<AgentTool> advertisedFree = EnumSet.noneOf(AgentTool.class);
 
     /** 同一调用身份只能对应同一份输入。 */
     private record Receipt(String name, Object arguments, CompletableFuture<ObjectNode> result) {
@@ -38,9 +42,14 @@ final class AgentTurn {
         this.remainingQueryBudget = remainingQueryBudget;
     }
 
+    /** 重读目录也不能撤回本轮已给出的零积分承诺。 */
+    synchronized void advertiseFreeQuery(AgentTool tool) {
+        advertisedFree.add(tool);
+    }
+
     /** 同时到达的查询先在同一个临界区检查并预留额度，真正扣费仍由命令事务负责。 */
-    synchronized boolean reserveBudget(long points) {
-        if (points < 0 || points > remainingQueryBudget)
+    synchronized boolean reserveBudget(AgentTool tool, long points) {
+        if (points < 0 || points > remainingQueryBudget || (points > 0 && advertisedFree.contains(tool)))
             return false;
         remainingQueryBudget -= points;
         return true;

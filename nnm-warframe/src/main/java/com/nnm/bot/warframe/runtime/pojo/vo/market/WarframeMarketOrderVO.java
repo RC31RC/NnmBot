@@ -25,23 +25,16 @@ public record WarframeMarketOrderVO(@JsonPropertyDescription("物品") String it
     @JsonPropertyDescription("条件") String filter, @JsonPropertyDescription("分页") String pagination,
     @JsonPropertyDescription("最低售价") String lowestSellPrice, @JsonPropertyDescription("最高收购价") String highestBuyPrice,
     @JsonPropertyDescription("订单") List<OrderVO> orders, @JsonPropertyDescription("提示") String notice,
-    @CommandTextHidden String platinumIcon, @JsonPropertyDescription("杜卡德金币") Integer ducats,
-    @CommandTextHidden String ducatsIcon, @CommandTextHidden String ducatsLabel,
-    @CommandTextHidden String reputationIcon, @CommandTextHidden String itemDescription,
-    @CommandTextHidden String headerImageUrl) {
+    @JsonPropertyDescription("杜卡德金币") Integer ducats, @CommandTextHidden String ducatsLabel,
+    @CommandTextHidden String itemDescription) {
 
     /**
      * 命令边界选择展示字段，不改变 Service 的过滤、排序和分页结果。
      *
      * @param warframeMarketOrderPage 当前正在组装的业务结果。
-     * @param platinumIcon 已采纳的白金图标，可为空。
-     * @param ducatsIcon 已采纳的杜卡德金币图标，可为空。
-     * @param reputationIcon 已入库的市场信誉图标，可为空。
-     * @param headerImageUrl 已审核的市场命令图标，可为空。
      * @return 市场买卖订单与价格汇总的展示结果。
      */
-    public static WarframeMarketOrderVO from(WarframeMarketOrderPageDTO warframeMarketOrderPage, String platinumIcon,
-        String ducatsIcon, String reputationIcon, String headerImageUrl) {
+    public static WarframeMarketOrderVO from(WarframeMarketOrderPageDTO warframeMarketOrderPage) {
         String direction = switch (warframeMarketOrderPage.filter()) {
             case BUY -> "买家";
             case SELL -> "卖家";
@@ -63,7 +56,7 @@ public record WarframeMarketOrderVO(@JsonPropertyDescription("物品") String it
             warframeMarketOrderPage.orders().stream().map(OrderVO::from).toList(),
             CollUtil.isEmpty(warframeMarketOrderPage.orders())
                 ? (warframeMarketOrderPage.totalOrders() == 0 ? "没有符合条件的在线订单" : "此页没有订单，请查询前面的页码") : null,
-            platinumIcon, ducats, ducatsIcon, label, reputationIcon, description, headerImageUrl);
+            ducats, label, description);
     }
 
     /** 一单一行，只保留交易决策字段；不存在的等级、星星等不产生空占位。 */

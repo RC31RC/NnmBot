@@ -10,6 +10,7 @@ import com.nnm.bot.core.messaging.constant.BotMessageConstants.SenderGroupRole;
 import com.nnm.bot.core.messaging.constant.BotMessageScope;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.core.plugin.api.CommandAccessDecision;
+import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandPolicyDTO;
 import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandResultStatus;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
@@ -17,6 +18,7 @@ import com.nnm.bot.mcp.config.AgentProperties;
 import com.nnm.bot.mcp.constant.AgentTool;
 import com.nnm.bot.mcp.pojo.dto.AgentSessionDTO;
 import com.nnm.bot.mcp.pojo.vo.AgentTicketVO;
+import com.nnm.bot.mcp.mapper.AgentCommandResultMapper;
 import com.nnm.bot.mcp.service.AgentService;
 import com.nnm.bot.mcp.service.impl.AgentCommandExecutor.Actor;
 import com.nnm.bot.warframe.constant.WarframePermissions;
@@ -207,7 +209,8 @@ public class AgentServiceImpl implements AgentService {
             RuntimeCommand command = agentCommandExecutor.command(code);
             // 确认使用本次消息的事件编号，不把确认码写入命令的幂等键。
             String eventId = "tool:" + UUID.nameUUIDFromBytes(requestKey.getBytes(StandardCharsets.UTF_8));
-            return commandReply(agentCommandExecutor.execute(actor, command, control, eventId));
+            return AgentCommandResultMapper
+                .confirmation(agentCommandExecutor.execute(actor, command, control, eventId));
         }
         if (!actor.owns(subscription.owner()) || !proposals.removeIfEquals(key, subscription))
             return agentCommandExecutor.error("确认码无效、已使用或不属于当前成员");
@@ -218,13 +221,7 @@ public class AgentServiceImpl implements AgentService {
             return agentCommandExecutor.error("积分费用已变化，请重新申请");
         // 使用确认消息的最新角色走命令事务，参数和子事件编号来自本人当时确认的申请。
         ObjectNode result = agentCommandExecutor.execute(actor, command, subscription.input(), subscription.eventId());
-        return commandReply(result);
-    }
-
-    /** 将普通命令的文字交给可信客户端直接展示，确认码不得进入模型。 */
-    private ObjectNode commandReply(ObjectNode result) {
-        return objectMapper.createObjectNode().put("status", result.path("status").asText("REJECTED")).put("message",
-            result.path("blocks").path(0).path("text").asText(result.path("message").asText("操作未完成")));
+        return AgentCommandResultMapper.confirmation(result);
     }
 
     /** 关闭本轮临时令牌，保留原平台消息的去重记录。 */
@@ -259,7 +256,7 @@ public class AgentServiceImpl implements AgentService {
                 continue;
             if (tool.refresh()) {
                 if (maintenance)
-                    definitions.add(tool.definition(null, 0));
+                    definitions.add(tool.definition(null, 0, ""));
                 continue;
             }
             RuntimeCommand command;
@@ -273,10 +270,31 @@ public class AgentServiceImpl implements AgentService {
                 continue;
             Map<CommandPolicyDTO, Boolean> commandDecisions = tool.rotationEntry() ? entryDecisions : decisions;
             if (commandDecisions.computeIfAbsent(command.configuration().policy(),
-                policy -> agentCommandExecutor.checkAccess(actor, command).allowed()))
-                definitions.add(tool.definition(command, agentCommandExecutor.configuredCostPoints(command)));
+                policy -> agentCommandExecutor.checkAccess(actor, command).allowed())) {
+                long costPoints = agentCommandExecutor.configuredCostPoints(command);
+                if (tool.publicQuery() && costPoints == 0)
+                    turn.advertiseFreeQuery(tool);
+                definitions.add(tool.definition(command, costPoints, commandUsage(actor, tool, command)));
+            }
         }
         return definitions;
+    }
+
+    /** 只读取插件提供的展示示例，不派发命令。Wiki 资料子视图在普通群里没有同名入口。 */
+    private String commandUsage(Actor actor, AgentTool tool, RuntimeCommand command) {
+        if (!tool.getCode().equals(tool.commandCode()))
+            return "";
+        String trigger = command.descriptor().preferredTrigger();
+        if (trigger == null || trigger.isBlank())
+            return "";
+        // 订阅插件的用法是图片菜单，没有独立纯文本。参数示例由工具说明提供。
+        if (tool.subscriptionChange())
+            return "「" + trigger + " 主题 [条件]」";
+        if (!tool.parsesQuery() && tool != AgentTool.MARKET && tool != AgentTool.WIKI)
+            return trigger;
+        CommandInvocation invocation = new CommandInvocation(actor.source(), tool.commandCode(), trigger, "");
+        String usage = command.plugin().resultUsage(invocation);
+        return usage == null || usage.isBlank() ? trigger : usage;
     }
 
     /** 重放按调用身份返回同一结果，模型不能指定真正用于积分结算的事件 ID。 */
@@ -309,7 +327,7 @@ public class AgentServiceImpl implements AgentService {
                 if (tool.rotationEntry()) {
                     if (turn.proposed)
                         return agentCommandExecutor.error("每轮只能提交一个待确认操作");
-                    ObjectNode preview = commandReply(
+                    ObjectNode preview = AgentCommandResultMapper.confirmation(
                         agentCommandExecutor.execute(turn.actor, command, input, commandEventId(turn, name, input)));
                     if (CommandResultStatus.SUCCESS.name().equals(preview.path("status").asText())) {
                         turn.proposed = true;
@@ -336,7 +354,7 @@ public class AgentServiceImpl implements AgentService {
                             commandEventId(turn, name, subscriptionInput)),
                         command.descriptor().name() + "「" + condition + "」，消耗 " + cost + " 积分");
                 }
-                if (!command.readOnly() || !turn.reserveBudget(cost))
+                if (!command.readOnly() || !turn.reserveBudget(tool, cost))
                     return agentCommandExecutor.error("命令不可自动执行或超过积分预算");
                 // 只限制模型的单轮自动调用总额。明确拒绝时恢复额度，结果未知时可能已结算，保留占用。
                 String eventId = commandEventId(turn, name, input);
@@ -422,7 +440,7 @@ public class AgentServiceImpl implements AgentService {
         if (tool == AgentTool.MARKET)
             return marketInput(arguments);
         if (tool.parsesQuery()) {
-            if (arguments.isEmpty() && (tool == AgentTool.GOLD_TRASH || tool == AgentTool.SILVER_TRASH))
+            if (arguments.isEmpty() && tool.acceptsEmptyQuery())
                 return "";
             if (arguments.size() != 1)
                 throw new IllegalArgumentException("仅接受 query");

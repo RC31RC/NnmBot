@@ -48,8 +48,9 @@ public class MarketTrendPlugin extends AbstractMarketItemPlugin {
         WarframeMarketProductTrendVO trend = warframeMarketProductTrendService
             .find(new WarframeMarketProductTrendQuery(slug, parsed.maxLevel(), parsed.trend()))
             .orElseThrow(() -> new BusinessException(MarketErrorCode.STATISTICS_UNAVAILABLE));
-        Duration interval = parsed.trend() == TrendWindow.HOURS_48 ? Duration.ofHours(1) : Duration.ofDays(1);
-        return CommandResult
-            .html(new ChartedVO<>(trend, WarframePriceTrendChart.dataUri(trend.points(), interval), platinumIcon()));
+        return CommandResult.htmlWithTemplate(trend, data -> {
+            Duration interval = data.window() == TrendWindow.HOURS_48 ? Duration.ofHours(1) : Duration.ofDays(1);
+            return new ChartedVO<>(data, WarframePriceTrendChart.dataUri(data.points(), interval), platinumIcon());
+        });
     }
 }

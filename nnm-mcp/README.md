@@ -15,7 +15,7 @@
 例如 `nnm 现在有哪些钢铁裂缝` 会涉及 `steel-fissures`。可以按下列顺序设断点。
 
 1. [AgentMcpController](src/main/java/com/nnm/bot/mcp/controller/AgentMcpController.java) 校验回环请求和凭据。[AgentServiceImpl.openSession](src/main/java/com/nnm/bot/mcp/service/impl/AgentServiceImpl.java) 从平台、机器人、群、发送者标识和原始消息建立单轮委托。发送者可以只有 OpenID，成员账号按需使用。令牌由插件持有，模型不能选择账号、用户或权限。
-2. [AgentTool](src/main/java/com/nnm/bot/mcp/constant/AgentTool.java) 枚举定义名称、业务分组和参数。注册上限为 68 个公开查询、本人订阅列表、订阅与退订、6 个维护动作。9 个 Wiki 视图复用 Wiki 命令。新 Plugin 不自动开放。
+2. [AgentTool](src/main/java/com/nnm/bot/mcp/constant/AgentTool.java) 枚举定义名称、业务分组和参数。注册上限为 69 个公开查询、本人订阅列表、订阅与退订、6 个维护动作。10 个 Wiki 视图复用 Wiki 命令。新 Plugin 不自动开放。
 3. `listTools` 由 Java 按本人本次可用范围生成目录。AstrBot 按业务类别展示，方便查找并减少模型上下文，不自行计算群权限或扣费。相同命令策略在一次列举中只预检一次。Python 的 `search_tools` 在已获准的公开查询中检索，最多向模型同时提供 5 个业务候选和 1 个检索入口。目录里有一项，只代表本轮允许尝试，余额、冷却及数据时效在执行时判断。
 4. `invoke` 再查工具分组，校验参数和单轮预算。[AgentCommandExecutor](src/main/java/com/nnm/bot/mcp/service/impl/AgentCommandExecutor.java) 根据已登记的命令取得插件，构造独立的 `MCP` 子调用。Java 创建来源标记，禁止通过文本、请求字段或结构化入参冒充。无参工具传空对象，结构化输入按类型校验，文本参数只交给已选插件解析。
 5. [CommandDispatcher](../nnm-core/src/main/java/com/nnm/bot/core/plugin/execution/CommandDispatcher.java) 和 [CommandExecutionPipeline](../nnm-core/src/main/java/com/nnm/bot/core/plugin/execution/CommandExecutionPipeline.java) 复核命令、群来源与用户权限，沿用冷却、回执、事务和积分处理。[SteelFissuresPlugin](../nnm-warframe/src/main/java/com/nnm/bot/warframe/plugin/runtime/worldstate/SteelFissuresPlugin.java) 读取原有的世界状态数据。结果在资源释放前取出，Python 读取 `result.structuredContent`，拒绝信息直接返回用户。
@@ -23,10 +23,12 @@
 
 ### 工具描述与并行执行
 
-- `AgentTool` 复用静态参数结构。`definition` 把本次授权后的有效命令信息放在 `_meta.nnm`，包括指南名 `skill`、底层命令 `command`、至多 12 个触发词 `triggers`、费用 `costPoints`、冷却秒数 `cooldownSeconds`、公开查询标记 `publicQuery` 和确认标记 `requiresConfirmation`。扩展 Wiki 视图不复制通用触发词。目录不跨身份缓存，执行时仍按原命令复核。
+- `AgentTool` 复用静态参数结构。`definition` 把本次授权后的有效命令信息放在 `_meta.nnm`，包括指南名 `skill`、底层命令 `command`、至多 12 个触发词 `triggers`、普通命令用法 `usage`、费用 `costPoints`、冷却秒数 `cooldownSeconds`、公开查询标记 `publicQuery` 和确认标记 `requiresConfirmation`。扩展 Wiki 视图不复制通用触发词。目录不跨身份缓存，执行时仍按原命令复核。
+- `AgentServiceImpl.commandUsage` 使用有效触发词和 Plugin 的 `resultUsage` 生成帮助，未提供示例的普通命令保留触发词。扩展视图不伪装成群命令。例如「遗物 古纪 M9」可以通过 `tools/list` 解释，无需执行 `tools/call`。目录仅反映本轮 MCP 可见能力，普通群命令仍由原机器人分工派发。
 - Python 插件只同时提交不同命令、免费且无冷却的两项独立公开查询。Java 的 `AgentTurn` 以每轮两个许可限制公开查询，个人与维护操作独占两个许可。同一编号或不同编号同参的重试等待已登记的回执，不额外占用执行许可或预算。预算预留和明确拒绝后的归还在同轮内同步。
 - `AgentCommandExecutor` 输出走势数据时省略图像，世界状态保留原条目，去除重复展示列表。此处只缩小传输内容，原命令仍可生成图片。插件的 `details` 只控制模型看到的已取得数据，不属于 Java 参数。
-- 公开攻略检索由 AstrBot 插件按需调用宿主搜索服务，默认关闭。搜索摘要与网页节选只进入关闭 MCP 后的无工具总结，不参与 Java 业务解析、权限判断或数据库更新。参见 [插件配置与用量示例](../../astrbot_plugin_nnm_agent/README.md)。
+- 公开攻略检索由 AstrBot 插件独立管理，默认关闭。模型能先查网再补查公开游戏资料，也能从已授权的资料继续查网。检索阶段的 MCP 子集只含本轮获准、免费、无需确认的公开查询，包含可用的世界状态、行情和装备资料。卖家身份、逐单明细和个人账户信息不参与搜索拟词。复用同一轮次与调用预算，网页内容不会进入 Java 解析器或修改数据库。`AgentTurn.advertiseFreeQuery` 记录本轮已声明免费的查询，若执行时变为收费，`reserveBudget` 拒绝执行。最终总结没有执行入口。参见 [插件配置与用量示例](../../astrbot_plugin_nnm_agent/README.md)。
+- `arbitration` 允许传空对象查看原列表，也可用 `{"query":"木星 中断"}` 复用普通仲裁命令的过滤。匹配行有统计时，`essenceAmount` 为每小时生息精华中位数，`upperQuartileAmount` 为上四分位数，`sampleCount` 为样本数。无样本时不能将缺失值解释为零收益。
 
 ### 玩家别名、物品资料与 Wiki
 
@@ -37,7 +39,7 @@
 1. `AgentServiceImpl.queryInput` 构造 `WarframeWikiQuery`。`AgentCommandExecutor` 以原有群身份进入命令管线，`WikiPlugin.handle` 将结构化参数交给 [WarframeCatalogServiceImpl](../nnm-warframe/src/main/java/com/nnm/bot/warframe/persistent/official/service/reference/impl/WarframeCatalogServiceImpl.java)。
 2. `resolveExact` 在共享名称索引中按社区别名、正式名称及译名匹配。无精确物品时再查受管的 Wiki 词条。每页最多 6 项，返回公开类别、名称、来源和歧义标记。内部路径、原始 JSON、积分账户均不向模型公开。
 3. 多候选不默认取首项。没有精确匹配时返回 `REJECTED` 和 `reason=ENTITY_NAME_NOT_MATCHED`，归还本轮预算。只有明确的名称未命中可引导模型继续查网页候选或询问玩家，权限或余额拒绝不能按未命中处理。
-4. `get-warframe`、`get-weapon`、`get-mod`、`get-arcane`、`get-blueprint`、`get-drop-sources` 等继续使用已采纳资料。`wiki` 给出页面链接，网页攻略由 [Agent 可选检索](../../astrbot_plugin_nnm_agent/README.md) 补充。Java 不解析外部攻略，不增加资料表、向量索引或模型依赖。
+4. `get-warframe`、`get-weapon`、`get-mod`、`get-arcane`、`get-blueprint`、`get-drop-sources`、`get-source-drops` 等继续使用已采纳资料。`wiki` 给出页面链接，网页攻略由 [Agent 可选检索](../../astrbot_plugin_nnm_agent/README.md) 补充。Java 不解析外部攻略，不增加资料表、向量索引或模型依赖。
 
 ### Wiki 页名与直读契约
 
@@ -54,7 +56,8 @@
 - [WarframeWikiSearchServiceImpl](../nnm-warframe/src/main/java/com/nnm/bot/warframe/persistent/curated/service/reference/impl/WarframeWikiSearchServiceImpl.java) 用当前 Wiki 检索名、正式页名和可落到这些页面的玩家别名匹配。两份来源快照有任一更换就重建派生索引。仅在精确集合为空时才为 `wiki` 计算模糊建议。`resolve-entity` 的 Wiki 分支只使用精确集合。
 - [WikiPlugin](../nnm-warframe/src/main/java/com/nnm/bot/warframe/plugin/persistent/official/reference/WikiPlugin.java) 按分页前的总数标记歧义。只返回一项也可能是模糊建议或多项结果的末页。仅本轮成功、未截断、首页、总数与本页数量均为 1、`exact=true` 且 `ambiguous=false` 的回执可进入插件读页环节。
 - `read_wiki` 是 [AstrBot 插件](../../astrbot_plugin_nnm_agent/wiki.py) 的本地工具。它复用当轮的 `wiki` 调用，传给 Java 的参数仅含页名关键词。用相同关键词同时请求第一页和正文只执行一次 Wiki 命令。权限、冷却、积分和幂等均走原命令管线。另行选择 `resolve-entity` 属于不同查询，按现有策略独立结算。
-- MCP 关闭后由插件核验站点和页名、读取或复用公开正文。Java 不接收任意网址或灰机密钥，不用网页修改游戏数据。读页阶段遇到站点验证、超时等情况只保留已确认的资料和链接，不改变已完成的 Wiki 查询结算。
+- 只有玩家明确指定 Wiki 时才提供正文直读。MCP 关闭后由插件核验站点和页名、读取或复用公开正文。Java 不接收任意网址或灰机密钥，不用网页修改游戏数据。读取失败仍可按已确认的资料回答，不能把页名当作正文证据，已完成的查询结算不变。
+- 公开资料查询明确返回 `ENTITY_NAME_NOT_MATCHED` 时，模型可在原预算内按别称、地点和出场方式继续查证。该状态仅表示本地没有匹配记录，不能据此认定游戏中不存在。授权、积分和冷却拒绝不适用该逻辑。
 
 ## 入口和返回路径如何区分
 
@@ -67,6 +70,23 @@
 | 管理端 Art Bot 提问 | 页面先获取一次性票据，插件兑换身份后走相同的 `MCP` 入口 | 插件向发起请求的浏览器返回 `answer`，Java 不向群里发送这次回答 |
 
 `dispatch` 和 `executeTool` 会拒绝与入口不符的上下文。两者共用 `executeAdmittedCommand`，分别拥有各自的结果处理逻辑。输入是文本还是 DTO 只决定是否调用 `Plugin.parse`，不决定回程。两个机器人各自收到相同群消息时，仍由各自入口的触发规则决定是否处理，MCP 无法阻止其他独立监听者回复。
+
+### 如何读取 Plugin 的结果
+
+[AgentCommandExecutor](src/main/java/com/nnm/bot/mcp/service/impl/AgentCommandExecutor.java) 在命令资源释放前将唯一的 `CommandResult` 交给 [AgentCommandResultMapper](src/main/java/com/nnm/bot/mcp/mapper/AgentCommandResultMapper.java)。转换器只识别公共回复块。它不依赖 Warframe 的图片模板，不执行渲染、群发送、权限判断或结算。
+
+| 内容 | 工具结果 |
+| --- | --- |
+| 正文或 Markdown | `blocks[].text` 保存可读文字，后续公开 HTTPS 链接附在同一块的 `links`。命令按钮、回调和附件不进入工具结果。 |
+| 结构化查询 | `blocks[].data` 来自业务 VO 的公开 JSON。世界状态读取 `items` 和可选的 `notice`，行情直接读取统计及采样点。 |
+| 订阅列表 | 本人的规则在 `data.chatExamples`，包括 `label`、`example` 和 `notifyEnabled`。已关闭通知与没有规则是两种状态。 |
+| 写操作确认 | 确认接口仅返回 `status` 和 `message`。优先取正文或结果标题，避免将整张个人列表带入确认回复。 |
+
+例如查询 Tau 时，按 `items[].siteBounties[].jobs[]` 的据点、路线和档位读取普通及钢铁声望。对应奖励以 `staticRewardPools[].site` 为准，不按数组下标配对。`staticRewardPools[].rewards[]` 现在为对象，名称读取 `item`，有数据时还可读取 `count`、`probability` 或 `chance`。保留各来源的概率口径，缺失概率不能解释成零。其他地区的 `supplementalJobs[].candidateRewardPool` 只属于当前任务。候选池不代表实际结算。
+
+熔城的 `data.steelPathBonus` 单独保存钢铁之路的保底规则。`guaranteedItem` 和 `guaranteedCount` 表示固定物品，`arcaneDrawCount` 是从 `arcaneCandidates` 中随机抽取的数量。无当轮赏金或资料不全时该字段缺省，不能把缺省解释成没有奖励。具体掉落尚未结算时不要宣称已获得某个赋能。
+
+新增工具时在业务模块完善并测试命令 VO，确保关键事实可以直接从公开字段读取。模板分组、图片资源和协议过滤各有独立职责，参见[命令模板数据约定](../docs/命令模板数据约定.md)。
 
 ### 以订阅为例
 
@@ -187,3 +207,15 @@ MCP 不追加工具调用、确认、预算或积分明细。会话、回执、�
 2. 同一人依次问「那现在有哪些普通裂缝？」「哪个最快」「那钢铁的呢」。第一次查普通裂缝，第二次可用仍有效的列表，第三次切换钢铁裂缝。其他成员不能接续该窗口。
 3. 发 `wm 刀哥` 检查原机器人分工。斜杠命令交由宿主处理，NNM 插件不截断事件。若默认模型又改写交易卡，检查 AstrBot 的 `wake_prefix` 是否包含单独的 `/`。
 4. 在后端根目录运行 `sh mvnw -pl nnm-app -am test`。在插件目录运行 `python -B -m unittest discover -v`，有 AstrBot 4.30.5 环境时再运行 `python -B tests/astrbot_smoke.py`。冒烟测试用本地替身模拟模型和 MCP，不能验证真实 QQ 投递、云端隧道或线上模型选择。
+
+
+### 掉落来源与图鉴说明
+
+`get-drop-sources` 接受物品名称和页码。入口仍是 WikiPlugin，沿用原有授权、冷却、积分和幂等。每页最多 12 行，原有的 `source`、`sourceDropChancePercent`、`dropChancePercent` 和 `probabilityScope` 保持不变。新增 `sourceEnglish`、`sourceCategory` 及可缺省的 `sourceDescription`。两种概率都以百分数表示，只有已知后者为条件概率时才能相乘。
+
+- `get-source-drops` 按敌人或来源名查奖励，复用相同版本的掉落快照。中英文名称互相定位，保留同名的等级分表、轮次和分页，不能把分表相加。只对无额外概率范围、无分组且两项概率都存在的 `Mod Drops by Source` 补充 `perKillChancePercent`，以百分数计算为触发表概率乘表内概率再除以 100。其他表不推断单杀收益。
+- MOD 与赋能等资料同时提供公开中英文名。名称索引容忍分隔符差异，候选仍按公开名称复核，内部资源路径不能当成名称命中。图鉴说明提供分布线索，不代表实测刷新频率。
+
+[WarframeCatalogServiceImpl](../nnm-warframe/src/main/java/com/nnm/bot/warframe/persistent/official/service/reference/impl/WarframeCatalogServiceImpl.java) 先对 DROP_TABLE 快照分页，再将本页按来源列出的双语名称去重。[WarframeTranslationServiceImpl](../nnm-warframe/src/main/java/com/nnm/bot/warframe/persistent/official/service/reference/impl/WarframeTranslationServiceImpl.java) 在已采纳语言表中按官方名称索引批量找 Name 键，核对中英文原文及唯一性，再按同一路径的 Desc 键批量读取说明。两批查询都遵守启用和自维护覆盖规则。命中和未命中均由语言表版本管理，冷查最多两次字典查询，热查不读字典表。
+
+说明只提供原文。重名、停用、缺键和任务结算奖池均不会借用敌人的地点说明。Java 不解析自然语言或计算刷新密度。Agent 可用说明比较掉落来源和提出刷取路线，只有在掌握对应实测数据时才能报告单位时间产出。

@@ -7,6 +7,7 @@ import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
+import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.AuctionType;
@@ -17,6 +18,7 @@ import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponD
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeRivenAuctionParseDTO.ResolvedDTO;
 import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketAuctionQuery;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketAuctionVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketTemplateVO;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketService;
 import com.nnm.bot.warframe.runtime.service.market.WarframeRivenAuctionInputService;
 import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenAuctionReviewService;
@@ -138,11 +140,13 @@ public final class MarketRivenPlugin extends AbstractMarketPlugin<WarframeMarket
         String icon = details.map(WarframeAuctionWeaponDetailsDTO::iconUrl).orElse(null);
         String description = details.map(WarframeAuctionWeaponDetailsDTO::description)
             .filter(CharSequenceUtil::isNotBlank).orElse("可用于 " + weapon.displayName() + " 的裂罅 MOD。");
-        WarframeMarketAuctionVO display = WarframeMarketAuctionVO.from(warframeMarketAuctionPage, icon, platinumIcon(),
-            textIcon(RIVEN), reputationIcon(), description, code -> attributeNames.getOrDefault(code, code),
+        WarframeMarketAuctionVO display = WarframeMarketAuctionVO.from(warframeMarketAuctionPage, icon, description,
+            code -> attributeNames.getOrDefault(code, code),
             warframeRivenAuctionReviewService.review(criteria, warframeMarketAuctionPage));
         List<ReplyBlock> blocks = new ArrayList<>();
-        blocks.add(new ReplyBlock.HtmlData<>(display));
+        blocks.add(
+            new ReplyBlock.HtmlData<>(Common.PRIMARY, display, null, auction -> new WarframeMarketTemplateVO<>(auction,
+                platinumIcon(), null, reputationIcon(), textIcon(RIVEN))));
         warframeMarketAuctionPage.auctions().records().stream()
             .filter(auction -> CharSequenceUtil.isNotBlank(auction.userName()) && auction.buyoutPrice() != null
                 && auction.buyoutPrice() > 0)

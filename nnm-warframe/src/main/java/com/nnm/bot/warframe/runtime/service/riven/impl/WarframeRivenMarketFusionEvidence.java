@@ -24,6 +24,8 @@ final class WarframeRivenMarketFusionEvidence {
     private static final int FIRST_TAIL_INDEX = 3;
     /** 候选仍须有至少一半入榜线的市场支持。 */
     private static final double MIN_CUTOFF_RATIO = .5;
+    /** 额外补入的成品至少应有被替换项一半的选词区挂牌，避免少数报价压过广泛支持。 */
+    private static final double MIN_LISTING_RATIO = .5;
     /** 第二次补入仍需接近被替换项的市场支持，避免两组稀有高价样本一起挤掉常见词条。 */
     private static final double MIN_SECOND_SUPPORT_RATIO = .5;
     private static final int STRONG_FUSION_TIER = 2;
@@ -132,7 +134,7 @@ final class WarframeRivenMarketFusionEvidence {
                     .thenComparing(Comparator
                         .comparingDouble((StrongFusion strongFusion) -> strongFusion.stat().score()).reversed()))
             .toList();
-        List<Map<String, Double>> matches = prices.representativePrices();
+        List<Map<String, Double>> matches = prices.representativePrices(Set.of());
         for (int index = leading.size() - 1; index >= FIRST_TAIL_INDEX; index--) {
             StatScore incumbent = leading.get(index);
             String code = incumbent.code();
@@ -147,7 +149,8 @@ final class WarframeRivenMarketFusionEvidence {
                     || !marketSupportsFusion(candidate.stat(), incumbent, focused)))
                     continue;
                 // 至少达到在榜词条的三分之二的独立搭配数，且在榜词条没有可重复的同配溢价。
-                if (candidate.combinations() * 3 < currentCombinations * 2
+                if (candidate.stat().count() < incumbent.count() * MIN_LISTING_RATIO
+                    || candidate.combinations() * 3 < currentCombinations * 2
                     || byResult.get(fusion).stream().anyMatch(
                         recipe -> code.equals(recipe.firstAttribute()) || code.equals(recipe.secondAttribute()))
                     || WarframeRivenMarketPriceGroups.confirmedAdvantage(code, fusion, matches).isPresent())
@@ -167,18 +170,12 @@ final class WarframeRivenMarketFusionEvidence {
         if (incumbent.score() - candidate.score() > WarframeRivenMarketRanking.MAX_TAIL_SCORE_GAP
             || candidate.count() < incumbent.count() * WarframeRivenMarketRanking.MIN_COMPARABLE_COVERAGE)
             return false;
-        List<Double> offers = pricesFor(focused, candidate.code());
-        List<Double> comparison = pricesFor(focused, incumbent.code());
+        List<Double> offers = WarframeRivenMarketPriceGroups.positivePrices(focused, candidate.code());
+        List<Double> comparison = WarframeRivenMarketPriceGroups.positivePrices(focused, incumbent.code());
         return comparison.size() >= MIN_RESULT_LISTINGS
             && offers.size() >= comparison.size() * WarframeRivenMarketRanking.MIN_COMPARABLE_COVERAGE
             && WarframeRivenMarketPriceGroups.medianSorted(offers) >= WarframeRivenMarketPriceGroups
                 .medianSorted(comparison);
-    }
-
-    /** 只比较同一高价区间内含目标词条的成品。 */
-    private static List<Double> pricesFor(List<WarframeRivenMarketListingDTO> listings, String code) {
-        return listings.stream().filter(row -> row.positive().contains(code)).map(row -> (double)row.price()).sorted()
-            .toList();
     }
 
     /**
@@ -225,7 +222,8 @@ final class WarframeRivenMarketFusionEvidence {
         for (Admission admission : admissions) {
             for (int index = result.size() - 1; index >= FIRST_TAIL_INDEX; index--) {
                 StatScore current = result.get(index);
-                if (current.score() - cutoff > WarframeRivenMarketRanking.MAX_TAIL_SCORE_GAP
+                if (admission.candidate().count() < current.count() * MIN_LISTING_RATIO
+                    || current.score() - cutoff > WarframeRivenMarketRanking.MAX_TAIL_SCORE_GAP
                     || protectedCodes.contains(current.code())
                     || (alreadyAdmitted && admission.candidate().score() < MIN_SECOND_SUPPORT_RATIO * current.score())
                     || admission.recipes().stream().anyMatch(recipe -> current.code().equals(recipe.firstAttribute())

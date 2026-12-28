@@ -1,6 +1,7 @@
 package com.nnm.bot.core.plugin.api;
 
 import cn.hutool.core.text.CharSequenceUtil;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.core.messaging.constant.BotMessageConstants;
 import com.nnm.bot.core.messaging.model.BotMarkdownMessage;
@@ -15,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 
 /** 命令回复在平台编译前使用的不可变逻辑内容块。 */
 public sealed interface ReplyBlock {
@@ -73,9 +75,17 @@ public sealed interface ReplyBlock {
         }
     }
 
-    /** 插件选定的图片场景、展示数据及可选的专用文字降级。 */
-    record HtmlData<T>(CommandTemplateScene scene, T data, String plainText) implements ReplyBlock {
+    /**
+     * data 是命令的业务结果。仅当模板和渲染器均可用时才调用 templateMapper， 映射不得再次执行命令、修改输入或依赖已经结束的业务事务。
+     */
+    record HtmlData<T>(CommandTemplateScene scene, T data, String plainText,
+        @JsonIgnore Function<T, ?> templateMapper) implements ReplyBlock {
         private static final String USAGE_TEXT = "使用说明";
+
+        /** 在图片渲染的异常边界内构造一次模板变量，失败时原始 data 仍可转成文字。 */
+        public Object templateData() {
+            return templateMapper == null ? data : templateMapper.apply(data);
+        }
 
         /**
          * @param text 用法提示，也是模板不可用时的文字回复
@@ -91,6 +101,7 @@ public sealed interface ReplyBlock {
          * @param scene 场景
          * @param data 数据
          * @param plainText 纯文本文本
+         * @param templateMapper 仅图片阶段需要的额外转换，直接使用业务字段时为空
          */
         @SuppressWarnings("unchecked")
         public HtmlData {
@@ -98,12 +109,12 @@ public sealed interface ReplyBlock {
             data = (T)snapshot(Objects.requireNonNull(data, "data"));
         }
 
-        /**
-         * 初始化HTML 模板数据持有的状态与依赖。
-         *
-         * @param scene 场景
-         * @param data 数据
-         */
+        /** 直接使用业务字段作为模板变量，保留插件指定的文字降级内容。 */
+        public HtmlData(CommandTemplateScene scene, T data, String plainText) {
+            this(scene, data, plainText, null);
+        }
+
+        /** 使用指定模板场景和自动文字降级。 */
         public HtmlData(CommandTemplateScene scene, T data) {
             this(scene, data, null);
         }

@@ -22,7 +22,10 @@ public enum CommunityInputErrorCode implements ErrorCode {
     FIELD_INVALID(400941, "字段无效：%s", HttpStatus.BAD_REQUEST),
     DESCENDIA_MAPPING_INVALID(400943, "沉沦之地楼层、难度、数量或来源链接无效", HttpStatus.BAD_REQUEST),
     RIVEN_SPLICE_INVALID(400959, "融合配方的适用范围、词条代码或记录键无效", HttpStatus.BAD_REQUEST),
-    REFERENCE_MAPPING_INVALID(400947, "解析映射的作用域或目标格式无效", HttpStatus.BAD_REQUEST),
+    REFERENCE_MAPPING_INVALID(400947, "解析映射类型、原值、目标或业务键无效", HttpStatus.BAD_REQUEST),
+    MAPPING_CONFLICT(400960, "同一原值只能有一个目标，候选池内目标不能重复", HttpStatus.BAD_REQUEST),
+    MAPPING_REFERENCE_MISSING(400961, "解析映射引用的官方资料未启用、不存在或奖励组无效", HttpStatus.BAD_REQUEST),
+    MAPPING_REWARD_REDUNDANT(400962, "奖励名称与正式物品不符或已能唯一解析，无需维护映射", HttpStatus.BAD_REQUEST),
     MAPPING_IN_ALIAS_OR_TERM(400948, "解析规则请在解析映射分类维护", HttpStatus.BAD_REQUEST);
 
     private final int code;

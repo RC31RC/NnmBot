@@ -45,12 +45,19 @@ import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeWikiSea
 import com.nnm.bot.warframe.persistent.official.pojo.vo.reference.WarframeCatalogVO.NameVO;
 import com.nnm.bot.warframe.persistent.official.service.reference.WarframeCatalogService;
 import com.nnm.bot.warframe.plugin.persistent.official.reference.WikiPlugin;
+import com.nnm.bot.warframe.plugin.persistent.official.rewards.RelicsPlugin;
+import com.nnm.bot.warframe.plugin.runtime.arbitration.ArbitrationPlugin;
+import com.nnm.bot.warframe.runtime.constant.ArbitrationConstants.QueryType;
 import com.nnm.bot.warframe.runtime.constant.WikiRefreshStatus;
+import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleEntryDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketCommandDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaRefreshDTO;
+import com.nnm.bot.warframe.runtime.service.arbitration.WarframeArbitrationService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeDescendiaService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeRotationEntryService;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
@@ -234,6 +241,39 @@ class AgentServiceTest {
         assertThat(changed.at("/0/_meta/nnm/costPoints").asLong(-1)).isZero();
         assertThat(changed.at("/0/_meta/nnm/triggers/0").asText()).isEqualTo("新别名");
         verify(agentCommandExecutor, never()).execute(any(), any(), any(), anyString());
+    }
+
+    /** 用法跟随插件和当轮首选触发词。读取帮助不触发业务或积分结算。 */
+    @Test
+    void advertisesRelicExamplesWithoutQueryingRelics() {
+        when(agentCommandExecutor.actor(context)).thenReturn(owner);
+        when(agentCommandExecutor.command(anyString())).thenThrow(new NoSuchElementException());
+        doReturn(command).when(agentCommandExecutor).command("relics");
+        when(command.configuration()).thenReturn(CommandExecutionConfigurationDTO.defaults());
+        when(command.readOnly()).thenReturn(true);
+        when(command.descriptor().preferredTrigger()).thenReturn("查遗物");
+        doReturn(new RelicsPlugin()).when(command).plugin();
+        JsonNode catalog = objectMapper.valueToTree(agentService.listTools("token"));
+        assertThat(catalog.at("/0/_meta/nnm/usage").asText()).contains("查遗物 古纪 M9", "查遗物 Gauss");
+        verify(agentCommandExecutor, never()).execute(any(), any(), any(), anyString());
+        assertThat(turn.remainingQueryBudget).isEqualTo(20);
+    }
+
+    /** 模型读网页期间即使管理员调整标价，也不能按新价格执行已展示为免费的工具。 */
+    @Test
+    void rejectsNewChargeAfterFreeToolWasListed() {
+        when(agentCommandExecutor.actor(context)).thenReturn(owner);
+        when(command.configuration()).thenReturn(CommandExecutionConfigurationDTO.defaults());
+        when(command.readOnly()).thenReturn(true);
+        when(agentCommandExecutor.configuredCostPoints(command)).thenReturn(0L);
+        assertThat(agentService.listTools("token")).extracting(tool -> tool.get("name")).contains("get-mod");
+        when(agentCommandExecutor.configuredCostPoints(command)).thenReturn(7L);
+        agentService.listTools("token");
+        ObjectNode keyword = objectMapper.createObjectNode().put("keyword", "盲怒");
+        assertThat(agentService.invoke("token", "lookup", "get-mod", keyword).path("status").asText())
+            .isEqualTo("REJECTED");
+        verify(agentCommandExecutor, never()).execute(any(), any(), any(), anyString());
+        assertThat(turn.remainingQueryBudget).isEqualTo(20);
     }
 
     /** RPC 重试和重复决策只扣一次预算，另一件物品独立执行，超限请求不下发。 */
@@ -432,8 +472,7 @@ class AgentServiceTest {
     /** 新增查询沿用原只读命令的预算与事件回执。 */
     @ParameterizedTest
     @ValueSource(strings = {"descents", "weekly-rewards", "acrithis", "natahgasa", "weapon-vendors", "circuit",
-        "archon-hunts", "sorties", "arbitration", "invasions", "alerts", "void-trader", "fissures", "steel-fissures",
-        "void-storms"})
+        "archon-hunts", "sorties", "invasions", "alerts", "void-trader", "fissures", "steel-fissures", "void-storms"})
     void billsWorldQueriesLikeOtherReadCommands(String commandCode) {
         when(command.readOnly()).thenReturn(true);
         for (String id : List.of("a", "b"))
@@ -441,6 +480,29 @@ class AgentServiceTest {
         verify(agentCommandExecutor).command(commandCode);
         verify(agentCommandExecutor).execute(eq(owner), eq(command), isNull(), startsWith("tool:"));
         assertThat(turn.remainingQueryBudget).isEqualTo(13);
+    }
+
+    /** 仲裁概览和节点筛选走同一只读命令。两种查询各结算一次，只有原插件解释任务和地点。 */
+    @Test
+    void exposesOptionalArbitrationFiltersAndDeduplicatesEachQuery() {
+        when(command.readOnly()).thenReturn(true);
+        when(command.configuration()).thenReturn(CommandExecutionConfigurationDTO.defaults());
+        when(agentCommandExecutor.actor(context)).thenReturn(owner);
+        JsonNode arbitration = objectMapper.valueToTree(agentService.listTools("token").stream()
+            .filter(tool -> "arbitration".equals(tool.get("name"))).findFirst().orElseThrow());
+        assertThat(arbitration.at("/inputSchema/properties/query/type").asText()).isEqualTo("string");
+        assertThat(arbitration.at("/inputSchema/required").size()).isZero();
+        assertThat(arbitration.path("description").asText()).contains("生息", "中位数");
+        ObjectNode filters = objectMapper.createObjectNode().put("query", "木星 中断");
+        assertThat(agentService.invoke("token", "invalid", "arbitration", filters.deepCopy().put("senderId", "other"))
+            .path("status").asText()).isEqualTo("REJECTED");
+        for (String id : List.of("first", "repeat")) {
+            agentService.invoke("token", id, "arbitration", objectMapper.createObjectNode());
+            agentService.invoke("token", "filtered-" + id, "arbitration", filters);
+        }
+        verify(agentCommandExecutor).execute(eq(owner), eq(command), eq(""), startsWith("tool:"));
+        verify(agentCommandExecutor).execute(eq(owner), eq(command), eq("木星 中断"), startsWith("tool:"));
+        assertThat(turn.remainingQueryBudget).isEqualTo(6);
     }
 
     /** 带参工具只允许原命令参数，不能用额外字段指定身份或替换插件。 */
@@ -481,7 +543,8 @@ class AgentServiceTest {
 
     /** 页名与别名解析没有独立权限通路，同轮重复请求只执行一次。 */
     @ParameterizedTest
-    @CsvSource({"resolve-entity, RESOLVE_ENTITY", "wiki, PAGE_CANDIDATES"})
+    @CsvSource({"resolve-entity, RESOLVE_ENTITY", "wiki, PAGE_CANDIDATES", "get-source-drops, GET_SOURCE_DROPS",
+        "get-drop-sources, GET_DROP_SOURCES"})
     void resolvesNameOnceThroughWikiCommand(String toolCode, WarframeWikiSection section) {
         when(command.readOnly()).thenReturn(true);
         ObjectNode args = objectMapper.createObjectNode().put("keyword", "刀哥");
@@ -491,6 +554,48 @@ class AgentServiceTest {
         verify(agentCommandExecutor).execute(eq(owner), eq(command),
             eq(new WarframeWikiQuery("刀哥", 1, section, null, null)), startsWith("tool:"));
         assertThat(turn.remainingQueryBudget).isEqualTo(13);
+    }
+
+    /** 群上下文已获准，保留真实的命令输入转换、插件解析和 MCP 结果序列化。 */
+    private AgentCommandExecutor createPluginExecutor(CommandDispatcher commandDispatcher) {
+        AgentCommandExecutor executor = spy(new AgentCommandExecutor());
+        GroupCommandCoordinator coordinator = mock(GroupCommandCoordinator.class);
+        ReflectionTestUtils.setField(executor, "objectMapper", objectMapper);
+        ReflectionTestUtils.setField(executor, "groupCommandCoordinator", coordinator);
+        ReflectionTestUtils.setField(executor, "commandDispatcher", commandDispatcher);
+        doReturn(owner).when(executor).actor(any());
+        when(coordinator.prepare(any())).thenAnswer(call -> Optional.of(call.getArgument(0)));
+        when(commandDispatcher.executeTool(any(), any())).thenAnswer(call -> {
+            CommandCall<?> invocation = call.getArgument(0);
+            return PreparedCommand.prepare(invocation).execute();
+        });
+        return executor;
+    }
+
+    /** 从真实仲裁命令筛选目标节点，验证模型能读到精华分位数及样本量，不会拿到其他节点的数据。 */
+    @Test
+    void returnsOnlyMatchingArbitrationNodeAndItsHourlyStatistics() {
+        WarframeArbitrationService arbitrationService = mock(WarframeArbitrationService.class);
+        ArbitrationPlugin plugin = new ArbitrationPlugin();
+        ReflectionTestUtils.setField(plugin, "warframeArbitrationService", arbitrationService);
+        Instant now = Instant.parse("2026-12-19T00:00:00Z");
+        ArbitrationScheduleEntryDTO other = new ArbitrationScheduleEntryDTO("a", now, now.plusSeconds(3600), "Kappa",
+            "中断", "Grineer", "赛德娜", "{}", "SolNode177", 630, 710, 42, "C");
+        ArbitrationScheduleEntryDTO target = new ArbitrationScheduleEntryDTO("b", now.plusSeconds(3600),
+            now.plusSeconds(7200), "Ganymede", "中断", "Corpus", "木星", "{}", "SolNode87", 803, 867, 29, "A");
+        when(arbitrationService.query(QueryType.COMMAND_TIMELINE)).thenReturn(
+            new ArbitrationScheduleDTO(List.of(other, target), "", now, ZoneId.of("Asia/Shanghai"), now, true));
+        when(command.descriptor().code()).thenReturn("arbitration");
+        when(command.descriptor().name()).thenReturn("仲裁");
+        doReturn(plugin).when(command).plugin();
+        AgentCommandExecutor executor = createPluginExecutor(mock(CommandDispatcher.class));
+        JsonNode items = executor.execute(owner, command, "木星 中断", "filtered").at("/blocks/0/data/items");
+        assertThat(items.size()).isOne();
+        assertThat(items.at("/0/node").asText()).isEqualTo("Ganymede");
+        assertThat(items.at("/0/essenceAmount").asInt()).isEqualTo(803);
+        assertThat(items.at("/0/upperQuartileAmount").asInt()).isEqualTo(867);
+        assertThat(items.at("/0/sampleCount").asInt()).isEqualTo(29);
+        assertThat(items.at("/0/efficiencyGrade").asText()).isEqualTo("A");
     }
 
     /** 同一个真实 Wiki 插件解析页名或接收结构化资料参数，不触发截图或二次匹配。 */
@@ -511,18 +616,8 @@ class AgentServiceTest {
         when(descriptor.name()).thenReturn("Wiki");
         when(command.descriptor()).thenReturn(descriptor);
         doReturn(wikiPlugin).when(command).plugin();
-        AgentCommandExecutor executor = spy(new AgentCommandExecutor());
-        GroupCommandCoordinator coordinator = mock(GroupCommandCoordinator.class);
         CommandDispatcher dispatcher = mock(CommandDispatcher.class);
-        ReflectionTestUtils.setField(executor, "objectMapper", objectMapper);
-        ReflectionTestUtils.setField(executor, "groupCommandCoordinator", coordinator);
-        ReflectionTestUtils.setField(executor, "commandDispatcher", dispatcher);
-        doReturn(owner).when(executor).actor(any());
-        when(coordinator.prepare(any())).thenAnswer(call -> Optional.of(call.getArgument(0)));
-        when(dispatcher.executeTool(any(), any())).thenAnswer(call -> {
-            CommandCall<?> invocation = call.getArgument(0);
-            return PreparedCommand.prepare(invocation).execute();
-        });
+        AgentCommandExecutor executor = createPluginExecutor(dispatcher);
         assertThat(executor.execute(owner, command, "冰淞", "a").at("/blocks/0/links/0/href").asText())
             .startsWith("https://warframe.huijiwiki.com/wiki/");
         assertThat(executor.execute(owner, command, query, "b").at("/blocks/0/data/records/0/english").asText())
@@ -551,12 +646,15 @@ class AgentServiceTest {
                 .at("/blocks/0/data");
         assertThat(last.path("total").asInt()).isEqualTo(6);
         assertThat(last.at("/records/0/ambiguous").asBoolean()).isTrue();
-        WarframeWikiQuery miss = new WarframeWikiQuery("未知简称", 1, WarframeWikiSection.RESOLVE_ENTITY, null, null);
-        doReturn(PageResult.slice(List.of(), 1, 6)).when(catalog).lookup(miss);
-        JsonNode unmatched = executor.execute(owner, command, miss, "c");
-        assertThat(unmatched.path("status").asText()).isEqualTo("REJECTED");
-        assertThat(unmatched.path("reason").asText()).isEqualTo("ENTITY_NAME_NOT_MATCHED");
-        verify(dispatcher, times(6)).executeTool(any(), any());
+        for (WarframeWikiSection section : List.of(WarframeWikiSection.RESOLVE_ENTITY, WarframeWikiSection.GET_ARCANE,
+            WarframeWikiSection.PAGE_CANDIDATES)) {
+            WarframeWikiQuery miss = new WarframeWikiQuery("未知简称", 1, section, null, null);
+            doReturn(PageResult.slice(List.of(), 1, 6)).when(catalog).lookup(miss);
+            JsonNode unmatched = executor.execute(owner, command, miss, section.name());
+            assertThat(unmatched.path("status").asText()).isEqualTo("REJECTED");
+            assertThat(unmatched.path("reason").asText()).isEqualTo("ENTITY_NAME_NOT_MATCHED");
+        }
+        verify(dispatcher, times(8)).executeTool(any(), any());
     }
 
     /** 模拟已认证的群消息入口。 */

@@ -80,6 +80,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import org.springframework.core.task.AsyncTaskExecutor;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
@@ -153,8 +154,13 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
     @Override
     public Optional<WarframeMarketOrderPageDTO> queryOrders(WarframeMarketOrderQuery warframeMarketOrderQuery) {
         Objects.requireNonNull(warframeMarketOrderQuery, "warframeMarketOrderQuery");
-        return fetchOrders(warframeMarketOrderQuery.marketSlug(), warframeMarketOrderQuery.platform()).map(snapshot -> {
+        long started = System.nanoTime();
+        Optional<WarframeMarketOrderSnapshotDTO> orderSnapshot =
+            fetchOrders(warframeMarketOrderQuery.marketSlug(), warframeMarketOrderQuery.platform());
+        long ordersReady = System.nanoTime();
+        return orderSnapshot.map(snapshot -> {
             Optional<WarframeMarketItemDTO> adoptedItem = orderDetails(warframeMarketOrderQuery.marketSlug());
+            long detailsReady = System.nanoTime();
             WarframeMarketItemDTO warframeMarketItem = adoptedItem.orElse(snapshot.item());
             List<WarframeMarketItemSummaryDTO> setItems = List.of();
             if (warframeMarketOrderQuery.includeSetDetails() && (BooleanUtil.isTrue(warframeMarketItem.setRoot())
@@ -168,6 +174,10 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
                     log.warn("Unable to load market set for [{}]", warframeMarketOrderQuery.marketSlug(), exception);
                 }
             }
+            log.info("市场订单数据就绪 订单读取ms={} 本地详情ms={} 套装补充ms={} 挂单数={}",
+                TimeUnit.NANOSECONDS.toMillis(ordersReady - started),
+                TimeUnit.NANOSECONDS.toMillis(detailsReady - ordersReady),
+                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - detailsReady), snapshot.orders().size());
             Integer maxRank = warframeMarketItem.maxRank() == null ? snapshot.maxRank() : warframeMarketItem.maxRank();
             List<WarframeMarketOrderDTO> orders = snapshot.orders().stream()
                 .filter(order -> warframeMarketOrderQuery.filter().accepts(order.orderType()))
@@ -325,7 +335,10 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
             Optional<WarframeMarketOrderSnapshotDTO> loaded = loadOrders(normalizedSlug, normalizedPlatform);
             loaded.filter(value -> blank(value.error())).ifPresent(value -> cache.put(key, value));
             return loaded;
-        }, () -> BotMetrics.event(meterRegistry, "order.join"));
+        }, () -> {
+            BotMetrics.event(meterRegistry, "order.join");
+            log.info("市场订单复用同商品的在途请求");
+        });
     }
 
     /**
@@ -336,7 +349,11 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
      * @return 匹配的业务结果；没有有效数据时为空。
      */
     private Optional<WarframeMarketOrderSnapshotDTO> loadOrders(String slug, String platform) {
+        // 只有实际发起查询的一方记录请求耗时，包含共享限流许可等待，不记录地址或响应内容。
+        long started = System.nanoTime();
         HttpResult httpResult = warframeMarketApiClient.fetchMarketOrdersResult(slug, platform);
+        log.info("市场订单回源结束 状态={} 请求ms={}", httpResult == null ? null : httpResult.statusCode(),
+            TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
         if (httpResult != null && httpResult.statusCode() == HttpStatus.NOT_FOUND.value())
             throw new BusinessException(MarketErrorCode.ITEM_NOT_FOUND);
         if (!success(httpResult))

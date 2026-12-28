@@ -47,10 +47,11 @@ final class WarframeRivenMarketOrder {
      * @param now 执行本操作使用的当前时刻
      * @param reference 引用
      * @param lensMaxWeight RivenLens最大权重
+     * @param consensus 同一批挂牌的全量与主流组合覆盖
      * @return 匹配到的属性分数列表
      */
     static List<StatScore> reorder(List<StatScore> shortlist, List<WarframeRivenMarketListingDTO> base, Instant now,
-        Evidence reference, double lensMaxWeight) {
+        Evidence reference, double lensMaxWeight, WarframeRivenMarketConsensus consensus) {
         if (shortlist.size() < 2 || base.isEmpty())
             return shortlist;
         Set<String> selected = shortlist.stream().map(StatScore::code).collect(Collectors.toUnmodifiableSet());
@@ -66,11 +67,13 @@ final class WarframeRivenMarketOrder {
                 age);
         }
         List<Layout> samples = List.copyOf(layouts.values());
-        samples.forEach(Layout::prepareComparisons);
+        samples.forEach(layout -> layout.prepareComparisons(consensus.disputed()));
 
         List<StatScore> ordered = new ArrayList<>(shortlist);
-        for (int index = 0; index < ordered.size() - 1; index++) {
-            for (int challenger = index + 1; challenger < ordered.size(); challenger++) {
+        // 逐项向前插入。必须逐一胜过相邻项，每对候选只比较一次，避免跨位互换反复使用同一组报价。
+        for (int start = 1; start < ordered.size(); start++) {
+            for (int challenger = start; challenger > 0; challenger--) {
+                int index = challenger - 1;
                 StatScore incumbent = ordered.get(index);
                 StatScore candidate = ordered.get(challenger);
                 String leadingCode = incumbent.code();
@@ -81,11 +84,12 @@ final class WarframeRivenMarketOrder {
                 if (incumbent.score() - candidate.score() > WarframeRivenMarketRanking.MAX_TAIL_SCORE_GAP
                     && candidate.count() < incumbent.count() * WarframeRivenMarketRanking.MIN_COMPARABLE_COVERAGE
                     && votes.stream().mapToInt(LayoutVote::comparisonGroups).sum() < MIN_LEADING_PRICE_GROUPS)
-                    continue;
+                    break;
                 int price = pricePreference(votes, index == 0);
-                if (price > 0 || (price == 0 && index > 0
-                    && nearTiePreference(incumbent, candidate, votes, reference, lensMaxWeight)))
-                    Collections.swap(ordered, index, challenger);
+                if (price < 0 || price == 0 && (index == 0
+                    || !nearTiePreference(incumbent, candidate, votes, reference, lensMaxWeight, consensus)))
+                    break;
+                Collections.swap(ordered, index, challenger);
             }
         }
         return List.copyOf(ordered);
@@ -99,15 +103,17 @@ final class WarframeRivenMarketOrder {
      * @param now 用于判断近期挂牌的参考时刻
      * @param reference 当前武器的融合分档
      * @param fusionPremium 融合成品最低溢价比例
+     * @param consensus 防止仅靠近期挂牌推翻已有的双重覆盖优势
      * @return 复核后的榜单，首两项和上榜集合保持原样
      */
     static List<StatScore> reviewTail(List<StatScore> ordered, WarframeRivenMarketSampleDTO sample, Instant now,
-        Evidence reference, double fusionPremium) {
+        Evidence reference, double fusionPremium, WarframeRivenMarketConsensus consensus) {
         if (ordered.size() <= FIRST_REVIEWED_TAIL + 1 || sample.reorderListings().isEmpty())
             return ordered;
         List<WarframeRivenMarketListingDTO> focused = sample.reorderListings();
         WarframeRivenMarketPriceGroups comparisons = WarframeRivenMarketPriceGroups.forPositiveListings(focused);
-        List<Map<String, Double>> comparablePrices = comparisons.representativePrices();
+        // 已有充分对照时，不能因去掉争议组合而改走证据更弱的近期报价换位。
+        List<Map<String, Double>> comparablePrices = comparisons.representativePrices(Set.of());
         Instant recentSince = now.minus(RECENT_HALF_LIFE);
         List<StatScore> reviewed = new ArrayList<>(ordered);
         for (int index = FIRST_REVIEWED_TAIL; index < reviewed.size() - 1; index++) {
@@ -122,7 +128,7 @@ final class WarframeRivenMarketOrder {
                 ? index == reviewed.size() - 2 && comparisons.quotedCombinations(next) >= MIN_FUSION_VARIANTS
                     && recentFusionPremium(focused, current, next, recentSince, fusionPremium)
                 : recentOrdinaryLead(sample.listings(), current, next, recentSince);
-            if (promote)
+            if (promote && !consensus.favors(reviewed.get(index), reviewed.get(index + 1)))
                 Collections.swap(reviewed, index, index + 1);
         }
         return List.copyOf(reviewed);
@@ -195,18 +201,23 @@ final class WarframeRivenMarketOrder {
     }
 
     /**
-     * 检查近似同分候选的优先级是否满足条件。
+     * 近似同分时依次核对主流组合与全量覆盖、近期报价、参考分档。
      *
      * @param incumbent {@code incumbent}
      * @param candidate 候选
      * @param votes {@code votes}
      * @param reference 引用
      * @param lensMaxWeight RivenLens最大权重
+     * @param consensus 价格筛选前的组合和覆盖证据
      * @return 检查通过时返回 true
      */
     private static boolean nearTiePreference(StatScore incumbent, StatScore candidate, List<LayoutVote> votes,
-        Evidence reference, double lensMaxWeight) {
+        Evidence reference, double lensMaxWeight, WarframeRivenMarketConsensus consensus) {
         if (Math.abs(candidate.score() - incumbent.score()) > NEAR_TIE_SCORE_MARGIN)
+            return false;
+        if (consensus.favors(candidate, incumbent))
+            return true;
+        if (consensus.favors(incumbent, candidate))
             return false;
         double recent = votes.stream().mapToDouble(LayoutVote::recentVote).sum();
         if (Math.abs(recent) >= MIN_RECENT_GAIN)
@@ -293,8 +304,8 @@ final class WarframeRivenMarketOrder {
         }
 
         /** 准备{@code Comparisons}。 */
-        private void prepareComparisons() {
-            comparisons = prices.representativePrices();
+        private void prepareComparisons(Set<String> disputed) {
+            comparisons = prices.representativePrices(disputed);
         }
 
         /**

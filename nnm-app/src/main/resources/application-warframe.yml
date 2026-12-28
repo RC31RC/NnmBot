@@ -12,7 +12,9 @@ warframe:
       expire-after-write: 30s
     market-auctions:
       expire-after-write: 60s
-    # 仅静态命令复用成图，按写入时间过期。行情、倒计时等动态内容每次渲染。
+    # 群通知按模板和完整事件行共享，写入后 30 秒过期，读取不续期。
+    notification-image-ttl: 30s
+    # 静态资料、使用说明及订阅通知共用条数、字节和写入有效期上限。实时查询仅合并在途渲染。
     world-state-images:
       capacity: 32
       expire-after-write: 1h
@@ -51,6 +53,8 @@ warframe:
       ducats-limit: 10
 
     riven-market:
+      # 所有 WM 家族仅在该轮直接采用完整的单轮正面榜（北京时间 04:00 起），次轮自动恢复跨日确认。
+      positive-reorder-on: "2026-12-29"
       # 控制北京时间每天 04:00 的刷新，启动缺项补齐始终保留。
       daily-refresh-enabled: true
 

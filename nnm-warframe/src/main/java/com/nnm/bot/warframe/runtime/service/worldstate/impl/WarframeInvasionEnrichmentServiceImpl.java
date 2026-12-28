@@ -1,5 +1,9 @@
 package com.nnm.bot.warframe.runtime.service.worldstate.impl;
 
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameDTO;
+import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
+import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
+import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -7,8 +11,6 @@ import com.fasterxml.jackson.databind.ObjectReader;
 import com.nnm.bot.common.http.ExternalHttpException;
 import com.nnm.bot.warframe.runtime.config.jackson.WarframeInputBinding;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeInvasionProperties;
-import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityMappingScope;
-import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
 import com.nnm.bot.warframe.runtime.client.worldstate.WarframeInvasionClient;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO.InvasionDTO;
@@ -44,9 +46,9 @@ public class WarframeInvasionEnrichmentServiceImpl implements WarframeInvasionEn
     private ObjectMapper objectMapper;
     @Resource
     private WarframeInvasionProperties warframeInvasionProperties;
-    /** Oracle 简称和官方任务代码的受管对应关系。 */
+    /** 用已采纳的任务英文名和协议代码确认 Oracle 简称。 */
     @Resource
-    private WarframeCommunityCatalogService warframeCommunityCatalogService;
+    private WarframeOfficialLookupService warframeOfficialLookupService;
     /** 与世界状态使用同一时钟校验 Oracle 的秒级窗口。 */
     @Resource
     private Clock warframeClock;
@@ -101,13 +103,13 @@ public class WarframeInvasionEnrichmentServiceImpl implements WarframeInvasionEn
             // 拉取期间可能跨轮，旧数据不得附加到新快照。
             if (!isCachedRotationActive() || missionsByInvasion.isEmpty())
                 return official;
-            Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings = missionMappings();
+            Map<String, String> missions = missionCodes();
             List<InvasionDTO> updated = official.invasions().stream().map(row -> {
                 MissionCodes codes = row.completed() ? null : missionsByInvasion.get(InvasionIdentity.of(row));
                 if (codes == null || (codes.attack().isEmpty() && codes.defense().isEmpty()))
                     return row;
-                return row.withMissions(codes.attack().stream().map(code -> missionCode(mappings, code)).toList(),
-                    codes.defense().stream().map(code -> missionCode(mappings, code)).toList());
+                return row.withMissions(codes.attack().stream().map(code -> missions.getOrDefault(WarframeNameNormalizer.item(code), code)).toList(),
+                    codes.defense().stream().map(code -> missions.getOrDefault(WarframeNameNormalizer.item(code), code)).toList());
             }).toList();
             return updated.equals(official.invasions()) ? official : official.withInvasions(updated);
         } catch (RuntimeException exception) {
@@ -158,16 +160,25 @@ public class WarframeInvasionEnrichmentServiceImpl implements WarframeInvasionEn
             && source.expiry() > now.getEpochSecond() && source.activation() >= source.expiry() - MAX_ROTATION_SECONDS;
     }
 
-    /**
-     * 返回任务映射集合。
-     *
-     * @return 按键组织的列表映射
-     */
-    private Map<WarframeCommunityMappingScope, Map<String, List<String>>> missionMappings() {
+    /** 只匹配唯一的英文任务名或 MT_ 后缀，资料不可用或重名时保留上游简称。 */
+    private Map<String, String> missionCodes() {
         try {
-            return warframeCommunityCatalogService.mappingTargets();
+            Map<String, String> codes = new HashMap<>();
+            for (WarframeOfficialNameDTO mission : warframeOfficialLookupService
+                .nameIndex(WarframeOfficialDataDomain.MISSION_TYPE).items().values()) {
+                String code = mission.bkey();
+                if (!code.startsWith("MT_"))
+                    continue;
+                for (String label : List.of(code.substring(3), StrUtil.emptyIfNull(mission.officialName()))) {
+                    String name = WarframeNameNormalizer.item(label);
+                    if (!name.isEmpty())
+                        codes.merge(name, code, (left, right) -> left.equals(right) ? left : "");
+                }
+            }
+            codes.values().removeIf(String::isEmpty);
+            return codes;
         } catch (RuntimeException exception) {
-            log.warn("Invasion mission mappings unavailable; retaining the matched source codes", exception);
+            log.warn("入侵任务类型目录不可用，保留原始简称", exception);
             return Map.of();
         }
     }
@@ -198,19 +209,6 @@ public class WarframeInvasionEnrichmentServiceImpl implements WarframeInvasionEn
         if (!known.isEmpty())
             return known;
         return candidates.size() == 1 ? List.copyOf(candidates) : List.of();
-    }
-
-    /**
-     * 返回任务编码。
-     *
-     * @param mappings 映射集合
-     * @param code 目标Warframe入侵补充的编码
-     * @return 对应的任务编码
-     */
-    private static String missionCode(Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings,
-        String code) {
-        return WarframeCommunityMappingScope.MISSION_TYPE.target(mappings, code)
-            .filter(target -> target.startsWith("MT_")).orElse(code);
     }
 
     /** @param official 官方一方的原始奖励；@param supplemental 补充源一方；@return 奖励身份和数量均一致。 */

@@ -185,6 +185,8 @@ nnm:
         warmup: true
         # 公共图片跨重启复用，最多 7 天，响应头指定更短期限时提前失效。
         asset-cache-ttl: 7d
+        # 每页合计最多等待 350 毫秒复用其他实例正在下载的公共图标，0 关闭等待。
+        asset-join-timeout: 350ms
         # 每个实例使用独立目录，默认 128 MiB，单位字节，设为 0 仅关闭磁盘层。
         asset-cache-directory: ${user.dir}/data/render-assets
         max-disk-asset-cache-bytes: 134217728

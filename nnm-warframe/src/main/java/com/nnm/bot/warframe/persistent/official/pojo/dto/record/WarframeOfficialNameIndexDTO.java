@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.persistent.official.pojo.dto.record;
 
+import java.util.Optional;
 import com.nnm.bot.warframe.runtime.cache.dataset.DatasetSnapshotMetrics;
 import com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
@@ -14,6 +15,18 @@ import java.util.Set;
 /** 单个官方主表的轻量不可变索引，不包含社区别名或业务详情。 */
 public record WarframeOfficialNameIndexDTO(Map<String, WarframeOfficialNameDTO> items,
     Map<String, List<String>> names) implements DatasetSnapshotMetrics {
+    /** 仅接受该资料域内唯一的正式中英文名。搜索扩展名、路径末段和同名候选均不能确认身份。 */
+    public Optional<String> uniqueNameKey(String label) {
+        String normalized = WarframeNameNormalizer.item(label);
+        if (normalized.isEmpty())
+            return Optional.empty();
+        List<String> keys = names.getOrDefault(normalized, List.of()).stream().map(items::get)
+            .filter(item -> item != null && (normalized.equals(WarframeNameNormalizer.item(item.officialName()))
+                || normalized.equals(WarframeNameNormalizer.item(item.localizedName()))))
+            .map(WarframeOfficialNameDTO::bkey).distinct().limit(2).toList();
+        return keys.size() == 1 ? Optional.of(keys.getFirst()) : Optional.empty();
+    }
+
     /** @return 本数据集快照拥有的业务记录数。 */
     @Override
     public long entryCount() {

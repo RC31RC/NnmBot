@@ -19,12 +19,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.ToDoubleFunction;
 
 import static com.nnm.bot.warframe.runtime.service.riven.impl.WarframeRivenMarketRanking.DISPLAY_LIMIT;
 
 /** 用新增市场证据更新历史支持率，避免同一批挂牌每日重复计票。 */
 final class WarframeRivenMarketStability {
-    private static final double SCORE_HALF_LIFE_DAYS = 14;
+    private static final double SCORE_HALF_LIFE_DAYS = 7;
     private static final double SCORE_LEAD_REQUIRED = .05;
     private static final double MIN_RETAINED_SCORE = .005;
     private static final int REQUIRED_CONFIRMATIONS = 3;
@@ -39,7 +40,7 @@ final class WarframeRivenMarketStability {
     /** 合并本轮快照和历史。证据不足时保留最近榜单，出榜与续算状态一起返回。 */
     static WarframeRivenMarketGuidancePublicationDTO update(LocalDate day,
         WarframeRivenMarketGuidancePublicationDTO previous, WarframeRivenMarketGuidanceDTO daily,
-        List<WarframeRivenMarketListingDTO> listings) {
+        List<WarframeRivenMarketListingDTO> listings, Map<String, Double> polarityFactors) {
         WarframeRivenMarketGuidanceDTO oldBoard = previous == null ? null : previous.guidance();
         TrendDTO oldTrend = previous == null ? null : previous.trend();
         if (listings.size() < WarframeRivenMarketSampler.MIN_LISTINGS
@@ -69,14 +70,28 @@ final class WarframeRivenMarketStability {
         double elapsed = ChronoUnit.DAYS.between(oldTrend.scoredOn(), day);
         double weight = 1 - Math.pow(.5, elapsed / SCORE_HALF_LIFE_DAYS);
         RankedSide positive = advance(oldBoard.positive(), daily.positive(), oldTrend.positive(), pending.positive(),
-            pending.offers(), weight);
+            pending.offers(), weight, polarityFactors);
         RankedSide negative = advance(oldBoard.negative(), daily.negative(), oldTrend.negative(), pending.negative(),
-            pending.offers(), weight);
+            pending.offers(), weight, Map.of());
         WarframeRivenMarketGuidanceDTO stable =
             new WarframeRivenMarketGuidanceDTO(positive.order(), negative.order(), daily.notice() + " · 跨日稳定榜");
         TrendDTO updated = new TrendDTO(observation.latestCreatedAt(), observation.quoteBands(), NO_EVIDENCE, day,
             positive.state(), negative.state());
         return new WarframeRivenMarketGuidancePublicationDTO(stable, updated);
+    }
+
+    /**
+     * 已完成正常采样计票后，只调整指定轮次的正面展示。原正面换位确认基于旧名次，换榜后不再适用。 原始分数、水位、待累计证据及负面榜与正常更新完全一致。
+     */
+    static WarframeRivenMarketGuidancePublicationDTO
+        adoptDailyPositive(WarframeRivenMarketGuidancePublicationDTO stable, WarframeRivenMarketGuidanceDTO daily) {
+        TrendDTO trend = stable.trend();
+        SideDTO positive = new SideDTO(trend.positive().scores(), null);
+        TrendDTO reordered = new TrendDTO(trend.latestCreatedAt(), trend.quoteBands(), trend.pending(),
+            trend.scoredOn(), positive, trend.negative());
+        WarframeRivenMarketGuidanceDTO board = new WarframeRivenMarketGuidanceDTO(daily.positive(),
+            stable.guidance().negative(), daily.notice() + " · 正面采用本轮排序");
+        return new WarframeRivenMarketGuidancePublicationDTO(board, reordered);
     }
 
     /** 首轮与后续批次使用相同的挂牌分母。保留榜外词条的证据，不用展示名次推断支持率。 */
@@ -120,13 +135,16 @@ final class WarframeRivenMarketStability {
 
     /** 每个达到样本门槛的日期推进一次得分，并检查最前面的明显换位。 */
     private static RankedSide advance(List<String> published, List<String> eligible, SideDTO prior,
-        Map<String, Integer> counts, int offers, double weight) {
+        Map<String, Integer> counts, int offers, double weight, Map<String, Double> factors) {
         Map<String, Double> scores = new HashMap<>();
         prior.scores().forEach((code, score) -> scores.put(code, score * (1 - weight)));
         counts.forEach((code, count) -> scores.merge(code, weight * count / offers, Double::sum));
         scores.values().removeIf(score -> score < MIN_RETAINED_SCORE);
-        List<String> challengers = eligible.stream()
-            .sorted(Comparator.comparingDouble((String code) -> scores.getOrDefault(code, 0.0)).reversed()).toList();
+        // 只在比较时折算本轮确认的正负分歧。Redis 保存原始支持率，避免逐日重复打折或丢失旧证据。
+        ToDoubleFunction<String> comparisonScore =
+            code -> scores.getOrDefault(code, 0.0) * factors.getOrDefault(code, 1.0);
+        List<String> challengers =
+            eligible.stream().sorted(Comparator.comparingDouble(comparisonScore).reversed()).toList();
         for (int index = 0; index < Math.min(DISPLAY_LIMIT, published.size() + 1); index++) {
             String incumbent = index < published.size() ? published.get(index) : null;
             int dailyPosition = incumbent == null ? -1 : eligible.indexOf(incumbent);
@@ -142,8 +160,8 @@ final class WarframeRivenMarketStability {
             }
             if (challenger == null)
                 continue;
-            double incumbentScore = incumbent == null ? 0 : scores.getOrDefault(incumbent, 0.0);
-            if (scores.getOrDefault(challenger, 0.0) - incumbentScore < SCORE_LEAD_REQUIRED)
+            double incumbentScore = incumbent == null ? 0 : comparisonScore.applyAsDouble(incumbent);
+            if (comparisonScore.applyAsDouble(challenger) - incumbentScore < SCORE_LEAD_REQUIRED)
                 continue;
             ChallengeDTO old = prior.challenge();
             int confirmations = old != null && old.position() == index && old.candidate().equals(challenger)

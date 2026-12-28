@@ -164,17 +164,20 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
             .setViewportSize(viewportWidth, viewportHeight).setDeviceScaleFactor(preferredDensity))) {
             Page page = browserContext.newPage();
             page.setDefaultTimeout(8000);
-            MaterialImageCache.PageAssets pageAssets = null;
-            if (material) {
-                pageAssets = assets.attach(page, metrics);
-                BundledCardFont.route(page);
+            Map<?, ?> readiness;
+            long loading;
+            // 回源等待只覆盖页面加载，不占用后续排版、截图及编码阶段。
+            try (MaterialImageCache.PageAssets pageAssets = material ? assets.attach(page, metrics, html) : null) {
+                if (material)
+                    BundledCardFont.route(page);
+                page.setContent(material ? BundledCardFont.inject(html) : html,
+                    new Page.SetContentOptions().setWaitUntil(WaitUntilState.DOMCONTENTLOADED));
+                loading = System.nanoTime();
+                readiness = awaitAssets(page);
+                if (pageAssets != null)
+                    pageAssets.remember((List<?>)readiness.get("loaded"));
             }
-            page.setContent(material ? BundledCardFont.inject(html) : html,
-                new Page.SetContentOptions().setWaitUntil(WaitUntilState.DOMCONTENTLOADED));
-            long loading = System.nanoTime();
-            Map<?, ?> readiness = awaitAssets(page);
-            if (pageAssets != null)
-                pageAssets.remember((List<?>)readiness.get("loaded"));
+            BotMetrics.duration(metrics, "asset.decode", ((Number)readiness.get("decodeMicros")).longValue() * 1000L);
             int missing = ((Number)readiness.get("missing")).intValue();
             boolean complete = missing == 0 && Boolean.TRUE.equals(readiness.get("fontsReady"));
             long shooting = System.nanoTime();
@@ -187,30 +190,25 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
                 page.setViewportSize(viewportWidth, viewportHeight);
                 documentSize = measureDocument(page);
             }
-            if (material && documentSize.height() > documentSize.width()) {
+            if (material && RenderedCommandImage.needsCompactLayout(documentSize.width(), documentSize.height())) {
                 page.evaluate("() => document.documentElement.dataset.nnmLayout = 'wide'");
-                while (documentSize.height() > documentSize.width() && viewportWidth < MAX_ADAPTIVE_VIEWPORT_WIDTH) {
-                    // 扩宽仅用于减少换行或使整张图落在渠道可读的高宽比内。
-                    int balancedWidth = (int)Math.ceil(Math.sqrt((double)documentSize.width() * documentSize.height()));
-                    int expandedWidth = Math.min(MAX_ADAPTIVE_VIEWPORT_WIDTH,
+                documentSize = measureDocument(page);
+                while (viewportWidth < MAX_ADAPTIVE_VIEWPORT_WIDTH
+                    && RenderedCommandImage.needsCompactLayout(documentSize.width(), documentSize.height())) {
+                    int balancedWidth =
+                        RenderedCommandImage.estimatedLayoutWidth(documentSize.width(), documentSize.height());
+                    viewportWidth = Math.min(MAX_ADAPTIVE_VIEWPORT_WIDTH,
                         Math.max(viewportWidth + MIN_VIEWPORT_GROWTH, balancedWidth));
-                    page.setViewportSize(expandedWidth, viewportHeight);
-                    DocumentSize expanded = measureDocument(page);
-                    if (expanded.height() >= documentSize.height()
-                        && !RenderedCommandImage.needsCompactLayout(documentSize.width(), documentSize.height())) {
-                        page.setViewportSize(viewportWidth, viewportHeight);
-                        break;
-                    }
-                    viewportWidth = expandedWidth;
-                    documentSize = expanded;
+                    page.setViewportSize(viewportWidth, viewportHeight);
+                    documentSize = measureDocument(page);
                 }
                 if (RenderedCommandImage.needsCompactLayout(documentSize.width(), documentSize.height())) {
                     page.evaluate("() => document.documentElement.dataset.nnmLayout = 'compact'");
                     documentSize = measureDocument(page);
                 }
-                // 仅对紧凑布局仍超高的卡片再扩宽一次，沿用当前页面的字体和已解码素材。
+                // 紧凑排版已落入可发送范围就保留字号，只在超过硬上限时再扩宽一次。
                 if (viewportWidth < DENSE_VIEWPORT_WIDTH
-                    && RenderedCommandImage.needsCompactLayout(documentSize.width(), documentSize.height())) {
+                    && RenderedCommandImage.exceedsReplyAspectRatio(documentSize.width(), documentSize.height())) {
                     page.setViewportSize(DENSE_VIEWPORT_WIDTH, viewportHeight);
                     documentSize = measureDocument(page);
                 }
@@ -220,10 +218,14 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
                 }
             }
             double density = rasterDensity(documentSize, options, preferredDensity, material);
+            long capture = System.nanoTime();
             byte[] png = density < preferredDensity
                 ? captureAtReducedDensity(page, documentSize, density / preferredDensity) : screenshot(page);
             RenderedCommandImage result = new RenderedCommandImage(png, complete);
-            BotMetrics.duration(metrics, "screenshot", System.nanoTime() - shooting);
+            long captured = System.nanoTime();
+            BotMetrics.duration(metrics, "layout", capture - shooting);
+            BotMetrics.duration(metrics, "capture", captured - capture);
+            BotMetrics.duration(metrics, "screenshot", captured - shooting);
             BotMetrics.duration(metrics, "browser", loading - started);
             BotMetrics.duration(metrics, "assets", shooting - loading);
             if (!complete)
@@ -287,6 +289,8 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
                   const loaded = new Set();
                   const decoded = new Set();
                   let settledContent = 0;
+                  // 图片并行就绪，只记录单页最长的加载完成到 decode 就绪等待，避免重复累加下载时间。
+                  let decodeMicros = 0;
                   let fontsReady = false;
                   const waitAtMost = (tasks, duration) => {
                     let timer;
@@ -296,6 +300,8 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
                   const fonts = document.fonts.ready.then(() => { fontsReady = [...document.fonts].every(face => face.status !== 'error'); });
                   const decode = async image => {
                     image.loading = 'eager';
+                    let loadedAt = image.complete ? performance.now() : null;
+                    image.addEventListener('load', () => { loadedAt = performance.now(); }, {once: true});
                     try {
                       try {
                         await image.decode();
@@ -303,10 +309,13 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
                         // 仅首选图失败时按需加载原图，两次解码共享正文的等待上限。
                         const original = image.getAttribute('data-nnm-original-src');
                         if (!original || !original.startsWith('https://') || original === image.src) throw error;
+                        loadedAt = null;
                         image.src = original;
                         await image.decode();
                       }
                       if (image.naturalWidth > 0) {
+                        if (loadedAt !== null)
+                          decodeMicros = Math.max(decodeMicros, Math.round((performance.now() - loadedAt) * 1000));
                         decoded.add(image);
                         loaded.add(image.currentSrc);
                       }
@@ -335,7 +344,7 @@ public class PlaywrightEngine implements RenderEngine, AutoCloseable {
                     image.replaceWith(replacement);
                   }
                   const missing = contentImages.filter(image => !decoded.has(image)).length;
-                  return { loaded: [...loaded], missing, timedOut: contentImages.length - settledContent, fontsReady };
+                  return { loaded: [...loaded], decodeMicros, missing, timedOut: contentImages.length - settledContent, fontsReady };
                 }
                 """,
             List.of((double)assetTimeout.toMillis(), (double)templateArtTimeout.toMillis(),

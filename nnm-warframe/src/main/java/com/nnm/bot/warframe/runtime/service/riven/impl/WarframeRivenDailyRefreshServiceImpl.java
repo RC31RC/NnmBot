@@ -157,9 +157,22 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings =
             warframeCommunityCatalogService.mappingTargets();
         for (List<WarframeRivenFamilyDTO> group : shard.partition(List.copyOf(byIdentity.values()))) {
+            String slug = group.getFirst().marketSlug();
+            if (CharSequenceUtil.isNotBlank(slug))
+                plan.putIfAbsent(priceKey(platform, slug), new Step(Source.MARKET, List.of(),
+                    () -> warframeRivenPriceHistoryService.capture(slug, day), LATEST));
+            // WFSim 按具体武器独立取数，市场挂牌、参考分档和跨日榜按分片中的武器族共用。
             for (WarframeRivenFamilyDTO family : group)
-                addWeapon(plan, family, variants.get(family.selected().uniqueName()),
-                    WarframeRivenStatType.resolve(family, mappings), platform, day);
+                addDpsWeapon(plan, family.selected().nameEn(), WarframeRivenStatType.resolve(family, mappings), day);
+            if (CharSequenceUtil.isBlank(slug))
+                continue;
+            WarframeRivenWeaponDTO variant = variants.get(slug);
+            WarframeRivenFamilyDTO representative = variant == null ? group.getFirst()
+                : group.stream().filter(family -> family.selected().uniqueName().equals(variant.uniqueName()))
+                    .findFirst().orElse(group.getFirst());
+            WarframeRivenInsightsQuery query = WarframeRivenInsightsQuery.forMarketFamily(representative,
+                WarframeRivenStatType.resolve(representative, mappings), variant == null ? null : variant.nameEn());
+            addMarketFamily(plan, query, platform, day);
         }
         List<String> outputs = plan.entrySet().stream().filter(entry -> entry.getValue().storage() == LATEST)
             .map(Map.Entry::getKey).toList();
@@ -278,41 +291,25 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
         return published ? Outcome.complete() : Outcome.lost();
     }
 
-    /**
-     * 将指定武器族所需的输入和输出步骤加入当日计划。
-     *
-     * @param plan 方案
-     * @param family 武器族
-     * @param variant 变体
-     * @param statType 用于推荐及融合的紫卡类别
-     * @param platform 平台
-     * @param day 统计、缓存或查询使用的业务日期
-     */
-    private void addWeapon(Map<String, Step> plan, WarframeRivenFamilyDTO family, WarframeRivenWeaponDTO variant,
-        WarframeRivenStatType statType, String platform, LocalDate day) {
-        String name = family.selected().nameEn();
-        String slug = family.marketSlug();
-        boolean hasMarket = CharSequenceUtil.isNotBlank(slug);
-        if (hasMarket) {
-            plan.putIfAbsent(priceKey(platform, slug),
-                new Step(Source.MARKET, List.of(), () -> warframeRivenPriceHistoryService.capture(slug, day), LATEST));
-        }
-        if (CharSequenceUtil.isBlank(name))
+    /** 每个具名武器仍单独刷新 WFSim 配装。 */
+    private void addDpsWeapon(Map<String, Step> plan, String name, WarframeRivenStatType statType, LocalDate day) {
+        if (CharSequenceUtil.isBlank(name) || !warframeRivenDpsProperties.isEnabled())
             return;
+        String identity = warframeRivenDpsGuidance.identityKey(name);
+        plan.putIfAbsent(identity,
+            new Step(Source.WFSIM, List.of(), () -> warframeRivenDpsGuidance.fetchIdentity(name), ROUND));
+        plan.putIfAbsent(warframeRivenDpsGuidance.recommendationKey(name),
+            new Step(Source.WFSIM, List.of(identity),
+                () -> warframeRivenSharedCache.get(day, identity, WeaponDTO.class).map(WeaponDTO::id)
+                    .flatMap(id -> warframeRivenDpsGuidance.fetchRecommendation(id, statType)),
+                LATEST, warframeRivenDpsGuidance.supersededBoards(name)));
+    }
 
-        WarframeRivenInsightsQuery query =
-            new WarframeRivenInsightsQuery(name, statType, slug, variant == null ? null : variant.nameEn());
-        if (warframeRivenDpsProperties.isEnabled()) {
-            String identity = warframeRivenDpsGuidance.identityKey(name);
-            plan.putIfAbsent(identity,
-                new Step(Source.WFSIM, List.of(), () -> warframeRivenDpsGuidance.fetchIdentity(name), ROUND));
-            plan.putIfAbsent(warframeRivenDpsGuidance.recommendationKey(name),
-                new Step(Source.WFSIM, List.of(identity),
-                    () -> warframeRivenSharedCache.get(day, identity, WeaponDTO.class).map(WeaponDTO::id)
-                        .flatMap(id -> warframeRivenDpsGuidance.fetchRecommendation(id, statType)),
-                    LATEST, warframeRivenDpsGuidance.supersededBoards(name)));
-        }
-        if (!hasMarket)
+    /** 每个 WM 家族仅安排两个段位窗口、一份参考分档和一次推荐计算。 */
+    private void addMarketFamily(Map<String, Step> plan, WarframeRivenInsightsQuery query, String platform,
+        LocalDate day) {
+        String slug = query.marketSlug();
+        if (CharSequenceUtil.isBlank(query.weaponEnglishName()))
             return;
         List<String> inputs = new ArrayList<>();
         if (warframeRivenLensProperties.isEnabled()) {

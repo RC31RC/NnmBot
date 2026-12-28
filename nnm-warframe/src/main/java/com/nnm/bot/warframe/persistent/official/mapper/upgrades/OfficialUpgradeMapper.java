@@ -60,7 +60,7 @@ public class OfficialUpgradeMapper {
                 if (CharSequenceUtil.isNotBlank(text))
                     effects.add(text);
             }
-        return new WarframeUpgradeVO.EntryVO(row.bkey(), name(row), description(officialUpgrade),
+        return new WarframeUpgradeVO.EntryVO(row.bkey(), name(row), row.officialName(), description(officialUpgrade),
             first(officialUpgrade.getUpgradeType(), officialUpgrade.getType()), first(officialUpgrade.getRarity()),
             integer(officialUpgrade.getBaseDrain()), first(officialUpgrade.getPolarity()),
             first(officialUpgrade.getCompatNameZh(), officialUpgrade.getCompatName(), officialUpgrade.getCompat()),
@@ -95,7 +95,7 @@ public class OfficialUpgradeMapper {
                 if (CharSequenceUtil.isNotBlank(text))
                     effects.add(text);
             }
-        return new WarframeUpgradeVO.EntryVO(row.bkey(), name(row), description(officialArcane), "",
+        return new WarframeUpgradeVO.EntryVO(row.bkey(), name(row), row.officialName(), description(officialArcane), "",
             first(officialArcane.getRarity()), null, "", "", integer(officialArcane.getFusionLimit()),
             selected == null ? null : integer(selected.getRank()), dataset == Category.MOD_SET ? "件" : "级", effects,
             first(officialArcane.getIcon()), first(officialArcane.getIconUrl()), OFFICIAL_SOURCE_CODE, "ROOT_SELECTED");
@@ -126,9 +126,9 @@ public class OfficialUpgradeMapper {
             if (CharSequenceUtil.isNotBlank(line))
                 effects.add(line);
         }
-        return new WarframeUpgradeVO.EntryVO(row.bkey(), name(row), description(officialModSet), "", "", null, "", "",
-            null, selected == null ? null : integer(selected.getRank()), dataset == Category.MOD_SET ? "件" : "级",
-            effects, first(officialModSet.getIcon()), first(officialModSet.getIconUrl()), OFFICIAL_SOURCE_CODE,
-            "ROOT_SELECTED");
+        return new WarframeUpgradeVO.EntryVO(row.bkey(), name(row), row.officialName(), description(officialModSet), "",
+            "", null, "", "", null, selected == null ? null : integer(selected.getRank()),
+            dataset == Category.MOD_SET ? "件" : "级", effects, first(officialModSet.getIcon()),
+            first(officialModSet.getIconUrl()), OFFICIAL_SOURCE_CODE, "ROOT_SELECTED");
     }
 }

@@ -27,7 +27,9 @@ public enum AgentTool {
     WEAPONS(WarframeCommandCodes.WEAPON_VENDORS, "本轮终幕、信条玄骸武器的元素与加成"),
     CIRCUIT(WarframeCommandCodes.CIRCUIT, "本周回廊战甲和灵化武器"), ARCHON(WarframeCommandCodes.ARCHON_HUNTS, "本周执刑官猎杀"),
     SORTIES(WarframeCommandCodes.SORTIES, "今日突击任务"),
-    ARBITRATION(WarframeCommandCodes.ARBITRATION, "当前仲裁任务与截止时间，高效排期另查 efficient-arbitration"),
+    ARBITRATION(WarframeCommandCodes.ARBITRATION,
+        "仲裁排期与节点生息精华/小时。可按星球、任务、节点、日期和评级筛选。"
+            + "essenceAmount 为中位数，upperQuartileAmount 为第 75 百分位，sampleCount 为样本场数。无参查看概览。"),
     INVASIONS(WarframeCommandCodes.INVASIONS, "当前入侵及奖励"), ALERTS(WarframeCommandCodes.ALERTS, "当前警报"),
     TRADER(WarframeCommandCodes.VOID_TRADER, "虚空商人（奸商）到访及商品"),
     CALENDAR_1999(WarframeCommandCodes.CALENDAR_1999, "1999日历及可选奖励"), CAVIA(WarframeCommandCodes.CAVIA, "科维兽赏金"),
@@ -68,10 +70,12 @@ public enum AgentTool {
     WIKI(WarframeCommandCodes.WIKI, "用玩家原称查 Wiki 页名和链接，不含正文。仅 exact=true 且无歧义时可据此定位文章"),
     RESOLVE_ENTITY("resolve-entity", "用玩家原称精确查社区别名、已采纳的中英文名称与类别。未命中物品时查 Wiki 词条。多候选需澄清。"),
     SEARCH_ITEMS("search-items", "按中英文名称查物品候选及类别"), GET_WEAPON("get-weapon", "武器属性"),
-    GET_WARFRAME("get-warframe", "战甲属性及技能"), GET_MOD("get-mod", "MOD资料及等级效果"), GET_ARCANE("get-arcane", "赋能资料及等级效果"),
-    GET_DROP_SOURCES("get-drop-sources", "已收录的掉落位置、轮次和概率，区分来源概率与物品概率"), GET_BLUEPRINT("get-blueprint", "蓝图配方及制作材料"),
-    COMPARE_WEAPONS("compare-weapons", "比较两把武器的属性，需分别提供两个名称"), REFRESH_ACRITHIS("refresh-acrithis", "检查已发布的言录使快照"),
-    REFRESH_WEAPONS("refresh-weapon-vendors", "检查已发布的玄骸武器快照"),
+    GET_WARFRAME("get-warframe", "战甲属性及技能"), GET_MOD("get-mod", "按原名查 MOD 双语名称和等级效果"),
+    GET_ARCANE("get-arcane", "按玩家原名或部分名称查赋能的双语名称和等级效果，可用于核实译名"),
+    GET_DROP_SOURCES("get-drop-sources", "按物品反查掉落来源、轮次和概率。来源说明可含敌人出没地点，未统计刷新数量。单杀概率见 perKillChancePercent"),
+    GET_SOURCE_DROPS("get-source-drops", "按敌人或任务名查已采纳的掉落表。保留等级、轮次和概率，单杀看 perKillChancePercent，按 total 翻页核对"),
+    GET_BLUEPRINT("get-blueprint", "蓝图配方及制作材料"), COMPARE_WEAPONS("compare-weapons", "比较两把武器的属性，需分别提供两个名称"),
+    REFRESH_ACRITHIS("refresh-acrithis", "检查已发布的言录使快照"), REFRESH_WEAPONS("refresh-weapon-vendors", "检查已发布的玄骸武器快照"),
     PROPOSE_ACRITHIS(WarframeCommandCodes.PROPOSE_ACRITHIS, "申请补录本周完整言录使商品，需本人确认"),
     PROPOSE_WEAPON(WarframeCommandCodes.PROPOSE_WEAPON, "申请补录当期武器元素与加成，需本人确认"),
     REFRESH_DESCENDIA("refresh-descendia", "仅授权维护者检查本机已发布 Wiki 快照，不更改人工确认"),
@@ -95,11 +99,16 @@ public enum AgentTool {
 
     /** 只有这些命令可以将 query 交给原插件解析，不允许从参数切换目标命令。 */
     public boolean parsesQuery() {
-        return rotationEntry() || switch (this) {
-            case FORUM_LOADOUT, GOLD_TRASH, SILVER_TRASH, MARKET_BATCH_PRICE, MARKET_LICH, MARKET_RIVEN, MARKET_TREND,
-                RELICS, RIVEN_ANALYSE, RIVEN_PRICE_TREND, RIVEN_SPLICE, TRANSLATION, RANKING -> true;
+        return rotationEntry() || acceptsEmptyQuery() || switch (this) {
+            case FORUM_LOADOUT, MARKET_BATCH_PRICE, MARKET_LICH, MARKET_RIVEN, MARKET_TREND, RELICS, RIVEN_ANALYSE,
+                RIVEN_PRICE_TREND, RIVEN_SPLICE, TRANSLATION, RANKING -> true;
             default -> false;
         };
+    }
+
+    /** 这些文字命令省略筛选时返回概览。目录与执行入口共用同一份可选参数声明。 */
+    public boolean acceptsEmptyQuery() {
+        return this == ARBITRATION || this == GOLD_TRASH || this == SILVER_TRASH;
     }
 
     /** 扩展的资料视图共用 Wiki 命令授权、冷却和计费。Wiki 也使用结构化关键词，保留页名末尾数字。 */
@@ -107,7 +116,7 @@ public enum AgentTool {
         return switch (this) {
             case WIKI -> WarframeWikiSection.PAGE_CANDIDATES;
             case RESOLVE_ENTITY, SEARCH_ITEMS, GET_WEAPON, GET_WARFRAME, GET_MOD, GET_ARCANE, GET_DROP_SOURCES,
-                GET_BLUEPRINT, COMPARE_WEAPONS -> WarframeWikiSection.valueOf(name());
+                GET_SOURCE_DROPS, GET_BLUEPRINT, COMPARE_WEAPONS -> WarframeWikiSection.valueOf(name());
             default -> null;
         };
     }
@@ -141,8 +150,8 @@ public enum AgentTool {
             case MARKET, GOLD_TRASH, SILVER_TRASH, MARKET_BATCH_PRICE, MARKET_LICH, MARKET_RIVEN, MARKET_TREND,
                 RIVEN_PRICE_TREND, RANKING -> tools.isMarket();
             case FORUM_LOADOUT, RELICS, RIVEN_ANALYSE, RIVEN_SPLICE, TRANSLATION, WIKI, RESOLVE_ENTITY, SEARCH_ITEMS,
-                GET_WEAPON, GET_WARFRAME, GET_MOD, GET_ARCANE, GET_DROP_SOURCES, GET_BLUEPRINT, COMPARE_WEAPONS ->
-                tools.isWiki();
+                GET_WEAPON, GET_WARFRAME, GET_MOD, GET_ARCANE, GET_DROP_SOURCES, GET_SOURCE_DROPS, GET_BLUEPRINT,
+                COMPARE_WEAPONS -> tools.isWiki();
             case FISSURES, STEEL, TAU, DESCENTS, WEEKLY, ACRITHIS, NATAHGASA, WEAPONS, CIRCUIT, ARCHON, SORTIES,
                 ARBITRATION, INVASIONS, ALERTS, TRADER, CALENDAR_1999, CAVIA, CLAN_INITIATIVE, CONSTRUCTION_PROGRESS,
                 CYCLES, DAILY_DEALS, DEEP_ARCHIMEDEAS, EFFICIENT_ARBITRATION, ENTRATI, EVENTS, FLASH_SALES,
@@ -159,7 +168,8 @@ public enum AgentTool {
             case MARKET_RIVEN, RIVEN_PRICE_TREND, RIVEN_ANALYSE, RIVEN_SPLICE -> "riven";
             case FISSURES, STEEL, VOID_STORMS, CYCLES -> "mission-planning";
             case GET_WEAPON, GET_WARFRAME, GET_MOD, GET_ARCANE, COMPARE_WEAPONS, FORUM_LOADOUT -> "equipment";
-            case GET_DROP_SOURCES, GET_BLUEPRINT, RESOLVE_ENTITY, SEARCH_ITEMS, TRANSLATION, RELICS, WIKI -> "farming";
+            case GET_DROP_SOURCES, GET_SOURCE_DROPS, GET_BLUEPRINT, RESOLVE_ENTITY, SEARCH_ITEMS, TRANSLATION, RELICS,
+                WIKI -> "farming";
             case SUBSCRIBE, CANCEL, LIST -> "subscription";
             case REFRESH_DESCENDIA, REFRESH_ACRITHIS, REFRESH_WEAPONS, PROPOSE_DESCENDIA, PROPOSE_ACRITHIS,
                 PROPOSE_WEAPON -> "maintenance";
@@ -173,11 +183,11 @@ public enum AgentTool {
     }
 
     /** 仅在目录预检通过后合并本轮命令元数据。发布版刷新没有对应的聊天命令。 */
-    public Map<String, Object> definition(RuntimeCommand command, long costPoints) {
+    public Map<String, Object> definition(RuntimeCommand command, long costPoints, String usage) {
         List<String> triggers = command == null || !code.equals(commandCode()) ? List.of()
             : command.descriptor().lookupTriggers().stream().map(CommandTrigger::name).limit(12).toList();
-        Map<String,
-            Object> metadata = Map.of("skill", skill(), "command", commandCode(), "triggers", triggers, "costPoints",
+        Map<String, Object> metadata =
+            Map.of("skill", skill(), "command", commandCode(), "triggers", triggers, "usage", usage, "costPoints",
                 costPoints, "cooldownSeconds", command == null ? 0L : command.configuration().cooldownSeconds(),
                 "publicQuery", publicQuery(), "requiresConfirmation", subscriptionChange() || rotationEntry());
         return Map.of("name", code, "description", description, "inputSchema", INPUT_SCHEMAS.get(this), "_meta",
@@ -197,6 +207,7 @@ public enum AgentTool {
             case TRANSLATION -> "Kullervo";
             case RANKING -> "战甲";
             case FORUM_LOADOUT -> "伯斯顿";
+            case ARBITRATION -> "谷神星 防御 或 明天 B+。条件用空格分隔，查节点历史收益时不加日期";
             case GOLD_TRASH, SILVER_TRASH -> "可省略";
             case PROPOSE_DESCENDIA -> "普通 第2层 奖励为 物品全名";
             case PROPOSE_ACRITHIS -> "商品一、商品二";
@@ -214,13 +225,15 @@ public enum AgentTool {
         if (parsesQuery()) {
             properties = Map.of("query",
                 Map.of("type", "string", "maxLength", queryLimit(), "description", "不含命令前缀，例如 " + queryExample()));
-            if (this != GOLD_TRASH && this != SILVER_TRASH)
+            if (!acceptsEmptyQuery())
                 required = List.of("query");
         } else if (section() != null) {
             Map<String, Object> page = Map.of("type", "integer", "minimum", 1, "maximum", 20);
             properties = switch (this) {
                 case GET_MOD, GET_ARCANE -> Map.of("keyword", name, "page", page, "rank",
                     Map.of("type", "integer", "minimum", 0, "maximum", 10));
+                case GET_SOURCE_DROPS -> Map.of("keyword", Map.of("type", "string", "minLength", 1, "maxLength", 100,
+                    "description", "敌人或任务的中英文名称，可用部分名称，查不到时换原文"), "page", page);
                 case COMPARE_WEAPONS -> Map.of("keyword", name, "other", name);
                 default -> Map.of("keyword", name, "page", page);
             };

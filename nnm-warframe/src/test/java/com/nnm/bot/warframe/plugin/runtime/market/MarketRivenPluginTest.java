@@ -209,14 +209,17 @@ class MarketRivenPluginTest {
             CommandInvocation invocation =
                 new CommandInvocation(mock(BotMessageContext.class), "riven-price-trend", "走势", input);
             CommandResult result = trend.handle(invocation, trend.parse(invocation));
-            assertThat(CommandReplyTestData.data(result)).isInstanceOfSatisfying(ChartedVO.class,
-                view -> assertThat(view.data()).isInstanceOfSatisfying(WarframeRivenPriceTrendVO.class, data -> {
+            assertThat(CommandReplyTestData.data(result)).isInstanceOfSatisfying(WarframeRivenPriceTrendVO.class,
+                data -> {
                     assertThat(data.marketSlug()).isEqualTo("okina");
                     assertThat(data.weaponName()).isEqualTo("翁");
                     assertThat(data.description()).isEqualTo("可用于 翁 的裂罅 MOD。");
                     assertThat(data.history().points()).isEmpty();
                     assertThat(data.history().platform()).isEqualTo("pc");
-                }));
+                });
+            ReplyBlock.HtmlData<?> block = (ReplyBlock.HtmlData<?>)result.blocks().getFirst();
+            assertThat(block.templateData()).isInstanceOfSatisfying(ChartedVO.class,
+                view -> assertThat(view.data()).isSameAs(block.data()));
         }
         verify(service).fetchAuctionWeapons("riven");
         verify(service, never()).fetchStatistics(anyString());

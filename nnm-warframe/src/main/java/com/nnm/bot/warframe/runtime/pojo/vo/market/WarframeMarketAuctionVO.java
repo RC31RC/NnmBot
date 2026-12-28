@@ -22,25 +22,20 @@ import java.util.regex.Pattern;
 public record WarframeMarketAuctionVO(@JsonPropertyDescription("武器") String weapon,
     @JsonPropertyDescription("武器图标") String iconUrl, @JsonPropertyDescription("分页") String pagination,
     @JsonPropertyDescription("拍卖") List<AuctionVO> auctions, @JsonPropertyDescription("提示") String notice,
-    @CommandTextHidden String platinumIcon, @CommandTextHidden String headerImageUrl,
-    @CommandTextHidden String reputationIcon, @CommandTextHidden String itemDescription) {
+    @CommandTextHidden String itemDescription) {
 
     /**
-     * 组装拍卖报价、币种图标及已复核词条，未复核的订单保留挂牌原值。
+     * 组装拍卖报价及已复核词条，未复核的订单保留挂牌原值。
      *
      * @param warframeMarketAuctionPage 当前正在组装的业务结果。
      * @param iconUrl 已确认武器的图标地址，可为空。
-     * @param platinumIcon 已采纳的白金图标，可为空。
-     * @param headerImageUrl 命令类别的已入库图标，可为空。
-     * @param reputationIcon 已入库的市场信誉图标，可为空。
      * @param itemDescription 已匹配的官方武器简介，可为空。
      * @param attributeName 属性名称。
      * @param reviews 当前页已复核的词条。
      * @return 市场拍卖查询的分页展示结果。
      */
     public static WarframeMarketAuctionVO from(WarframeMarketAuctionPageDTO warframeMarketAuctionPage, String iconUrl,
-        String platinumIcon, String headerImageUrl, String reputationIcon, String itemDescription,
-        Function<String, String> attributeName, Map<String, AuctionReviewVO> reviews) {
+        String itemDescription, Function<String, String> attributeName, Map<String, AuctionReviewVO> reviews) {
         PageResult<WarframeMarketAuctionEntryDTO> page = warframeMarketAuctionPage.auctions();
         return new WarframeMarketAuctionVO(warframeMarketAuctionPage.weapon(), iconUrl,
             page.current() + "/" + Math.max(1, (int)Math.ceil((double)page.total() / Math.max(1, page.size())))
@@ -49,7 +44,7 @@ public record WarframeMarketAuctionVO(@JsonPropertyDescription("武器") String 
                 .map(auction -> AuctionVO.from(auction, attributeName,
                     auction.id() == null ? null : reviews.get(auction.id())))
                 .toList(),
-            CollUtil.isEmpty(page.records()) ? "当前页没有符合条件的拍卖" : null, platinumIcon, headerImageUrl, reputationIcon,
+            CollUtil.isEmpty(page.records()) ? "当前页没有符合条件的拍卖" : null,
             WarframeMarketItemMapper.cardDescription(itemDescription));
     }
 

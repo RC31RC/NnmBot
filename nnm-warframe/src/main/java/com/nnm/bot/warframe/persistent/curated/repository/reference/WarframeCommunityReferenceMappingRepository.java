@@ -1,5 +1,7 @@
 package com.nnm.bot.warframe.persistent.curated.repository.reference;
 
+import com.nnm.bot.warframe.persistent.curated.pojo.query.reference.WarframeCommunityQuery;
+import org.springframework.data.jpa.domain.Specification;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityReferenceMappingDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.entity.reference.WarframeCommunityReferenceMapping;
 import java.util.Collection;
@@ -36,15 +38,15 @@ public interface WarframeCommunityReferenceMappingRepository
      */
     List<WarframeCommunityReferenceMappingDTO> findAllProjectedByOrderByRecordKeyAsc();
 
-    /**
-     * query页面。
-     *
-     * @param keyword 关键词
-     * @param pageable 分页和排序参数
-     * @return 带总条目数的当前页结果
-     */
-    default Page<WarframeCommunityReferenceMappingDTO> query(String keyword, Pageable pageable) {
-        return findBy(CommunitySpecifications.contains(keyword, List.of("mappingScope", "sourceKey", "targetKey")),
-            query -> query.as(WarframeCommunityReferenceMappingDTO.class).page(pageable));
+    /** 批量校验写入后同一作用域中的来源及候选是否冲突。 */
+    List<WarframeCommunityReferenceMappingDTO> findAllProjectedByMappingScopeIn(Collection<String> scopes);
+
+    /** 将精确作用域和关键词一起交给数据库筛选，分页统计与列表保持一致。 */
+    default Page<WarframeCommunityReferenceMappingDTO> query(WarframeCommunityQuery filter, Pageable pageable) {
+        Specification<WarframeCommunityReferenceMapping> criteria = CommunitySpecifications.contains(
+            filter == null ? null : filter.keyword(), List.of("mappingScope", "sourceKey", "targetKey"));
+        if (filter != null && filter.mappingScope() != null && !filter.mappingScope().isBlank())
+            criteria = criteria.and((root, query, builder) -> builder.equal(root.get("mappingScope"), filter.mappingScope()));
+        return findBy(criteria, query -> query.as(WarframeCommunityReferenceMappingDTO.class).page(pageable));
     }
 }

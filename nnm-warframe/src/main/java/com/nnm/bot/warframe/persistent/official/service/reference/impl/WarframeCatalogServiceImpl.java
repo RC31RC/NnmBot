@@ -8,6 +8,7 @@ import com.nnm.bot.common.response.PageResult;
 import com.nnm.bot.warframe.constant.WarframeCommandCatalog.Category;
 import com.nnm.bot.warframe.constant.WarframeDatasetCacheNames;
 import com.nnm.bot.warframe.constant.WarframeWikiSection;
+import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeItemMatchSource;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemResolutionDTO;
@@ -18,7 +19,9 @@ import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDom
 import com.nnm.bot.warframe.persistent.official.mapper.equipment.OfficialEquipmentMapper;
 import com.nnm.bot.warframe.persistent.official.mapper.upgrades.OfficialUpgradeMapper;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameIndexDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.reference.DropSourceNameDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.OfficialDropTableDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.reference.WarframeCatalogVO.DropVO;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.reference.WarframeCatalogVO.EntityVO;
@@ -26,15 +29,17 @@ import com.nnm.bot.warframe.persistent.official.pojo.vo.reference.WarframeCatalo
 import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
 import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialRecordReadService;
 import com.nnm.bot.warframe.persistent.official.service.reference.WarframeCatalogService;
+import com.nnm.bot.warframe.persistent.official.service.reference.WarframeTranslationService;
 import com.nnm.bot.warframe.runtime.cache.dataset.WarframeDatasetCache;
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 /** 共享名称索引，分页之后才读详情；掉落反查按采纳版本构建轻量只读视图。 */
@@ -42,6 +47,9 @@ import org.springframework.stereotype.Service;
 public class WarframeCatalogServiceImpl implements WarframeCatalogService {
     private static final int PAGE_SIZE = 6;
     private static final int DROP_BATCH = 128;
+    private static final int DROP_PAGE_SIZE = 12;
+    private static final String SOURCE_CATEGORY_SUFFIX = " Drops by Source";
+    private static final String SOURCE_LEVEL_PREFIX = " (Level ";
     private static final String DROP_VIEW = "item-drop-sources";
     private static final List<WarframeOfficialDataDomain> SEARCH =
         List.of(WEAPON, WARFRAME, UPGRADE, ARCANE, RESOURCES, COMPONENT, SENTINELS, GEAR);
@@ -58,6 +66,9 @@ public class WarframeCatalogServiceImpl implements WarframeCatalogService {
     /** 反查投影在同一次构建内读取名称与分批详情，避免嵌套快照重建时读到上一版 ID。 */
     @Resource
     private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
+    /** 掉落来源的双语名称只有在字典内唯一对应时才能补充说明。 */
+    @Resource
+    private WarframeTranslationService warframeTranslationService;
     /** 采纳变更后按来源版本失效。 */
     @Resource
     private WarframeDatasetCache warframeDatasetCache;
@@ -133,12 +144,14 @@ public class WarframeCatalogServiceImpl implements WarframeCatalogService {
 
     /** 精确命中优先。模糊结果仅按公开名称匹配，不按内部路径扩展。 */
     private List<WarframeOfficialNameDTO> names(WarframeOfficialDataDomain domain, String keyword) {
-        Collection<WarframeOfficialNameDTO> items = warframeOfficialLookupService.nameIndex(domain).items().values();
-        List<WarframeOfficialNameDTO> exact = items.stream()
-            .filter(
-                row -> keyword.equalsIgnoreCase(row.localizedName()) || keyword.equalsIgnoreCase(row.officialName()))
+        WarframeOfficialNameIndexDTO index = warframeOfficialLookupService.nameIndex(domain);
+        String normalized = WarframeNameNormalizer.item(keyword);
+        // 玩家常省略中点或空格。索引也收录内部路径尾段，命中后仍须用公开双语名核实。
+        List<WarframeOfficialNameDTO> exact = index.names().getOrDefault(normalized, List.of()).stream()
+            .map(index.items()::get).filter(row -> normalized.equals(WarframeNameNormalizer.item(row.localizedName()))
+                || normalized.equals(WarframeNameNormalizer.item(row.officialName())))
             .toList();
-        return exact.isEmpty() ? items.stream()
+        return exact.isEmpty() ? index.items().values().stream()
             .filter(row -> contains(row.localizedName(), keyword) || contains(row.officialName(), keyword))
             .sorted(Comparator.comparing(WarframeOfficialNameDTO::bkey)).toList() : exact;
     }
@@ -150,16 +163,59 @@ public class WarframeCatalogServiceImpl implements WarframeCatalogService {
 
     /** {@inheritDoc} */
     @Override
-    public PageResult<DropVO> drops(String keyword, int page) {
+    public PageResult<DropVO> drops(WarframeWikiQuery warframeWikiQuery) {
         List<DropVO> sources = warframeDatasetCache.snapshot(WarframeDatasetCacheNames.official(DROP_TABLE), DROP_VIEW,
             this::loadDropSources);
-        String query = keyword.toLowerCase(Locale.ROOT);
+        String query = warframeWikiQuery.keyword().toLowerCase(Locale.ROOT);
+        int page = warframeWikiQuery.choice();
+        if (warframeWikiQuery.section() == WarframeWikiSection.GET_SOURCE_DROPS) {
+            // 部分敌人只有基础来源有译名，等级限定表只写英文。保留原始限定和不同表的概率，不合并奖励。
+            Set<String> englishNames =
+                sources.stream().filter(row -> contains(row.source(), query) && hasSourceName(row))
+                    .map(DropVO::sourceEnglish).collect(Collectors.toSet());
+            List<DropVO> rewards = sources.stream()
+                .filter(row -> contains(row.source(), query) || contains(row.sourceEnglish(), query)
+                    || matchesLevelSource(row.sourceEnglish(), englishNames))
+                .sorted(Comparator
+                    .comparing((DropVO row) -> !query.equalsIgnoreCase(row.source())
+                        && !query.equalsIgnoreCase(row.sourceEnglish()))
+                    .thenComparing(DropVO::sourceEnglish, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
+                .toList();
+            return PageResult.slice(rewards, page, DROP_PAGE_SIZE);
+        }
         List<DropVO> matches =
             sources.stream().filter(row -> contains(row.item(), query) || contains(row.english(), query))
                 .sorted(Comparator
                     .comparing(row -> !query.equalsIgnoreCase(row.item()) && !query.equalsIgnoreCase(row.english())))
                 .toList();
-        return PageResult.slice(matches, page, 12);
+        PageResult<DropVO> selected = PageResult.slice(matches, page, DROP_PAGE_SIZE);
+        // 等分页后再关联语言表，任务轮次和区域奖池不借用同名敌人的说明。
+        List<DropSourceNameDTO> names = selected.records().stream().filter(this::hasSourceName)
+            .map(row -> new DropSourceNameDTO(row.sourceEnglish(), row.source())).distinct().toList();
+        if (names.isEmpty())
+            return selected;
+        Map<DropSourceNameDTO, String> descriptions = warframeTranslationService.dropSourceDescriptions(names);
+        return selected.mapRecords(row -> {
+            if (!hasSourceName(row))
+                return row;
+            String description = descriptions.get(new DropSourceNameDTO(row.sourceEnglish(), row.source()));
+            return description == null ? row : row.withSourceDescription(description);
+        });
+    }
+
+    /** 只扩展相同英文名称的等级分表，不用相似的敌人名或阵营推断身份。 */
+    private static boolean matchesLevelSource(String english, Set<String> names) {
+        if (english == null || names.isEmpty() || !english.endsWith(")"))
+            return false;
+        int marker = english.lastIndexOf(SOURCE_LEVEL_PREFIX);
+        return marker > 0 && names.contains(english.substring(0, marker));
+    }
+
+    /** 无双语名称的来源仍可展示原始掉落，不用单语或相似名称猜测身份。 */
+    private boolean hasSourceName(DropVO row) {
+        return row.sourceCategory() != null && row.sourceCategory().endsWith(SOURCE_CATEGORY_SUFFIX)
+            && row.sourceEnglish() != null && !row.sourceEnglish().isBlank() && row.source() != null
+            && !row.sourceEnglish().equals(row.source());
     }
 
     /** 保留直接奖励、分组奖励与无概率资源。没有来源概率时不以物品概率替代。 */
@@ -178,7 +234,8 @@ public class WarframeCatalogServiceImpl implements WarframeCatalogService {
                     rows.add(new DropVO(
                         first(reward.getItemNameZh(), reward.getItemNameEn(), reward.getItemName(),
                             reward.getItemDisplayName()),
-                        reward.getItemNameEn(), source, null, reward.getItemCount(), reward.getDropChancePercent(),
+                        reward.getItemNameEn(), source, pool.getSourceNameEn(), pool.getCategory(), null, null,
+                        reward.getItemCount(), reward.getDropChancePercent(),
                         reward.getSourceDropChancePercent() == null ? pool.getSourceDropChancePercent()
                             : reward.getSourceDropChancePercent(),
                         reward.getItemProbabilityScope(), reward.getRarity()));
@@ -187,14 +244,14 @@ public class WarframeCatalogServiceImpl implements WarframeCatalogService {
                         rows.add(new DropVO(
                             first(reward.getItemNameZh(), reward.getItemNameEn(), reward.getItemName(),
                                 reward.getItemDisplayName()),
-                            reward.getItemNameEn(), source,
+                            reward.getItemNameEn(), source, pool.getSourceNameEn(), pool.getCategory(), null,
                             first(group.getNameZh(), group.getNameEn(), group.getName()), reward.getItemCount(),
                             reward.getDropChancePercent(), pool.getSourceDropChancePercent(),
                             reward.getItemProbabilityScope(), reward.getRarity()));
                 for (OfficialDropTableDTO.ResourcesDTO item : values(pool.getResources()))
                     rows.add(new DropVO(first(item.getItemNameZh(), item.getItemNameEn(), item.getItemName()),
-                        item.getItemNameEn(), source, null, null, null, pool.getSourceDropChancePercent(), null,
-                        item.getRarity()));
+                        item.getItemNameEn(), source, pool.getSourceNameEn(), pool.getCategory(), null, null, null,
+                        null, pool.getSourceDropChancePercent(), null, item.getRarity()));
             }
         }
         return List.copyOf(rows);

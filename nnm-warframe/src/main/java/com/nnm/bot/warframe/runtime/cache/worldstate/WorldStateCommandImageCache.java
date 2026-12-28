@@ -10,8 +10,9 @@ import com.nnm.bot.core.messaging.render.RenderedCommandImage;
 import com.nnm.bot.core.metrics.BotMetrics;
 import com.nnm.bot.core.plugin.api.CommandTemplateDTO;
 import com.nnm.bot.core.plugin.constant.SystemCommandCodes;
-import com.nnm.bot.core.plugin.registry.RuntimeCommand;
+import com.nnm.bot.core.plugin.constant.CommandTemplateScene;
 import com.nnm.bot.core.plugin.response.CommandImageCache;
+import com.nnm.bot.warframe.constant.SubscriptionTemplateScene;
 import com.nnm.bot.warframe.constant.WarframeCacheNames;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateErrorCode;
@@ -21,6 +22,7 @@ import jakarta.annotation.Resource;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.HexFormat;
 import java.util.Locale;
@@ -28,6 +30,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.cache2k.expiry.ExpiryPolicy;
 import org.cache2k.operation.CacheInfo;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
@@ -47,10 +50,16 @@ public class WorldStateCommandImageCache implements CommandImageCache {
     @Autowired(required = false)
     private MeterRegistry meterRegistry;
 
-    /** 仅允许静态内容复用成图。新增命令、行情和世界状态默认每次渲染。 */
+    /** 遗物先查询当页报价，再对完整展示快照取摘要，价格变化立即换键。 */
     private static final Set<String> STATIC_COMMANDS =
-        Set.of(SystemCommandCodes.HELP, WarframeCommandCodes.TRANSLATION, WarframeCommandCodes.RIVEN_SPLICE);
+        Set.of(SystemCommandCodes.HELP, WarframeCommandCodes.TRANSLATION, WarframeCommandCodes.RIVEN_SPLICE,
+            WarframeCommandCodes.RELICS);
 
+    /** 个性化结果直接交给原渲染器，避免保留头像、个人订阅和随机插画。 */
+    private static final Set<String> PERSONAL_COMMANDS = Set.of(SystemCommandCodes.SIGN_IN, SystemCommandCodes.FENCING,
+        WarframeCommandCodes.WATCH_LIST);
+
+    /** 普通成图和跨群通知复用同一有界 cache2k 区域。 */
     @Resource
     private CacheManager cacheManager;
 
@@ -63,22 +72,24 @@ public class WorldStateCommandImageCache implements CommandImageCache {
         }
     }
 
+    /** 在请求线程内合并，成功和异常都会移除占位，不保留业务调用结果。 */
     private final SingleFlight<ImageCacheKey, RenderedCommandImage> inFlight = new SingleFlight<>();
 
-    /**
-     * 按模板和完整展示快照合并同一张图片的并发渲染。
-     *
-     * @param command 命令。
-     * @param template 当前群组和场景选中的模板。
-     * @param data 当前操作的数据。
-     * @param botImageRenderer 渲染器。
-     * @return 匹配的业务结果；没有有效数据时为空。
-     */
+    /** 同一缓存区共用权重上限，订阅通知只占用短期窗口，读取不延长有效期。 */
+    public static ExpiryPolicy<Object, Object> expiryPolicy(Duration maximum, Duration notificationTtl) {
+        long staticMillis = maximum.toMillis();
+        long notificationMillis = Math.min(staticMillis, notificationTtl.toMillis());
+        return (key, value, started, previous) -> Math.addExact(started,
+            key instanceof ImageCacheKey imageKey && imageKey.notification() ? notificationMillis : staticMillis);
+    }
+
+    /** {@inheritDoc} 业务和权限检查已经完成，此处只合并同一模板和展示快照对应的截图。 */
     @Override
-    public Optional<RenderedCommandImage> renderIfSupported(RuntimeCommand command, CommandTemplateDTO template,
-        Map<String, Object> data, BotImageRenderer botImageRenderer) {
-        String code = CharSequenceUtil.trim(command.descriptor().code()).toLowerCase(Locale.ROOT);
-        if (!STATIC_COMMANDS.contains(code) || containsTimeField(data))
+    public Optional<RenderedCommandImage> renderIfSupported(String commandCode, CommandTemplateScene scene,
+        CommandTemplateDTO template, Map<String, Object> data, BotImageRenderer botImageRenderer) {
+        String code = CharSequenceUtil.trim(commandCode).toLowerCase(Locale.ROOT);
+        boolean usage = CommandTemplateScene.Common.USAGE.code().equals(scene.code());
+        if (!usage && PERSONAL_COMMANDS.contains(code))
             return Optional.empty();
         RenderInput input;
         try {
@@ -86,9 +97,11 @@ public class WorldStateCommandImageCache implements CommandImageCache {
         } catch (BotImageRenderException failure) {
             throw new SystemException(WarframeWorldStateErrorCode.IMAGE_CACHE_SERIALIZATION_FAILED, failure);
         }
-        ImageCacheKey key = cacheKey(code, template.html(), input);
-        Cache cache = requireCache();
-        RenderedCommandImage cached = cache.get(key, RenderedCommandImage.class);
+        ImageCacheKey key = cacheKey(code, scene.code(), template.html(), input);
+        // 通知行包含本批条件、剩余时间等完整文字，任一变化都会换键。其他动态命令仅共享在途结果。
+        boolean retain = key.notification() || ((usage || STATIC_COMMANDS.contains(code)) && !containsTimeField(data));
+        Cache cache = retain ? requireCache() : null;
+        RenderedCommandImage cached = cache == null ? null : cache.get(key, RenderedCommandImage.class);
         if (cached != null) {
             recordEvent(key, "image.hit");
             return Optional.of(copy(cached));
@@ -96,7 +109,7 @@ public class WorldStateCommandImageCache implements CommandImageCache {
 
         RenderedCommandImage image = inFlight.load(key, () -> {
             // 成为加载者之前，前一个请求可能已经完成并退出了合并窗口。
-            RenderedCommandImage rechecked = cache.get(key, RenderedCommandImage.class);
+            RenderedCommandImage rechecked = cache == null ? null : cache.get(key, RenderedCommandImage.class);
             if (rechecked != null) {
                 recordEvent(key, "image.hit");
                 return rechecked;
@@ -105,7 +118,7 @@ public class WorldStateCommandImageCache implements CommandImageCache {
             RenderedCommandImage rendered = Objects.requireNonNull(botImageRenderer.renderHtml(template.html(), input),
                 "command image renderer returned null");
             // 不完整的图片只共享本次计算，下次请求仍会重新加载缺失素材。
-            if (rendered.assetsComplete())
+            if (cache != null && rendered.assetsComplete())
                 cache.put(key, rendered);
             return rendered;
         }, () -> recordEvent(key, "image.join"));
@@ -129,16 +142,17 @@ public class WorldStateCommandImageCache implements CommandImageCache {
      * 构造当前业务请求使用的缓存键。
      *
      * @param commandCode 命令代码。
+     * @param scene 场景编码。
      * @param templateHtml 模板页面。
      * @param input 渲染快照。
      * @return 图片缓存键对象。
      */
-    private ImageCacheKey cacheKey(String commandCode, String templateHtml, RenderInput input) {
+    private ImageCacheKey cacheKey(String commandCode, String scene, String templateHtml, RenderInput input) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             String templateHash =
                 HexFormat.of().formatHex(digest.digest(templateHtml.getBytes(StandardCharsets.UTF_8)));
-            return new ImageCacheKey(commandCode, templateHash, input.digest(digest));
+            return new ImageCacheKey(commandCode, scene, templateHash, input.digest(digest));
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 is unavailable", exception);
         }
@@ -151,7 +165,7 @@ public class WorldStateCommandImageCache implements CommandImageCache {
             meterRegistry.counter("nnm.image.requests", "command", key.commandCode(), "event", event).increment();
     }
 
-    /** 静态命令若附带动态展示字段，同样交给调用方即时渲染。 */
+    /** 静态命令若附带动态展示字段，仅在渲染期间合并。 */
     private static boolean containsTimeField(Object value) {
         if (value instanceof Map<?, ?> fields) {
             for (Map.Entry<?, ?> entry : fields.entrySet()) {
@@ -176,6 +190,12 @@ public class WorldStateCommandImageCache implements CommandImageCache {
         return new RenderedCommandImage(image.content().clone(), image.assetsComplete());
     }
 
-    private record ImageCacheKey(String commandCode, String templateDigest, String dataDigest) {
+    /** 不保留原始模板、事件或收件人，分场景隔离不同有效期。 */
+    private record ImageCacheKey(String commandCode, String scene, String templateDigest, String dataDigest) {
+        /** 仅订阅通知使用较短有效期。 */
+        boolean notification() {
+            return WarframeCommandCodes.SUBSCRIBE.equals(commandCode)
+                && SubscriptionTemplateScene.NOTIFICATION.code().equals(scene);
+        }
     }
 }

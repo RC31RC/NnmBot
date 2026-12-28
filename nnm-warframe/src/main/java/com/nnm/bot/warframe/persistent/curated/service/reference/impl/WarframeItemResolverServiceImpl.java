@@ -1,8 +1,7 @@
 package com.nnm.bot.warframe.persistent.curated.service.reference.impl;
 
-import cn.hutool.core.text.CharSequenceUtil;
-
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.warframe.constant.WarframeDatasetCacheNames;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityDataset;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeItemMatchSource;
@@ -22,20 +21,15 @@ import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
 import com.nnm.bot.warframe.normalization.WarframeNameSimilarity;
 import com.nnm.bot.warframe.runtime.cache.dataset.WarframeDatasetCache;
 import jakarta.annotation.Resource;
-import java.util.AbstractMap;
-import java.util.AbstractSet;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map.Entry;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -120,14 +114,15 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
     private static WarframeItemResolutionDTO exactResolution(SearchIndex index, String input, String normalized) {
         String raw = CharSequenceUtil.trim(input);
         if (raw.startsWith("/")) {
-            return resolveKeys(index, index.names().getOrDefault(normalized, List.of()).stream()
-                .filter(key -> raw.equals(index.items().get(key).bkey())).toList(), WarframeItemMatchSource.INPUT);
+            return resolveKeys(index,
+                index.nameKeys(normalized).stream().filter(key -> raw.equals(index.item(key).bkey())).toList(),
+                WarframeItemMatchSource.INPUT);
         }
         WarframeItemResolutionDTO aliases =
-            resolveKeys(index, index.aliases().get(normalized), WarframeItemMatchSource.ALIAS);
+            resolveKeys(index, index.aliasKeys(normalized), WarframeItemMatchSource.ALIAS);
         if (aliases.found() || aliases.ambiguous())
             return aliases;
-        return resolveKeys(index, index.names().get(normalized), WarframeItemMatchSource.INPUT);
+        return resolveKeys(index, index.nameKeys(normalized), WarframeItemMatchSource.INPUT);
     }
 
     /**
@@ -255,11 +250,10 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
             Map<String, WarframeItemMatchSource> keysBySource = new LinkedHashMap<>();
             WarframeItemMatchSource inputSource =
                 normalizedInput.equals(name) ? WarframeItemMatchSource.INPUT : WarframeItemMatchSource.ALIAS;
-            index.names().getOrDefault(name, List.of()).forEach(key -> keysBySource.putIfAbsent(key, inputSource));
-            index.aliases().getOrDefault(name, List.of())
-                .forEach(key -> keysBySource.putIfAbsent(key, WarframeItemMatchSource.ALIAS));
+            index.nameKeys(name).forEach(key -> keysBySource.putIfAbsent(key, inputSource));
+            index.aliasKeys(name).forEach(key -> keysBySource.putIfAbsent(key, WarframeItemMatchSource.ALIAS));
             keysBySource.forEach((key, source) -> {
-                WarframeOfficialNameDTO item = index.items().get(key);
+                WarframeOfficialNameDTO item = index.item(key);
                 if (item != null) {
                     addMarketTerm(terms, item.officialName(), source);
                     addMarketTerm(terms, item.localizedName(), source);
@@ -284,30 +278,7 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
             .filter(WarframeOfficialDataDomain::itemIndex).map(warframeOfficialLookupService::nameIndex).toList();
         WarframeOfficialNameIndexDTO localizations =
             warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.ITEM_LOCALIZATION);
-        Map<String, WarframeOfficialNameDTO> items =
-            view(() -> official.stream().flatMap(index -> index.items().keySet().stream()),
-                key -> official.stream().map(index -> index.items().get(key)).filter(Objects::nonNull)
-                    .map(row -> localize(row, localizations)).findFirst().orElse(null));
-        Map<String,
-            List<String>> names = view(
-                () -> Stream.concat(official.stream().flatMap(index -> index.names().keySet().stream()),
-                    localizations.names().keySet().stream()),
-                key -> Stream
-                    .concat(official.stream().flatMap(index -> index.names().getOrDefault(key, List.of()).stream()),
-                        localizedKeys(official, localizations, key))
-                    .distinct().toList());
-        Map<String, List<String>> aliasTargets = warframeCommunityCatalogService.aliasTargets();
-        Map<String, List<String>> aliases = targets(aliasTargets, names);
-        return new SearchIndex(items, names, aliases);
-    }
-
-    /** 将社区目标名称映射到官方身份，保留多目标歧义。 */
-    private static Map<String, List<String>> targets(Map<String, List<String>> source,
-        Map<String, List<String>> names) {
-        return view(() -> source.keySet().stream(),
-            key -> source.getOrDefault(key, List.of()).stream()
-                .flatMap(target -> names.getOrDefault(WarframeNameNormalizer.item(target), List.of()).stream())
-                .distinct().toList());
+        return new SearchIndex(official, localizations, warframeCommunityCatalogService.aliasTargets());
     }
 
     /**
@@ -350,59 +321,6 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
                     text.localizedName(), row.parentName(), row.productCategory(), row.wikiSlug(), row.marketSlug());
         }
         return row;
-    }
-
-    /**
-     * 将多个独立索引呈现为只读视图，不另外存储一份合并后的数据。
-     *
-     * @param keys 入口键的惰性遍历器。
-     * @param lookup 具体索引上的查找函数。
-     * @return 只在当前查询中使用的只读视图。
-     * @param <V> 索引投影类型。
-     */
-    private static <V> Map<String, V> view(Supplier<Stream<String>> keys, Function<String, V> lookup) {
-        return new AbstractMap<>() {
-            /**
-             * 按需从来源索引查找指定键。
-             *
-             * @param key 待查找的键。
-             * @return 命中值；键不是字符串或未命中时返回 {@code null}。
-             */
-            @Override
-            public V get(Object key) {
-                return key instanceof String text ? lookup.apply(text) : null;
-            }
-
-            /**
-             * 暴露当前来源键组成的只读条目集合。
-             *
-             * @return 按需解析值的条目集合。
-             */
-            @Override
-            public Set<Entry<String, V>> entrySet() {
-                return new AbstractSet<>() {
-                    /**
-                     * 遍历当前不同键，并在访问时解析对应值。
-                     *
-                     * @return 当前视图的条目迭代器。
-                     */
-                    @Override
-                    public Iterator<Entry<String, V>> iterator() {
-                        return keys.get().distinct().map(key -> Map.entry(key, lookup.apply(key))).iterator();
-                    }
-
-                    /**
-                     * 计算当前去重键的数量。
-                     *
-                     * @return 当前视图中的条目数。
-                     */
-                    @Override
-                    public int size() {
-                        return Math.toIntExact(keys.get().distinct().count());
-                    }
-                };
-            }
-        };
     }
 
     /**
@@ -479,10 +397,12 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
      * @return 游戏资料物品解析状态对象。
      */
     private static WarframeItemResolutionDTO resolveLocalizedContains(SearchIndex index, String normalizedInput) {
-        List<String> candidates = index.items().entrySet().stream()
-            .filter(entry -> CharSequenceUtil.isNotBlank(entry.getValue().localizedName()))
-            .filter(entry -> WarframeNameNormalizer.item(entry.getValue().localizedName()).contains(normalizedInput))
-            .map(Map.Entry::getKey).toList();
+        // 各表的键已带领域前缀。直接遍历所属表，避免每个键都重新在全部索引中定位一次。
+        List<String> candidates =
+            index.official().stream().flatMap(domain -> domain.items().entrySet().stream()).filter(entry -> {
+                String name = localize(entry.getValue(), index.localizations()).localizedName();
+                return CharSequenceUtil.isNotBlank(name) && WarframeNameNormalizer.item(name).contains(normalizedInput);
+            }).map(Map.Entry::getKey).toList();
         return resolveKeys(index, candidates, WarframeItemMatchSource.FRAGMENT);
     }
 
@@ -499,8 +419,13 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
         }
 
         Map<String, Double> scores = new LinkedHashMap<>();
-        collectFuzzyScores(index.names(), input, scores);
-        collectFuzzyScores(index.aliases(), input, scores);
+        // 先计算名称相似度，只有达标的名称才关联到业务记录。同名跨表候选仍按各自身份保留。
+        for (WarframeOfficialNameIndexDTO domain : index.official()) {
+            collectFuzzyScores(domain.names().keySet(), domain.names()::get, input, scores);
+        }
+        collectFuzzyScores(index.localizations().names().keySet(),
+            name -> localizedKeys(index.official(), index.localizations(), name).toList(), input, scores);
+        collectFuzzyScores(index.aliasTargets().keySet(), index::aliasKeys, input, scores);
         if (CollUtil.isEmpty(scores)) {
             return WarframeItemResolutionDTO.notFound();
         }
@@ -516,18 +441,19 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
     /**
      * 对每个身份保留最佳文本分数；分数不是统计置信度。
      *
-     * @param terms 术语集合。
+     * @param terms 当前来源的规范化名称。
+     * @param lookup 评分达标后按名称查找当前来源对应的业务身份。
      * @param input 待解析或校验的输入。
      * @param scores 评分。
      */
-    private static void collectFuzzyScores(Map<String, List<String>> terms, String input, Map<String, Double> scores) {
-        for (Entry<String, List<String>> entry : terms.entrySet()) {
-            String candidate = entry.getKey();
+    private static void collectFuzzyScores(Set<String> terms, Function<String, List<String>> lookup, String input,
+        Map<String, Double> scores) {
+        for (String candidate : terms) {
             double score = WarframeNameSimilarity.typoScore(input, candidate);
             if (score == 0) {
                 continue;
             }
-            for (String key : entry.getValue()) {
+            for (String key : lookup.apply(candidate)) {
                 scores.merge(key, score, Math::max);
             }
         }
@@ -546,7 +472,7 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
         if (CollUtil.isEmpty(keys)) {
             return WarframeItemResolutionDTO.notFound();
         }
-        List<WarframeItemDTO> matches = keys.stream().map(index.items()::get).filter(Objects::nonNull).distinct()
+        List<WarframeItemDTO> matches = keys.stream().map(index::item).filter(Objects::nonNull).distinct()
             .map(WarframeItemResolverServiceImpl::toItem).sorted(itemComparator()).toList();
         List<WarframeItemDTO> prioritized = prioritize(matches);
         if (prioritized.size() == 1) {
@@ -600,7 +526,26 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
     }
 
     /** 本次查询的来源隔离索引视图，不另外复制或缓存合并目录。 */
-    private record SearchIndex(Map<String, WarframeOfficialNameDTO> items, Map<String, List<String>> names,
-        Map<String, List<String>> aliases) {
+    private record SearchIndex(List<WarframeOfficialNameIndexDTO> official, WarframeOfficialNameIndexDTO localizations,
+        Map<String, List<String>> aliasTargets) {
+
+        /** 按领域限定的身份查找单条记录，只为实际候选补齐译名。 */
+        private WarframeOfficialNameDTO item(String key) {
+            return official.stream().map(domain -> domain.items().get(key)).filter(Objects::nonNull).findFirst()
+                .map(row -> localize(row, localizations)).orElse(null);
+        }
+
+        /** 合并同一规范名称下的官方名称和本地化引用，保留不同身份。 */
+        private List<String> nameKeys(String name) {
+            Stream<String> matches =
+                official.stream().flatMap(domain -> domain.names().getOrDefault(name, List.of()).stream());
+            return Stream.concat(matches, localizedKeys(official, localizations, name)).distinct().toList();
+        }
+
+        /** 只展开本次命中的社区别名，保留多目标歧义。 */
+        private List<String> aliasKeys(String alias) {
+            return aliasTargets.getOrDefault(alias, List.of()).stream()
+                .flatMap(target -> nameKeys(WarframeNameNormalizer.item(target)).stream()).distinct().toList();
+        }
     }
 }

@@ -99,6 +99,7 @@ public class RenderProperties {
         if (limits.maxInputBytes < 1 || limits.maxImagePixels < 1 || limits.maxResultBytes < 1
             || playwright.assetTimeout == null || playwright.assetTimeout.toMillis() < 1
             || playwright.templateArtTimeout == null || playwright.templateArtTimeout.toMillis() < 1
+            || playwright.assetJoinTimeout == null || playwright.assetJoinTimeout.isNegative()
             || playwright.assetCacheTtl == null || playwright.assetCacheTtl.toMillis() < 1
             || playwright.assetCacheDirectory == null || playwright.assetCacheDirectory.toString().isBlank()
             || playwright.maxDiskAssetCacheBytes < 0 || playwright.workers < 1 || playwright.workers > 32
@@ -155,6 +156,8 @@ public class RenderProperties {
         private Duration assetTimeout = Duration.ofSeconds(12);
         /** 标题徽记和水印单独等待的上限，默认 1 秒，可在正文图片加载期间继续解码。 */
         private Duration templateArtTimeout = Duration.ofSeconds(1);
+        /** 每页等待其他渲染实例回源的累计上限，0 表示不等待。 */
+        private Duration assetJoinTimeout = Duration.ofMillis(350);
         /** 公共图标缓存上限，默认 7 天，仍受响应剩余有效期和字节预算限制。 */
         private Duration assetCacheTtl = Duration.ofDays(7);
         /** 每个实例使用独立的本地公共图片目录。 */

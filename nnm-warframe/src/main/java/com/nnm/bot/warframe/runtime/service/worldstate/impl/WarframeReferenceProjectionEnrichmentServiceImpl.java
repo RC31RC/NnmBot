@@ -1,5 +1,8 @@
 package com.nnm.bot.warframe.runtime.service.worldstate.impl;
 
+import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameIndexDTO;
+import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.core.util.StrUtil;
@@ -17,6 +20,7 @@ import com.nnm.bot.warframe.persistent.official.service.worldstate.WarframeWorld
 import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeRewardSummaryFormatter;
 import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateResolutionStatus;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateCommandVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.SteelPathBonusVO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
 import com.nnm.bot.warframe.runtime.cache.worldstate.WorldStateProjectionCache;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WarframeWorldStateUnresolvedReferenceDTO;
@@ -78,6 +82,9 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
 
     @Resource
     private WarframeCommunityCatalogService warframeCommunityCatalogService;
+    /** 回廊仅匹配可用武器，避免双语资料中的同名基础模板混入。 */
+    @Resource
+    private WarframeOfficialLookupService warframeOfficialLookupService;
 
     /** 按当轮引用关联赏金静态定义与经核对的奖励阶段。 */
     @Resource
@@ -146,12 +153,18 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
             warframeWorldStateRecordEnrichmentService.enrich(outputs, displays);
         String headerImageUrl =
             StrUtil.isBlank(code) ? null : warframeWorldStateRecordEnrichmentService.commandImage(code);
-        if (headerImageUrl == null) {
+        // 钢铁保底是跨据点的规则，和各据点的档位奖池分别保留。由同一轮投影缓存管理。
+        SteelPathBonusVO bonus = WarframeCommandCodes.TAU_BOUNTIES.equals(code)
+            ? warframeOpenWorldBountyProjection.fornaxSteelPathBonus() : null;
+        if (headerImageUrl == null && bonus == null) {
             return enriched;
         }
         return enriched.stream().map(output -> {
             Map<String, Object> fields = new LinkedHashMap<>(output.data());
-            fields.put("headerImageUrl", headerImageUrl);
+            if (headerImageUrl != null)
+                fields.put("headerImageUrl", headerImageUrl);
+            if (bonus != null)
+                fields.put("steelPathBonus", bonus);
             return new WarframeWorldStateCommandVO(output.text(), fields, output.unresolvedReferences());
         }).toList();
     }
@@ -184,11 +197,11 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         }
         if (safeOutputs.stream()
             .anyMatch(output -> WarframeCommandCodes.CIRCUIT.equals(commandCode(commandCode, output)))) {
-            Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings =
-                warframeCommunityCatalogService.mappingTargets();
+            WarframeOfficialNameIndexDTO weapons =
+                warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.WEAPON);
             safeOutputs =
                 safeOutputs.stream().map(output -> WarframeCommandCodes.CIRCUIT.equals(commandCode(commandCode, output))
-                    ? circuitIdentities(output, mappings) : output).toList();
+                    ? circuitIdentities(output, weapons) : output).toList();
         }
         boolean containsBounties = safeOutputs.stream().anyMatch(WarframeOpenWorldBountyProjection::hasJobs);
         boolean containsNightwave =
@@ -224,24 +237,18 @@ public class WarframeReferenceProjectionEnrichmentServiceImpl implements Warfram
         }).toList();
     }
 
-    /**
-     * 返回{@code circuitIdentities}。
-     *
-     * @param output 输出
-     * @param mappings 映射集合
-     * @return Warframe世界状态命令
-     */
+    /** 官方轮换下发简称时按武器域消歧，保留战甲、完整路径和无法确认的原值。 */
     private static WarframeWorldStateCommandVO circuitIdentities(WarframeWorldStateCommandVO output,
-        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings) {
-        if (mappings.isEmpty() || !(output.data().get("items") instanceof List<?> items))
+        WarframeOfficialNameIndexDTO weapons) {
+        if (!(output.data().get("items") instanceof List<?> items))
             return output;
         Map<String, Object> data = new LinkedHashMap<>(output.data());
         data.put("items", items.stream().map(value -> {
-            // 合并卡中战甲不参与武器别名映射，管理端单独的灵化栏目只含武器。
+            // 合并卡中战甲不参与武器解析，管理端单独的灵化栏目只含武器。
             if (!(value instanceof Map<?, ?> row) || Boolean.FALSE.equals(row.get("incarnon"))
                 || !(row.get("item") instanceof String name) || name.startsWith("/"))
                 return value;
-            Optional<String> target = WarframeCommunityMappingScope.CIRCUIT.target(mappings, name)
+            Optional<String> target = weapons.uniqueNameKey(name)
                 .filter(path -> path.startsWith("/Lotus/Weapons/"));
             if (target.isEmpty())
                 return value;

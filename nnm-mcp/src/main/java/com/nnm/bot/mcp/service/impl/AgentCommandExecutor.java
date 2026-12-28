@@ -1,7 +1,6 @@
 package com.nnm.bot.mcp.service.impl;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.core.group.domain.BotGroupMember;
@@ -14,7 +13,6 @@ import com.nnm.bot.core.plugin.api.CommandAccessPolicy;
 import com.nnm.bot.core.plugin.api.CommandCostConfigurationDTO;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.core.plugin.api.ReplyAction;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.execution.CommandCall;
 import com.nnm.bot.core.plugin.execution.CommandDispatcher;
@@ -24,10 +22,8 @@ import com.nnm.bot.core.plugin.execution.GroupCommandCoordinator;
 import com.nnm.bot.core.plugin.registry.CommandRegistry;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 import com.nnm.bot.core.resource.ResourceScope;
+import com.nnm.bot.mcp.mapper.AgentCommandResultMapper;
 import com.nnm.bot.warframe.constant.WarframeManagementErrorCode;
-import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeSubscriptionUsageVO;
-import com.nnm.bot.warframe.plugin.runtime.market.WarframePriceTrendChart.ChartedVO;
-import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO;
 import jakarta.annotation.Resource;
 import java.util.Objects;
 import org.springframework.core.ResolvableType;
@@ -114,37 +110,7 @@ final class AgentCommandExecutor {
             CommandResult result = commandDispatcher.executeTool(call, resources);
             if (result == null)
                 return error("该命令没有返回匹配结果");
-            ObjectNode output = objectMapper.createObjectNode().put("status", result.status().name());
-            ArrayNode blocks = output.putArray("blocks");
-            for (ReplyBlock block : result.blocks()) {
-                if (block instanceof ReplyBlock.Text text)
-                    blocks.addObject().put("text", text.content());
-                else if (block instanceof ReplyBlock.Markdown markdown)
-                    blocks.addObject().put("text", markdown.plainTextContent());
-                else if (block instanceof ReplyBlock.Actions actions && !blocks.isEmpty()) {
-                    // 保持文章正文和链接同块。只暴露公开 HTTPS 地址，内部菜单和命令回调不交给模型。
-                    ObjectNode article = (ObjectNode)blocks.get(blocks.size() - 1);
-                    for (ReplyAction action : actions.items()) {
-                        if (action instanceof ReplyAction.Link link && link.value().startsWith("https://"))
-                            article.withArray("links").addObject().put("title", link.label()).put("href", link.value());
-                    }
-                } else if (block instanceof ReplyBlock.HtmlData<?> html) {
-                    if (html.data() instanceof WarframeSubscriptionUsageVO subscription)
-                        blocks.addObject().put("text", subscription.title());
-                    else if (html.data() instanceof ChartedVO<?> charted)
-                        // 两类行情曲线的图片是 Base64 展示资源。只序列化统计数据和可追问的原始时间点。
-                        blocks.addObject().set("data", objectMapper.valueToTree(charted.data()));
-                    else if (html.data() instanceof WarframeWorldStateVO world) {
-                        // visualItems 与 items 同源，前者包含渲染图层，不进入会话回执。
-                        ObjectNode data = blocks.addObject().putObject("data");
-                        data.set("items", objectMapper.valueToTree(world.items()));
-                        if (world.notice() != null && !world.notice().isBlank())
-                            data.put("notice", world.notice());
-                    } else
-                        blocks.addObject().set("data", objectMapper.valueToTree(html.data()));
-                }
-            }
-            return output;
+            return AgentCommandResultMapper.toolResult(objectMapper, result);
         } catch (CommandRejectedException rejected) {
             if (rejected.result() != null && !rejected.result().blocks().isEmpty()
                 && rejected.result().blocks().getFirst() instanceof ReplyBlock.Text text)

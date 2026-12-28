@@ -10666,4 +10666,18 @@ SELECT 'alias:fa0edd76b5096c651f3318f3e29e2acc87fb08ff3bd009988bd41e75770cf5a9',
 WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE alias_name = '二蜘蛛')
 ON CONFLICT (record_key) DO NOTHING;
 
+-- 熔城钢铁赏金按原内置卡片规则补充一件固定物品和一次赋能抽取。
+-- 官方表提供物品身份与名称，社区只维护奖励归属。多个赋能同属一个候选池，序号仅控制顺序。
+INSERT INTO nnmbot.wf_community_reference_mapping
+    (record_key, mapping_scope, source_key, target_key, updated_at, version)
+SELECT 'bounty-pool:' || source || ':' || slot, 'bounty-pool', source, target, CURRENT_TIMESTAMP, 0
+FROM (VALUES
+    ('TauFornaxSyndicate/SteelPath/FixedOne', '01', '/Lotus/Types/Items/MiscItems/SteelEssence'),
+    ('TauFornaxSyndicate/SteelPath/DrawOneArcane', '01', '/Lotus/Upgrades/CosmeticEnhancers/Utility/ConvertHealthIntoEnergy'),
+    ('TauFornaxSyndicate/SteelPath/DrawOneArcane', '02', '/Lotus/Upgrades/CosmeticEnhancers/Offensive/RandomProcsOnCombo'),
+    ('TauFornaxSyndicate/SteelPath/DrawOneArcane', '03', '/Lotus/Upgrades/CosmeticEnhancers/Offensive/ConsumeOGtoIncreaseDamage'),
+    ('TauFornaxSyndicate/SteelPath/DrawOneArcane', '04', '/Lotus/Upgrades/CosmeticEnhancers/Offensive/ShotgunCrossBuff')
+) AS mapping(source, slot, target)
+ON CONFLICT (record_key) DO NOTHING;
+
 COMMIT;

@@ -20,9 +20,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import lombok.extern.slf4j.Slf4j;
 
 /** 两个市场入口共用商品身份消歧和无序参数解析，业务查询由各自命令完成。 */
+@Slf4j
 abstract class AbstractMarketItemPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO> {
     protected static final Pattern TREND_ARGUMENT = Pattern.compile("(?<!\\S)走势(?!\\S)");
     private static final Set<String> PLATFORMS = Set.of("pc", "ps4", "xbox", "switch", "mobile");
@@ -44,7 +47,11 @@ abstract class AbstractMarketItemPlugin extends AbstractMarketPlugin<WarframeMar
         if (CharSequenceUtil.isBlank(parsed.itemInput())
             || parsed.itemInput().length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH)
             return null;
+        // 别名展开和错字纠正可能扫描交易目录，单独计时，避免将其计入上游请求。
+        long matchStart = System.nanoTime();
         List<WarframeMarketItemMatchDTO> matches = warframeMarketItemMatcher.match(parsed.itemInput());
+        log.info("市场商品匹配完成 trace={} 命令={} 候选数={} 匹配ms={}", invocation.context().traceId(), invocation.commandCode(),
+            matches.size(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - matchStart));
         if (matches.size() > 1)
             return null;
         String slug;

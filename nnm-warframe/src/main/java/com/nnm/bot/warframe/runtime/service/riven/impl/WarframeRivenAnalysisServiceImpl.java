@@ -245,13 +245,12 @@ public class WarframeRivenAnalysisServiceImpl implements WarframeRivenAnalysisSe
         String variant = weaponFamily == null ? null : warframeRivenWeaponService.recommendationVariant(weaponFamily)
             .map(WarframeRivenWeaponDTO::nameEn).orElse(null);
         WarframeRivenInsightsQuery query =
-            new WarframeRivenInsightsQuery(weaponFamily == null ? null : weaponFamily.selected().nameEn(), weaponType,
-                weaponFamily == null ? null : weaponFamily.marketSlug(), variant);
+            WarframeRivenInsightsQuery.forMarketFamily(weaponFamily, weaponType, variant);
         String dpsRepresentativeName =
             weaponFamily == null ? null : warframeRivenWeaponService.dpsRepresentativeName(weaponFamily);
         WarframeRivenReferencesVO references =
             warframeRivenInsightsService.references(query, dpsRepresentativeName, names);
-        return new WarframeRivenInsightsVO(query.weaponEnglishName(), layoutLabel, disposition, compatible, previews,
-            references.guidance(), references.dps());
+        return new WarframeRivenInsightsVO(weaponFamily == null ? null : weaponFamily.selected().nameEn(), layoutLabel,
+            disposition, compatible, previews, references.guidance(), references.dps());
     }
 }

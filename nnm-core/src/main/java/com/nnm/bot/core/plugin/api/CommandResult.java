@@ -14,6 +14,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 
 /** 单条命令逻辑消息及业务状态；最终渠道消息由对应适配器编译。 */
 public record CommandResult(CommandResultStatus status, List<ReplyBlock> blocks, boolean suppressInvokerMention) {
@@ -63,6 +64,12 @@ public record CommandResult(CommandResultStatus status, List<ReplyBlock> blocks,
      */
     public static CommandResult html(Object data) {
         return html(Common.PRIMARY, null, data);
+    }
+
+    /** 主场景需要额外排版或绘图时，仅登记转换方法。文字降级与工具调用始终直接读取 data。 */
+    public static <T> CommandResult htmlWithTemplate(T data, Function<T, ?> templateMapper) {
+        return of(
+            List.of(new ReplyBlock.HtmlData<>(Common.PRIMARY, data, null, Objects.requireNonNull(templateMapper))));
     }
 
     /**

@@ -91,12 +91,11 @@ public class WarframeRivenSpliceServiceImpl implements WarframeRivenSpliceServic
         String variant =
             warframeRivenWeaponService.recommendationVariant(family).map(WarframeRivenWeaponDTO::nameEn).orElse(null);
         // 武器名查询没有实际卡面。推荐只用武器族、变体和已发布的榜单。
-        WarframeRivenInsightsQuery query =
-            new WarframeRivenInsightsQuery(weapon.nameEn(), rivenType, family.marketSlug(), variant);
+        WarframeRivenInsightsQuery query = WarframeRivenInsightsQuery.forMarketFamily(family, rivenType, variant);
         WarframeRivenReferencesVO references = warframeRivenInsightsService.references(query,
             warframeRivenWeaponService.dpsRepresentativeName(family), attributeNames);
-        return new WarframeRivenSpliceVO(displayName, warframeRivenSpliceQuery.layout().label(), directions,
-            references);
+        return new WarframeRivenSpliceVO(displayName, weapon.iconUrl(), warframeRivenSpliceQuery.layout().label(),
+            directions, references);
     }
 
     /** 同族变体共用适用类别，跨族重名时请用户确认具体武器。 */

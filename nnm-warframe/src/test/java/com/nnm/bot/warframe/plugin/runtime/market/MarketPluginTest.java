@@ -260,13 +260,17 @@ class MarketPluginTest {
                 "pc", OrderFilter.ALL, false, null, response.orderPage(), "20 白金", "", product, List.of()));
         });
         WarframeMarketOrderVO whole = (WarframeMarketOrderVO)CommandReplyTestData.data(runCommand(invocation("幻离子")));
-        WarframeMarketOrderVO barrel =
-            (WarframeMarketOrderVO)CommandReplyTestData.data(runCommand(invocation("幻离子枪管")));
+        CommandResult result = runCommand(invocation("幻离子枪管"));
+        WarframeMarketOrderVO barrel = (WarframeMarketOrderVO)CommandReplyTestData.data(result);
         assertThat(whole.ducats()).isEqualTo(225);
         assertThat(whole.ducatsLabel()).isEqualTo("整套杜卡德");
         assertThat(barrel.ducats()).isEqualTo(100);
         assertThat(barrel.ducatsLabel()).isEqualTo("杜卡德金币");
-        assertThat(barrel.ducatsIcon()).isEqualTo("ducat.png");
+        verifyNoInteractions(icons);
+        ReplyBlock.HtmlData<?> block = (ReplyBlock.HtmlData<?>)result.blocks().getFirst();
+        JsonNode template = new ObjectMapper().valueToTree(block.templateData());
+        assertThat(template.path("ducatsIcon").asText()).isEqualTo("ducat.png");
+        assertThat(template.path("itemName").asText()).isEqualTo(barrel.itemName());
         assertThat(barrel.iconUrl()).isEqualTo("product.png");
     }
 
@@ -274,8 +278,7 @@ class MarketPluginTest {
     void ashPrefersPrimeSetAndSelectsCompactCommandData() throws Exception {
         catalog(List.of(item("ash_prime_chassis", "Ash Prime Chassis"), item("ash_prime_set", "Ash Prime Set")));
         CommandResult result = runCommand(invocation("ash 2"));
-        assertThat(CommandReplyTestData.data(result))
-            .isEqualTo(WarframeMarketOrderVO.from(response, null, null, null, null));
+        assertThat(CommandReplyTestData.data(result)).isEqualTo(WarframeMarketOrderVO.from(response));
         ArgumentCaptor<WarframeMarketOrderQuery> query = ArgumentCaptor.forClass(WarframeMarketOrderQuery.class);
         verify(service).queryOrders(query.capture());
         assertThat(query.getValue().marketSlug()).isEqualTo("ash_prime_set");
@@ -502,7 +505,7 @@ class MarketPluginTest {
     void knownSlugStillWorksWhenCatalogIsUnavailable() {
         catalog(List.of());
         assertThat(CommandReplyTestData.data(runCommand(invocation("wukong prime set"))))
-            .isEqualTo(WarframeMarketOrderVO.from(response, null, null, null, null));
+            .isEqualTo(WarframeMarketOrderVO.from(response));
         verify(service).queryOrders(argThat(query -> query.marketSlug().equals("wukong_prime_set")));
     }
 

@@ -9,6 +9,6 @@ public interface WarframeCatalogService {
     /** 返回指定资料视图的展示记录，不向调用方暴露受管实体。 */
     PageResult<?> lookup(WarframeWikiQuery warframeWikiQuery);
 
-    /** 按物品中英文名称反查来源，区分来源概率与物品概率。 */
-    PageResult<DropVO> drops(String keyword, int page);
+    /** 按视图从物品反查来源或从来源查奖励，保留条件和两层概率。 */
+    PageResult<DropVO> drops(WarframeWikiQuery warframeWikiQuery);
 }

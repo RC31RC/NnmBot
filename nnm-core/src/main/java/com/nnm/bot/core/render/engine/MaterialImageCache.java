@@ -1,5 +1,6 @@
 package com.nnm.bot.core.render.engine;
 
+import com.nnm.bot.common.concurrent.SingleFlight;
 import com.nnm.bot.core.render.config.RenderProperties;
 import com.nnm.bot.core.metrics.BotMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -13,6 +14,11 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URLConnection;
 import java.time.Clock;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -39,49 +45,73 @@ final class MaterialImageCache {
     private final long ttlMillis;
     private final MaterialImageStore store;
     private int sizeBytes;
+    /** 单个页面所有路由共用的等待预算。 */
+    private final long joinNanos;
+    /** 单调页面序号只用于确定等待方向。 */
+    private final AtomicLong pageSequence = new AtomicLong();
+    /** 只共享已完成校验的字节，Page、Response 和 Route 始终留在各自的 Playwright 线程。 */
+    private final Map<String, Download> downloads = new ConcurrentHashMap<>();
+    private final SingleFlight<String, CachedImage> resizing = new SingleFlight<>();
 
     /** 同一引擎的工作实例共享内存和磁盘预算。 */
     MaterialImageCache(RenderProperties.Playwright settings) {
         capacityBytes = settings.getMaxAssetCacheBytes();
+        joinNanos = Math.min(settings.getAssetJoinTimeout().toNanos(),
+            Math.min(settings.getAssetTimeout().toNanos(), settings.getTemplateArtTimeout().toNanos()));
         ttlMillis = settings.getAssetCacheTtl().toMillis();
         store = new MaterialImageStore(settings.getAssetCacheDirectory(), settings.getMaxDiskAssetCacheBytes(),
             ttlMillis, Clock.systemUTC());
     }
 
-    /** 路由只复用已完成解码的公共素材。 */
-    PageAssets attach(Page page, MeterRegistry meterRegistry) {
-        Map<String, Response> received = new HashMap<>();
+    /** 注册页面独有的路由和计时。页面结束时必须释放未完成的下载占位。 */
+    PageAssets attach(Page page, MeterRegistry metrics, String html) {
+        PageAssets assets = new PageAssets(metrics, capacityBytes > 0 ? MaterialThumbnail.sources(html) : Set.of());
         if (capacityBytes > 0) {
-            page.route("**/*", route -> {
-                if (!"image".equals(route.request().resourceType())) {
-                    route.resume();
-                    return;
-                }
-                String url = cacheKey(route.request());
-                CachedImage cached = get(url);
-                if (cached == null) {
-                    cached = store.read(url);
-                    if (cached != null) {
-                        cacheInMemory(url, cached);
-                        BotMetrics.event(meterRegistry, "asset.disk.hit");
-                    }
-                }
-                BotMetrics.event(meterRegistry, cached == null ? "asset.miss" : "asset.hit");
-                if (cached == null)
-                    route.resume();
-                else
-                    route.fulfill(new Route.FulfillOptions().setContentType(cached.contentType())
-                        .setHeaders(cached.publicCors() ? Map.of("Access-Control-Allow-Origin", "*") : Map.of())
-                        .setBodyBytes(cached.body()));
-            });
+            page.route("**/*", assets::route);
             page.onResponse(response -> {
-                if (response.ok() && "image".equals(response.request().resourceType())
+                if (response.ok() && assets.started.containsKey(response.request())
                     && (response.url().startsWith("https://")
                         || LOOPBACK_TEMPLATE_ASSET.matcher(response.url()).matches()))
-                    received.put(response.url(), response);
+                    assets.received.put(response.url(), response);
             });
+            page.onRequestFinished(request -> assets.finishDownload(request, true));
+            page.onRequestFailed(request -> assets.finishDownload(request, false));
         }
-        return new PageAssets(received);
+        return assets;
+    }
+
+    /** 在存储层区分命中位置，磁盘回填沿用原过期时间。 */
+    private CachedImage lookup(String key, MeterRegistry metrics) {
+        CachedImage cached = get(key);
+        if (cached != null) {
+            BotMetrics.event(metrics, "asset.memory.hit");
+            return cached;
+        }
+        long started = System.nanoTime();
+        cached = store.read(key);
+        BotMetrics.duration(metrics, "asset.disk.read", System.nanoTime() - started);
+        if (cached != null) {
+            cacheInMemory(key, cached);
+            BotMetrics.event(metrics, "asset.disk.hit");
+        }
+        return cached;
+    }
+
+    /** 原图、缩略图共用内存和磁盘预算，只有已缓存原图的再次访问需要尝试缩放。 */
+    private CachedImage thumbnail(String key, CachedImage source, MeterRegistry metrics) {
+        return resizing.load(key, () -> {
+            CachedImage existing = get(key);
+            if (existing != null)
+                return existing;
+            long started = System.nanoTime();
+            CachedImage scaled = MaterialThumbnail.resize(source);
+            BotMetrics.duration(metrics, "asset.thumbnail", System.nanoTime() - started);
+            if (scaled != source && cacheInMemory(key, scaled)) {
+                store.write(key, scaled);
+                BotMetrics.event(metrics, "asset.thumbnail.created");
+            }
+            return scaled;
+        }, () -> BotMetrics.event(metrics, "asset.thumbnail.join"));
     }
 
     /** 按地址和浏览器接受的图片格式分开缓存，响应体已由 Chromium 解压。 */
@@ -130,24 +160,124 @@ final class MaterialImageCache {
         return true;
     }
 
-    /** 只在浏览器解码成功后读取有明确长度且允许共享的素材响应。 */
-    final class PageAssets {
-        private final Map<String, Response> received;
+    /** 仅按页面序号从新页等待旧页，避免两页交叉请求不同图标时相互等待。 */
+    private record Download(long owner, CompletableFuture<CachedImage> result) {}
 
-        /**
-         * 初始化页面资源持有的状态与依赖。
-         *
-         * @param received 接收时间
-         */
-        private PageAssets(Map<String, Response> received) {
-            this.received = received;
+    /** 页面级下载占位随渲染结束释放，不随浏览器进程常驻。 */
+    final class PageAssets implements AutoCloseable {
+        private final Map<String, Response> received = new HashMap<>();
+        private final Map<Request, Long> started = new HashMap<>();
+        private final Map<String, Download> owned = new HashMap<>();
+        private final long sequence = pageSequence.incrementAndGet();
+        private final MeterRegistry metrics;
+        private final Set<String> thumbnails;
+        private long remainingNanos = joinNanos;
+
+        /** 仅在当前页面保存资源地址，指标中不写入 URL。 */
+        private PageAssets(MeterRegistry metrics, Set<String> thumbnails) {
+            this.metrics = metrics;
+            this.thumbnails = thumbnails;
         }
 
-        /**
-         * 处理{@code remember}相关状态。
-         *
-         * @param loaded 已加载的
-         */
+        /** 命中时直接交付字节。冷请求仍由 Chromium 下载，沿用浏览器原有的并行加载与协议处理。 */
+        private void route(Route route) {
+            Request request = route.request();
+            if (!"image".equals(request.resourceType())) {
+                route.resume();
+                return;
+            }
+            String url = request.url();
+            if ((!url.startsWith("https://") && !LOOPBACK_TEMPLATE_ASSET.matcher(url).matches())
+                || !"GET".equals(request.method())) {
+                route.resume();
+                return;
+            }
+            // 带私有凭据的请求不读写公共缓存，也不进入下载合并。
+            Map<String, String> headers = request.allHeaders();
+            if (headers.containsKey("authorization") || headers.containsKey("cookie")) {
+                route.resume();
+                return;
+            }
+            String key = cacheKey(request);
+            String smallKey = thumbnails.contains(url) ? key + "\nthumbnail-" + MaterialThumbnail.EDGE : null;
+            CachedImage cached = smallKey == null ? null : lookup(smallKey, metrics);
+            if (cached != null) {
+                BotMetrics.event(metrics, "asset.thumbnail.hit");
+            } else {
+                cached = lookup(key, metrics);
+                if (cached == null && remainingNanos > 0)
+                    cached = shareDownload(key);
+                if (cached != null && smallKey != null)
+                    cached = thumbnail(smallKey, cached, metrics);
+            }
+            if (cached == null) {
+                BotMetrics.event(metrics, "asset.miss");
+                started.put(request, System.nanoTime());
+                route.resume();
+                return;
+            }
+            BotMetrics.event(metrics, "asset.hit");
+            route.fulfill(new Route.FulfillOptions().setContentType(cached.contentType())
+                .setHeaders(cached.publicCors() ? Map.of("Access-Control-Allow-Origin", "*") : Map.of())
+                .setBodyBytes(cached.body()));
+        }
+
+        /** 仅等待更早页面，超时、响应不可共享或加载失败均回到本页正常请求。 */
+        private CachedImage shareDownload(String key) {
+            Download candidate = new Download(sequence, new CompletableFuture<>());
+            Download running = downloads.putIfAbsent(key, candidate);
+            if (running == null) {
+                owned.put(key, candidate);
+                return get(key);
+            }
+            if (running.owner() >= sequence)
+                return null;
+            long begin = System.nanoTime();
+            try {
+                CachedImage image = running.result().get(remainingNanos, TimeUnit.NANOSECONDS);
+                if (image != null && image.expires() > System.currentTimeMillis()) {
+                    BotMetrics.event(metrics, "asset.join");
+                    return image;
+                }
+            } catch (TimeoutException timeout) {
+                BotMetrics.event(metrics, "asset.join.timeout");
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } catch (ExecutionException failure) {
+                BotMetrics.event(metrics, "asset.join.failure");
+            } finally {
+                long elapsed = System.nanoTime() - begin;
+                remainingNanos -= elapsed;
+                BotMetrics.duration(metrics, "asset.join.wait", elapsed);
+            }
+            return null;
+        }
+
+        /** 只统计回源请求，不把路由直接交付的本机缓存记录成网络耗时。 */
+        private void finishDownload(Request request, boolean success) {
+            Long begin = started.remove(request);
+            if (begin != null) {
+                BotMetrics.duration(metrics, "asset.download", System.nanoTime() - begin);
+                if (!success)
+                    BotMetrics.event(metrics, "asset.download.failure");
+            }
+        }
+
+        /** 结束时只发布仍在缓存中的合格素材，失败或中断也唤醒等待者。 */
+        @Override
+        public void close() {
+            // 视口重排仍可能触发迟到的图片请求。保留本页路由，但不再认领新的下载。
+            remainingNanos = 0;
+            received.clear();
+            started.clear();
+            owned.forEach((key, download) -> {
+                downloads.remove(key, download);
+                download.result().complete(get(key));
+            });
+            owned.clear();
+        }
+
+        /** 只保存浏览器已解码且响应明确允许共享的公共素材。 */
         void remember(List<?> loaded) {
             for (Object source : loaded) {
                 Response response = received.remove(source);
@@ -172,9 +302,7 @@ final class MaterialImageCache {
                         continue;
                     maxAge = Math.min(maxAge, TimeUnit.SECONDS.toMillis(remaining));
                 }
-                boolean versioned = explicitAge && VERSIONED_IMAGE.matcher(response.url()).matches()
-                    && !response.request().allHeaders().containsKey("authorization")
-                    && !response.request().allHeaders().containsKey("cookie");
+                boolean versioned = explicitAge && VERSIONED_IMAGE.matcher(response.url()).matches();
                 String vary = headers.getOrDefault("vary", "");
                 if (!supportsVary(response.url(), vary))
                     continue;
@@ -191,8 +319,16 @@ final class MaterialImageCache {
                     if (type != null && type.startsWith("image/")) {
                         CachedImage image = new CachedImage(body, type, System.currentTimeMillis() + maxAge,
                             "*".equals(headers.get("access-control-allow-origin")));
-                        if (cacheInMemory(key, image))
+                        if (cacheInMemory(key, image)) {
+                            Download download = owned.remove(key);
+                            if (download != null) {
+                                downloads.remove(key, download);
+                                download.result().complete(image);
+                            }
+                            long writing = System.nanoTime();
                             store.write(key, image);
+                            BotMetrics.duration(metrics, "asset.disk.write", System.nanoTime() - writing);
+                        }
                     }
                 } catch (PlaywrightException | IOException ignored) {
                     // 浏览器有时已清掉响应体。当前页面已经解码，可继续截图。

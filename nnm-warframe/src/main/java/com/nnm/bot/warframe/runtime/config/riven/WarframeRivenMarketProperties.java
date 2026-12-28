@@ -2,6 +2,7 @@ package com.nnm.bot.warframe.runtime.config.riven;
 
 import jakarta.annotation.PostConstruct;
 import java.time.Duration;
+import java.time.LocalDate;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -15,6 +16,8 @@ public class WarframeRivenMarketProperties {
 
     /** 是否在每天北京时间凌晨四点刷新，默认开启。启动补齐独立执行。 */
     private boolean dailyRefreshEnabled = true;
+    /** 所有 WM 家族直接采用单轮正面榜的业务日期（北京时间 04:00 起）。未设置或已过期时走跨日确认。 */
+    private LocalDate positiveReorderOn;
     /** 高价词条榜默认只纳入最近 60 天创建的挂牌。 */
     private Duration listingAge = Duration.ofDays(60);
     /** 低价走势只采样最近 20 天创建的挂牌。 */
@@ -29,7 +32,7 @@ public class WarframeRivenMarketProperties {
     private double lensMaxWeight = .08;
     /** RivenLens 各档融合候选入榜所需的最低同配溢价比例，默认 20%。 */
     private double fusionAdmissionPremiumRatio = .20;
-    /** 负面榜额外考虑单一卡型支持度的比例，默认 0，所有正词条组合平等计入。 */
+    /** 负面榜额外考虑单一卡型支持度的比例，默认 0，仅使用跨卡型的折算支持率。 */
     private double negativeLayoutWeight;
     /** 负面榜同一组正词条下的对数价差系数，默认 0.10。 */
     private double negativePriceWeight = .10;

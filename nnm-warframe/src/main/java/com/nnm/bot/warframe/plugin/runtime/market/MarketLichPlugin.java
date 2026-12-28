@@ -8,6 +8,7 @@ import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
+import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.AuctionType;
@@ -18,6 +19,7 @@ import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionPageDTO
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
 import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketAuctionQuery;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketAuctionVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketTemplateVO;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketService;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketWeaponMatcher;
 import jakarta.annotation.Resource;
@@ -99,8 +101,8 @@ public final class MarketLichPlugin extends AbstractMarketPlugin<WarframeMarketA
         String icon = details.map(WarframeAuctionWeaponDetailsDTO::iconUrl).orElse(null);
         String description = details.map(WarframeAuctionWeaponDetailsDTO::description)
             .filter(CharSequenceUtil::isNotBlank).orElse("玄骸武器 · 挂牌的元素和加成以对应订单为准。");
-        WarframeMarketAuctionVO display = WarframeMarketAuctionVO.from(warframeMarketAuctionPage, icon, platinumIcon(),
-            null, null, description, value -> value, Map.of());
+        WarframeMarketAuctionVO display =
+            WarframeMarketAuctionVO.from(warframeMarketAuctionPage, icon, description, value -> value, Map.of());
         StringBuilder markdown =
             new StringBuilder("### ").append(display.weapon()).append(" · ").append(display.pagination());
         if (CharSequenceUtil.isNotBlank(display.notice()))
@@ -109,7 +111,9 @@ public final class MarketLichPlugin extends AbstractMarketPlugin<WarframeMarketA
             / Math.max(1, warframeMarketAuctionPage.auctions().size())));
         List<RelatedCommand> links = auctionPages(invocation.commandCode(), weapon.slug(),
             warframeMarketAuctionPage.auctions().current(), totalPages);
-        return CommandResult.of(List.of(new ReplyBlock.HtmlData<>(display),
+        return CommandResult.of(List.of(
+            new ReplyBlock.HtmlData<>(Common.PRIMARY, display, null,
+                auction -> new WarframeMarketTemplateVO<>(auction, platinumIcon(), null, null, null)),
             new ReplyBlock.Markdown(BotMarkdownMessage.content(markdown.toString()), null), navigation(2, links)));
     }
 }

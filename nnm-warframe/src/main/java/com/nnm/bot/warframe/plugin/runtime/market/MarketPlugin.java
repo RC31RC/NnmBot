@@ -7,6 +7,7 @@ import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.core.plugin.api.CommandTargetDTO;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
+import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.OrderFilter;
@@ -14,6 +15,7 @@ import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketCommandDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketOrderPageDTO;
 import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketOrderQuery;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketOrderVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketTemplateVO;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateRecordEnrichmentService;
 import jakarta.annotation.Resource;
@@ -80,11 +82,12 @@ public class MarketPlugin extends AbstractMarketItemPlugin {
         WarframeMarketOrderPageDTO warframeMarketOrderPage = orders.get();
         if (warframeMarketOrderPage.orders().isEmpty())
             return null;
-        WarframeMarketOrderVO display = WarframeMarketOrderVO.from(warframeMarketOrderPage, platinumIcon(),
-            warframeMarketOrderPage.exchangeDucats() == null ? null : ducatsIcon(), reputationIcon(),
-            warframeWorldStateRecordEnrichmentService.commandImage(WarframeCommandCodes.MARKET));
+        WarframeMarketOrderVO display = WarframeMarketOrderVO.from(warframeMarketOrderPage);
         List<ReplyBlock> blocks = new ArrayList<>();
-        blocks.add(new ReplyBlock.HtmlData<>(display));
+        blocks.add(new ReplyBlock.HtmlData<>(Common.PRIMARY, display, null,
+            order -> new WarframeMarketTemplateVO<>(order, platinumIcon(), order.ducats() == null ? null : ducatsIcon(),
+                reputationIcon(),
+                warframeWorldStateRecordEnrichmentService.commandImage(WarframeCommandCodes.MARKET))));
         OrderFilter contactSide = parsed.filter() == OrderFilter.BUY ? OrderFilter.BUY : OrderFilter.SELL;
         warframeMarketOrderPage.orders().stream()
             .filter(order -> contactSide.accepts(order.orderType()) && CharSequenceUtil.isNotBlank(order.userName())

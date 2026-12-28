@@ -57,6 +57,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import static com.nnm.bot.core.group.constant.FencingConstants.LIFE_STEAL_CM;
+import static com.nnm.bot.core.group.constant.FencingConstants.RUSH_STEP_PERCENT;
 import static com.nnm.bot.core.group.constant.GroupPointConstants.SIGN_IN_COINS;
 import static com.nnm.bot.core.group.service.FencingBattle.LENGTH_LIMIT_CM;
 
@@ -69,6 +71,7 @@ public class FencingServiceImpl implements FencingService, BotGroupMemberMergeHa
     private static final int DUEL_COINS = 3;
     private static final int HIDDEN_COINS = 5;
     private static final int DROP_COINS = 10;
+    private static final int ADRENALINE_MAX_COINS = 5;
     private static final int BOUNTY_GAP_CM = 15;
     private static final int BOUNTY_COINS = 4;
     private static final int SIPHON_CM = 6;
@@ -106,7 +109,9 @@ public class FencingServiceImpl implements FencingService, BotGroupMemberMergeHa
                 "挑战负长度玩家可得 %d 金币，每日不限次数，可与暴击叠加".formatted(HIDDEN_COINS)),
             new RuleVO("意外掉落 · %d%%".formatted(FencingDuelRoller.DROP_PERCENT),
                 "发起者 +%d 金币，有货时另送一件不超过 %d 金币的非宝箱道具".formatted(DROP_COINS, DROP_PRICE_LIMIT)),
-            new RuleVO("保护期", "不能参与对战，免受收服、巩固和他人用药，已有契约仍有效")),
+            new RuleVO("道具场数", "发起和应战都计一场，同种效果不能叠加，冷却或保护拦截不扣场数"),
+            new RuleVO("效果抵消", "磁铁与诅咒同时生效时基础增长概率为 50%，双方同时吸血时不转移长度"),
+            new RuleVO("保护期", "不能参与对战，免受收服、巩固、诅咒和他人用药，已有契约仍有效")),
         JOIN_TERMS);
 
     /** 群消息及渠道身份解析。 */
@@ -225,13 +230,14 @@ public class FencingServiceImpl implements FencingService, BotGroupMemberMergeHa
         entityManager.refresh(first ? opponent : member, LockModeType.PESSIMISTIC_WRITE);
         if (!member.isEnabled() || !opponent.isEnabled() || !member.getGroupId().equals(opponent.getGroupId()))
             return reject("成员已不可用，本轮未结算");
-        boolean hidden = target.getLengthCm() < 0 && fencingDuelRoller.hiddenAttack();
-        boolean bounty = target.getLengthCm() - player.getLengthCm() >= BOUNTY_GAP_CM;
+        // 隐藏攻击和越级挑战看开战时的长度，逆境回能在双方伤害和吸血全部结算后取净损失。
+        int playerBefore = player.getLengthCm();
+        int targetBefore = target.getLengthCm();
+        boolean hidden = targetBefore < 0 && fencingDuelRoller.hiddenAttack();
+        boolean bounty = targetBefore - playerBefore >= BOUNTY_GAP_CM;
         boolean dropped = fencingDuelRoller.drop();
         long income =
             DUEL_COINS + (hidden ? HIDDEN_COINS : 0) + (bounty ? BOUNTY_COINS : 0) + (dropped ? DROP_COINS : 0);
-        member.setCoins(Math.addExact(member.getCoins(), income));
-        opponent.setCoins(Math.addExact(opponent.getCoins(), DUEL_COINS));
         String message = fencingBattle.resolve(player, target) + "\n参战 · 双方各 +%d 金币".formatted(DUEL_COINS);
         if (hidden)
             message += "\n隐藏攻击 · 发起者 +%d 金币".formatted(HIDDEN_COINS);
@@ -249,7 +255,29 @@ public class FencingServiceImpl implements FencingService, BotGroupMemberMergeHa
                 message += "，暂无可掉落道具";
             }
         }
+        // 双倍只作用于本人的本轮金币，不能重复抽取掉落或影响签到和积分。
+        message += awardBattleCoins(player, member, playerBefore, income, "发起者");
+        message += awardBattleCoins(target, opponent, targetBefore, DUEL_COINS, "应战者");
         return playerReply(true, player.getGroupId(), message, List.of(player.getId(), target.getId()));
+    }
+
+    /** 逆境回能每净损失 1 cm 补 1 金币，再合并个人奖励翻倍。双方按各自的装备独立结算。 */
+    private static String awardBattleCoins(BotFencer player, BotGroupMember member, int before, long income,
+        String role) {
+        String notice = "";
+        if (player.consumeEffect(Effect.ADRENALINE)) {
+            int bonus = Math.clamp(before - player.getLengthCm(), 0, ADRENALINE_MAX_COINS);
+            income += bonus;
+            String reward = bonus == 0 ? "未缩短" : " +%d 金币".formatted(bonus);
+            notice += "\n逆境回能 · %s%s，剩余 %d 场".formatted(role, reward, player.remainingEffectCount(Effect.ADRENALINE));
+        }
+        if (player.consumeEffect(Effect.DOUBLE_COINS)) {
+            notice += "\n双倍金币 · %s额外 +%d 金币，剩余 %d 场".formatted(role, income,
+                player.remainingEffectCount(Effect.DOUBLE_COINS));
+            income = Math.multiplyExact(income, 2);
+        }
+        member.setCoins(Math.addExact(member.getCoins(), income));
+        return notice;
     }
 
     /** 宝箱不能再开出宝箱。普通掉落仅抽取在售、价格不高于 15 金币的道具。 */
@@ -333,11 +361,9 @@ public class FencingServiceImpl implements FencingService, BotGroupMemberMergeHa
             return reject("金币不足，需要 " + item.getPrice() + " 金币，可通过签到或击剑获得");
         member.setCoins(member.getCoins() - item.getPrice());
         store(player, item);
-        String hint = switch (item.getEffect()) {
-            case CAPTURE, EXTEND, SIPHON -> " @成员";
-            case SHRINK, GROW -> "（默认自己，可 @成员）";
-            default -> "";
-        };
+        String hint = item.getEffect().requiresTarget() ? " @成员" : "";
+        if (item.getEffect() == Effect.SHRINK || item.getEffect() == Effect.GROW)
+            hint = "（默认自己，可 @成员）";
         return ok("已入背包 · " + item.getIcon() + item.getName() + " ×1 · 消耗 " + item.getPrice() + " 金币 · 余额 "
             + member.getCoins() + " 金币\n" + trigger + " 使用 " + itemId + hint);
     }
@@ -349,7 +375,7 @@ public class FencingServiceImpl implements FencingService, BotGroupMemberMergeHa
         if (item == null)
             return reject("背包没有该道具，请先购买");
         Effect effect = item.effect();
-        boolean requiresTarget = effect == Effect.CAPTURE || effect == Effect.EXTEND || effect == Effect.SIPHON;
+        boolean requiresTarget = effect.requiresTarget();
         if (requiresTarget && target == null)
             return reject("请指定道具目标，例如「" + trigger + " 使用 " + itemId + " @成员」");
         if (!requiresTarget && effect != Effect.SHRINK && effect != Effect.GROW && target != null)
@@ -358,7 +384,11 @@ public class FencingServiceImpl implements FencingService, BotGroupMemberMergeHa
             return reject("目标处于保护期，道具已保留");
         String result;
         BotFencer recipient = target == null ? player : target;
-        // 先校验契约条件，防止无效攻击消耗对手已装备的护盾。
+        // 重复施加诅咒等无效操作须先拒绝，避免扣除对手的护盾或本人的库存。
+        if (effect == Effect.CURSE && target.hasEffect(effect))
+            return reject("目标的诅咒仍生效，道具已保留");
+        if (effect == Effect.CURSE && protectedNow(player, now))
+            return reject("保护期内无法施加诅咒，道具已保留");
         if (effect == Effect.CAPTURE) {
             if (target.getLengthCm() >= 0 || target.bound(now) || player.bound(now)
                 || !contracts(target, now).isEmpty())
@@ -375,8 +405,8 @@ public class FencingServiceImpl implements FencingService, BotGroupMemberMergeHa
             return reject("仅可在未受保护时向比自己长的玩家使用，道具已保留");
         if (target != null && effect == Effect.SHRINK && target.getLengthCm() == -LENGTH_LIMIT_CM)
             return reject("长度已到边界，道具已保留");
-        if (target != null && effect == Effect.SHRINK && target.isMirrorReady()) {
-            target.setMirrorReady(false);
+        // 先通过目标与效果校验再扣减。反射镜拦截后直接结算，保留同一目标的护盾。
+        if (target != null && effect == Effect.SHRINK && target.consumeEffect(Effect.MIRROR)) {
             player.consume(item);
             int before = player.getLengthCm();
             player.setLengthCm(Math.max(-LENGTH_LIMIT_CM, before - LENGTH_STEP_CM));
@@ -384,8 +414,7 @@ public class FencingServiceImpl implements FencingService, BotGroupMemberMergeHa
                 "@对手 触发反射镜 · @本人 " + before + " cm → " + player.getLengthCm() + " cm · 消耗 " + item.name(),
                 List.of(target.getId(), player.getId()));
         }
-        if (target != null && target.isGuardReady() && (requiresTarget || effect == Effect.SHRINK)) {
-            target.setGuardReady(false);
+        if (target != null && (requiresTarget || effect == Effect.SHRINK) && target.consumeEffect(Effect.GUARD)) {
             player.consume(item);
             return playerReply(true, player.getGroupId(), "@成员 的一次性护盾抵挡了 " + item.name() + "，双方道具均已消耗",
                 List.of(target.getId()));
@@ -403,29 +432,11 @@ public class FencingServiceImpl implements FencingService, BotGroupMemberMergeHa
                 target.setLengthCm(target.getLengthCm() - transfer);
                 result = "@成员 -" + transfer + " cm，本人 +" + transfer + " cm";
             }
-            case MAGNET -> {
-                if (player.getLuckyRounds() > 0)
-                    return reject("幸运磁铁仍生效，道具已保留");
-                player.setLuckyRounds(3);
-                result = "接下来 3 场基础增长概率提升至 75%";
-            }
-            case MIRROR -> {
-                if (player.isMirrorReady())
-                    return reject("反射镜已装备，道具已保留");
-                player.setMirrorReady(true);
-                result = "已装备反射镜";
-            }
-            case RAGE -> {
-                if (player.isRageReady())
-                    return reject("狂暴药剂仍生效，道具已保留");
-                player.setRageReady(true);
-                result = "下一场必定暴击";
-            }
-            case GUARD -> {
-                if (player.isGuardReady())
-                    return reject("护盾已装备，道具已保留");
-                player.setGuardReady(true);
-                result = "已装备一次性护盾";
+            case MAGNET, MIRROR, RAGE, GUARD, LIFE_STEAL, DOUBLE_COINS, CRIT_IMMUNITY, COMBO_RUSH, ADRENALINE,
+                CURSE -> {
+                if (!recipient.activateEffect(effect))
+                    return reject(effect.getLabel() + "仍生效，道具已保留");
+                result = description(effect, item.tier());
             }
             case CHEST -> {
                 BotFencingItem gift = randomItem(false);
@@ -519,11 +530,19 @@ public class FencingServiceImpl implements FencingService, BotGroupMemberMergeHa
         return switch (effect) {
             case HASTE -> "立即清除本人对战冷却";
             case SIPHON -> "从更长的对手转移最多 " + SIPHON_CM + " cm 给自己";
-            case MAGNET -> "接下来 3 场基础增长概率 75%";
+            case MAGNET -> "接下来 %d 场基础增长概率 %d%%".formatted(effect.getRounds(), FencingDuelRoller.MAGNET_PERCENT);
+            case CURSE ->
+                "@成员 接下来 %d 场基础增长概率降至 %d%%".formatted(effect.getRounds(), 100 - FencingDuelRoller.MAGNET_PERCENT);
+            case LIFE_STEAL -> "%d 场内对手缩短时吸取最多 %d cm".formatted(effect.getRounds(), LIFE_STEAL_CM);
+            case DOUBLE_COINS -> "接下来 " + effect.getRounds() + " 场本人对战金币翻倍";
+            case CRIT_IMMUNITY -> "抵挡一次暴击或超级暴击造成的缩短";
+            case COMBO_RUSH -> "%d 场内普通增长转暴击，概率 %d%%→%d%%".formatted(effect.getRounds(), RUSH_STEP_PERCENT,
+                effect.getRounds() * RUSH_STEP_PERCENT);
+            case ADRENALINE -> "%d 场内每净减 1 cm 得 1 金币，每场最多 %d 枚".formatted(effect.getRounds(), ADRENALINE_MAX_COINS);
             case MIRROR -> "反射一次他人的缩短药水";
             case DICE -> "随机增减 1～30 cm";
             case RAGE -> "下一场必定暴击";
-            case GUARD -> "挡一次收服、巩固、缩短或虹吸";
+            case GUARD -> "挡一次收服、巩固、缩短、虹吸或诅咒";
             case CHEST -> "随机获得一件非宝箱在售道具";
             case SHRINK -> "长度 −" + LENGTH_STEP_CM + " cm · 自己或 @成员";
             case GROW -> "长度 +" + LENGTH_STEP_CM + " cm · 自己或 @成员";
@@ -565,10 +584,7 @@ public class FencingServiceImpl implements FencingService, BotGroupMemberMergeHa
                 source.getInventory().forEach(target::store);
                 target
                     .setRecentActions(RecentOperationKeys.merge(target.getRecentActions(), source.getRecentActions()));
-                target.setLuckyRounds(Math.max(target.getLuckyRounds(), source.getLuckyRounds()));
-                target.setMirrorReady(target.isMirrorReady() || source.isMirrorReady());
-                target.setRageReady(target.isRageReady() || source.isRageReady());
-                target.setGuardReady(target.isGuardReady() || source.isGuardReady());
+                target.mergeEffectsFrom(source);
                 removeFencer(source);
             }
         });
@@ -621,14 +637,13 @@ public class FencingServiceImpl implements FencingService, BotGroupMemberMergeHa
         }
         if (coins != null) {
             state.append("\n余额 ").append(coins).append(" 金币");
-            if (player.getLuckyRounds() > 0)
-                state.append(" · 磁铁剩余 ").append(player.getLuckyRounds()).append(" 场");
-            if (player.isRageReady())
-                state.append(" · 狂暴");
-            if (player.isMirrorReady())
-                state.append(" · 反射镜");
-            if (player.isGuardReady())
-                state.append(" · 一次性护盾");
+            for (Effect effect : Effect.values()) {
+                if (!player.hasEffect(effect))
+                    continue;
+                state.append(" · ").append(effect.getLabel());
+                if (effect.getRounds() > 0)
+                    state.append("剩余 ").append(player.remainingEffectCount(effect)).append(" 场");
+            }
             if (protectedNow(player, now))
                 state.append(" · 保护 ").append(remaining(player.getProtectedUntil(), now));
         }

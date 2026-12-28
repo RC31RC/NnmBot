@@ -84,7 +84,7 @@ class AgentTurnTest {
                     } finally {
                         executing.decrementAndGet();
                     }
-                    return mapper.createObjectNode().put("reserved", turn.reserveBudget(6));
+                    return mapper.createObjectNode().put("reserved", turn.reserveBudget(AgentTool.MARKET, 6));
                 }))).toList();
             try {
                 assertThat(entered.await(3, TimeUnit.SECONDS)).isTrue();

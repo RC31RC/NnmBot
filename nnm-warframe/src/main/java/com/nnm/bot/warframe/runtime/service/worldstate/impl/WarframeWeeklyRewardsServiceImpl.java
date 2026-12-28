@@ -163,9 +163,8 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
     /** 在分组前只保留本周已确认的奖励或单一固定奖励。 */
     private static List<Map<?, ?>> activeFloors(WarframeWorldStateCommandVO projection, Instant now) {
         return WarframeWorldStateDisplayMapper
-            .from(WarframeCommandCodes.DESCENTS, projection.data(), projection.unresolvedReferences(), now)
-            .visualItems().stream().filter(week -> active(week, now))
-            .flatMap(week -> rows(week.get("challenges")).stream()).toList();
+            .from(WarframeCommandCodes.DESCENTS, projection.data(), projection.unresolvedReferences(), now).rows()
+            .stream().filter(week -> active(week, now)).flatMap(week -> rows(week.get("challenges")).stream()).toList();
     }
 
     /** 沿用受管物品、配方产物及现金匣的图标查找规则，不通过中文名猜测。 */

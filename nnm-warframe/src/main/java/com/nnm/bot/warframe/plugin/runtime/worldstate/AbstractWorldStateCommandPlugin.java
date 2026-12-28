@@ -16,6 +16,7 @@ import com.nnm.bot.warframe.runtime.service.worldstate.WarframeReferenceProjecti
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateService;
 import jakarta.annotation.Resource;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 
@@ -82,8 +83,9 @@ public abstract class AbstractWorldStateCommandPlugin extends BotPlugin<Void> {
             return unavailable("当前没有可用数据");
         }
         // 先统一解析，再从完整投影提取玩家需要的内容。
-        return CommandResult.html(WarframeWorldStateDisplayMapper.from(invocation.commandCode(),
-            warframeWorldStateCommand.data(), warframeWorldStateCommand.unresolvedReferences()));
+        WarframeWorldStateVO stateView = WarframeWorldStateDisplayMapper.from(invocation.commandCode(),
+            warframeWorldStateCommand.data(), warframeWorldStateCommand.unresolvedReferences());
+        return CommandResult.htmlWithTemplate(stateView, WarframeWorldStateDisplayMapper::templateData);
     }
 
     /**
@@ -93,6 +95,6 @@ public abstract class AbstractWorldStateCommandPlugin extends BotPlugin<Void> {
      * @return 包含业务状态和待回复内容的命令结果
      */
     private static CommandResult unavailable(String notice) {
-        return CommandResult.htmlWithFallback(new WarframeWorldStateVO(List.of(), notice, List.of(), null), notice);
+        return CommandResult.htmlWithFallback(Map.of("items", List.of(), "notice", notice), notice);
     }
 }

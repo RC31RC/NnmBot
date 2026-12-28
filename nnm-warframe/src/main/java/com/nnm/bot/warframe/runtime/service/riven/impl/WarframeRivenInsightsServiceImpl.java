@@ -22,7 +22,7 @@ public class WarframeRivenInsightsServiceImpl implements WarframeRivenInsightsSe
      * 返回{@code references}。
      *
      * @param warframeRivenInsightsQuery 查询
-     * @param dpsRepresentativeName 同一武器族共用的 WFSim 武器名称
+     * @param dpsRepresentativeName WFSim 使用的指定进阶版或普通版的默认代表
      * @param names 名称集合
      * @return Warframe紫卡{@code References}
      */

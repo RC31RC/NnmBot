@@ -2,6 +2,7 @@ package com.nnm.bot.warframe.runtime.service.riven.impl;
 
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketListingDTO;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -26,6 +27,12 @@ final class WarframeRivenMarketPriceGroups {
      */
     WarframeRivenMarketPriceGroups(double cap) {
         this.cap = cap;
+    }
+
+    /** 返回同一价格区间中含目标正词条的升序报价。 */
+    static List<Double> positivePrices(List<WarframeRivenMarketListingDTO> listings, String code) {
+        return listings.stream().filter(row -> row.positive().contains(code)).map(row -> (double)row.price()).sorted()
+            .toList();
     }
 
     /** 从非空样本为每个正词条建立同配报价组，封住少量异常高价。 */
@@ -54,16 +61,17 @@ final class WarframeRivenMarketPriceGroups {
     }
 
     /**
-     * 返回符合当前条件的{@code representative}价格集合。
-     *
-     * @return 匹配到的映射表列表
+     * 每组至少有两种报价。用于正面换位时，排除其余共同正词条中包含争议搭配的组。 分组键已经移除被比较的词条，因此不会误删该词条自身作为候选的对照。
      */
-    List<Map<String, Double>> representativePrices() {
-        return groups.values().stream().filter(group -> group.size() >= 2).map(group -> {
-            Map<String, Double> medians = new HashMap<>();
-            group.forEach((code, values) -> medians.put(code, medianSorted(values.stream().sorted().toList())));
-            return medians;
-        }).toList();
+    List<Map<String, Double>> representativePrices(Set<String> disputedPartners) {
+        return groups.entrySet().stream().filter(
+            entry -> entry.getValue().size() >= 2 && Collections.disjoint(entry.getKey().positive(), disputedPartners))
+            .map(entry -> {
+                Map<String, List<Double>> group = entry.getValue();
+                Map<String, Double> medians = new HashMap<>();
+                group.forEach((code, values) -> medians.put(code, medianSorted(values.stream().sorted().toList())));
+                return medians;
+            }).toList();
     }
 
     /** 计算出现过该词条的独立搭配数，同配的重复挂单只计一次。 */

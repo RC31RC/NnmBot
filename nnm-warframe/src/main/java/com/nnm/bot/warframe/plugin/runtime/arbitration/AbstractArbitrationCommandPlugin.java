@@ -8,6 +8,7 @@ import com.nnm.bot.warframe.runtime.mapper.WarframeTimeDisplay;
 import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateDisplayMapper;
 import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleEntryDTO;
+import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO;
 import com.nnm.bot.warframe.runtime.service.arbitration.WarframeArbitrationService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateRecordEnrichmentService;
 import jakarta.annotation.Resource;
@@ -83,13 +84,16 @@ public abstract class AbstractArbitrationCommandPlugin extends BotPlugin<Void> {
         Map<String, Object> display = new LinkedHashMap<>();
         display.put("items", rows);
         display.put("notice", notice);
-        if (warframeWorldStateRecordEnrichmentService != null) {
-            if (rows.stream().anyMatch(row -> row.get("essenceAmount") != null))
-                display.put("essenceImageUrl", warframeWorldStateRecordEnrichmentService.vitusEssenceImage());
-            String image = warframeWorldStateRecordEnrichmentService.commandImage(WarframeCommandCodes.ARBITRATION);
-            if (image != null)
-                display.put("headerImageUrl", image);
-        }
-        return CommandResult.html(WarframeWorldStateDisplayMapper.from(WarframeCommandCodes.ARBITRATION, display));
+        WarframeWorldStateVO state = WarframeWorldStateDisplayMapper.from(WarframeCommandCodes.ARBITRATION, display);
+        return CommandResult.htmlWithTemplate(state, this::arbitrationTemplate);
+    }
+
+    /** 标题和精华图标只在图片阶段查询。沿用同一批排期和采样，避免重查跨小时的仲裁数据。 */
+    private WarframeWorldStateVO.TemplateVO arbitrationTemplate(WarframeWorldStateVO state) {
+        String essence = state.rows().stream().anyMatch(row -> row.get("essenceAmount") != null)
+            ? warframeWorldStateRecordEnrichmentService.vitusEssenceImage() : null;
+        String header = warframeWorldStateRecordEnrichmentService.commandImage(WarframeCommandCodes.ARBITRATION);
+        return WarframeWorldStateDisplayMapper.templateData(new WarframeWorldStateVO(state.command(), state.queriedAt(),
+            state.rows(), state.notice(), state.steelPathBonus(), header, essence));
     }
 }

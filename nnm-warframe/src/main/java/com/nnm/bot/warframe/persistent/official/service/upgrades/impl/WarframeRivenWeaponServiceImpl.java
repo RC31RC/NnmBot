@@ -27,6 +27,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -258,16 +259,16 @@ public class WarframeRivenWeaponServiceImpl implements WarframeRivenWeaponServic
         Map<String, WarframeOfficialRecordReadDTO> equipment =
             warframeOfficialLookupService.records(WarframeOfficialDataDomain.WEAPON,
                 family.compatible().stream().map(WarframeRivenWeaponDTO::uniqueName).toList());
-        return recommendationVariant(family, equipment, true);
+        return recommendationVariant(family, equipment, false);
     }
 
-    /** {@inheritDoc} 无进阶版时同族按名称确定唯一普通武器。 */
+    /** {@inheritDoc} WFSim 优先使用明确选中的进阶武器，普通版使用默认代表。 */
     @Override
     public String dpsRepresentativeName(WarframeRivenFamilyDTO family) {
         Map<String, WarframeOfficialRecordReadDTO> equipment =
             warframeOfficialLookupService.records(WarframeOfficialDataDomain.WEAPON,
                 family.compatible().stream().map(WarframeRivenWeaponDTO::uniqueName).toList());
-        return recommendationVariant(family, equipment, false).map(WarframeRivenWeaponDTO::nameEn)
+        return recommendationVariant(family, equipment, true).map(WarframeRivenWeaponDTO::nameEn)
             .orElseGet(() -> family.compatible().stream().map(WarframeRivenWeaponDTO::nameEn)
                 .filter(CharSequenceUtil::isNotBlank).min(String::compareTo).orElse(family.selected().nameEn()));
     }
@@ -285,8 +286,13 @@ public class WarframeRivenWeaponServiceImpl implements WarframeRivenWeaponServic
                 WarframeOfficialDataDomain.WEAPON, families.stream().flatMap(family -> family.compatible().stream())
                     .map(WarframeRivenWeaponDTO::uniqueName).distinct().toList());
         Map<String, WarframeRivenWeaponDTO> variants = new HashMap<>();
-        families.forEach(family -> recommendationVariant(family, equipment, true)
-            .ifPresent(variant -> variants.put(family.selected().uniqueName(), variant)));
+        // 一个市场族只选一次参考变体，不能由刷新计划遇到的第一个具体变体决定。
+        Set<String> resolved = new HashSet<>();
+        for (WarframeRivenFamilyDTO family : families) {
+            String slug = family.marketSlug();
+            if (CharSequenceUtil.isNotBlank(slug) && resolved.add(slug))
+                recommendationVariant(family, equipment, false).ifPresent(variant -> variants.put(slug, variant));
+        }
         return Map.copyOf(variants);
     }
 

@@ -17,7 +17,19 @@ public class WarframeCacheProperties {
     private final CacheRegion metadata = new CacheRegion(64, Duration.ofHours(6));
     /** 成图缓存权重预算，按编码后图片字节计量。 */
     private int imageCacheBytes = 32 * 1024 * 1024;
+    /** 跨群通知仅在同批推送期间短暂复用，受成图全局有效期约束。 */
+    private Duration notificationImageTtl = Duration.ofSeconds(30);
     private final CacheRegion projections = new CacheRegion(16, Duration.ofSeconds(30));
+
+    /** @return 订阅通知从成图写入起的复用时长。 */
+    public Duration getNotificationImageTtl() {
+        return notificationImageTtl;
+    }
+
+    /** 绑定通知图片有效期，最小单位为毫秒。 */
+    public void setNotificationImageTtl(Duration notificationImageTtl) {
+        this.notificationImageTtl = notificationImageTtl;
+    }
 
     /** 获取同一快照内的引用解析缓存配置。 */
     public CacheRegion getProjections() {
@@ -146,6 +158,9 @@ public class WarframeCacheProperties {
         }
         validate(projections, "warframe.cache.projections", true);
         validate(worldStateImages, "warframe.cache.world-state-images", true);
+        if (notificationImageTtl == null || notificationImageTtl.compareTo(Duration.ofMillis(1)) < 0)
+            throw new SystemException(WarframeCacheErrorCode.CONFIGURATION_INVALID,
+                "warframe.cache.notification-image-ttl must be at least 1ms");
         validate(marketOrders, "warframe.cache.market-orders", true);
         validate(marketAuctions, "warframe.cache.market-auctions", true);
         validate(marketStatistics, "warframe.cache.market-statistics", true);

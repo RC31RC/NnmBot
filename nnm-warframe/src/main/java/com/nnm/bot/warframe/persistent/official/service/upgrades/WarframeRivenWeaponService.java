@@ -46,18 +46,18 @@ public interface WarframeRivenWeaponService {
 
     /**
      * @param family 已确认的紫卡兼容族
-     * @return 适合查询推荐的进阶变体。用户明确指定的进阶版优先，其次是同族默认进阶版。
+     * @return WM 全族共用的参考变体，优先 Prime，不随本次查询的变体改变。
      */
     Optional<WarframeRivenWeaponDTO> recommendationVariant(WarframeRivenFamilyDTO family);
 
-    /** @return 全族共用的 DPS 代表，有进阶版时取稳定选出的进阶版。 */
+    /** @return WFSim 查询目标，指定进阶版优先，普通版取家族代表。 */
     String dpsRepresentativeName(WarframeRivenFamilyDTO family);
 
     /**
      * 批量确认适用的资料变体，同一批复用官方装备查询。
      *
      * @param families 当前武器族清单
-     * @return 以所选武器的官方键索引已确认的推荐变体
+     * @return 以 WM 家族标识索引统一的参考变体
      */
     Map<String, WarframeRivenWeaponDTO> recommendationVariants(List<WarframeRivenFamilyDTO> families);
 }

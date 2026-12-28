@@ -17,6 +17,7 @@ import com.nnm.bot.core.plugin.api.ReplyBlock.Image;
 import com.nnm.bot.core.plugin.api.ReplyBlock.Text;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.constant.CommandTemplateConstants;
+import com.nnm.bot.core.plugin.constant.CommandTemplateScene;
 import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -100,7 +101,7 @@ class CommandReplyRenderer {
         try {
             Map<String, Object> data = renderData(invocation, command, template, dataBlock);
             // 查询型插件自行决定返回范围。渲染层完整保留正文、图标和插件提供的操作。
-            RenderedCommandImage rendered = renderCard(command, template, data, renderer);
+            RenderedCommandImage rendered = renderCard(code, dataBlock.scene(), template, data, renderer);
             Image image = image(rendered.content());
             resources.add(image.resource());
             replyResourceValidator.validate(image.resource(), true);
@@ -117,11 +118,11 @@ class CommandReplyRenderer {
     }
 
     /** 以插件提供的完整展示数据查找缓存或渲染一次。 */
-    private RenderedCommandImage renderCard(RuntimeCommand command, CommandTemplateDTO template,
-        Map<String, Object> data, BotImageRenderer renderer) {
+    private RenderedCommandImage renderCard(String commandCode, CommandTemplateScene scene,
+        CommandTemplateDTO template, Map<String, Object> data, BotImageRenderer renderer) {
         for (CommandImageCache commandImageCache : commandImageCaches) {
             Optional<RenderedCommandImage> cached =
-                commandImageCache.renderIfSupported(command, template, data, renderer);
+                commandImageCache.renderIfSupported(commandCode, scene, template, data, renderer);
             if (cached.isPresent())
                 return cached.get();
         }
@@ -180,7 +181,7 @@ class CommandReplyRenderer {
     /** 将插件已有的用法说明加入支持该变量的结果模板。 */
     private Map<String, Object> renderData(CommandInvocation invocation, RuntimeCommand command,
         CommandTemplateDTO template, ReplyBlock.HtmlData<?> block) {
-        Map<String, Object> data = TemplateVariables.from(objectMapper, block.data());
+        Map<String, Object> data = TemplateVariables.from(objectMapper, block.templateData());
         if (template.html().contains(CommandTemplateConstants.COMMAND_TRIGGER_VARIABLE)) {
             data = new LinkedHashMap<>(data);
             data.put(CommandTemplateConstants.COMMAND_TRIGGER_VARIABLE, invocation.matchedAlias());

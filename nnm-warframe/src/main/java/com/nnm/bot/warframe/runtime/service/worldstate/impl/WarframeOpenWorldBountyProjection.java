@@ -5,10 +5,15 @@ import cn.hutool.core.util.StrUtil;
 import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityMappingScope;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
+import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.WarframeBountyDefinitionDetailsDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.worldstate.WarframeStateTranslationDetailsDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.rewards.WarframeRewardPoolVO.EntryVO;
+import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
 import com.nnm.bot.warframe.persistent.official.service.rewards.WarframeBountyDefinitionService;
+import com.nnm.bot.warframe.runtime.constant.WarframeBountyCycleConstants.Syndicate;
+import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateVO.SteelPathBonusVO;
 import com.nnm.bot.warframe.persistent.official.service.rewards.WarframeRewardPoolService;
 import com.nnm.bot.warframe.runtime.constant.WarframeBountyRewardPhase;
 import com.nnm.bot.warframe.runtime.constant.WarframeIsolationVaultPhase;
@@ -35,6 +40,7 @@ import static com.nnm.bot.warframe.runtime.service.worldstate.impl.WarframeWorld
 /** 用当轮赏金的协议身份关联静态定义、阶段候选和奖励池，保留三者各自的确定性。 */
 @Component
 final class WarframeOpenWorldBountyProjection {
+
     /** 完整目录和档位共同确定对照组，仅轮换字母可变。 */
     private static final Pattern ROTATION_POOL =
         Pattern.compile("^(/.+/[^/]+Table)[A-Z]Rewards$", Pattern.CASE_INSENSITIVE);
@@ -50,6 +56,39 @@ final class WarframeOpenWorldBountyProjection {
     /** 提供隔离库阶段名称、场所和核对过的完成奖池别名。 */
     @Resource
     private WarframeCommunityCatalogService warframeCommunityCatalogService;
+
+    /** 按受管身份批量查官方名称，不依赖当前据点的轮换或 Wiki 可用性。 */
+    @Resource
+    private WarframeOfficialLookupService warframeOfficialLookupService;
+
+    /**
+     * 只在熔城命令构建投影时读取。固定物品必须唯一，赋能从候选集合随机抽取一个。 映射缺失或名称不全时保留原赏金，不把部分名单当成完整奖池。
+     */
+    SteelPathBonusVO fornaxSteelPathBonus() {
+        WarframeCommunityMappingScope scope = WarframeCommunityMappingScope.BOUNTY_ARCANE;
+        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings =
+            warframeCommunityCatalogService.mappingTargets();
+        String fixed = WarframeCommunityMappingScope.BOUNTY_FIXED.target(mappings, Syndicate.FORNAX.code()).orElse(null);
+        List<String> candidates = scope.targets(mappings).getOrDefault(scope.normalize(Syndicate.FORNAX.code()), List.of());
+        if (fixed == null || candidates.isEmpty())
+            return null;
+        WarframeOfficialRecordReadDTO resource = warframeOfficialLookupService
+            .records(WarframeOfficialDataDomain.RESOURCES, List.of(fixed)).get(normalize(fixed));
+        String item = resource == null ? null : first(resource.localizedName(), resource.officialName());
+        if (item == null)
+            return null;
+        Map<String, WarframeOfficialRecordReadDTO> records =
+            warframeOfficialLookupService.records(WarframeOfficialDataDomain.ARCANE, candidates);
+        List<String> names = new ArrayList<>();
+        for (String candidate : candidates) {
+            WarframeOfficialRecordReadDTO arcane = records.get(normalize(candidate));
+            String name = arcane == null ? null : first(arcane.localizedName(), arcane.officialName());
+            if (name == null)
+                return null;
+            names.add(name);
+        }
+        return new SteelPathBonusVO(item, 1, 1, List.copyOf(names));
+    }
 
     /**
      * 判断投影是否包含赏金行，供调用方决定是否查询静态资料。

@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class FencingDuelRoller {
     public static final int CRITICAL_PERCENT = 15;
+    public static final int MAGNET_PERCENT = 75;
     public static final int HIDDEN_PERCENT = 25;
     public static final int SUPER_PERCENT = 3;
     public static final int SWAP_PERCENT = 5;
@@ -61,9 +62,14 @@ public class FencingDuelRoller {
         return ThreadLocalRandom.current().nextInt(100) < DROP_PERCENT;
     }
 
-    /** 幸运磁铁将单人增长概率提高至 75%。 */
+    /** 幸运磁铁取命中为增长，诅咒取未命中为增长。 */
     public boolean luckyGain() {
-        return ThreadLocalRandom.current().nextInt(100) < 75;
+        return ThreadLocalRandom.current().nextInt(100) < MAGNET_PERCENT;
+    }
+
+    /** 急进猛突只对符合条件的个人增长进行额外判定。 */
+    public boolean rushHit(int chancePercent) {
+        return ThreadLocalRandom.current().nextInt(100) < chancePercent;
     }
 
     /** 超级暴击和命运骰子使用指定闭区间内的非零带符号幅度。 */

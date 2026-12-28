@@ -3,8 +3,6 @@ package com.nnm.bot.warframe.persistent.official.service.worldstate.impl;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
-import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityMappingScope;
-import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
 import com.nnm.bot.warframe.persistent.official.cache.worldstate.WarframeOfficialWorldStateIndex;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeReferenceResolutionStatus;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeReferenceType;
@@ -22,9 +20,6 @@ import org.springframework.stereotype.Service;
 /** 各代码表独立缓存，语言字典只装载被引用的键。 */
 @Service
 public class WarframeWorldStateCodebookServiceImpl implements WarframeWorldStateCodebookService {
-    /** 仅在正式代码表缺失身份时，按类型取得已审核的语言键。 */
-    @Resource
-    private WarframeCommunityCatalogService warframeCommunityCatalogService;
     @Resource
     private WarframeOfficialWorldStateIndex warframeOfficialWorldStateIndex;
 
@@ -58,12 +53,6 @@ public class WarframeWorldStateCodebookServiceImpl implements WarframeWorldState
         Map<String, WarframeWorldStateCodebookEntryDTO> entries = warframeOfficialWorldStateIndex.codebook(type);
         Map<String, WarframeWorldStateCodebookEntryDTO> result = new LinkedHashMap<>();
         Map<String, String> languageKeys = new LinkedHashMap<>();
-        WarframeCommunityMappingScope scope = switch (type) {
-            case FACTION -> WarframeCommunityMappingScope.FACTION_LANGUAGE;
-            case SYNDICATE -> WarframeCommunityMappingScope.SYNDICATE_LANGUAGE;
-            default -> null;
-        };
-        Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings = null;
         for (String reference : references) {
             if (CharSequenceUtil.isBlank(reference))
                 continue;
@@ -76,11 +65,14 @@ public class WarframeWorldStateCodebookServiceImpl implements WarframeWorldState
                     languageKeys.put(reference, warframeWorldStateCodebookEntry.nameKey());
             } else if (reference.startsWith("/Lotus/Language/")) {
                 languageKeys.put(reference, reference);
-            } else if (scope != null) {
-                if (mappings == null)
-                    mappings = warframeCommunityCatalogService.mappingTargets();
-                scope.target(mappings, reference).filter(scope::acceptsTarget)
-                    .ifPresent(key -> languageKeys.put(reference, key));
+            } else if (type == WarframeReferenceType.FACTION && reference.matches("FC_[A-Z0-9]+(?:_[A-Z0-9]+)*")) {
+                // 只构造待核验的语言键，后续批量命中官方可读文本才返回解析结果。
+                StringBuilder faction = new StringBuilder();
+                for (String part : reference.substring(3).split("_"))
+                    faction.append(part.charAt(0)).append(part.substring(1).toLowerCase(Locale.ROOT));
+                languageKeys.put(reference, "/Lotus/Language/Factions/Faction_" + faction + "UC");
+            } else if (type == WarframeReferenceType.SYNDICATE && reference.matches("[A-Za-z0-9]+Syndicate")) {
+                languageKeys.put(reference, "/Lotus/Language/" + reference + "/" + reference + "Name");
             }
         }
         // 仅在查询边界关联语言数据；语言表失效后不必重建其他表的代码簿。

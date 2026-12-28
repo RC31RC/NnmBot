@@ -35,7 +35,6 @@ import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommun
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityImportIssueDTO;
 import java.util.Map;
 import java.util.Arrays;
-import java.util.Optional;
 import java.util.Set;
 
 /** 社区导入只处理对象、数组和稳定键字典容器，记录字段由 Jackson 自动绑定。 */
@@ -256,10 +255,6 @@ public class WarframeCommunityImportParser {
                 text(item.mappingScope(), "mappingScope", false);
                 text(item.sourceKey(), "sourceKey", false);
                 text(item.targetKey(), "targetKey", false);
-                Optional<WarframeCommunityMappingScope> scope =
-                    WarframeCommunityMappingScope.fromCode(item.mappingScope());
-                check(scope.filter(candidate -> candidate.acceptsTarget(item.targetKey())).isPresent(),
-                    CommunityInputErrorCode.REFERENCE_MAPPING_INVALID);
                 yield item.mappingScope() + ":" + item.sourceKey();
             }
             case WarframeCommunityRecordDTO.DescendiaRewardDTO item -> {
@@ -285,6 +280,10 @@ public class WarframeCommunityImportParser {
             CommunityInputErrorCode.DESCENDIA_MAPPING_INVALID);
         check(CharSequenceUtil.isNotBlank(key) && key.length() <= MAX_RECORD_KEY_LENGTH,
             CommunityInputErrorCode.RECORD_KEY_INVALID);
+        if (warframeCommunityInput instanceof WarframeCommunityRecordDTO.ReferenceMappingDTO mapping)
+            check(WarframeCommunityMappingScope.fromCode(mapping.mappingScope())
+                .filter(scope -> scope.accepts(mapping.sourceKey(), mapping.targetKey(), key)).isPresent()
+                && (dictionaryKey == null || dictionaryKey.equals(key)), CommunityInputErrorCode.REFERENCE_MAPPING_INVALID);
         check(!rows.records.containsKey(key), CommunityInputErrorCode.RECORD_KEY_DUPLICATE);
         rows.records.put(key, warframeCommunityInput);
     }

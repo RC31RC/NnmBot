@@ -1,5 +1,11 @@
 package com.nnm.bot.warframe.persistent.curated.service.reference.impl;
 
+import com.nnm.bot.core.resource.constant.TemplateAssetConstants;
+import java.util.HashSet;
+import java.util.EnumMap;
+import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO.ReferenceMappingDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeCommunityDatasetVO.MappingScopeVO;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.core.util.BooleanUtil;
@@ -189,6 +195,77 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
         }
     }
 
+    /** 合并受影响的在库记录，按运行时同一规范化规则检查唯一性。官方引用按域批量核验。 */
+    private void validateMappings(Map<String, WarframeCommunityInputDTO> incoming) {
+        if (incoming.isEmpty())
+            return;
+        Set<String> identities = new HashSet<>();
+        Map<WarframeOfficialDataDomain, Set<String>> references = new EnumMap<>(WarframeOfficialDataDomain.class);
+        Map<String, Integer> groups = new LinkedHashMap<>();
+        Set<String> scopes = new HashSet<>();
+        Set<String> weaponSlugs = new HashSet<>();
+        Map<String, String> rewards = new LinkedHashMap<>();
+        Set<String> rivenTags = new HashSet<>();
+        incoming.forEach((key, value) -> {
+            ReferenceMappingDTO mapping = (ReferenceMappingDTO)value;
+            WarframeCommunityMappingScope scope = WarframeCommunityMappingScope.fromCode(mapping.mappingScope())
+                .filter(candidate -> candidate.accepts(mapping.sourceKey(), mapping.targetKey(), key))
+                .orElseThrow(() -> new BusinessException(CommunityInputErrorCode.REFERENCE_MAPPING_INVALID));
+            scopes.add(scope.code());
+            String source = mapping.sourceKey();
+            String target = mapping.targetKey();
+            BusinessAssert.isTrue(identities.add(scope.identity(source, target)), CommunityInputErrorCode.MAPPING_CONFLICT);
+            switch (scope) {
+                case WORLD_STATE_IMAGE -> {
+                    if (!TemplateAssetConstants.BUILT_IN_ASSET_URI.matcher(target).matches())
+                        references.computeIfAbsent(WarframeOfficialDataDomain.IMAGE, ignored -> new HashSet<>()).add(target);
+                }
+                case ITEM_ICON -> references.computeIfAbsent(WarframeOfficialDataDomain.ITEM_LOCALIZATION,
+                    ignored -> new HashSet<>()).addAll(List.of(source, target));
+                case REWARD_IDENTITY -> {
+                    rewards.put(source, target);
+                    WarframeOfficialDataDomain domain = target.startsWith("/Lotus/Upgrades/Mods/FusionBundles/")
+                        ? WarframeOfficialDataDomain.FUSION_BUNDLES : WarframeOfficialDataDomain.RESOURCES;
+                    references.computeIfAbsent(domain, ignored -> new HashSet<>()).add(target);
+                }
+                case BOUNTY_POOL -> references.computeIfAbsent(WarframeOfficialDataDomain.BOUNTY, ignored -> new HashSet<>()).add(target);
+                case BOUNTY_FIXED -> references.computeIfAbsent(WarframeOfficialDataDomain.RESOURCES, ignored -> new HashSet<>()).add(target);
+                case BOUNTY_ARCANE -> references.computeIfAbsent(WarframeOfficialDataDomain.ARCANE, ignored -> new HashSet<>()).add(target);
+                case RIVEN_STAT_TYPE -> weaponSlugs.add(source);
+                case RIVEN_WFSIM, RIVEN_ATTRIBUTE_TAG -> {
+                    references.computeIfAbsent(WarframeOfficialDataDomain.RIVEN_ATTRIBUTE, ignored -> new HashSet<>())
+                        .add(source.substring(source.indexOf(':') + 1));
+                    if (scope == WarframeCommunityMappingScope.RIVEN_ATTRIBUTE_TAG)
+                        rivenTags.add(target);
+                }
+                case ISOLATION_VAULT_REWARD -> groups.put(source, Integer.valueOf(target));
+                default -> { /* 纯文本和外部协议值只接受各自作用域的输入规则。 */ }
+            }
+        });
+        for (WarframeCommunityReferenceMappingDTO row :
+            warframeCommunityReferenceMappingRepository.findAllProjectedByMappingScopeIn(scopes)) {
+            if (incoming.containsKey(row.getRecordKey()))
+                continue;
+            WarframeCommunityMappingScope scope = WarframeCommunityMappingScope.fromCode(row.getMappingScope()).orElseThrow();
+            BusinessAssert.isTrue(!identities.contains(scope.identity(row.getSourceKey(), row.getTargetKey())),
+                CommunityInputErrorCode.MAPPING_CONFLICT);
+        }
+        references.forEach((domain, keys) -> BusinessAssert.isTrue(
+            warframeOfficialReferenceReviewService.containsKeys(domain, keys), CommunityInputErrorCode.MAPPING_REFERENCE_MISSING));
+        if (!rewards.isEmpty())
+            BusinessAssert.isTrue(warframeOfficialReferenceReviewService.requiresRewardMappings(rewards),
+                CommunityInputErrorCode.MAPPING_REWARD_REDUNDANT);
+        if (!rivenTags.isEmpty())
+            BusinessAssert.isTrue(warframeOfficialReferenceReviewService.containsRivenTags(rivenTags),
+                CommunityInputErrorCode.MAPPING_REFERENCE_MISSING);
+        if (!weaponSlugs.isEmpty())
+            BusinessAssert.isTrue(warframeOfficialReferenceReviewService.containsWeaponSlugs(weaponSlugs),
+                CommunityInputErrorCode.MAPPING_REFERENCE_MISSING);
+        if (!groups.isEmpty())
+            BusinessAssert.isTrue(warframeOfficialReferenceReviewService.containsRewardGroups(groups),
+                CommunityInputErrorCode.MAPPING_REFERENCE_MISSING);
+    }
+
     /**
      * 校验沉沦之地{@code Pools}。
      *
@@ -221,7 +298,9 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
         List<WarframeCommunityDatasetVO> result = new ArrayList<>();
         for (WarframeCommunityDataset dataset : WarframeCommunityDataset.values())
             result.add(new WarframeCommunityDatasetVO(dataset.code(), dataset.label(), dataset.description(),
-                repository(dataset).count(), true));
+                repository(dataset).count(), true, dataset == WarframeCommunityDataset.REFERENCE_MAPPING
+                    ? Arrays.stream(WarframeCommunityMappingScope.values()).map(MappingScopeVO::from).toList()
+                    : List.of()));
         return result;
     }
 
@@ -246,7 +325,7 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
             case ALIAS -> warframeCommunityAliasRepository.query(keyword, pageable);
             case TERM -> warframeCommunityTermRepository.query(keyword, pageable);
             case RIVEN_ALIAS -> warframeCommunityRivenAliasRepository.query(keyword, pageable);
-            case REFERENCE_MAPPING -> warframeCommunityReferenceMappingRepository.query(keyword, pageable);
+            case REFERENCE_MAPPING -> warframeCommunityReferenceMappingRepository.query(warframeCommunityQuery, pageable);
             case RIVEN_SPLICE -> warframeCommunityRivenSpliceRepository.query(keyword, pageable);
             case DESCENDIA_REWARD -> warframeCommunityDescendiaRewardRepository.query(keyword, pageable);
         };
@@ -271,6 +350,8 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
         Map<String, WarframeCommunityInputDTO> incoming = parsed.records();
         validateRivenAttributes(dataset, incoming.values());
         validateDescendiaPools(dataset, incoming.values());
+        if (dataset == WarframeCommunityDataset.REFERENCE_MAPPING)
+            validateMappings(incoming);
         List<WarframeCommunityOperationDTO> operations = new ArrayList<>();
         // 输入只产生新增或修改；提前确定字段顺序，避免每条记录重复排序。
         List<String> fieldsToCompare = dataset.fields().stream().sorted().toList();
@@ -497,6 +578,10 @@ public class WarframeCommunityDataServiceImpl implements WarframeCommunityDataSe
         });
         validateRivenAttributes(dataset, selectedValues);
         validateDescendiaPools(dataset, selectedValues);
+        // 采纳允许部分勾选，在数据集锁内用本次选择重新计算最终状态。
+        if (dataset == WarframeCommunityDataset.REFERENCE_MAPPING)
+            validateMappings(selected.stream().collect(Collectors.toMap(WarframeCommunityOperationDTO::key,
+                WarframeCommunityOperationDTO::value)));
         // 一个根事务包住全部批次；任何后续冲突或写入失败都回滚此前批次的 flush。
         for (int start = 0; start < selected.size(); start += BATCH_SIZE) {
             List<WarframeCommunityOperationDTO> batch =

@@ -421,7 +421,12 @@ public class WarframeWorldStateRecordEnrichmentServiceImpl implements WarframeWo
         Map<WarframeCommunityMappingScope, Map<String, List<String>>> mappings,
         Map<String, RecordPresentation> presentations) {
         Map<String, String> targets = new LinkedHashMap<>();
-        labels.forEach(label -> WarframeCommunityMappingScope.REWARD_IDENTITY.target(mappings, label)
+        if (labels.isEmpty())
+            return;
+        // 无身份的资源先按官方资源域精确查名。只有同名礼包或数量变体才需要受管补充。
+        WarframeOfficialNameIndexDTO resources = warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.RESOURCES);
+        labels.forEach(label -> resources.uniqueNameKey(label)
+            .or(() -> WarframeCommunityMappingScope.REWARD_IDENTITY.target(mappings, label))
             .ifPresent(target -> targets.put(label, target)));
         if (targets.isEmpty())
             return;
