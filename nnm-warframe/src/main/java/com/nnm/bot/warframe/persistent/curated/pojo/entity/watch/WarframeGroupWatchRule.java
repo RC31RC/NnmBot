@@ -47,7 +47,7 @@ public class WarframeGroupWatchRule {
     @Column(name = "watch_key", nullable = false, length = 160)
     private String watchKey;
 
-    /** 条件文本，竖线分隔多个或条件，星号表示该主题全部。 */
+    /** 条件文本按 watchKey 解读，星号代表主题默认规则。 */
     @Column(name = "watch_value", nullable = false, length = 500)
     private String watchValue;
 

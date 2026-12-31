@@ -7,10 +7,12 @@ import com.nnm.bot.core.messaging.model.RelatedCommand;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.core.plugin.api.PagedCommand;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
+import com.nnm.bot.warframe.plugin.WarframeCommandChoices;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.AuctionType;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.WeaponNameMatch;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeAuctionWeaponDetailsDTO;
@@ -29,7 +31,8 @@ import java.util.Optional;
 
 /** 查询 Warframe Market 的玄骸武器拍卖，不把紫卡词条语法带入玄骸命令。 */
 @BotPluginCommand(code = WarframeCommandCodes.MARKET_LICH, matchType = MatchType.PREFIX)
-public final class MarketLichPlugin extends AbstractMarketPlugin<WarframeMarketAuctionInputDTO> {
+public final class MarketLichPlugin extends AbstractMarketPlugin<WarframeMarketAuctionInputDTO>
+    implements PagedCommand {
 
     /**
      * 提供命令的使用说明回复块。
@@ -72,7 +75,7 @@ public final class MarketLichPlugin extends AbstractMarketPlugin<WarframeMarketA
      * 执行市场玄骸插件命令，并组装可供回复层投递的数据。
      *
      * @param invocation 已经匹配的命令及其触发消息上下文
-     * @param parsed 解析完成的
+     * @param parsed 待匹配的玄骸武器和拍卖页码
      * @return 包含业务状态和待回复内容的命令结果
      */
     @Override
@@ -85,8 +88,11 @@ public final class MarketLichPlugin extends AbstractMarketPlugin<WarframeMarketA
             return CommandResult.rejected("暂时无法获取玄骸拍卖武器目录，请稍后再试");
         List<WarframeMarketAuctionWeaponDTO> candidates =
             warframeMarketWeaponMatcher.match(input, weapons, WeaponNameMatch.TYPO);
-        if (candidates.size() != 1)
+        if (candidates.isEmpty())
             return null;
+        if (candidates.size() > 1)
+            return WarframeCommandChoices.select(invocation, candidates, WarframeMarketAuctionWeaponDTO::displayName,
+                candidate -> candidate.slug() + (parsed.page() > 1 ? " " + parsed.page() : ""));
         WarframeMarketAuctionWeaponDTO weapon = candidates.getFirst();
         Optional<WarframeMarketAuctionPageDTO> auctions =
             warframeMarketService.queryAuctions(new WarframeMarketAuctionQuery(AUCTION_TYPE, weapon.displayName(),

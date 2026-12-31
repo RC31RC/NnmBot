@@ -44,9 +44,9 @@ public class WarframeSubscriptionManagementServiceImpl implements WarframeSubscr
      */
     @Override
     public List<WarframeSubscriptionTopicVO> topics() {
-        return WarframeSubscriptionTopic.configurableTopics().stream()
-            .map(topic -> new WarframeSubscriptionTopicVO(topic.getType(), topic.getLabel(), topic.isFilterable(),
-                topic.isWebOnly(), topic.getDefaultBonus()))
+        return WarframeSubscriptionTopic
+            .configurableTopics().stream().map(topic -> new WarframeSubscriptionTopicVO(topic.getType(),
+                topic.getLabel(), topic.isFilterable(), topic.isWebOnly(), topic.isBounty(), topic.getDefaultBonus()))
             .toList();
     }
 

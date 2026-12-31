@@ -7,10 +7,13 @@ import com.nnm.bot.core.group.service.BotGroupMemberIdentityResolver;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.warframe.runtime.config.worldstate.WarframeRotationEntryProperties;
 import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateErrorCode;
+import com.nnm.bot.warframe.runtime.constant.WeeklyShopSource;
 import com.nnm.bot.warframe.runtime.pojo.dto.vendor.AcrithisSelectionDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.vendor.WarframeVendorObservationDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaBatchDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaRewardSelectionDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.RotationProposalDTO;
+import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiSnapshotRawData.Wares;
 import com.nnm.bot.warframe.runtime.service.vendor.WarframeVendorRotationService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeDescendiaService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeRotationEntryService;
@@ -19,8 +22,8 @@ import jakarta.annotation.PreDestroy;
 import jakarta.annotation.Resource;
 import java.util.Optional;
 import java.util.UUID;
-import org.cache2k.Cache;
 import org.cache2k.Cache2kBuilder;
+import org.cache2k.Cache;
 import org.springframework.stereotype.Service;
 
 /** 只暂存本机预览，最终结果由原业务服务在 Redis 按实际轮次原子补缺。 */
@@ -87,9 +90,12 @@ public class WarframeRotationEntryServiceImpl implements WarframeRotationEntrySe
         BusinessAssert.isTrue(entry != null && entry.commandCode().equals(commandCode)
             && entry.owner().equals(owner(context)) && pending.removeIfEquals(key, entry),
             WarframeWorldStateErrorCode.ROTATION_CONFIRMATION_INVALID);
+        WeeklyShopSource origin = entry.owner().delegated() ? WeeklyShopSource.AGENT : WeeklyShopSource.GROUP;
         switch (entry.proposal().selection()) {
+            case DescendiaBatchDTO batch -> warframeDescendiaService.confirmMissingRewards(batch);
+            case Wares wares -> warframeVendorRotationService.confirmMissingNatahgasa(wares, origin);
             case DescendiaRewardSelectionDTO reward -> warframeDescendiaService.confirmMissingReward(reward);
-            case AcrithisSelectionDTO offers -> warframeVendorRotationService.confirmMissingAcrithis(offers);
+            case AcrithisSelectionDTO offers -> warframeVendorRotationService.confirmMissingAcrithis(offers, origin);
             case WarframeVendorObservationDTO weapon -> warframeVendorRotationService.confirmMissingObservation(weapon);
             default -> throw new IllegalStateException("未登记的轮换补录类型");
         }

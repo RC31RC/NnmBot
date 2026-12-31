@@ -17,22 +17,23 @@ import com.nnm.bot.warframe.runtime.service.vendor.impl.WarframeVendorRotationSe
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** 截图只能命中本批次完整候选，核对与文字录入等价的选择及误识别边界。 */
+/** 截图只采用可唯一匹配的商品，核对与文字录入等价的选择及误识别边界。 */
 class AgentRotationImageTest {
     private final WarframeVendorRotationServiceImpl vendors = spy(new WarframeVendorRotationServiceImpl());
 
-    /** 名称含空白时允许 OCR 分词，缺商品、只有名称子串或命中超额商品均不推断。 */
+    /** 名称含空白时允许 OCR 分词，只采纳全名，命中超额商品仍拒绝。 */
     @Test
-    void requiresCompleteWeeklySet() {
-        List<OfferVO> offers = List.of(new OfferVO("a", "物品甲", null, 1, List.of()),
-            new OfferVO("b", "物品乙", null, 1, List.of()), new OfferVO("c", "物品丙", null, 1, List.of()));
-        doReturn(new AcrithisVO(Instant.now(), false, 2, offers, List.of())).when(vendors).acrithis();
+    void acceptsOnlyKnownWeeklyItems() {
+        List<OfferVO> offers = List.of(new OfferVO("a", "物品甲", null, 1, List.of(), false, Set.of()),
+            new OfferVO("b", "物品乙", null, 1, List.of(), false, Set.of()),
+            new OfferVO("c", "物品丙", null, 1, List.of(), false, Set.of()));
+        doReturn(new AcrithisVO(Instant.now(), "GitHub", List.of(), 2, offers, List.of())).when(vendors).acrithis();
         assertThat(vendors.prepareAcrithisFromScreenshot(rows("物品 甲", "物品乙 × 1", "确认 0123456789abcdef")))
             .isEqualTo(vendors.prepareAcrithis(List.of("物品甲", "物品乙")));
-        assertThatThrownBy(() -> vendors.prepareAcrithisFromScreenshot(rows("非物品甲", "物品乙")))
-            .isInstanceOf(BusinessException.class);
+        assertThat(vendors.prepareAcrithisFromScreenshot(rows("非物品甲", "物品乙")).selection().keys()).containsExactly("b");
         assertThatThrownBy(() -> vendors.prepareAcrithisFromScreenshot(rows("物品甲", "物品乙", "物品丙")))
             .isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> rows("物品甲").matchDistinctOffers(List.of("物品甲", "物品 甲")))

@@ -62,9 +62,12 @@ public class WarframeOfficialLookupServiceImpl implements WarframeOfficialLookup
             String english = warframeOfficialName.officialName();
             String shardName = domain == WarframeOfficialDataDomain.ITEM_LOCALIZATION && english != null
                 && english.startsWith("<SHARD_") ? SHARD_MARKER.matcher(english).replaceFirst("") : null;
+            String localized = warframeOfficialName.localizedName();
+            String translatedShard =
+                shardName != null && localized != null ? SHARD_MARKER.matcher(localized).replaceFirst("") : null;
             Stream
                 .concat(WarframeOfficialReferenceKeys.identities(domain, warframeOfficialName.bkey()).stream(),
-                    Stream.of(english, warframeOfficialName.localizedName(), terminal, shardName))
+                    Stream.of(english, warframeOfficialName.localizedName(), terminal, shardName, translatedShard))
                 .filter(Objects::nonNull).flatMap(value -> WarframeNameNormalizer.itemSearchNames(value).stream())
                 .map(WarframeNameNormalizer::item).filter(value -> !CharSequenceUtil.isBlank(value)).distinct()
                 .forEach(name -> names.computeIfAbsent(name, ignored -> new ArrayList<>()).add(key));

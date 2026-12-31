@@ -20,9 +20,6 @@ import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeWikiPa
 import com.nnm.bot.warframe.persistent.curated.pojo.query.reference.WarframeWikiQuery;
 import com.nnm.bot.warframe.persistent.curated.pojo.vo.reference.WarframeWikiPageVO;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeWikiSearchService;
-import com.nnm.bot.warframe.persistent.official.pojo.vo.crafting.WarframeRecipeVO;
-import com.nnm.bot.warframe.persistent.official.service.crafting.WarframeRecipeService;
-import com.nnm.bot.warframe.persistent.official.service.reference.WarframeCatalogService;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments.PagedInput;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
 import jakarta.annotation.Resource;
@@ -31,19 +28,12 @@ import java.util.ArrayList;
 import java.util.List;
 import org.springframework.web.util.UriUtils;
 
-/** 普通消息返回 Wiki 跳转按钮，结构化查询返回对应的已采纳资料。 */
+/** 普通消息返回 Wiki 跳转按钮，结构化查询返回受管页名和链接。 */
 @BotPluginCommand(code = WarframeCommandCodes.WIKI, matchType = MatchType.PREFIX)
 public class WikiPlugin extends BotPlugin<WarframeWikiQuery> {
     private static final String WIKI_ARTICLE_BASE_URL = "https://warframe.huijiwiki.com/wiki/";
     // 每个候选占一行，按统一操作行数分页。
     private static final int CANDIDATES_PER_REPLY = BotMessageConstants.MAX_KEYBOARD_ROWS;
-
-    /** 结构化资料查询与网页搜索共用 Wiki 的命令准入、冷却及计费。 */
-    @Resource
-    private WarframeCatalogService warframeCatalogService;
-    /** 配方沿用已采纳资料的制作与道场视图。 */
-    @Resource
-    private WarframeRecipeService warframeRecipeService;
 
     /** 从已确认的 Wiki 页名中提供稳定排序的候选。 */
     @Resource
@@ -74,13 +64,13 @@ public class WikiPlugin extends BotPlugin<WarframeWikiQuery> {
         // 先让受管的完整标题消除尾部数字歧义，例如 Update 43。未命中时仍按候选序号解析。
         if (!commandArguments.equals(parsed.keyword())
             && !warframeWikiSearchService.findExactTitles(commandArguments).isEmpty())
-            return new WarframeWikiQuery(commandArguments, 1, WarframeWikiSection.PAGE_LINKS, null, null);
+            return new WarframeWikiQuery(commandArguments, 1, WarframeWikiSection.PAGE_LINKS);
         return parsed.page() > 0
-            ? new WarframeWikiQuery(parsed.keyword(), parsed.page(), WarframeWikiSection.PAGE_LINKS, null, null) : null;
+            ? new WarframeWikiQuery(parsed.keyword(), parsed.page(), WarframeWikiSection.PAGE_LINKS) : null;
     }
 
     /**
-     * 普通消息生成一组直达链接，结构化查询按指定视图返回页名或游戏资料。
+     * 普通消息生成一组直达链接，结构化查询只返回页面候选。
      *
      * @param commandInvocation 当前命令的触发上下文
      * @param warframeWikiQuery 关键词及请求显示的候选
@@ -102,21 +92,6 @@ public class WikiPlugin extends BotPlugin<WarframeWikiQuery> {
             BusinessAssert.isTrue(!page.records().isEmpty(), WarframeManagementErrorCode.ENTITY_NAME_NOT_MATCHED);
             return CommandResult.html(
                 page.mapRecords(title -> new WarframeWikiPageVO(title, articleUrl(title), exact, titles.size() > 1)));
-        }
-        if (warframeWikiQuery.section() == WarframeWikiSection.GET_BLUEPRINT) {
-            WarframeRecipeVO recipes =
-                warframeRecipeService.page(warframeWikiQuery.keyword(), null, warframeWikiQuery.choice());
-            BusinessAssert.isTrue(!recipes.items().isEmpty(), WarframeManagementErrorCode.ENTITY_NAME_NOT_MATCHED);
-            return CommandResult.html(recipes);
-        }
-        if (warframeWikiQuery.section() != WarframeWikiSection.PAGE_LINKS) {
-            PageResult<?> details = switch (warframeWikiQuery.section()) {
-                case GET_DROP_SOURCES, GET_SOURCE_DROPS -> warframeCatalogService.drops(warframeWikiQuery);
-                default -> warframeCatalogService.lookup(warframeWikiQuery);
-            };
-            // 结构化资料缺失时返回明确原因，便于调用方继续查证，不把鉴权或冷却失败误判成未收录。
-            BusinessAssert.isTrue(!details.records().isEmpty(), WarframeManagementErrorCode.ENTITY_NAME_NOT_MATCHED);
-            return CommandResult.html(details);
         }
         List<WarframeWikiPageDTO> pages = warframeWikiSearchService.search(warframeWikiQuery.keyword());
         int choice = warframeWikiQuery.choice();

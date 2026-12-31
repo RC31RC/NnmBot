@@ -1,6 +1,8 @@
 package com.nnm.bot.core.plugin.execution;
 
 import cn.hutool.core.text.CharSequenceUtil;
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandResultStatus;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.common.error.BusinessException;
@@ -120,7 +122,13 @@ public class CommandExecutionPipeline {
         CommandResult commandResult = prepared.execute();
         if (commandResult != null)
             resources.addAll(commandResult.resources());
-        requireSuccess(commandResult);
+        requireReply(commandResult);
+        if (commandResult.status() == CommandResultStatus.INTERACTION) {
+            // 写命令只能在成员锁内判断是否发生变更。事务代理在交付回执前撤销预扣和业务写入，
+            // 不向异常处理器发送拒绝，也不产生一笔补偿流水。
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            return new CommandExecutionOutcome(match.command(), commandResult);
+        }
         return settle(match, reservation, commandResult, resources);
     }
 
@@ -150,9 +158,14 @@ public class CommandExecutionPipeline {
     @Transactional(rollbackFor = Exception.class)
     public CommandExecutionOutcome settleReadOnly(PreparedCommand<?> prepared, CommandResult result,
         ResourceScope resources) {
-        requireSuccess(result);
+        requireReply(result);
         CommandMatch match = currentMatch(prepared);
-        return match == null ? null : settle(match, reserve(match), result, resources);
+        if (match == null)
+            return null;
+        // 选择候选和翻页仍复核命令与成员权限，但不锁积分账户。
+        if (result.status() == CommandResultStatus.INTERACTION)
+            return new CommandExecutionOutcome(match.command(), result);
+        return settle(match, reserve(match), result, resources);
     }
 
     /**
@@ -196,12 +209,12 @@ public class CommandExecutionPipeline {
     }
 
     /**
-     * 检查处理结果是否允许进入成功结算流程。
+     * 拒绝或缺少回复时通过原异常边界回滚。交互结果由读写分支各自处理。
      *
      * @param result 当前操作使用的命令结果
      */
-    private static void requireSuccess(CommandResult result) {
-        if (result == null || !result.successful())
+    private static void requireReply(CommandResult result) {
+        if (result == null || result.status() == CommandResultStatus.REJECTED)
             throw new CommandRejectedException(result);
     }
 

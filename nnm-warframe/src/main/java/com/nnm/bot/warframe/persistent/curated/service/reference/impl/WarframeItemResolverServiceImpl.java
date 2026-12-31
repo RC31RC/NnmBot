@@ -2,37 +2,34 @@ package com.nnm.bot.warframe.persistent.curated.service.reference.impl;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.text.CharSequenceUtil;
-import com.nnm.bot.warframe.constant.WarframeDatasetCacheNames;
-import com.nnm.bot.warframe.persistent.curated.constant.WarframeCommunityDataset;
+import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
+import com.nnm.bot.warframe.normalization.WarframeNameSimilarity;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeItemMatchSource;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO.AliasDTO;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemNameDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemResolutionDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeMarketSearchTermDTO;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeItemResolverService;
+import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeWikiSearchService;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
 import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialReferenceKeys;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameIndexDTO;
 import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
-import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
-import com.nnm.bot.warframe.normalization.WarframeNameSimilarity;
-import com.nnm.bot.warframe.runtime.cache.dataset.WarframeDatasetCache;
 import jakarta.annotation.Resource;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 
@@ -46,22 +43,380 @@ import org.springframework.stereotype.Service;
 @Service
 public class WarframeItemResolverServiceImpl implements WarframeItemResolverService {
 
-    /** 与最佳匹配的分差在此范围内时保留歧义。 */
-    private static final double FUZZY_AMBIGUITY_MARGIN = 0.04D;
-    private static final String ALIAS_REPLACEMENT_VIEW = "alias-replacements";
+    private static final Pattern WORD_BREAK = Pattern.compile("(?U)\\s+");
+    /** 中文装备可连写版本；英文名称中的末尾字母 P 不能单独视为版本。 */
+    private static final Pattern ITEM_PRIME = Pattern.compile("(?i)(?:\\s+|(?<=\\p{IsHan}))(?:prime|p)$");
+    private static final Pattern MOD_PRIME = Pattern.compile("(?i)^p\\s*(?=\\p{IsHan})");
     private static final Pattern PRIME_SUFFIX = Pattern.compile("(?i)(?:\\s+prime|(?<=[^a-z])p)$");
-    private static final Pattern INFIX_PRIME = Pattern.compile("(?i)(?<=\\p{IsHan})p(?=\\p{IsHan})");
     private static final Pattern NORMALIZED_PRIME_SUFFIX = Pattern.compile("(?:prime|(?<=\\p{IsHan})p)$");
 
+    /** 仅资料查询未命中时补充受管检索词，不参与市场和紫卡候选生成。 */
+    @Resource
+    private WarframeWikiSearchService warframeWikiSearchService;
     /** 已采纳的官方静态目录。 */
     @Resource
     private WarframeOfficialLookupService warframeOfficialLookupService;
     /** 已采纳的人工别名与术语白名单。 */
     @Resource
     private WarframeCommunityCatalogService warframeCommunityCatalogService;
-    /** 缓存社区目录对应的已编译替换规则。 */
-    @Resource
-    private WarframeDatasetCache warframeDatasetCache;
+
+    /** 整词优先，再从右侧逐个保留限定词，不在任意字符串中替换简称。 */
+    @Override
+    public WarframeItemNameDTO resolveName(String input) {
+        String raw = CharSequenceUtil.trimToEmpty(input);
+        if (raw.isEmpty() || raw.startsWith("/"))
+            return new WarframeItemNameDTO(raw, List.of(), false);
+        return expandName(raw, warframeCommunityCatalogService.aliasTargets());
+    }
+
+    /**
+     * 只在原名未命中后比较当前快照中的别名键，不展开每个目标，也不改动精确解析。 先取下 Prime 和部件，评分后原样带回，避免把型号或蓝图误当成错字。
+     */
+    @Override
+    public List<String> suggestAliasNames(String input) {
+        String key = WarframeNameNormalizer.item(input);
+        if (key.length() < 2 || !WarframeNameNormalizer.hasChinese(key) || input.strip().startsWith("/"))
+            return List.of();
+        return aliasSuggestions(key, warframeCommunityCatalogService.aliasTargets(), true);
+    }
+
+    /** 分域查询复用本次别名快照。只有允许查武器时才验证带修饰词的武器变体。 */
+    private List<String> aliasSuggestions(String key, Map<String, List<String>> aliases, boolean allowWeapons) {
+        if (aliases.isEmpty() || aliases.containsKey(key))
+            return List.of();
+        String part = WarframeNameNormalizer.attachedPart(key);
+        String base = key.substring(0, key.length() - part.length());
+        if (aliases.containsKey(base))
+            return List.of();
+        String stem = NORMALIZED_PRIME_SUFFIX.matcher(base).replaceFirst("");
+        if (stem.length() < 2 || aliases.containsKey(stem))
+            return List.of();
+        List<String> suggestions = WarframeNameSimilarity.closestShortNames(stem, aliases.keySet());
+        String suffix = key.substring(stem.length());
+        // 仅在连写的整个词未命中时再尝试修正其中的别名。变体修饰词必须原样保留。
+        if (allowWeapons && suggestions.isEmpty() && suffix.isEmpty() && stem.length() >= 4)
+            return suggestWeaponVariants(stem, aliases);
+        return suffix.isEmpty() ? suggestions : suggestions.stream().map(alias -> alias + suffix).toList();
+    }
+
+    /** 在首尾尝试别名纠错，只有官方武器及父路径证实了剩余修饰词，才允许这次拆分。 */
+    private List<String> suggestWeaponVariants(String key, Map<String, List<String>> aliases) {
+        Map<String, Double> scores = new LinkedHashMap<>();
+        for (String alias : aliases.keySet()) {
+            int boundary = key.length() - alias.length();
+            if (alias.length() < 2 || boundary < 2)
+                continue;
+            double start = WarframeNameSimilarity.shortNameScore(key.substring(0, alias.length()), alias);
+            if (start > 0)
+                scores.put(alias + key.substring(alias.length()), start);
+            double end = WarframeNameSimilarity.shortNameScore(key.substring(boundary), alias);
+            if (end > 0)
+                scores.put(key.substring(0, boundary) + alias, end);
+        }
+        return WarframeNameSimilarity.bestKeys(scores).stream().filter(candidate -> {
+            Set<WarframeMarketSearchTermDTO> verified = new LinkedHashSet<>();
+            addWeaponVariants(verified, candidate, aliases);
+            return !verified.isEmpty();
+        }).toList();
+    }
+
+    /**
+     * 仅在原目录查无结果后启用。先核对正式武器名和变体，再复原别名、限定词和简称。 此处只生成检索词。配方、遗物和掉落的收录范围各自独立，不要求它们存在相同的装备主记录。
+     */
+    @Override
+    public WarframeItemNameDTO suggestQueryNames(String input, List<WarframeOfficialDataDomain> domains) {
+        String raw = CharSequenceUtil.trimToEmpty(input);
+        String key = WarframeNameNormalizer.item(raw);
+        WarframeItemNameDTO empty = new WarframeItemNameDTO(raw, List.of(), false);
+        if (key.length() < 2 || raw.startsWith("/") || !WarframeNameNormalizer.hasChinese(key))
+            return empty;
+        Map<String, List<String>> aliases = warframeCommunityCatalogService.aliasTargets();
+        if (aliases.containsKey(key))
+            return empty;
+        // 已有正式武器纠错具有前后锚点。先核对它，避免相似但无关的别名抢占已知武器。
+        boolean allowWeapons = domains.contains(WarframeOfficialDataDomain.WEAPON);
+        if (allowWeapons) {
+            List<String> variants = verifiedWeaponVariants(key, aliases);
+            if (!variants.isEmpty())
+                return new WarframeItemNameDTO(raw, variants, true);
+            List<WarframeOfficialNameDTO> weapons = suggestWeaponNames(raw);
+            if (!weapons.isEmpty())
+                return new WarframeItemNameDTO(raw, weapons.stream().map(WarframeOfficialNameDTO::localizedName)
+                    .filter(Objects::nonNull).distinct().toList(), false);
+        }
+        List<String> corrections = aliasSuggestions(key, aliases, allowWeapons);
+        if (!corrections.isEmpty()) {
+            Set<String> names = new LinkedHashSet<>();
+            for (String correction : corrections) {
+                WarframeItemNameDTO expanded = expandName(correction, aliases);
+                if (expanded.alias())
+                    names.addAll(expanded.candidates());
+                else if (allowWeapons)
+                    names.addAll(verifiedWeaponVariants(correction, aliases));
+            }
+            return new WarframeItemNameDTO(raw, List.copyOf(names), true);
+        }
+        if (expandName(raw, aliases).alias())
+            return empty;
+        if (domains.contains(WarframeOfficialDataDomain.ARCANE)) {
+            List<String> arcanes = correctedArcaneNames(key);
+            if (!arcanes.isEmpty()) {
+                // 裸简称纠错后仍可能同时对应 MOD。只有明确指定赋能的查询才收窄到赋能本身。
+                if (domains.contains(WarframeOfficialDataDomain.UPGRADE)
+                    && key.equals(WarframeNameNormalizer.arcaneShortName(key))) {
+                    Set<String> candidates = new LinkedHashSet<>(arcanes);
+                    arcanes.stream().map(WarframeNameNormalizer::item).map(WarframeNameNormalizer::arcaneShortName)
+                        .flatMap(this::relatedMods).map(WarframeOfficialNameDTO::localizedName).filter(Objects::nonNull)
+                        .forEach(candidates::add);
+                    return new WarframeItemNameDTO(raw, List.copyOf(candidates), false);
+                }
+                return new WarframeItemNameDTO(raw, arcanes, false);
+            }
+        }
+        return empty;
+    }
+
+    /** 复用拍卖的父武器校验，只保留同一变体的公开中文名，避免把两种语言当成两个选择。 */
+    private List<String> verifiedWeaponVariants(String key, Map<String, List<String>> aliases) {
+        Set<WarframeMarketSearchTermDTO> terms = new LinkedHashSet<>();
+        addWeaponVariants(terms, key, aliases);
+        return terms.stream().map(WarframeMarketSearchTermDTO::text).filter(WarframeNameNormalizer::hasChinese)
+            .distinct().toList();
+    }
+
+    /** 只在已采纳赋能名称中打分。不依赖游戏内物品是否同时有市场挂单。 */
+    private List<String> correctedArcaneNames(String key) {
+        String shortName = WarframeNameNormalizer.arcaneShortName(key);
+        if (shortName.length() < 2)
+            return List.of();
+        WarframeOfficialNameIndexDTO index = warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.ARCANE);
+        Map<String, Double> scores = new LinkedHashMap<>();
+        for (WarframeOfficialNameDTO row : index.items().values()) {
+            String name = row.localizedName();
+            if (name == null || !name.startsWith("赋能·"))
+                continue;
+            String candidate = WarframeNameNormalizer.arcaneShortName(WarframeNameNormalizer.item(name));
+            if (shortName.equals(candidate))
+                return List.of(name);
+            double score = WarframeNameSimilarity.shortNameScore(shortName, candidate);
+            if (score > 0)
+                scores.put(name, score);
+        }
+        return WarframeNameSimilarity.bestKeys(scores);
+    }
+
+    /** 仅匹配比类名长的别名，避免把同名战甲当成同伴。结果只来自当前别名快照。 */
+    @Override
+    public List<String> aliasTargetsBySuffix(String suffix) {
+        String key = WarframeNameNormalizer.item(suffix);
+        if (key.isEmpty())
+            return List.of();
+        return warframeCommunityCatalogService.aliasTargets().entrySet().stream()
+            .filter(entry -> entry.getKey().length() > key.length() && entry.getKey().endsWith(key))
+            .flatMap(entry -> entry.getValue().stream()).distinct().sorted().toList();
+    }
+
+    /** 同一请求内使用同一版别名，以免目录更新时前缀和完整名称分属两版。 */
+    private static WarframeItemNameDTO expandName(String raw, Map<String, List<String>> aliases) {
+        List<String> exact = aliases.get(WarframeNameNormalizer.item(raw));
+        if (exact != null)
+            return new WarframeItemNameDTO(raw, exact, true);
+
+        String separated = WORD_BREAK.matcher(raw).replaceAll(" ");
+        // 先保护紧贴“蓝图”的完整别名。例如“石头蓝图”中的“头”属于战甲别名。
+        if (separated.endsWith("蓝图")) {
+            String base = separated.substring(0, separated.length() - "蓝图".length());
+            List<String> targets = aliases.get(WarframeNameNormalizer.item(base));
+            if (targets != null)
+                return new WarframeItemNameDTO(raw, targets.stream().map(target -> target + " 蓝图").toList(), true);
+        }
+        String part = WarframeNameNormalizer.attachedPart(separated);
+        if (!part.isEmpty())
+            separated = separated.substring(0, separated.length() - part.length()) + " " + part;
+        // 从最长的独立词组向左查找，命中后只处理一次后缀，禁止把一个别名递归替换成另一个。
+        for (int end = separated.length(); end > 0;) {
+            String prefix = separated.substring(0, end);
+            List<String> targets = end == separated.length() ? null : aliases.get(WarframeNameNormalizer.item(prefix));
+            String suffix = separated.substring(end).strip();
+            Matcher version = ITEM_PRIME.matcher(prefix);
+            if (targets == null && version.find()) {
+                String base = prefix.substring(0, version.start()).strip();
+                targets = aliases.get(WarframeNameNormalizer.item(base));
+                if (targets == null && version.group().strip().equalsIgnoreCase("p"))
+                    targets = List.of(base);
+                suffix = ("Prime " + suffix).strip();
+            }
+            if (targets != null) {
+                String qualifier = suffix.replaceFirst("(^| )头(?=蓝图$|$)", "$1头部").replaceFirst("(^| )总图$", "$1蓝图");
+                return new WarframeItemNameDTO(raw,
+                    targets.stream().map(target -> (target + " " + qualifier).strip()).distinct().toList(), true);
+            }
+            int boundary = prefix.lastIndexOf(' ');
+            end = boundary < 0 ? 0 : boundary;
+        }
+        return new WarframeItemNameDTO(raw, List.of(separated), false);
+    }
+
+    /**
+     * 无分类的玩家查询才组合完整目录。沿用已有本地化关联，但最终必须复核公开名称； 市场、紫卡和外部协议仍可通过 resolveExact 使用内部业务键。
+     */
+    @Override
+    public WarframeItemResolutionDTO resolvePublicName(String input) {
+        String raw = CharSequenceUtil.trimToEmpty(input);
+        if (raw.isEmpty() || raw.startsWith("/"))
+            return WarframeItemResolutionDTO.notFound();
+        SearchIndex index = searchIndex();
+        WarframeItemNameDTO name = expandName(raw, index.aliasTargets());
+        String key = WarframeNameNormalizer.item(raw);
+        // 完整登记的玩家称呼优先于推断出的赋能简称。明确查赋能时仍按该资料域处理。
+        List<WarframeOfficialNameDTO> arcanes =
+            index.aliasTargets().containsKey(key) ? List.of() : arcaneShortNames(key);
+        if (arcanes.isEmpty())
+            return resolveCandidates(publicRows(index, name),
+                name.alias() ? WarframeItemMatchSource.ALIAS : WarframeItemMatchSource.INPUT);
+
+        // 先交付完整身份和可验证的简称，再列出文字相近的 MOD，防止分页把精确目标挤出首页。
+        Stream<WarframeOfficialNameDTO> exact = Stream.concat(publicRows(index, name), arcanes.stream());
+        return resolveCandidates(Stream.concat(exact, relatedMods(key)), WarframeItemMatchSource.SHORT_NAME);
+    }
+
+    /** 实体查询展示纠错来源。保留 resolvePublicName 的严格契约，市场和自动识别不接受推断身份。 */
+    @Override
+    public WarframeItemResolutionDTO resolvePlayerName(String input) {
+        WarframeItemResolutionDTO exact = resolvePublicName(input);
+        if (exact.found() || exact.ambiguous())
+            return exact;
+        WarframeItemNameDTO suggested = suggestQueryNames(input, List.of(WarframeOfficialDataDomain.WEAPON,
+            WarframeOfficialDataDomain.ARCANE, WarframeOfficialDataDomain.UPGRADE));
+        if (suggested.candidates().isEmpty())
+            return exact;
+        return resolveCandidates(publicRows(searchIndex(), suggested), WarframeItemMatchSource.TYPO);
+    }
+
+    /** 按展开后的公开名称复核双语身份，防止把内部路径末段当成玩家称呼。 */
+    private static Stream<WarframeOfficialNameDTO> publicRows(SearchIndex index, WarframeItemNameDTO name) {
+        return name.keys().stream().flatMap(key -> index.nameKeys(key).stream().map(index::item)
+            .filter(row -> row != null && row.matchesPublicName(key)));
+    }
+
+    /** 用既有赋能索引反查正式全名，避免把任意词尾、其他前缀或内部键当作别名。 */
+    private List<WarframeOfficialNameDTO> arcaneShortNames(String key) {
+        if (key.length() < 2)
+            return List.of();
+        WarframeOfficialNameIndexDTO arcanes =
+            warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.ARCANE);
+        boolean chinese = WarframeNameNormalizer.hasChinese(key);
+        String shortName = WarframeNameNormalizer.stripArcaneSuffix(key);
+        String fullName = (chinese ? "赋能" : "arcane") + shortName;
+        return arcanes.publicNames(fullName).stream().filter(row -> {
+            String displayName = chinese ? row.localizedName() : row.officialName();
+            return displayName != null
+                && (chinese ? displayName.startsWith("赋能·")
+                    : displayName.regionMatches(true, 0, "Arcane ", 0, "Arcane ".length()))
+                && WarframeNameNormalizer.item(displayName).equals(fullName);
+        }).toList();
+    }
+
+    /** 跨类型使用简称时保留同词 MOD。只有真实赋能简称命中后才检查 MOD 目录。 */
+    private Stream<WarframeOfficialNameDTO> relatedMods(String key) {
+        WarframeOfficialNameIndexDTO mods = warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.UPGRADE);
+        return mods.items().values().stream()
+            .filter(row -> contains(row.localizedName(), key) || contains(row.officialName(), key))
+            .sorted(Comparator.comparing(WarframeOfficialNameDTO::bkey));
+    }
+
+    /** 按需取单域索引或跨域名称目录。先查公开原名，正式名称命中时无需加载社区或其他资料。 */
+    @Override
+    public List<WarframeOfficialNameDTO> searchNames(String input, List<WarframeOfficialDataDomain> domains) {
+        String raw = CharSequenceUtil.trimToEmpty(input);
+        String key = WarframeNameNormalizer.item(raw);
+        if (key.isEmpty() || raw.startsWith("/"))
+            return List.of();
+        List<WarframeOfficialNameIndexDTO> indexes =
+            domains.stream().map(warframeOfficialLookupService::nameIndex).toList();
+        List<WarframeOfficialNameDTO> exact = publicMatches(indexes, List.of(key));
+        if (domains.contains(WarframeOfficialDataDomain.ARCANE)) {
+            List<WarframeOfficialNameDTO> arcanes = arcaneShortNames(key);
+            if (!arcanes.isEmpty()) {
+                Stream<WarframeOfficialNameDTO> candidates = Stream.concat(exact.stream(), arcanes.stream());
+                if (domains.size() > 1) {
+                    WarframeItemNameDTO expanded = resolveName(raw);
+                    if (expanded.alias()) {
+                        List<WarframeOfficialNameDTO> registered = publicMatches(indexes, expanded.keys());
+                        if (!registered.isEmpty())
+                            return registered;
+                    }
+                    if (domains.contains(WarframeOfficialDataDomain.UPGRADE))
+                        candidates = Stream.concat(candidates, relatedMods(key));
+                }
+                return candidates.distinct().toList();
+            }
+        }
+        if (!exact.isEmpty())
+            return exact;
+
+        WarframeItemNameDTO name = resolveName(raw);
+        List<String> keys = name.keys();
+        if (name.alias() || !keys.contains(key)) {
+            List<WarframeOfficialNameDTO> expanded = publicMatches(indexes, keys);
+            // 版本简写本身也会产生展开词，例如把末尾 P 展成 Prime。仍允许纠正前面的别名。
+            return expanded.isEmpty() ? publicMatches(indexes, suggestQueryNames(raw, domains).keys()) : expanded;
+        }
+        // P 前缀只用于 MOD 目录，不能让它改变武器、交易或裂罅的版本选择。
+        Matcher mod = MOD_PRIME.matcher(raw);
+        int upgrades = domains.indexOf(WarframeOfficialDataDomain.UPGRADE);
+        if (upgrades >= 0 && mod.find())
+            return indexes.get(upgrades).publicNames(WarframeNameNormalizer.item(raw.substring(mod.end()) + " Prime"));
+
+        // 词条本身不是官方身份。只允许其检索词在当前目录再次精确命中，不用 Wiki 的模糊评分。
+        List<String> alternatives = warframeWikiSearchService.equivalentKeys(raw);
+        if (!alternatives.isEmpty()) {
+            List<WarframeOfficialNameDTO> confirmed = publicMatches(indexes, alternatives);
+            if (!confirmed.isEmpty())
+                return confirmed;
+        }
+        String fragment = raw.toLowerCase(Locale.ROOT);
+        List<WarframeOfficialNameDTO> fragments = indexes.stream()
+            .flatMap(index -> index.items().values().stream()
+                .filter(row -> contains(row.localizedName(), fragment) || contains(row.officialName(), fragment))
+                .sorted(Comparator.comparing(WarframeOfficialNameDTO::bkey)))
+            .toList();
+        return fragments.isEmpty() ? publicMatches(indexes, suggestQueryNames(raw, domains).keys()) : fragments;
+    }
+
+    /** 复用武器名称快照，只对近分命中项反查公开名。内部键、路径尾段和别名不能独立确认证据。 */
+    @Override
+    public List<WarframeOfficialNameDTO> suggestWeaponNames(String input) {
+        String key = WarframeNameNormalizer.item(input);
+        if (!WarframeNameSimilarity.canCorrectWeaponName(key) || input.strip().startsWith("/")
+            || warframeCommunityCatalogService.aliasTargets().containsKey(key))
+            return List.of();
+        WarframeOfficialNameIndexDTO weapons =
+            warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.WEAPON);
+        Map<String, Double> scores = new LinkedHashMap<>();
+        for (String candidate : weapons.names().keySet()) {
+            double score = WarframeNameSimilarity.weaponTypoScore(key, candidate);
+            if (score > 0) {
+                for (WarframeOfficialNameDTO row : weapons.publicNames(candidate))
+                    scores.merge(WarframeOfficialNameIndexDTO.identity(row.domainCode(), row.bkey()), score, Math::max);
+            }
+        }
+        return WarframeNameSimilarity.bestKeys(scores).stream().map(weapons.items()::get).toList();
+    }
+
+    /** 只核对公开名称，同一行命中双语入口时去重。 */
+    private static List<WarframeOfficialNameDTO> publicMatches(List<WarframeOfficialNameIndexDTO> indexes,
+        List<String> keys) {
+        if (indexes.size() == 1 && keys.size() == 1)
+            return indexes.getFirst().publicNames(keys.getFirst());
+        return indexes.stream().flatMap(index -> keys.stream().flatMap(key -> index.publicNames(key).stream()))
+            .distinct().toList();
+    }
+
+    /** 官方记录允许单语名称缺失。 */
+    private static boolean contains(String name, String fragment) {
+        return name != null && name.toLowerCase(Locale.ROOT).contains(fragment);
+    }
 
     /**
      * 通用物品搜索允许中文简称和高置信纠错；不代表 OCR 已确认原文身份。
@@ -126,140 +481,116 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
     }
 
     /**
-     * 结合官方名称、译名与社区别名生成市场查询候选词。
-     *
-     * <p>
-     * Warframe Market 的词库不是官方导出表的简单别名表。这里保留原始输入，并补充物品别名、Prime 变体和常见部件英文词，供 WM 目录做候选评分；Wiki 专用术语不参与该链路。
-     * </p>
-     *
-     * @param input 待解析或校验的输入。
-     * @return 按当前条件筛选或转换后的数据集合。
+     * 普通市场只接收完整名称和确定的版本。家族、部件、纠错交给商品目录裁决， 不再对一段输入反复执行所有社区替换规则或跨表模糊纠错。
      */
+    @Override
     public List<WarframeMarketSearchTermDTO> marketSearchTerms(String input) {
         String raw = CharSequenceUtil.trimToEmpty(input);
-        if (CharSequenceUtil.isBlank(raw))
-            return List.of();
-
+        Matcher prefix = MOD_PRIME.matcher(raw);
+        if (prefix.find())
+            raw = raw.substring(prefix.end()) + " Prime";
+        SearchIndex index = searchIndex();
         Set<WarframeMarketSearchTermDTO> terms = new LinkedHashSet<>();
-        terms.add(new WarframeMarketSearchTermDTO(raw, WarframeItemMatchSource.INPUT));
-        Map<String, List<String>> aliases = warframeCommunityCatalogService.aliasTargets();
-        aliases.getOrDefault(WarframeNameNormalizer.item(raw), List.of())
-            .forEach(aliasTarget -> addMarketTerm(terms, aliasTarget, WarframeItemMatchSource.ALIAS));
-        List<AliasReplacement> replacements = aliasReplacements();
-        addResolvedMarketTerms(terms, raw, replacements);
+        WarframeItemNameDTO expanded = expandName(raw, index.aliasTargets());
+        addMarketNames(terms, expanded, index);
+        String rawKey = WarframeNameNormalizer.item(raw);
+        if (index.aliasTargets().containsKey(rawKey))
+            return List.copyOf(terms);
+        if (terms.size() == 1)
+            addWeaponVariants(terms, rawKey, index.aliasTargets());
+        List<WarframeOfficialNameDTO> arcanes = arcaneShortNames(rawKey);
+        if (!arcanes.isEmpty())
+            Stream.concat(arcanes.stream(), relatedMods(rawKey)).forEach(row -> {
+                addMarketTerm(terms, row.officialName(), WarframeItemMatchSource.FRAGMENT);
+                addMarketTerm(terms, row.localizedName(), WarframeItemMatchSource.FRAGMENT);
+            });
         String base = PRIME_SUFFIX.matcher(raw).replaceFirst("").strip();
-        if (!base.equals(raw) && !base.isBlank()) {
-            String key = WarframeNameNormalizer.item(base);
+        if (!base.equals(raw) && !base.isEmpty()) {
             Set<WarframeMarketSearchTermDTO> bases = new LinkedHashSet<>();
-            aliases.getOrDefault(key, List.of())
-                .forEach(aliasTarget -> addMarketTerm(bases, aliasTarget, WarframeItemMatchSource.ALIAS));
-            if (bases.isEmpty() && WarframeNameNormalizer.hasChinese(key)) {
-                aliases.entrySet().stream()
-                    .filter(entry -> entry.getKey().startsWith(key)
-                        && !NORMALIZED_PRIME_SUFFIX.matcher(entry.getKey()).find())
-                    .flatMap(entry -> entry.getValue().stream())
-                    .filter(name -> !WarframeNameNormalizer.item(name).endsWith("prime"))
-                    .forEach(aliasTarget -> addMarketTerm(bases, aliasTarget, WarframeItemMatchSource.FRAGMENT));
+            WarframeItemNameDTO name = expandName(base, index.aliasTargets());
+            addMarketNames(bases, name, index);
+            if (!name.alias() && WarframeNameNormalizer.hasChinese(base)) {
+                String key = WarframeNameNormalizer.item(base);
+                index.aliasTargets().forEach((alias, targets) -> {
+                    if (alias.startsWith(key) && !NORMALIZED_PRIME_SUFFIX.matcher(alias).find())
+                        targets.stream().filter(target -> !WarframeNameNormalizer.item(target).endsWith("prime"))
+                            .forEach(target -> addMarketTerm(bases, target, WarframeItemMatchSource.FRAGMENT));
+                });
             }
-            addResolvedMarketTerms(bases, base, replacements);
-            terms.add(new WarframeMarketSearchTermDTO(base + " Prime", WarframeItemMatchSource.INPUT));
-            terms.add(new WarframeMarketSearchTermDTO("Primed " + base, WarframeItemMatchSource.INPUT));
-            for (WarframeMarketSearchTermDTO baseTerm : bases) {
-                terms.add(new WarframeMarketSearchTermDTO(baseTerm.text() + " Prime", baseTerm.source()));
-                terms.add(new WarframeMarketSearchTermDTO("Primed " + baseTerm.text(), baseTerm.source()));
+            for (WarframeMarketSearchTermDTO term : bases) {
+                addMarketTerm(terms, term.text() + " Prime", term.source());
+                addMarketTerm(terms, "Primed " + term.text(), term.source());
             }
         }
         return List.copyOf(terms);
     }
 
-    /**
-     * 展开复合别名并保留官方物品解析的匹配阶段。
-     *
-     * @param terms 已收集的市场候选词
-     * @param input 原查询或拆掉 Prime 后缀后的名称
-     * @param replacements 当前目录中的别名替换规则
-     */
-    private void addResolvedMarketTerms(Set<WarframeMarketSearchTermDTO> terms, String input,
-        List<AliasReplacement> replacements) {
-        String expanded = replaceAliases(input, replacements);
-        WarframeItemMatchSource expansionSource =
-            input.equals(expanded) ? WarframeItemMatchSource.INPUT : WarframeItemMatchSource.ALIAS;
-        addMarketTerm(terms, expanded, expansionSource);
-        WarframeItemResolutionDTO resolution = resolve(expanded);
-        if (resolution.found()) {
-            WarframeItemMatchSource source =
-                resolution.source() == WarframeItemMatchSource.INPUT ? expansionSource : resolution.source();
-            addMarketTerm(terms, resolution.item().getOfficialName(), source);
-            addMarketTerm(terms, resolution.item().getLocalizedName(), source);
-        }
+    /** 拍卖限定实际武器目录；不做普通商品的套装推断和 MOD 前缀转换。 */
+    @Override
+    public List<String> auctionWeaponSearchTerms(String input) {
+        SearchIndex index = searchIndex();
+        Set<WarframeMarketSearchTermDTO> terms = new LinkedHashSet<>();
+        WarframeItemNameDTO name = expandName(input.strip(), index.aliasTargets());
+        addMarketNames(terms, name, index);
+        String key = WarframeNameNormalizer.item(input);
+        if (terms.size() == 1 && !index.aliasTargets().containsKey(key))
+            addWeaponVariants(terms, key, index.aliasTargets());
+        return terms.stream().map(WarframeMarketSearchTermDTO::text).distinct().toList();
     }
 
     /**
-     * 收录非空名称，同一个名称可以保留多条命中依据。
-     *
-     * @param terms 已收集的市场候选词
-     * @param text 候选名称
-     * @param source 命中来源
+     * 变体词可以出现在武器别名前后。只按输入边界查别名，并要求正式武器名和父路径同时吻合。 不为“亡魂”“信条”等每个版本维护另一份对应表。
      */
+    private void addWeaponVariants(Set<WarframeMarketSearchTermDTO> terms, String key,
+        Map<String, List<String>> aliases) {
+        if (aliases.isEmpty() || key.length() < 2)
+            return;
+        WarframeOfficialNameIndexDTO weapons = null;
+        for (int split = 1; split < key.length(); split++) {
+            String left = key.substring(0, split);
+            String right = key.substring(split);
+            if (!aliases.containsKey(left) && !aliases.containsKey(right))
+                continue;
+            if (weapons == null)
+                weapons = warframeOfficialLookupService.nameIndex(WarframeOfficialDataDomain.WEAPON);
+            addVerifiedVariants(terms, weapons, aliases.getOrDefault(left, List.of()), right);
+            addVerifiedVariants(terms, weapons, aliases.getOrDefault(right, List.of()), left);
+        }
+    }
+
+    /** 仅把已核对过的同族完整名称交给目标交易目录。 */
+    private static void addVerifiedVariants(Set<WarframeMarketSearchTermDTO> terms,
+        WarframeOfficialNameIndexDTO weapons, List<String> targets, String modifier) {
+        for (String target : targets) {
+            for (WarframeOfficialNameDTO base : weapons.publicNames(WarframeNameNormalizer.item(target))) {
+                Stream.of(base.localizedName(), base.officialName()).filter(Objects::nonNull)
+                    .map(WarframeNameNormalizer::item).flatMap(label -> Stream.of(modifier + label, label + modifier))
+                    .flatMap(label -> weapons.publicNames(label).stream())
+                    .filter(candidate -> base.bkey().equalsIgnoreCase(candidate.parentName())).forEach(candidate -> {
+                        addMarketTerm(terms, candidate.officialName(), WarframeItemMatchSource.ALIAS);
+                        addMarketTerm(terms, candidate.localizedName(), WarframeItemMatchSource.ALIAS);
+                    });
+            }
+        }
+    }
+
+    /** 每个别名只展开一遍。双语名只来自对应公开身份，禁止将近似项扩展为高优先级搜索词。 */
+    private static void addMarketNames(Set<WarframeMarketSearchTermDTO> terms, WarframeItemNameDTO name,
+        SearchIndex index) {
+        WarframeItemMatchSource source = name.alias() ? WarframeItemMatchSource.ALIAS : WarframeItemMatchSource.INPUT;
+        name.candidates().forEach(candidate -> addMarketTerm(terms, candidate, source));
+        publicRows(index, name).forEach(row -> {
+            addMarketTerm(terms, row.officialName(), source);
+            addMarketTerm(terms, row.localizedName(), source);
+            addMarketTerm(terms, row.marketSlug(), source);
+        });
+    }
+
+    /** 名称投影可能只有单语文本。 */
     private static void addMarketTerm(Set<WarframeMarketSearchTermDTO> terms, String text,
         WarframeItemMatchSource source) {
         if (CharSequenceUtil.isNotBlank(text))
-            terms.add(new WarframeMarketSearchTermDTO(text.trim(), source));
-    }
-
-    /** {@inheritDoc} */
-    @Override
-    public List<WarframeMarketSearchTermDTO> exactMarketSearchTerms(String input) {
-        String raw = CharSequenceUtil.trimToEmpty(input);
-        List<AliasReplacement> replacements = aliasReplacements();
-        SearchIndex index = searchIndex();
-        Set<WarframeMarketSearchTermDTO> terms = new LinkedHashSet<>();
-        addExactMarketTerms(terms, raw, replacements, index);
-        String base = CharSequenceUtil.trim(PRIME_SUFFIX.matcher(raw).replaceFirst(""));
-        if (!base.equals(raw) && CharSequenceUtil.isNotBlank(base)) {
-            Set<WarframeMarketSearchTermDTO> bases = new LinkedHashSet<>();
-            addExactMarketTerms(bases, base, replacements, index);
-            for (WarframeMarketSearchTermDTO baseTerm : bases)
-                addMarketTerm(terms, baseTerm.text() + " Prime", baseTerm.source());
-        }
-        return List.copyOf(terms);
-    }
-
-    /** {@inheritDoc} */
-    @Override
-    public List<String> auctionWeaponSearchTerms(String input) {
-        return exactMarketSearchTerms(input).stream().map(WarframeMarketSearchTermDTO::text).distinct().toList();
-    }
-
-    /**
-     * 收录原查询、完整名称的其他译名及已采纳别名，并标明是否经过别名展开。
-     *
-     * @param terms 已收集的候选词
-     * @param input 待展开的查询
-     * @param replacements 本次使用的社区别名规则
-     * @param index 本次使用的只读名称索引
-     */
-    private static void addExactMarketTerms(Set<WarframeMarketSearchTermDTO> terms, String input,
-        List<AliasReplacement> replacements, SearchIndex index) {
-        addMarketTerm(terms, input, WarframeItemMatchSource.INPUT);
-        String expanded = replaceAliases(input, replacements);
-        addMarketTerm(terms, expanded,
-            input.equals(expanded) ? WarframeItemMatchSource.INPUT : WarframeItemMatchSource.ALIAS);
-        String normalizedInput = WarframeNameNormalizer.item(input);
-        for (String name : Stream.of(input, expanded).map(WarframeNameNormalizer::item).distinct().toList()) {
-            Map<String, WarframeItemMatchSource> keysBySource = new LinkedHashMap<>();
-            WarframeItemMatchSource inputSource =
-                normalizedInput.equals(name) ? WarframeItemMatchSource.INPUT : WarframeItemMatchSource.ALIAS;
-            index.nameKeys(name).forEach(key -> keysBySource.putIfAbsent(key, inputSource));
-            index.aliasKeys(name).forEach(key -> keysBySource.putIfAbsent(key, WarframeItemMatchSource.ALIAS));
-            keysBySource.forEach((key, source) -> {
-                WarframeOfficialNameDTO item = index.item(key);
-                if (item != null) {
-                    addMarketTerm(terms, item.officialName(), source);
-                    addMarketTerm(terms, item.localizedName(), source);
-                }
-            });
-        }
+            terms.add(new WarframeMarketSearchTermDTO(text.strip(), source));
     }
 
     /** 显式预热名称索引；启动时不强制装载全部表，按需调用。 */
@@ -324,72 +655,6 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
     }
 
     /**
-     * 多目标黑话不替换；最长的唯一别名优先，避免截断复合名称。
-     *
-     * @return 当前社区快照对应的预编译规则。
-     */
-    private List<AliasReplacement> aliasReplacements() {
-        List<WarframeCommunityRecordDTO<AliasDTO>> source = warframeCommunityCatalogService.aliases();
-        if (source.isEmpty())
-            return List.of();
-        return warframeDatasetCache.project(WarframeDatasetCacheNames.community(WarframeCommunityDataset.ALIAS),
-            ALIAS_REPLACEMENT_VIEW, source, () -> compileAliases(source));
-    }
-
-    /**
-     * 编译别名集合。
-     *
-     * @param source 来源
-     * @return 匹配到的别名{@code Replacement}列表
-     */
-    private static List<AliasReplacement> compileAliases(List<WarframeCommunityRecordDTO<AliasDTO>> source) {
-        List<AliasDTO> aliases = source.stream().map(WarframeCommunityRecordDTO::details).filter(
-            alias -> CharSequenceUtil.isNotBlank(alias.aliasName()) && CharSequenceUtil.isNotBlank(alias.targetName()))
-            .sorted(Comparator.comparingInt((AliasDTO alias) -> alias.aliasName().length()).reversed()).toList();
-        Map<String, Set<String>> targets = new LinkedHashMap<>();
-        for (AliasDTO alias : aliases) {
-            targets.computeIfAbsent(WarframeNameNormalizer.item(alias.aliasName()), ignored -> new LinkedHashSet<>())
-                .add(WarframeNameNormalizer.item(alias.targetName()));
-        }
-        // 逐个替换必须保持最长别名优先，避免短别名截断复合黑话。
-        return aliases.stream().filter(alias -> targets.get(WarframeNameNormalizer.item(alias.aliasName())).size() == 1)
-            .map(WarframeItemResolverServiceImpl::compileAlias).toList();
-    }
-
-    /**
-     * 按完整空白词边界替换，源与目标都作字面文本处理。
-     *
-     * @param alias 人工维护的来源名称和目标名称。
-     * @return 可跨调用复用的字面文本替换。
-     */
-    private static AliasReplacement compileAlias(AliasDTO alias) {
-        String source = alias.aliasName();
-        boolean chinese =
-            source.codePoints().anyMatch(code -> Character.UnicodeScript.of(code) == Character.UnicodeScript.HAN);
-        String pattern = chinese ? Pattern.quote(source) : "(?<!\\S)" + Pattern.quote(source) + "(?!\\S)";
-        return new AliasReplacement(Pattern.compile(pattern, Pattern.CASE_INSENSITIVE),
-            Matcher.quoteReplacement(alias.targetName()));
-    }
-
-    /**
-     * 替换别名集合。
-     *
-     * @param input 输入
-     * @param replacements {@code replacements}
-     * @return {@code replace}别名集合文本
-     */
-    private static String replaceAliases(String input, List<AliasReplacement> replacements) {
-        String result = INFIX_PRIME.matcher(input).replaceAll(" Prime ");
-        for (AliasReplacement replacement : replacements)
-            result = replacement.pattern().matcher(result).replaceAll(replacement.target());
-        return result;
-    }
-
-    /** 单一可确定目标的社区文本替换。 */
-    private record AliasReplacement(Pattern pattern, String target) {
-    }
-
-    /**
      * 中文省略前缀属于一般搜索便利能力，精确 OCR 确认不会调用此方法。
      *
      * @param index 本次解析或查找使用的业务索引；按已经确认的业务身份组织。
@@ -430,12 +695,7 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
             return WarframeItemResolutionDTO.notFound();
         }
 
-        double bestScore = scores.values().stream().mapToDouble(Double::doubleValue).max().orElse(0D);
-        List<String> candidateKeys =
-            scores.entrySet().stream().filter(entry -> bestScore - entry.getValue() <= FUZZY_AMBIGUITY_MARGIN)
-                .sorted(Map.Entry.<String, Double>comparingByValue().reversed().thenComparing(Map.Entry::getKey))
-                .map(Map.Entry::getKey).toList();
-        return resolveKeys(index, candidateKeys, WarframeItemMatchSource.TYPO);
+        return resolveKeys(index, WarframeNameSimilarity.bestKeys(scores), WarframeItemMatchSource.TYPO);
     }
 
     /**
@@ -472,24 +732,19 @@ public class WarframeItemResolverServiceImpl implements WarframeItemResolverServ
         if (CollUtil.isEmpty(keys)) {
             return WarframeItemResolutionDTO.notFound();
         }
-        List<WarframeItemDTO> matches = keys.stream().map(index::item).filter(Objects::nonNull).distinct()
-            .map(WarframeItemResolverServiceImpl::toItem).sorted(itemComparator()).toList();
-        List<WarframeItemDTO> prioritized = prioritize(matches);
-        if (prioritized.size() == 1) {
-            return WarframeItemResolutionDTO.resolved(prioritized.getFirst(), source);
-        }
-        return CollUtil.isEmpty(prioritized) ? WarframeItemResolutionDTO.notFound()
-            : WarframeItemResolutionDTO.ambiguous(prioritized, source);
+        return resolveCandidates(keys.stream().map(index::item).filter(Objects::nonNull), source);
     }
 
-    /**
-     * 维护同身份择优在官方目录读取时完成；名称碰撞不通过遗留来源等级消歧。
-     *
-     * @param matches 匹配集合。
-     * @return 按当前条件筛选或转换后的数据集合。
-     */
-    private static List<WarframeItemDTO> prioritize(List<WarframeItemDTO> matches) {
-        return matches;
+    /** 同一业务身份的多个命中入口只展示一次，不以得分或遍历顺序裁决不同身份。 */
+    private static WarframeItemResolutionDTO resolveCandidates(Stream<WarframeOfficialNameDTO> candidates,
+        WarframeItemMatchSource source) {
+        Stream<WarframeItemDTO> identities = candidates.distinct().map(WarframeItemResolverServiceImpl::toItem);
+        List<WarframeItemDTO> matches =
+            (source == WarframeItemMatchSource.SHORT_NAME ? identities : identities.sorted(itemComparator())).toList();
+        if (matches.size() == 1)
+            return WarframeItemResolutionDTO.resolved(matches.getFirst(), source);
+        return matches.isEmpty() ? WarframeItemResolutionDTO.notFound()
+            : WarframeItemResolutionDTO.ambiguous(matches, source);
     }
 
     /**

@@ -1,15 +1,15 @@
 package com.nnm.bot.warframe.persistent.official.pojo.dto.record;
 
-import java.util.Optional;
-import com.nnm.bot.warframe.runtime.cache.dataset.DatasetSnapshotMetrics;
+import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
 import com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
 import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialReferenceKeys;
-import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
+import com.nnm.bot.warframe.runtime.cache.dataset.DatasetSnapshotMetrics;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /** 单个官方主表的轻量不可变索引，不包含社区别名或业务详情。 */
@@ -20,11 +20,17 @@ public record WarframeOfficialNameIndexDTO(Map<String, WarframeOfficialNameDTO> 
         String normalized = WarframeNameNormalizer.item(label);
         if (normalized.isEmpty())
             return Optional.empty();
-        List<String> keys = names.getOrDefault(normalized, List.of()).stream().map(items::get)
-            .filter(item -> item != null && (normalized.equals(WarframeNameNormalizer.item(item.officialName()))
-                || normalized.equals(WarframeNameNormalizer.item(item.localizedName()))))
-            .map(WarframeOfficialNameDTO::bkey).distinct().limit(2).toList();
+        List<String> keys =
+            publicNames(normalized).stream().map(WarframeOfficialNameDTO::bkey).distinct().limit(2).toList();
         return keys.size() == 1 ? Optional.of(keys.getFirst()) : Optional.empty();
+    }
+
+    /** 名称索引也收录路径尾段。按公开双语名称复核，并保留同名不同身份。 */
+    public List<WarframeOfficialNameDTO> publicNames(String normalized) {
+        if (normalized.isEmpty())
+            return List.of();
+        return names.getOrDefault(normalized, List.of()).stream().map(items::get)
+            .filter(item -> item != null && item.matchesPublicName(normalized)).toList();
     }
 
     /** @return 本数据集快照拥有的业务记录数。 */

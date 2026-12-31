@@ -58,10 +58,10 @@ public class WarframeRivenAuctionInputServiceImpl implements WarframeRivenAuctio
      */
     @Override
     public WarframeRivenAuctionParseDTO parse(List<String> tokens, List<WarframeMarketAuctionWeaponDTO> weapons) {
-        NameMatch initial =
-            findName(tokens, List.of(0), weapons, List.of(WeaponNameMatch.EXACT, WeaponNameMatch.FRAGMENT), Set.of());
+        NameMatch initial = findName(tokens, List.of(0), weapons,
+            List.of(WeaponNameMatch.RIVEN_EXACT, WeaponNameMatch.FRAGMENT), Set.of());
         if (initial != null && initial.candidates().size() > 1)
-            return new AmbiguousWeaponDTO(initial.candidates());
+            return new AmbiguousWeaponDTO(initial.candidates(), initial.filters(tokens));
 
         List<WarframeRivenAttributeDTO> definitions = warframeRivenAttributeService.definitions();
         Map<String, Set<List<String>>> attributes =
@@ -77,21 +77,20 @@ public class WarframeRivenAuctionInputServiceImpl implements WarframeRivenAuctio
                     starts.add(index);
             }
             match = findName(tokens, starts.subList(1, starts.size()), weapons,
-                List.of(WeaponNameMatch.EXACT, WeaponNameMatch.FRAGMENT), attributes.keySet());
+                List.of(WeaponNameMatch.RIVEN_EXACT, WeaponNameMatch.FRAGMENT), attributes.keySet());
             if (match == null) {
                 WarframeRivenAuctionParseDTO joined =
                     parseJoinedName(tokens, weapons, definitions, attributes, keywords);
                 if (joined != null)
                     return joined;
-                match = findName(tokens, starts, weapons, List.of(WeaponNameMatch.TYPO), attributes.keySet());
+                match = findName(tokens, starts, weapons, List.of(WeaponNameMatch.RIVEN_TYPO), attributes.keySet());
             }
         }
         if (match == null)
             return new InvalidDTO(MarketErrorCode.RIVEN_AUCTION_WEAPON_NOT_FOUND, null);
+        List<String> filters = match.filters(tokens);
         if (match.candidates().size() > 1)
-            return new AmbiguousWeaponDTO(match.candidates());
-        List<String> filters = new ArrayList<>(tokens.subList(0, match.start()));
-        filters.addAll(tokens.subList(match.end(), tokens.size()));
+            return new AmbiguousWeaponDTO(match.candidates(), filters);
         AttributeFilters parsed = parseAttributes(filters, attributes, keywords);
         return parsed.error() != null ? parsed.error() : new ResolvedDTO(match.candidates().getFirst(),
             parsed.positive(), parsed.negative(), parsed.requireNegative(), definitions);
@@ -115,14 +114,18 @@ public class WarframeRivenAuctionInputServiceImpl implements WarframeRivenAuctio
             AttributeFilters parsed = parseAttributes(filters, attributes, keywords);
             if (parsed.error() != null)
                 continue;
+            // 只有后缀能完整解析为筛选项时才对前缀纠错，防止把属性吞进武器名。
+            String weaponName = first.substring(0, boundary);
             List<WarframeMarketAuctionWeaponDTO> candidates =
-                warframeMarketWeaponMatcher.match(first.substring(0, boundary), weapons, WeaponNameMatch.EXACT);
+                warframeMarketWeaponMatcher.match(weaponName, weapons, WeaponNameMatch.RIVEN_EXACT);
+            if (candidates.isEmpty() && weaponName.length() >= 2 && WarframeNameNormalizer.hasChinese(weaponName))
+                candidates = warframeMarketWeaponMatcher.match(weaponName, weapons, WeaponNameMatch.RIVEN_TYPO);
             if (candidates.size() == 1) {
                 return new ResolvedDTO(candidates.getFirst(), parsed.positive(), parsed.negative(),
                     parsed.requireNegative(), definitions);
             }
             if (candidates.size() > 1)
-                return new AmbiguousWeaponDTO(candidates);
+                return new AmbiguousWeaponDTO(candidates, filters);
         }
         return null;
     }
@@ -133,7 +136,7 @@ public class WarframeRivenAuctionInputServiceImpl implements WarframeRivenAuctio
         for (WeaponNameMatch mode : matchModes) {
             for (int start : starts) {
                 String[] remaining = tokens.subList(start, tokens.size()).toArray(String[]::new);
-                int boundary = mode == WeaponNameMatch.TYPO && remaining.length > 1
+                int boundary = mode == WeaponNameMatch.RIVEN_TYPO && remaining.length > 1
                     ? fuzzyNameEnd(remaining, remaining.length, attributes) : remaining.length;
                 for (; boundary > 0; boundary--) {
                     List<WarframeMarketAuctionWeaponDTO> candidates = warframeMarketWeaponMatcher
@@ -148,6 +151,12 @@ public class WarframeRivenAuctionInputServiceImpl implements WarframeRivenAuctio
 
     /** 武器对应的词段位置和已排序的候选。 */
     private record NameMatch(int start, int end, List<WarframeMarketAuctionWeaponDTO> candidates) {
+        /** 词条可以放在武器前后，选定候选时只替换命中的武器词段。 */
+        private List<String> filters(List<String> tokens) {
+            List<String> filters = new ArrayList<>(tokens.subList(0, start));
+            filters.addAll(tokens.subList(end, tokens.size()));
+            return filters;
+        }
     }
 
     /** 按同一套词条语法识别武器前后的词段，保留复合词、负面修饰及歧义校验。 */

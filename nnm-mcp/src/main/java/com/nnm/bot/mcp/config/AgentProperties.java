@@ -26,8 +26,10 @@ public class AgentProperties {
         private boolean worldState = true;
         /** 玩家市场、行情和交易查询。 */
         private boolean market = true;
-        /** 游戏资料、配装、翻译和紫卡分析。 */
+        /** Wiki 页面、遗物、配装、翻译和紫卡分析。 */
         private boolean wiki = true;
+        /** 已采纳的物品身份、属性、配方及掉落资料，独立于 Wiki 链接。 */
+        private boolean catalog = true;
         /** 本人订阅及取消。 */
         private boolean subscription = true;
         /** 已授权维护者刷新、补录。 */

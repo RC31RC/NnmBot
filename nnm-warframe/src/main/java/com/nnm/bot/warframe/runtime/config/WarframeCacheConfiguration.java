@@ -15,6 +15,7 @@ import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+/** 注册按条数过期的查询结果与按字节计量的成图，拒绝未登记的缓存名。 */
 @Configuration(proxyBeanMethods = false)
 public class WarframeCacheConfiguration {
 
@@ -44,9 +45,7 @@ public class WarframeCacheConfiguration {
             if (domain == WarframeOfficialDataDomain.OTHER)
                 continue;
             String dataset = WarframeDatasetCacheNames.official(domain);
-            CacheRegion records = warframeCacheProperties.getDatasets().getOrDefault(domain.domainCode(),
-                domain == WarframeOfficialDataDomain.LANGUAGE_STRING ? warframeCacheProperties.getLanguageRecords()
-                    : warframeCacheProperties.getDatasetRecords());
+            CacheRegion records = warframeCacheProperties.recordsFor(domain);
             cacheManager.addCaches(
                 builder -> region(builder,
                     WarframeDatasetCacheNames.region(dataset, WarframeDatasetCacheNames.SNAPSHOTS),
@@ -88,8 +87,7 @@ public class WarframeCacheConfiguration {
      * @return 缓存键构建器对象。
      */
     private Cache2kBuilder<?, ?> region(Cache2kBuilder<?, ?> builder, String name, CacheRegion cacheRegion) {
-        Cache2kBuilder<?, ?> configured = builder.name(name).entryCapacity(cacheRegion.getCapacity());
-        return cacheRegion.getExpireAfterWrite() == null ? configured.eternal(true)
-            : configured.expireAfterWrite(cacheRegion.getExpireAfterWrite());
+        return builder.name(name).entryCapacity(cacheRegion.getCapacity())
+            .expireAfterWrite(cacheRegion.getExpireAfterWrite());
     }
 }

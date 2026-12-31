@@ -1,27 +1,46 @@
 package com.nnm.bot.warframe.runtime.cache;
 
 import com.nnm.bot.warframe.runtime.pojo.dto.vendor.AcrithisSelectionDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.vendor.WeeklyShopDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.vendor.WarframeVendorObservationDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaBatchDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaRewardSelectionDTO;
+import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiSnapshotRawData.Wares;
 import io.github.rdt.support.JsonCodec;
 import io.github.rdt.support.KeySpace;
 import jakarta.annotation.Resource;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.redisson.api.BatchOptions;
 import org.redisson.api.RBatch;
+import org.redisson.api.RBucketAsync;
 import org.redisson.api.RFuture;
 import org.redisson.api.RMapAsync;
+import org.redisson.api.RScript;
 import org.redisson.api.RedissonClient;
 import org.redisson.client.codec.StringCodec;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.type.TypeReference;
 
 /** 保存不能从游戏快照重建的人工确认，作用域和失效时刻取自对应轮换。 */
 @Component
 public class WarframeRotationConfirmationCache {
+    private static final String NATAHGASA = "warframe-natahgasa";
+    /** 同一个周键中先检查所有位置，再整体提交。冲突不改变已有字段和过期时间。 */
+    private static final String INSERT_REWARDS = """
+        for i = 2, #ARGV, 2 do
+            if redis.call('hexists', KEYS[1], ARGV[i]) == 1 then return 0 end
+        end
+        redis.call('hset', KEYS[1], unpack(ARGV, 2))
+        redis.call('pexpireat', KEYS[1], ARGV[1])
+        return 1
+        """;
     private static final String ACRITHIS = "warframe-acrithis";
-    private static final String SELECTION = "selection";
+    private static final TypeReference<WeeklyShopDTO<Wares>> WARES = new TypeReference<>() {};
+    private static final TypeReference<WeeklyShopDTO<AcrithisSelectionDTO>> SELECTION = new TypeReference<>() {};
     private static final String VENDOR_OBSERVATIONS = "warframe-vendor-observations";
     private static final String DESCENDIA_REWARDS = "warframe-descendia-rewards";
 
@@ -37,16 +56,58 @@ public class WarframeRotationConfirmationCache {
     @Resource(name = "rdtCacheRedis")
     private RedissonClient cacheRedisClient;
 
-    /** 读取本周唯一的整组确认。 */
-    public AcrithisSelectionDTO acrithis(Instant expiry) {
-        String value = read(keySpace.key(ACRITHIS, expiry.toString())).get(SELECTION);
-        return value == null ? null : jsonCodec.read(value, AcrithisSelectionDTO.class);
+    /** 读取娜塔喀萨本周补录。 */
+    public WeeklyShopDTO<Wares> natahgasaShop(Instant expiry) {
+        return weeklyShop(NATAHGASA, expiry, WARES);
     }
 
-    /** 整组替换或清除，沿用游戏周的绝对截止时间。 */
-    public void saveAcrithis(AcrithisSelectionDTO selection) {
-        put(keySpace.key(ACRITHIS, selection.expiry().toString()), SELECTION,
-            selection.keys().isEmpty() ? null : jsonCodec.write(selection), selection.expiry());
+    /** 读取言录使本周选品和苦栓数量。 */
+    public WeeklyShopDTO<AcrithisSelectionDTO> acrithisShop(Instant expiry) {
+        return weeklyShop(ACRITHIS, expiry, SELECTION);
+    }
+
+    /** 未编辑时不创建缓存。 */
+    private <T> WeeklyShopDTO<T> weeklyShop(String vendor, Instant expiry, TypeReference<WeeklyShopDTO<T>> type) {
+        String value =
+            cacheRedisClient.<String>getBucket(keySpace.key(vendor, expiry.toString()), StringCodec.INSTANCE).get();
+        return value == null ? WeeklyShopDTO.empty() : jsonCodec.read(value, type.getType());
+    }
+
+    /** 在同一商人锁内保存娜塔喀萨补录与价格。 */
+    public void saveNatahgasa(Instant expiry, WeeklyShopDTO<Wares> shop) {
+        saveShop(NATAHGASA, expiry, shop);
+    }
+
+    /** 在同一商人锁内保存言录使选品与价格。 */
+    public void saveAcrithis(Instant expiry, WeeklyShopDTO<AcrithisSelectionDTO> shop) {
+        saveShop(ACRITHIS, expiry, shop);
+    }
+
+    /** 单份 JSON 与周截止时间原子更新。最后一项被撤销时恢复纯采集状态。 */
+    private void saveShop(String vendor, Instant expiry, WeeklyShopDTO<?> shop) {
+        String key = keySpace.key(vendor, expiry.toString());
+        if (shop.selection() == null && shop.quantities().isEmpty()) {
+            cacheRedisClient.getBucket(key, StringCodec.INSTANCE).delete();
+            return;
+        }
+        RBatch batch = cacheRedisClient
+            .createBatch(BatchOptions.defaults().executionMode(BatchOptions.ExecutionMode.REDIS_WRITE_ATOMIC));
+        RBucketAsync<String> bucket = batch.getBucket(key, StringCodec.INSTANCE);
+        bucket.setAsync(jsonCodec.write(shop));
+        bucket.expireAsync(expiry);
+        batch.execute();
+    }
+
+    /** 批量补录沿用管理端的周键与字段，跨实例并发确认只能有一方成功。 */
+    public boolean saveMissingRewards(DescendiaBatchDTO batch, Instant expiry) {
+        List<String> arguments = new ArrayList<>();
+        arguments.add(Long.toString(expiry.toEpochMilli()));
+        for (DescendiaRewardSelectionDTO selection : batch.selections()) {
+            arguments.add(descendiaField(selection.floor(), selection.difficulty()));
+            arguments.add(selection.optionKey());
+        }
+        return cacheRedisClient.getScript(StringCodec.INSTANCE).<Boolean>eval(RScript.Mode.READ_WRITE, INSERT_REWARDS,
+            RScript.ReturnType.BOOLEAN, List.of(keySpace.key(DESCENDIA_REWARDS, batch.week())), arguments.toArray());
     }
 
     /** 读取指定商人本轮所有已确认的武器加成。 */
@@ -76,12 +137,6 @@ public class WarframeRotationConfirmationCache {
     public boolean saveMissingDescendiaSelection(DescendiaRewardSelectionDTO selection, Instant expiry) {
         return putMissing(keySpace.key(DESCENDIA_REWARDS, selection.week()),
             descendiaField(selection.floor(), selection.difficulty()), selection.optionKey(), expiry);
-    }
-
-    /** 言录使按整组确认，不合并或覆盖管理端结果。 */
-    public boolean saveMissingAcrithis(AcrithisSelectionDTO selection) {
-        return putMissing(keySpace.key(ACRITHIS, selection.expiry().toString()), SELECTION, jsonCodec.write(selection),
-            selection.expiry());
     }
 
     /** 同一轮同一把武器最多补录一次。 */

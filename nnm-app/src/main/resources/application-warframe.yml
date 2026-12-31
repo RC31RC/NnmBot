@@ -6,19 +6,26 @@ warframe:
   rotation-entry:
     capacity: 256
     confirmation-ttl: 2m
+  # 单 JVM 容量按条，图片另按编码字节设总预算。写入计时，命中不续期。
   cache:
-    # 仅保存成功的分页前快照，写入后计时，读取不续期。
-    market-orders:
-      expire-after-write: 30s
-    market-auctions:
-      expire-after-write: 60s
-    # 群通知按模板和完整事件行共享，写入后 30 秒过期，读取不续期。
-    notification-image-ttl: 30s
-    # 静态资料、使用说明及订阅通知共用条数、字节和写入有效期上限。实时查询仅合并在途渲染。
-    world-state-images:
-      capacity: 32
-      expire-after-write: 1h
+    # 官方 / 社区每数据集分别限额。版本更新立即换键，未命中只短暂记忆。
+    dataset-snapshots: { capacity: 4, expire-after-write: 8h }
+    dataset-records: { capacity: 128, expire-after-write: 1h }
+    language-records: { capacity: 10000, expire-after-write: 6h }
+    negative-ttl: 45s
+    # 大型关系表的单域覆盖见 WarframeCacheProperties.defaultDatasets。
+    # 市场目录、分页前挂单、拍卖与成交统计互不续期。
+    metadata: { capacity: 64, expire-after-write: 6h }
+    market-orders: { capacity: 32, expire-after-write: 30s }
+    market-auctions: { capacity: 32, expire-after-write: 60s }
+    market-statistics: { capacity: 64, expire-after-write: 1h }
+    # 官方紫卡周成交每周采集。失败标旧，最多保留四周的上次成功结果。
+    riven-weekly: { capacity: 4, expire-after-write: 28d }
+    # 世界状态业务解析与最终 PNG 分开。通知复用期更短，实时图片只合并在途请求。
+    projections: { capacity: 16, expire-after-write: 30s }
+    world-state-images: { capacity: 32, expire-after-write: 1h }
     image-cache-bytes: 33554432
+    notification-image-ttl: 30s
 
   forum:
     # 机器人回复中公开文章链接的前端地址。
@@ -53,8 +60,6 @@ warframe:
       ducats-limit: 10
 
     riven-market:
-      # 所有 WM 家族仅在该轮直接采用完整的单轮正面榜（北京时间 04:00 起），次轮自动恢复跨日确认。
-      positive-reorder-on: "2026-12-29"
       # 控制北京时间每天 04:00 的刷新，启动缺项补齐始终保留。
       daily-refresh-enabled: true
 
@@ -62,10 +67,17 @@ warframe:
     rotation-wiki:
       enabled: true
 
-    # 赏金轮换补充，仅使用通过身份及轮次校验的数据，失败时保留官方快照。
+    # 同一轮并发补充共用 60 秒，含同域限流等待和解析。慢请求仍须通过当前轮次校验。
     bounty-cycle:
       enabled: true
+      supplement-timeout: 60s
+      # Oracle 赏金和希图斯营地单次读取上限。Tau Wiki 仍使用独立的 3 秒上限。
+      read-timeout: 55s
       fornax-wiki-enabled: true
+
+    # Oracle 入侵任务类型与赏金并发读取，不增加重试次数。
+    invasion-missions:
+      read-timeout: 55s
 
     steam-item-store:
       # 仅给限时促销中确认身份的 TennoGen 单品补 Steam 国区实时报价。

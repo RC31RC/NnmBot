@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.runtime.service.riven;
 
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenSelectionDTO;
 import com.nnm.bot.warframe.runtime.pojo.query.riven.WarframeRivenSpliceQuery;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenSpliceVO;
 
@@ -7,7 +8,7 @@ import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenSpliceVO;
 public interface WarframeRivenSpliceService {
     /**
      * @param warframeRivenSpliceQuery 武器名称和目标卡型
-     * @return 该武器的全部适用融合方向和当前可用的市场与 DPS 参考
+     * @return 融合方向及参考，或待选择的不同武器族
      */
-    WarframeRivenSpliceVO find(WarframeRivenSpliceQuery warframeRivenSpliceQuery);
+    WarframeRivenSelectionDTO<WarframeRivenSpliceVO> find(WarframeRivenSpliceQuery warframeRivenSpliceQuery);
 }

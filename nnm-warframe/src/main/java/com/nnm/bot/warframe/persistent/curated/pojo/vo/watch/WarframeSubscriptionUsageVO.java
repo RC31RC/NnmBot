@@ -31,7 +31,7 @@ public record WarframeSubscriptionUsageVO(String title, String usage, List<Examp
         return condition.isBlank() ? name : name + " · " + condition;
     }
 
-    /** 区分通配条件、武器加成、仲裁评级和任选条件。 */
+    /** 区分通配条件、武器加成、仲裁评级和组合条件。 */
     private static String condition(WarframeSubscriptionSpecDTO spec, WarframeSubscriptionTopic topic) {
         String value = spec.value();
         if ("*".equals(value)) {
@@ -45,16 +45,18 @@ public record WarframeSubscriptionUsageVO(String title, String usage, List<Examp
                 default -> topic.isFilterable() ? "全部" : "";
             };
         }
-        if (topic == WarframeSubscriptionTopic.FISSURES && !value.contains("|"))
+        if (WarframeSubscriptionSpecDTO.FILTER.equals(spec.key()) && (value.contains("|") || value.contains("｜")))
+            return "多选条件已失效，请取消后分别订阅";
+        if (topic == WarframeSubscriptionTopic.FISSURES)
             return fissureLabel(value);
         return switch (spec.key()) {
-            case WarframeSubscriptionSpecDTO.ARBITRATION_GRADE -> value + "级";
-            case WarframeSubscriptionSpecDTO.ARBITRATION_MIN_GRADE -> value + "级及以上";
+            case WarframeSubscriptionSpecDTO.ARBITRATION_GRADE, WarframeSubscriptionSpecDTO.ARBITRATION_MIN_GRADE ->
+                spec.gradeCondition(" · ");
             case WarframeSubscriptionSpecDTO.WEAPON_BONUS -> {
                 String[] parts = value.split("[|]", 2);
                 yield (parts.length == 2 ? parts[1] + " " : "") + "加成 ≥ " + parts[0] + "%";
             }
-            default -> value.replace("|", " 或 ");
+            default -> value.replace("&", " · ");
         };
     }
 

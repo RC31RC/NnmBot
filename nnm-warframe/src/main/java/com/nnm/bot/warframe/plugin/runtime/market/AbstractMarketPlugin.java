@@ -2,19 +2,24 @@ package com.nnm.bot.warframe.plugin.runtime.market;
 
 import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.core.messaging.constant.BotMessageConstants.CommandDisplay;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants;
 import com.nnm.bot.core.messaging.model.RelatedCommand;
 import com.nnm.bot.core.messaging.model.RelatedParameter;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.constant.CommandPresentationConstants.ParameterType;
 import com.nnm.bot.warframe.constant.WarframeCommandInputConstants.BareNumber;
 import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
+import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments.PagedInput;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
 import com.nnm.bot.warframe.runtime.mapper.market.WarframeCurrencyIconMapper;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionInputDTO;
+import com.nnm.bot.warframe.runtime.service.market.WarframeMarketItemMatcher;
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.DUCATS_CURRENCY_KEY;
@@ -26,6 +31,12 @@ abstract class AbstractMarketPlugin<A> extends BotPlugin<A> {
     private static final int AUCTION_NEXT_PAGES = 3;
     private static final RelatedParameter NAVIGATION_ARGUMENTS =
         new RelatedParameter("query", ParameterType.TEXT, WarframeCommandInputConstants.MAX_QUERY_LENGTH);
+
+    protected static final Set<String> PLATFORMS = Set.of("pc", "ps4", "xbox", "switch", "mobile");
+
+    /** 市场参数仅按目录保护名称，实际交易身份在各命令处理时再确认。 */
+    @Resource
+    protected WarframeMarketItemMatcher warframeMarketItemMatcher;
 
     /** 市场订单、拍卖和走势使用同一个白金图标。 */
     @Resource
@@ -84,14 +95,26 @@ abstract class AbstractMarketPlugin<A> extends BotPlugin<A> {
 
     protected static final Pattern PAGE_NUMBER = Pattern.compile("\\d+");
 
+    /** 仅数字或平台可能与名称冲突时查本地索引，普通输入仍直接按原有页码语法处理。 */
+    protected PagedInput marketArguments(String input, BareNumber bareNumber, WarframeOfficialDataDomain domain) {
+        List<String> words = WarframeCommandArguments.words(input);
+        if (words.size() > 1 && input.length() <= WarframeCommandInputConstants.MAX_QUERY_LENGTH
+            && words.stream()
+                .anyMatch(word -> (bareNumber != BareNumber.NONE && PAGE_NUMBER.matcher(word).matches())
+                    || (domain == WarframeOfficialDataDomain.MARKET_ITEM
+                        && PLATFORMS.contains(word.toLowerCase(Locale.ROOT)))))
+            words = warframeMarketItemMatcher.groupMarketName(words, domain);
+        return WarframeCommandArguments.pageFromWords(words, bareNumber);
+    }
+
     /**
      * @param input 已匹配的拍卖参数
      * @return 武器、筛选词段及请求页码，参数无效时返回 null
      */
-    protected static WarframeMarketAuctionInputDTO auctionInput(String input) {
+    protected WarframeMarketAuctionInputDTO auctionInput(String input) {
         if (CharSequenceUtil.isBlank(input) || input.length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH)
             return null;
-        PagedInput parsed = WarframeCommandArguments.page(input, BareNumber.ANY);
+        PagedInput parsed = marketArguments(input, BareNumber.ANY, WarframeOfficialDataDomain.WEAPON);
         if (parsed.page() < 1 || parsed.words().isEmpty())
             return null;
         return new WarframeMarketAuctionInputDTO(parsed.words(), parsed.page());

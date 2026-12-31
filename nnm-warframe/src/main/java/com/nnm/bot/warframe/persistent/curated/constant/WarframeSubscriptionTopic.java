@@ -24,12 +24,12 @@ public enum WarframeSubscriptionTopic {
     OSTRONS("ostrons", "地球", "地球赏金", true, false, null, "", "可选希图斯赏金任务，默认全部", "希图斯"),
     SOLARIS("solaris", "金星", "金星赏金", true, false, null, "", "可选索拉里斯赏金任务，默认全部", "索拉里斯"),
     ENTRATI("entrati", "火卫", "火卫赏金", true, false, null, "", "可选英择谛赏金任务，默认全部", "英择谛"),
-    CAVIA("cavia", "圣所", "圣所", true, false, null, "", "默认最高档歼灭，可加任务或节点"),
-    HOLDFASTS("holdfasts", "扎里曼", "扎里曼", true, false, null, "", "默认最高档歼灭，可加任务或节点"),
-    HEX_BOUNTIES("hex-bounties", "六人组", "六人组", true, false, null, "", "默认最高档歼灭，可加任务或节点"),
+    CAVIA("cavia", "圣所", "圣所", true, false, null, "", "默认最高档歼灭，任务与目标用空格组合"),
+    HOLDFASTS("holdfasts", "扎里曼", "扎里曼", true, false, null, "歼灭 天使", "默认最高档歼灭，指定条件须在同一档命中"),
+    HEX_BOUNTIES("hex-bounties", "六人组", "六人组", true, false, null, "", "默认最高档歼灭，任务与目标用空格组合"),
     HEX_CACHES("hex-caches", "六人组箱", "六人组箱", true, false, null, "生存", "补给箱任务，可选生存或歼灭"),
-    ARBITRATION("arbitration", "仲裁", "仲裁", true, false, null, "B级及以上", "也可按星球和任务筛选"),
-    FISSURES("fissures", "裂缝", "裂缝", true, false, null, "钢铁 后纪 捕获 虚空", "可选模式、纪元、任务、星球或节点"),
+    ARBITRATION("arbitration", "仲裁", "仲裁", true, false, null, "B级及以上 拦截", "可组合评级、任务和地点，无评级不触发评级条件"),
+    FISSURES("fissures", "裂缝", "裂缝", true, false, null, "钢铁 后纪 捕获 虚空", "模式、纪元、任务、星球或节点，纪元独立匹配"),
 
     STEEL_FISSURES("steel-fissures", "钢铁裂缝"), VOID_STORMS("void-storms", "虚空风暴", "九重天裂缝"), SORTIES("sorties", "突击"),
     ARCHON_HUNTS("archon-hunts", "执刑官猎杀"), CYCLES("cycles", "世界周期", "周期"), NIGHTWAVE("nightwave", "电波"),
@@ -77,18 +77,15 @@ public enum WarframeSubscriptionTopic {
         Arrays.stream(values()).filter(WarframeSubscriptionTopic::isConfigurable).toList();
 
     /** 玩家可输入的裂缝纪元及其官方快照标识。 */
-    public static final Map<String,
-        List<String>> FISSURE_TIERS = Map.of("古纪",
-            List.of("lith", "tier1", "voidt1", "古纪", "requiem", "安魂", "voidt5", "tier5", "omnia", "全能", "voidt6",
-                "tier6"),
-            "前纪", List.of("meso", "tier2", "voidt2", "前纪"), "中纪", List.of("neo", "tier3", "voidt3", "中纪"), "后纪",
-            List.of("axi", "tier4", "voidt4", "后纪"), "安魂", List.of("requiem", "tier5", "voidt5", "安魂"), "全能",
-            List.of("omnia", "tier6", "voidt6", "全能"));
+    public static final Map<String, List<String>> FISSURE_TIERS =
+        Map.of("古纪", List.of("lith", "tier1", "voidt1", "古纪"), "前纪", List.of("meso", "tier2", "voidt2", "前纪"), "中纪",
+            List.of("neo", "tier3", "voidt3", "中纪"), "后纪", List.of("axi", "tier4", "voidt4", "后纪"), "安魂",
+            List.of("requiem", "tier5", "voidt5", "安魂"), "全能", List.of("omnia", "tier6", "voidt6", "全能"));
 
-    /** 菜单和提醒共用同一纪元规则，包括古纪订阅原有的安魂、全能兼容。 */
+    /** 菜单与提醒都按裂缝本身的纪元精确匹配，不根据可开启的遗物扩展范围。 */
     public static boolean matchesTier(String tier, String actual) {
         String normalized = StrUtil.trimToEmpty(actual).toLowerCase(Locale.ROOT);
-        return FISSURE_TIERS.getOrDefault(tier, List.of()).stream().anyMatch(normalized::contains);
+        return FISSURE_TIERS.getOrDefault(tier, List.of()).contains(normalized);
     }
 
     private final String type;

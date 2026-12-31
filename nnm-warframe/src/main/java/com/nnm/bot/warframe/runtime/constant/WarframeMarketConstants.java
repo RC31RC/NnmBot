@@ -122,7 +122,12 @@ public final class WarframeMarketConstants {
 
     /** 拍卖武器解析允许使用的最宽匹配阶段。 */
     public enum WeaponNameMatch {
-        EXACT, FRAGMENT, TYPO
+        /** 拍卖完整名可以通过已采纳的变体反查在线挂牌武器族。 */
+        RIVEN_EXACT,
+        /** 在原拍卖目录中查片段或纠错，不引入其他拍卖类型。 */
+        FRAGMENT, TYPO,
+        /** 紫卡词条已剥离，可以从完整武器目录纠错并核实挂牌族。 */
+        RIVEN_TYPO
     }
 
     /** 普通市场的候选优先级，从较明确的查询意图开始。 */
@@ -130,14 +135,19 @@ public final class WarframeMarketConstants {
         PRIME_FAMILY, EXACT_NAME, SEARCH
     }
 
-    /** 普通市场名称匹配的强度，从未命中到完整命中。 */
+    /** 普通市场名称匹配的强度，从省略拼写到完整命中。 */
     public enum MarketNameMatch {
-        NONE, SUBSEQUENCE, CONTAINS, EXACT
+        SUBSEQUENCE, CONTAINS, EXACT
     }
 
     /** 查询意图和名称强度相同时，优先选择的普通市场商品类别。 */
     public enum MarketProductKind {
         SET, PRIME, OTHER
+    }
+
+    /** 玩家显式指定的交易范围，和同分时使用的商品排序互相独立。 */
+    public enum MarketProductScope {
+        ALL, SET, IMPRINT
     }
 
     /** 仅用于将紫卡搜索拆成两个不重叠的高价窗口，覆盖协议允许的段位。 */
@@ -167,6 +177,7 @@ public final class WarframeMarketConstants {
         RESPONSE_INVALID(502, "市场上游数据格式异常，请稍后重试", HttpStatus.BAD_GATEWAY),
         STATISTICS_UNAVAILABLE(503160, "该商品暂时没有可用的成交统计", HttpStatus.SERVICE_UNAVAILABLE),
         STATISTICS_RATE_LIMITED(429160, "市场成交统计请求已限流，请稍后查询", HttpStatus.TOO_MANY_REQUESTS),
+        NO_MATCHING_ORDERS(404162, "已找到商品，当前筛选条件和页码下没有订单", HttpStatus.NOT_FOUND),
         ITEM_NOT_FOUND(404160, "Warframe Market 没有对应的商品", HttpStatus.NOT_FOUND),
         UNSUPPORTED_AUCTION_TYPE(400160, "不支持的拍卖类型", HttpStatus.BAD_REQUEST),
         RIVEN_AUCTION_WEAPON_NOT_FOUND(404161, "没有找到对应的拍卖武器，请检查武器名称", HttpStatus.NOT_FOUND),

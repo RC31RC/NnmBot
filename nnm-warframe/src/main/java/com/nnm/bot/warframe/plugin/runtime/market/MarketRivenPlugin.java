@@ -6,16 +6,20 @@ import com.nnm.bot.core.messaging.model.RelatedCommand;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.core.plugin.api.PagedCommand;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
+import com.nnm.bot.warframe.plugin.WarframeCommandChoices;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.AuctionType;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeAuctionWeaponDetailsDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionInputDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionPageDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeRivenAuctionParseDTO.AmbiguousWeaponDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeRivenAuctionParseDTO.ResolvedDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeRivenAuctionParseDTO;
 import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketAuctionQuery;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketAuctionVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketTemplateVO;
@@ -34,7 +38,8 @@ import static com.nnm.bot.warframe.persistent.official.constant.WarframeTextIcon
 /** 拍卖命令公共入口：按拍卖目录识别武器，将武器、词条和页码封装为查询对象。 */
 @BotPluginCommand(code = WarframeCommandCodes.MARKET_RIVEN, matchType = MatchType.PREFIX)
 // 拍卖目录来自 Warframe Market API；属性取官方定义，组合别名取人工紫卡别名白名单。
-public final class MarketRivenPlugin extends AbstractMarketPlugin<WarframeMarketAuctionInputDTO> {
+public final class MarketRivenPlugin extends AbstractMarketPlugin<WarframeMarketAuctionInputDTO>
+    implements PagedCommand {
     private static final String OFFLINE = "离线";
     private static final int MAX_RIVEN_QUERY_LENGTH = 500;
 
@@ -84,7 +89,7 @@ public final class MarketRivenPlugin extends AbstractMarketPlugin<WarframeMarket
      * 执行市场紫卡插件命令，并组装可供回复层投递的数据。
      *
      * @param invocation 已经匹配的命令及其触发消息上下文
-     * @param parsed 解析完成的
+     * @param parsed 待匹配的武器、词条和拍卖页码
      * @return 包含业务状态和待回复内容的命令结果
      */
     @Override
@@ -98,8 +103,21 @@ public final class MarketRivenPlugin extends AbstractMarketPlugin<WarframeMarket
         }
         boolean offlineOnly = OFFLINE.equals(parsed.tokens().getLast());
         List<String> tokens = offlineOnly ? parsed.tokens().subList(0, parsed.tokens().size() - 1) : parsed.tokens();
-        if (tokens.isEmpty()
-            || !(warframeRivenAuctionInputService.parse(tokens, weapons) instanceof ResolvedDTO criteria))
+        if (tokens.isEmpty())
+            return null;
+        WarframeRivenAuctionParseDTO selection = warframeRivenAuctionInputService.parse(tokens, weapons);
+        if (selection instanceof AmbiguousWeaponDTO ambiguous) {
+            // 武器目录可确定并列候选，点击后才查询该武器的实际挂牌。
+            List<String> filters = new ArrayList<>(ambiguous.filters());
+            if (offlineOnly)
+                filters.add(OFFLINE);
+            if (parsed.page() > 1)
+                filters.add(Integer.toString(parsed.page()));
+            String suffix = filters.isEmpty() ? "" : " " + String.join(" ", filters);
+            return WarframeCommandChoices.select(invocation, ambiguous.candidates(),
+                WarframeMarketAuctionWeaponDTO::displayName, candidate -> candidate.slug() + suffix);
+        }
+        if (!(selection instanceof ResolvedDTO criteria))
             return null;
         WarframeMarketAuctionWeaponDTO weapon = criteria.weapon();
         List<String> positive = criteria.positiveStats();

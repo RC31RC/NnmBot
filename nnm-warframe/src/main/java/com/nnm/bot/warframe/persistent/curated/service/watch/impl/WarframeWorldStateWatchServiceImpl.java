@@ -35,6 +35,8 @@ import com.nnm.bot.warframe.persistent.curated.config.watch.WarframeSubscription
 import com.nnm.bot.warframe.runtime.constant.WarframeArbitrationEfficiencyGrade;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeBountyFilterDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeMissionFilterDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionSpecDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionCommandDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeSubscriptionUsageVO;
@@ -243,19 +245,19 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
         if (WarframeSubscriptionSpecDTO.WEAPON_BONUS.equals(rule.getWatchKey())) {
             return matchesWeaponBonus(expected, candidate);
         }
-        if (WarframeSubscriptionSpecDTO.ARBITRATION_GRADE.equals(rule.getWatchKey())
-            || WarframeSubscriptionSpecDTO.ARBITRATION_MIN_GRADE.equals(rule.getWatchKey())) {
-            return matchesArbitrationGrade(expected,
-                WarframeSubscriptionSpecDTO.ARBITRATION_MIN_GRADE.equals(rule.getWatchKey()), candidate);
+        WarframeSubscriptionSpecDTO spec = new WarframeSubscriptionSpecDTO(requestedType, rule.getWatchKey(), expected);
+        if (spec.hasGrade()) {
+            // 必须在同一场仲裁上验证评级和星图条件。未评级时不能只按任务推送。
+            String mission = spec.missionCondition();
+            return matchesArbitrationGrade(spec.gradeCode(),
+                WarframeSubscriptionSpecDTO.ARBITRATION_MIN_GRADE.equals(spec.key()), candidate)
+                && (mission.isEmpty() || matchesFilter(mission, candidate));
         }
         if (WarframeSubscriptionSpecDTO.FILTER.equals(rule.getWatchKey())) {
             if ("*".equals(expected))
                 return !Boolean.FALSE.equals(candidate.values().get("defaultMatch"));
-            for (String alternative : expected.split("\\|")) {
-                if (matchesFilter(alternative, candidate))
-                    return true;
-            }
-            return false;
+            // 不把旧的多选条件自动放宽或改成另一种含义。成员仍能按编号移除。
+            return !expected.contains("|") && !expected.contains("｜") && matchesFilter(expected, candidate);
         }
         if (CharSequenceUtil.isBlank(rule.getWatchKey()) || "*".equals(CharSequenceUtil.trim(rule.getWatchKey()))) {
             return normalize(candidate.values().toString()).contains(expected);
@@ -326,62 +328,36 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
      */
     private static boolean matchesFilter(String filter, WatchCandidate candidate) {
         if (candidate.type() == WarframeSubscriptionTopic.INVASIONS) {
-            return invasionRewards(candidate).contains(filter);
+            String rewards = invasionRewards(candidate);
+            for (String keyword : filter.split("&", -1)) {
+                if (keyword.isBlank() || !rewards.contains(keyword))
+                    return false;
+            }
+            return true;
         }
         if (candidate.type().isBounty()) {
-            if (candidate.values().containsKey("missionType") && WarframeSubscriptionTopic.Mission.known(filter))
-                return filter.equals(normalize(Objects.toString(candidate.values().get("missionType"), "")));
-            return containsField(candidate, filter, "missionType", "type", "jobType", "nodeName", "node", "challenge",
-                "title");
-        }
-        String remaining = filter;
-        boolean hard = candidate.type() == WarframeSubscriptionTopic.STEEL_FISSURES
-            || Boolean.TRUE.equals(candidate.values().get("hard"));
-        if (candidate.type().isFissure()) {
-            for (WarframeSubscriptionTopic.FissureMode mode : WarframeSubscriptionTopic.FissureMode.values()) {
-                if (remaining.startsWith(mode.name())) {
-                    if (!mode.matches(candidate.type(), hard))
-                        return false;
-                    remaining = remaining.substring(mode.name().length());
-                    break;
-                }
-            }
-        }
-        for (Entry<String, List<String>> tier : WarframeSubscriptionTopic.FISSURE_TIERS.entrySet()) {
-            if (!remaining.contains(tier.getKey()))
-                continue;
-            String actual = Objects.toString(candidate.values().get("tierKey"),
-                Objects.toString(candidate.values().get("tier"), ""));
-            if (!WarframeSubscriptionTopic.matchesTier(tier.getKey(), actual))
+            // 先固定一条任务，再匹配本组全部条件，不能跨档拼凑类型和目标。
+            Map<String, Object> values = candidate.values();
+            String mission = Objects.toString(values.get("missionType"), "");
+            if (mission.isBlank() && !values.containsKey("jobType"))
                 return false;
-            remaining = remaining.replace(tier.getKey(), "");
+            return new WarframeBountyFilterDTO(mission, Objects.toString(values.get("nodeName"), ""),
+                Objects.toString(values.get("title"), ""), Objects.toString(values.get("challengeDescription"), ""))
+                .matchesGroup(filter);
         }
-        if (CharSequenceUtil.isEmpty(remaining))
-            return true;
-        String node = normalize(Objects.toString(candidate.values().get("node"), ""));
-        String nodeName = normalize(Objects.toString(candidate.values().get("nodeName"), ""));
-        String system = normalize(Objects.toString(candidate.values().get("systemName"), ""));
-        String planet = normalize(Objects.toString(candidate.values().get("planet"), ""));
-        String mission = normalize(Objects.toString(candidate.values().get("missionType"),
-            Objects.toString(candidate.values().get("type"), "")));
-        if (candidate.type().isFissure() && WarframeSubscriptionTopic.Mission.known(remaining))
-            return remaining.equals(mission);
-        // 条件中的星球与任务必须各自连续匹配，不能逐字拼凑出不存在的任务。
-        if (CharSequenceUtil.isNotBlank(mission)) {
-            if (remaining.endsWith(mission))
-                remaining = remaining.substring(0, remaining.length() - mission.length());
-            else if (remaining.startsWith(mission))
-                remaining = remaining.substring(mission.length());
-        }
-        // 九重天按节点名订阅；H2 星云等数字身份不能被拆成单字模糊匹配。
-        remaining = remaining.replace(" ", "");
-        String location = node.replace(" ", "");
-        String name = nodeName.replace(" ", "");
-        return location.contains(remaining) || name.contains(remaining) || system.contains(remaining)
-            || planet.contains(remaining)
-            || !system.isEmpty() && remaining.startsWith(system)
-                && (location.startsWith(remaining.substring(system.length()))
-                    || name.equals(remaining.substring(system.length())));
+        WarframeMissionFilterDTO criteria = WarframeMissionFilterDTO.parse(filter, candidate.type().isFissure());
+        Map<String, Object> values = candidate.values();
+        if (criteria.mode() != null
+            && !criteria.mode().matches(candidate.type(), Boolean.TRUE.equals(values.get("hard"))))
+            return false;
+        if (!criteria.tier().isEmpty() && !WarframeSubscriptionTopic.matchesTier(criteria.tier(),
+            Objects.toString(values.get("tierKey"), Objects.toString(values.get("tier"), ""))))
+            return false;
+        String mission = Objects.toString(values.get("missionType"), Objects.toString(values.get("type"), ""));
+        String planet = Objects.toString(values.get("systemName"), Objects.toString(values.get("planet"), ""));
+        return criteria.matchesNode(mission, planet, Objects.toString(values.get("nodeName"), ""))
+            || criteria.matchesNode(mission, Objects.toString(values.get("planet"), planet),
+                Objects.toString(values.get("node"), ""));
     }
 
     /** 菜单和提醒使用相同的有效期、翻译和任务过滤，只展示能独立提交的条件。 */
@@ -391,6 +367,15 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
             return List.of();
         Set<String> filters = new LinkedHashSet<>();
         for (WatchCandidate candidate : candidates(current, Set.of(topic.getType()))) {
+            // 组合按钮只来自同一档的真实任务和挑战，同时保留单条件入口。
+            String mission = Objects.toString(candidate.values().get("missionType"), "").strip();
+            String title = Objects.toString(candidate.values().get("title"), "").strip();
+            if (!mission.isEmpty() && !title.isEmpty()) {
+                String pair = mission + "&" + title;
+                WarframeSubscriptionSpecDTO spec = WarframeSubscriptionSpecDTO.fromSelection(topic.getType(), pair);
+                if (spec != null && spec.value().equals(normalize(pair)) && matchesFilter(spec.value(), candidate))
+                    filters.add(pair);
+            }
             for (String field : List.of("missionType", "nodeName", "title")) {
                 String option = Objects.toString(candidate.values().get(field), "").strip();
                 if (option.isBlank() || option.contains("/") || option.matches(".*[\\s|｜].*"))
@@ -995,6 +980,8 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                 row.put("missionType", bountyCycleJob.missionType());
                 row.put("challenge", bountyCycleJob.challenge());
                 row.put("title", bountyCycleJob.challengeName());
+                if (bountyCycleJob.challengeDescription() != null)
+                    row.put("challengeDescription", bountyCycleJob.challengeDescription());
                 row.put("tier", bountyCycleJob.tier());
                 row.put("defaultMatch", matches);
                 row.put("activationInstant", mission.activation() == null ? "" : mission.activation().toString());
@@ -1175,6 +1162,10 @@ public class WarframeWorldStateWatchServiceImpl implements WarframeWorldStateWat
                 if (value != null && CharSequenceUtil.isNotBlank(String.valueOf(value)))
                     fields.put(field.getValue(), value);
             }
+            // 目标说明可能是命中依据，仅显示标题时用户无法核对本档为何触发。
+            if (type.isBounty() && values.get("challengeDescription") instanceof String description
+                && !description.isBlank() && !description.equals(fields.get("目标")) && !description.startsWith("/"))
+                fields.merge("目标", description, (title, detail) -> title + " · " + detail);
             if (type.isFissure()) {
                 Object systemName = values.get("systemName");
                 if (systemName != null)

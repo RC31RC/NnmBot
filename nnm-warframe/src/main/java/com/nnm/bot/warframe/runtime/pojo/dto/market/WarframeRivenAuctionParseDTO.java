@@ -28,8 +28,17 @@ public sealed interface WarframeRivenAuctionParseDTO {
         }
     }
 
-    /** @param candidates 匹配器按原顺序返回的并列武器候选 */
-    record AmbiguousWeaponDTO(List<WarframeMarketAuctionWeaponDTO> candidates) implements WarframeRivenAuctionParseDTO {
+    /**
+     * @param candidates 匹配器按原顺序返回的并列武器候选
+     * @param filters 剥离武器名后的词条输入，选定挂牌时再按原规则解析
+     */
+    record AmbiguousWeaponDTO(List<WarframeMarketAuctionWeaponDTO> candidates,
+        List<String> filters) implements WarframeRivenAuctionParseDTO {
+        /** 固定候选和筛选词段，避免持有原输入的可变子列表。 */
+        public AmbiguousWeaponDTO {
+            candidates = List.copyOf(candidates);
+            filters = List.copyOf(filters);
+        }
     }
 
     /**

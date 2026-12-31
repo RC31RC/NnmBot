@@ -340,8 +340,10 @@ public class WarframeRivenDailyRefreshServiceImpl implements WarframeRivenDailyR
                     warframeRivenSharedCache.get(day, upper, WarframeRivenMarketWindowDTO.class)
                         .map(WarframeRivenMarketWindowDTO::listings),
                     floor, warframeRivenMarketProperties.getReorderPricePercentile());
-                return sample.complete() ? Optional.of(warframeRivenMarketGuidance.calculate(day, query, sample))
-                    : Optional.empty();
+                if (!sample.complete())
+                    return Optional.empty();
+                return Optional.of(WarframeRivenMarketStatistics
+                    .summarize(warframeRivenMarketGuidance.calculate(day, query, sample), sample));
             }, LATEST));
     }
 

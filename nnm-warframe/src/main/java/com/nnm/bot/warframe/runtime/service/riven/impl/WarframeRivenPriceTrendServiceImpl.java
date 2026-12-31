@@ -9,13 +9,13 @@ import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.WeaponNameM
 import com.nnm.bot.warframe.runtime.constant.WarframeRivenErrorCode;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeAuctionWeaponDetailsDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenSelectionDTO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenPriceTrendVO;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketService;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketWeaponMatcher;
 import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenPriceHistoryService;
 import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenPriceTrendService;
 import jakarta.annotation.Resource;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -44,10 +44,10 @@ public class WarframeRivenPriceTrendServiceImpl implements WarframeRivenPriceTre
      * 查找Warframe紫卡价格趋势。
      *
      * @param input 输入
-     * @return Warframe紫卡价格趋势
+     * @return 武器族候选或唯一武器的价格趋势
      */
     @Override
-    public WarframeRivenPriceTrendVO find(String input) {
+    public WarframeRivenSelectionDTO<WarframeRivenPriceTrendVO> find(String input) {
         Map<String,
             WarframeRivenFamilyDTO> families = warframeRivenWeaponService.families().stream()
                 .filter(family -> CharSequenceUtil.isNotBlank(family.marketSlug()))
@@ -62,22 +62,20 @@ public class WarframeRivenPriceTrendServiceImpl implements WarframeRivenPriceTre
         List<WarframeMarketAuctionWeaponDTO> matches =
             warframeMarketWeaponMatcher.match(input, weapons, WeaponNameMatch.TYPO);
         BusinessAssert.isTrue(!matches.isEmpty(), WarframeRivenErrorCode.WEAPON_NOT_FOUND);
-        BusinessAssert.isTrue(matches.stream().map(WarframeMarketAuctionWeaponDTO::slug).distinct().count() == 1,
-            WarframeRivenErrorCode.WEAPON_AMBIGUOUS);
-
-        WarframeMarketAuctionWeaponDTO weapon = matches.stream()
-            .min(Comparator
-                .comparingInt((WarframeMarketAuctionWeaponDTO warframeMarketAuctionWeapon) -> CharSequenceUtil
-                    .length(warframeMarketAuctionWeapon.nameEn()))
-                .thenComparing(WarframeMarketAuctionWeaponDTO::gameRef))
-            .orElseThrow();
+        List<WarframeMarketAuctionWeaponDTO> choices =
+            WarframeRivenSelectionDTO.representatives(matches, WarframeMarketAuctionWeaponDTO::slug);
+        if (choices.size() > 1)
+            return new WarframeRivenSelectionDTO<>(null, choices);
+        WarframeMarketAuctionWeaponDTO weapon = choices.getFirst();
         WarframeRivenFamilyDTO family = families.get(weapon.gameRef());
         String name = CharSequenceUtil.blankToDefault(weapon.displayName(), weapon.slug());
         Optional<WarframeAuctionWeaponDetailsDTO> details =
             warframeMarketService.auctionWeaponDetails(weapon.gameRef(), AuctionType.RIVEN);
         String description = details.map(WarframeAuctionWeaponDetailsDTO::description)
             .filter(CharSequenceUtil::isNotBlank).orElse("可用于 " + name + " 的裂罅 MOD。");
-        return new WarframeRivenPriceTrendVO(name, weapon.nameEn(), weapon.slug(), family.selected().iconUrl(),
-            description, family.disposition(), warframeRivenPriceHistoryService.find(weapon.slug()));
+        WarframeRivenPriceTrendVO trend =
+            new WarframeRivenPriceTrendVO(name, weapon.nameEn(), weapon.slug(), family.selected().iconUrl(),
+                description, family.disposition(), warframeRivenPriceHistoryService.find(weapon.slug()));
+        return new WarframeRivenSelectionDTO<>(trend, List.of());
     }
 }

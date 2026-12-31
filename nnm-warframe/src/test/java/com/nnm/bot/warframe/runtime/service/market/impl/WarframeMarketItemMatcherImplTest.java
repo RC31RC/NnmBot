@@ -9,6 +9,7 @@ import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDom
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameIndexDTO;
 import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
+import com.nnm.bot.warframe.persistent.official.service.upgrades.WarframeRivenWeaponService;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.WeaponNameMatch;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemMatchDTO;
@@ -88,7 +89,7 @@ class WarframeMarketItemMatcherImplTest {
         ReflectionTestUtils.setField(matcher, "warframeOfficialLookupService", lookup);
         WarframeItemResolverService resolver = mock(WarframeItemResolverService.class);
         ReflectionTestUtils.setField(matcher, "warframeItemResolverService", resolver);
-        when(resolver.resolve(any())).thenReturn(WarframeItemResolutionDTO.notFound());
+        when(resolver.resolvePublicName(any())).thenReturn(WarframeItemResolutionDTO.notFound());
         ReflectionTestUtils.setField(matcher, "warframeDatasetCache", DatasetCacheTestSupport.cache());
         WarframeOfficialNameDTO guandao = item("guandao_prime_set", "Guandao Prime Set", "关刀 Prime");
         WarframeOfficialNameDTO blade = item("guandao_prime_blade", "Guandao Prime Blade", "关刀 Prime 刀刃");
@@ -122,8 +123,10 @@ class WarframeMarketItemMatcherImplTest {
     @Test
     void rivenPrefersTheTypedExactNameAndSortsFragmentCandidatesBySlug() {
         WarframeMarketWeaponMatcherImpl matcher = new WarframeMarketWeaponMatcherImpl();
+        ReflectionTestUtils.setField(matcher, "warframeRivenWeaponService", mock(WarframeRivenWeaponService.class));
         WarframeItemResolverServiceImpl resolver = mock(WarframeItemResolverServiceImpl.class);
         ReflectionTestUtils.setField(matcher, "warframeItemResolverService", resolver);
+        when(resolver.resolvePublicName(any())).thenReturn(WarframeItemResolutionDTO.notFound());
         WarframeMarketAuctionWeaponDTO base = weapon("latron", "Latron", "拉特昂");
         WarframeMarketAuctionWeaponDTO prime = weapon("latron_prime", "Latron Prime", "拉特昂 Prime");
         List<WarframeMarketAuctionWeaponDTO> catalog = List.of(prime, base);
@@ -131,7 +134,7 @@ class WarframeMarketItemMatcherImplTest {
         when(resolver.auctionWeaponSearchTerms("拉特P")).thenReturn(List.of("Latron Prime"));
 
         assertThat(matcher.match("拉特昂", catalog, WeaponNameMatch.FRAGMENT)).containsExactly(base);
-        assertThat(matcher.match("拉特P", catalog, WeaponNameMatch.EXACT)).containsExactly(prime);
+        assertThat(matcher.match("拉特P", catalog, WeaponNameMatch.RIVEN_EXACT)).containsExactly(prime);
         assertThat(matcher.match("拉特", catalog, WeaponNameMatch.FRAGMENT)).containsExactly(base, prime);
         assertThat(matcher.match("啦特昂", catalog, WeaponNameMatch.FRAGMENT)).isEmpty();
     }
@@ -139,8 +142,10 @@ class WarframeMarketItemMatcherImplTest {
     @Test
     void correctsChineseTyposOnlyAfterExactAliasesAndFragments() {
         WarframeMarketWeaponMatcherImpl matcher = new WarframeMarketWeaponMatcherImpl();
+        ReflectionTestUtils.setField(matcher, "warframeRivenWeaponService", mock(WarframeRivenWeaponService.class));
         WarframeItemResolverService resolver = mock(WarframeItemResolverService.class);
         ReflectionTestUtils.setField(matcher, "warframeItemResolverService", resolver);
+        when(resolver.resolvePublicName(any())).thenReturn(WarframeItemResolutionDTO.notFound());
         WarframeMarketAuctionWeaponDTO latron = weapon("latron", "Latron", "拉特昂");
         WarframeMarketAuctionWeaponDTO amanata = weapon("amanata", "Amanata", "天薙刀");
         WarframeMarketAuctionWeaponDTO alternate = weapon("similar", "Similar", "天魁刀");
@@ -148,9 +153,35 @@ class WarframeMarketItemMatcherImplTest {
         assertThat(matcher.match("啦特昂", catalog, WeaponNameMatch.TYPO)).containsExactly(latron);
         assertThat(matcher.match("天梯刀", catalog, WeaponNameMatch.TYPO)).containsExactly(amanata);
         assertThat(matcher.match("墳薙刀", catalog, WeaponNameMatch.TYPO)).containsExactly(amanata);
-        assertThat(matcher.match("天梯刀", catalog, WeaponNameMatch.EXACT)).isEmpty();
+        assertThat(matcher.match("天梯刀", catalog, WeaponNameMatch.RIVEN_EXACT)).isEmpty();
         when(resolver.auctionWeaponSearchTerms("天梯刀")).thenReturn(List.of("Similar"));
         assertThat(matcher.match("天梯刀", catalog, WeaponNameMatch.TYPO)).containsExactly(alternate);
+    }
+
+    /** 变体词不能凭空拼接。只有当前官方目录确实存在亲子关系时才可组合。 */
+    @Test
+    void checksVariantOfCorrectedAliasAgainstOfficialParent() {
+        WarframeCommunityCatalogService community = mock(WarframeCommunityCatalogService.class);
+        WarframeOfficialLookupService lookup = mock(WarframeOfficialLookupService.class);
+        WarframeItemResolverServiceImpl resolver = new WarframeItemResolverServiceImpl();
+        ReflectionTestUtils.setField(resolver, "warframeCommunityCatalogService", community);
+        ReflectionTestUtils.setField(resolver, "warframeOfficialLookupService", lookup);
+        when(community.aliasTargets()).thenReturn(Map.of("波波枪", List.of("Nukor")));
+        WarframeOfficialNameDTO base =
+            new WarframeOfficialNameDTO(1L, "/Nukor", "WEAPON", "Nukor", "努寇微波枪", null, null, null, null);
+        WarframeOfficialNameDTO variant = new WarframeOfficialNameDTO(2L, "/KuvaNukor", "WEAPON", "Kuva Nukor",
+            "赤毒·努寇微波枪", "/Nukor", null, null, null);
+        when(lookup.nameIndex(WarframeOfficialDataDomain.WEAPON))
+            .thenReturn(new WarframeOfficialNameIndexDTO(Map.of(base.bkey(), base, variant.bkey(), variant),
+                Map.of("nukor", List.of(base.bkey()), "赤毒努寇微波枪", List.of(variant.bkey()))));
+        assertThat(resolver.suggestAliasNames("波波枪")).isEmpty();
+        assertThat(resolver.suggestAliasNames("波波抢")).containsExactly("波波枪");
+        assertThat(resolver.suggestAliasNames("赤毒波波抢")).containsExactly("赤毒波波枪");
+        assertThat(resolver.suggestAliasNames("波波抢赤毒")).containsExactly("波波枪赤毒");
+        assertThat(resolver.suggestAliasNames("普通波波抢")).isEmpty();
+        when(lookup.nameIndex(WarframeOfficialDataDomain.WEAPON))
+            .thenReturn(new WarframeOfficialNameIndexDTO(Map.of(), Map.of()));
+        assertThat(resolver.suggestAliasNames("赤毒波波抢")).isEmpty();
     }
 
     /** 默认使用受管商品目录。 */

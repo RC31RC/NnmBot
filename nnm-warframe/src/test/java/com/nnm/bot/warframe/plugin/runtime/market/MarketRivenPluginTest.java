@@ -6,8 +6,12 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemResolutionDTO;
 import com.nnm.bot.common.response.PageResult;
 import com.nnm.bot.core.messaging.model.BotMessageContext;
+import com.nnm.bot.warframe.runtime.service.market.impl.WarframeMarketItemMatcherImpl;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameIndexDTO;
+import com.nnm.bot.warframe.persistent.official.service.record.WarframeOfficialLookupService;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.core.messaging.model.RelatedCommand;
@@ -15,6 +19,8 @@ import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeCommunityRecordDTO;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeCommunityCatalogService;
 import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeItemResolverService;
+import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenAttributeDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenFamilyDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.upgrades.WarframeRivenWeaponDTO;
@@ -42,8 +48,10 @@ import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenAuctionReviewServ
 import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenPriceHistoryService;
 import com.nnm.bot.warframe.runtime.service.riven.impl.WarframeRivenPriceTrendServiceImpl;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,6 +63,7 @@ class MarketRivenPluginTest {
     private final MarketRivenPlugin plugin = new MarketRivenPlugin();
     private final WarframeMarketService service = mock(WarframeMarketService.class);
     private final WarframeItemResolverService resolver = mock(WarframeItemResolverService.class);
+    private final WarframeRivenWeaponService weaponService = mock(WarframeRivenWeaponService.class);
     private final WarframeMarketWeaponMatcherImpl matcher = new WarframeMarketWeaponMatcherImpl();
     private final WarframeRivenAuctionInputServiceImpl rivenAuctionInputService =
         new WarframeRivenAuctionInputServiceImpl();
@@ -63,9 +72,20 @@ class MarketRivenPluginTest {
 
     @BeforeEach
     void setUp() {
+        WarframeMarketItemMatcherImpl itemMatcher = new WarframeMarketItemMatcherImpl();
+        WarframeOfficialLookupService lookup = mock(WarframeOfficialLookupService.class);
+        WarframeOfficialNameDTO vesper = new WarframeOfficialNameDTO(1L, "/Vesper77",
+            WarframeOfficialDataDomain.WEAPON.domainCode(), "Vesper 77", "夜语者 77", null, null, null, null);
+        when(lookup.nameIndex(WarframeOfficialDataDomain.WEAPON))
+            .thenReturn(new WarframeOfficialNameIndexDTO(Map.of(vesper.bkey(), vesper),
+                Map.of("vesper77", List.of(vesper.bkey()), "夜语者77", List.of(vesper.bkey()))));
+        ReflectionTestUtils.setField(itemMatcher, "warframeOfficialLookupService", lookup);
+        ReflectionTestUtils.setField(plugin, "warframeMarketItemMatcher", itemMatcher);
         ReflectionTestUtils.setField(plugin, "warframeCurrencyIconMapper", mock(WarframeCurrencyIconMapper.class));
         ReflectionTestUtils.setField(plugin, "warframeMarketService", service);
         ReflectionTestUtils.setField(matcher, "warframeItemResolverService", resolver);
+        ReflectionTestUtils.setField(matcher, "warframeRivenWeaponService", weaponService);
+        when(resolver.resolvePublicName(any())).thenReturn(WarframeItemResolutionDTO.notFound());
         ReflectionTestUtils.setField(plugin, "warframeRivenAuctionInputService", rivenAuctionInputService);
         ReflectionTestUtils.setField(rivenAuctionInputService, "warframeMarketWeaponMatcher", matcher);
         ReflectionTestUtils.setField(rivenAuctionInputService, "warframeCommunityCatalogService", community);
@@ -89,6 +109,98 @@ class MarketRivenPluginTest {
         });
     }
 
+    /** 别名通过公共服务供给，紫卡挂牌仍取当前目录中的武器族。 */
+    @Test
+    void playerAliasResolvesToCurrentNukorListing() throws Exception {
+        when(resolver.auctionWeaponSearchTerms("波波枪")).thenReturn(List.of("波波枪", "Nukor"));
+        when(service.fetchAuctionWeapons("riven"))
+            .thenReturn(List.of(item("nukor", "Nukor", "努寇微波枪"), item("sonicor", "Sonicor", "超音波冲击枪")));
+        assertThat(runCommand(invocation("波波枪")).successful()).isTrue();
+        assertThat(captureQuery().weaponSlug()).isEqualTo("nukor");
+    }
+
+    /** 紫卡只纠正已分出的武器词，连写的词条、负面要求和页码仍按原规则解析。 */
+    @Test
+    void correctsJoinedPlayerAliasAndPreservesFilters() throws Exception {
+        when(resolver.suggestAliasNames("波波抢")).thenReturn(List.of("波波枪"));
+        when(resolver.auctionWeaponSearchTerms("波波枪")).thenReturn(List.of("波波枪", "Nukor"));
+        when(service.fetchAuctionWeapons("riven")).thenReturn(List.of(item("nukor", "Nukor", "努寇微波枪")));
+        assertThat(runCommand(invocation("波波抢多重有负 2")).successful()).isTrue();
+        assertThat(captureQuery()).satisfies(query -> {
+            assertThat(query.weaponSlug()).isEqualTo("nukor");
+            assertThat(query.positiveStats()).containsExactly("multishot");
+            assertThat(query.requireNegative()).isTrue();
+            assertThat(query.page()).isEqualTo(2);
+        });
+    }
+
+    /** 多词武器的数字属于本体，另一独立数字才是页码。 */
+    @Test
+    void separatesWeaponModelNumberFromAuctionPage() throws Exception {
+        WarframeMarketAuctionWeaponDTO weapon = item("vesper_77", "Vesper 77", "夜语者 77");
+        assertThat(plugin.parse(invocation("Vesper 77")).page()).isEqualTo(1);
+        WarframeMarketAuctionInputDTO input = plugin.parse(invocation("多重 2 夜语者 77"));
+        assertThat(input.page()).isEqualTo(2);
+        assertThat(rivenAuctionInputService.parse(input.tokens(), List.of(weapon)))
+            .isInstanceOfSatisfying(ResolvedDTO.class, criteria -> {
+                assertThat(criteria.weapon()).isEqualTo(weapon);
+                assertThat(criteria.positiveStats()).containsExactly("multishot");
+            });
+        verifyNoInteractions(service);
+    }
+
+    /** 变体归入同族的挂牌，余下词条仍归拍卖解析器，目录缺货时不能猜其他武器。 */
+    @Test
+    void mapsVerifiedVariantToListedFamilyAndPreservesFilters() throws Exception {
+        WarframeRivenWeaponDTO variant = new WarframeRivenWeaponDTO("/IgnisWraith", "伊格尼斯·亡魂", "Ignis Wraith", null);
+        when(weaponService.exactNames("Ignis Wraith")).thenReturn(List.of(variant));
+        when(weaponService.family("/IgnisWraith")).thenReturn(Optional
+            .of(new WarframeRivenFamilyDTO(variant, List.of(variant), "ignis", "rifle", "rifle", BigDecimal.ONE)));
+        WarframeMarketAuctionWeaponDTO ignis = item("ignis", "Ignis", "伊格尼斯");
+        List<String> input = List.of("Ignis", "Wraith", "多重", "有负");
+        assertThat(rivenAuctionInputService.parse(input, List.of(ignis))).isInstanceOfSatisfying(ResolvedDTO.class,
+            resolved -> {
+                assertThat(resolved.weapon()).isEqualTo(ignis);
+                assertThat(resolved.positiveStats()).containsExactly("multishot");
+                assertThat(resolved.requireNegative()).isTrue();
+            });
+        assertThat(rivenAuctionInputService.parse(input, List.of()))
+            .isInstanceOf(WarframeRivenAuctionParseDTO.InvalidDTO.class);
+    }
+
+    /** 紫卡查询按变体纠错后归族，连写和空格分隔的词条都必须保留。 */
+    @Test
+    void resolvesCorrectedVariantBeforeApplyingRivenFilters() throws Exception {
+        WarframeRivenWeaponDTO variant = new WarframeRivenWeaponDTO("/KuvaNukor", "赤毒·努寇微波枪", "Kuva Nukor", null);
+        when(resolver.suggestWeaponNames("赤毒努克微波")).thenReturn(List.of(new WarframeOfficialNameDTO(1L, "/KuvaNukor",
+            WarframeOfficialDataDomain.WEAPON.domainCode(), "Kuva Nukor", "赤毒·努寇微波枪", null, null, null, null)));
+        when(weaponService.family("/KuvaNukor")).thenReturn(Optional
+            .of(new WarframeRivenFamilyDTO(variant, List.of(variant), "nukor", "pistol", "pistol", BigDecimal.ONE)));
+        WarframeMarketAuctionWeaponDTO nukor = item("nukor", "Nukor", "努寇微波枪");
+        for (List<String> input : List.of(List.of("赤毒努克微波", "多重", "有负"), List.of("赤毒努克微波多重", "有负"))) {
+            assertThat(rivenAuctionInputService.parse(input, List.of(nukor))).as(input.toString())
+                .isInstanceOfSatisfying(ResolvedDTO.class, resolved -> {
+                    assertThat(resolved.weapon()).isEqualTo(nukor);
+                    assertThat(resolved.positiveStats()).containsExactly("multishot");
+                    assertThat(resolved.requireNegative()).isTrue();
+                });
+        }
+        assertThat(rivenAuctionInputService.parse(List.of("赤毒努克微波"), List.of()))
+            .isInstanceOf(WarframeRivenAuctionParseDTO.InvalidDTO.class);
+    }
+
+    /** 已识别的非武器不能因为恰好嵌在挂牌名里而形成查询。 */
+    @Test
+    void doesNotResolveFrameAliasesAsWeaponFragments() throws Exception {
+        when(resolver.auctionWeaponSearchTerms("玻璃甲")).thenReturn(List.of("Gara"));
+        when(resolver.auctionWeaponSearchTerms("灰烬")).thenReturn(List.of("Ash"));
+        List<WarframeMarketAuctionWeaponDTO> weapons =
+            List.of(item("akjagara", "Akjagara", "Akjagara"), item("kuva_shildeg", "Kuva Shildeg", "赤毒希尔德"));
+        for (String name : List.of("灰烬", "玻璃甲"))
+            assertThat(rivenAuctionInputService.parse(List.of(name), weapons))
+                .isInstanceOf(WarframeRivenAuctionParseDTO.InvalidDTO.class);
+    }
+
     @Test
     void matchesAWeaponFragmentWithoutConsumingAttributesOrPage() throws Exception {
         when(service.fetchAuctionWeapons("riven"))
@@ -102,15 +214,23 @@ class MarketRivenPluginTest {
         assertThat(query.page()).isEqualTo(2);
     }
 
+    /** 拍卖选择保留武器以外的条件，选定后才按原命令加载挂牌。 */
     @Test
-    void ambiguousFragmentsDoNotTriggerAnAuctionReply() throws Exception {
+    void ambiguousFragmentsReturnWeaponsAndRetainFilters() throws Exception {
         when(service.fetchAuctionWeapons("riven"))
             .thenReturn(List.of(item("sample", "Sample", "努倭微波枪"), item("nukor", "Nukor", "努寇微波枪")));
 
-        CommandResult result = runCommand(invocation("微波枪"));
+        CommandResult result = runCommand(invocation("微波枪 多重 有负 离线 2"));
 
-        assertThat(result).isNull();
+        assertThat(result.successful()).isFalse();
+        ReplyBlock.Navigation choices = (ReplyBlock.Navigation)result.blocks().getLast();
+        assertThat(choices.commands()).extracting(choice -> choice.arguments().getFirst().value())
+            .containsExactly("nukor 多重 有负 离线 2", "sample 多重 有负 离线 2");
         verify(service, never()).queryAuctions(any());
+        runCommand(invocation(choices.commands().getFirst().arguments().getFirst().value()));
+        verify(service).queryAuctions(
+            argThat(query -> query.weaponSlug().equals("nukor") && query.positiveStats().equals(List.of("multishot"))
+                && query.requireNegative() && query.offlineOnly() && query.page() == 2));
     }
 
     @Test
@@ -167,18 +287,21 @@ class MarketRivenPluginTest {
         WarframeRivenAuctionParseDTO parsed =
             rivenAuctionInputService.parse(List.of("微波枪", "多重"), List.of(secondWeapon, firstWeapon));
 
-        assertThat(parsed).isEqualTo(new AmbiguousWeaponDTO(List.of(firstWeapon, secondWeapon)));
+        assertThat(parsed).isEqualTo(new AmbiguousWeaponDTO(List.of(firstWeapon, secondWeapon), List.of("多重")));
         verifyNoInteractions(definitions, community, service);
     }
 
     @Test
-    void equallyLikelyTyposDoNotTriggerAnAuctionReply() throws Exception {
+    void equallyLikelyTyposOfferChoicesWithoutQueryingAuctions() throws Exception {
         when(service.fetchAuctionWeapons("riven"))
             .thenReturn(List.of(item("sample", "Sample", "努倭微波枪"), item("nukor", "Nukor", "努寇微波枪")));
 
         CommandResult result = runCommand(invocation("努倭寇微波枪 多重 负任意 3"));
 
-        assertThat(result).isNull();
+        assertThat(result.successful()).isFalse();
+        assertThat(((ReplyBlock.Navigation)result.blocks().getLast()).commands())
+            .extracting(choice -> choice.arguments().getFirst().value())
+            .containsExactlyInAnyOrder("nukor 多重 负任意 3", "sample 多重 负任意 3");
         verify(service, never()).queryAuctions(any());
     }
 

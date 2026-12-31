@@ -1,6 +1,8 @@
 package com.nnm.bot.warframe.plugin.persistent.curated.watch;
 
 import com.nnm.bot.core.messaging.CommandTriggerLookup;
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandResultStatus;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionCreationDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionSpecDTO;
 
 import com.nnm.bot.core.group.domain.BotGroupMember;
@@ -21,6 +23,7 @@ import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeSubscriptio
 import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeGroupWatchRuleService;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionCommandDTO;
 import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeSubscriptionNodeService;
+import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeSubscriptionValidationService;
 import com.nnm.bot.warframe.runtime.service.vendor.WarframeVendorRotationService;
 import com.nnm.bot.warframe.runtime.pojo.vo.vendor.WarframeWeaponVendorVO.WeaponVO;
 import com.nnm.bot.warframe.persistent.curated.config.watch.WarframeSubscriptionProperties;
@@ -45,7 +48,7 @@ public final class SubscribePlugin extends BotPlugin<WarframeSubscriptionCommand
      */
     @Override
     public ReplyBlock.HtmlData<WarframeSubscriptionUsageVO> usage(CommandInvocation invocation) {
-        String text = "发送完整命令即可订阅。订阅成功后可在回执里查看取消方式。";
+        String text = "每条订阅须满足全部条件。不同目标请分别订阅，取消方式见回执。";
         return new ReplyBlock.HtmlData<>(Common.USAGE,
             WarframeSubscriptionUsageVO.fromTopics("订阅指南", invocation.matchedAlias(), text));
     }
@@ -66,6 +69,10 @@ public final class SubscribePlugin extends BotPlugin<WarframeSubscriptionCommand
     public boolean handlesEmptyArguments() {
         return true;
     }
+
+    /** 与写入校验共用地区候选目录。 */
+    @Resource
+    private WarframeSubscriptionValidationService warframeSubscriptionValidationService;
 
     /** 读取最新世界状态供赏金菜单使用。 */
     @Resource
@@ -100,12 +107,14 @@ public final class SubscribePlugin extends BotPlugin<WarframeSubscriptionCommand
         WarframeSubscriptionSpecDTO parsed = input.spec();
         if (parsed == null) {
             WarframeSubscriptionTopic topic =
-                input.path().size() == 1 ? WarframeSubscriptionTopic.find(input.path().getFirst()) : null;
+                !input.path().isEmpty() ? WarframeSubscriptionTopic.find(input.path().getFirst()) : null;
             if (topic == WarframeSubscriptionTopic.CETUS_NIGHT)
                 topic = WarframeSubscriptionTopic.OSTRONS;
             if (topic != null && topic.isBounty() && topic != WarframeSubscriptionTopic.HEX_CACHES)
                 return SubscriptionMenu.bounties(invocation.matchedAlias(), input, topic,
-                    warframeWorldStateWatchService.bountyFilters(warframeWorldStateService.getCurrentState(), topic));
+                    warframeWorldStateWatchService.bountyFilters(warframeWorldStateService.getCurrentState(), topic),
+                    warframeSubscriptionNodeService.bountyNodes(topic),
+                    warframeSubscriptionValidationService.bountyTitles(topic));
             if (topic == WarframeSubscriptionTopic.INVASIONS)
                 return SubscriptionMenu.invasions(invocation.matchedAlias(), input,
                     warframeSubscriptionProperties.getSpecialInvasionRewards());
@@ -129,9 +138,12 @@ public final class SubscribePlugin extends BotPlugin<WarframeSubscriptionCommand
         BotGroupMember member =
             botGroupMemberIdentityResolver.requireMember(group.get().group().getId(), invocation.context());
         long groupId = group.get().group().getId();
-        WarframeGroupWatchRuleDTO rule =
+        WarframeSubscriptionCreationDTO creation =
             warframeGroupWatchRuleService.create(groupId, member.getId(), parsed.type(), parsed.key(), parsed.value());
-        return SubscriptionMenu.current(Common.USAGE, rule.isNotifyEnabled() ? "已订阅" : "通知已暂停",
+        WarframeGroupWatchRuleDTO rule = creation.rule();
+        CommandResultStatus status = creation.created() ? CommandResultStatus.SUCCESS : CommandResultStatus.INTERACTION;
+        String title = creation.created() ? "已订阅" : "已存在相同订阅";
+        return SubscriptionMenu.current(status, Common.USAGE, rule.isNotifyEnabled() ? title : "通知已暂停",
             WarframeSubscriptionUsageVO.ruleLabel(rule),
             warframeGroupWatchRuleService.findEnabledRules(groupId, member.getId()), 1,
             commandTriggerLookup.find(WarframeCommandCodes.UNSUBSCRIBE).orElse(""));

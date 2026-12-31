@@ -216,7 +216,7 @@ public record WarframeRelicVO(@JsonPropertyDescription("查询") String query,
      * @param rarity 稀有度。
      * @return 奖励稀有度的中文名称。
      */
-    private static String rarityName(String rarity) {
+    static String rarityName(String rarity) {
         return switch (rarity == null ? "" : CharSequenceUtil.trim(rarity).toLowerCase(Locale.ROOT)) {
             case "rare" -> "稀有";
             case "uncommon" -> "罕见";

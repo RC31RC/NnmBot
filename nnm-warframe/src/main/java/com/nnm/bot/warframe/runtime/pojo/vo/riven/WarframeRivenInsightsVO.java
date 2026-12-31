@@ -18,15 +18,11 @@ public record WarframeRivenInsightsVO(String englishName, String layout, Double 
 
     /** 热门推荐的来源、顺序与适用的武器范围。 */
     public record GuidanceVO(String weapon, boolean variantSpecific, String reviewedAt, List<RankedStatVO> positive,
-        List<RankedStatVO> negative, List<SynergyVO> synergies, String notice, String source) {
+        List<RankedStatVO> negative, String notice, String source) {
     }
 
     /** 同一推荐列表内从 1 开始的上游顺序。 */
     public record RankedStatVO(int rank, String code, String name) {
-    }
-
-    /** 上游给出的协同搭配及其组成词条。 */
-    public record SynergyVO(String label, List<String> stats) {
     }
 
     /** WFSim 在同一测试基准下公布的代表变体第一名。 */

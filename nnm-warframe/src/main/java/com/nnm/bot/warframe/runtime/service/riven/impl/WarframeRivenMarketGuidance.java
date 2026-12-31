@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -27,12 +28,15 @@ import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import static com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstants.MARKET_GUIDANCE_PREFIX;
+import static com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstants.MARKET_RANKING_REVISION;
+import static com.nnm.bot.warframe.runtime.service.riven.impl.WarframeRivenMarketRanking.DISPLAY_LIMIT;
+
 /** 先从较宽的市场样本选词，再根据其中更高价的挂牌调整前五名次。 */
 @Slf4j
 @Component
 class WarframeRivenMarketGuidance {
     private static final int DIAGNOSTIC_LIMIT = 10;
-    private static final String GUIDANCE_KEY = "market-guidance-v2:";
     private static final String SOURCE = "Warframe Market";
 
     /** 已计算榜单供命令直接读取。 */
@@ -62,7 +66,7 @@ class WarframeRivenMarketGuidance {
      */
     String guidanceKey(WarframeRivenInsightsQuery warframeRivenInsightsQuery) {
         // 代表名称是已有缓存键的一部分，同族所有入口均使用同一名称，不合并重复的历史票数。
-        return GUIDANCE_KEY + warframeRivenInsightsQuery.marketSlug() + ":"
+        return MARKET_GUIDANCE_PREFIX + warframeRivenInsightsQuery.marketSlug() + ":"
             + warframeRivenInsightsQuery.weaponEnglishName();
     }
 
@@ -76,12 +80,17 @@ class WarframeRivenMarketGuidance {
     GuidanceVO guidance(WarframeRivenInsightsQuery warframeRivenInsightsQuery, Map<String, String> names) {
         if (CharSequenceUtil.isBlank(warframeRivenInsightsQuery.marketSlug()))
             return null;
-        return warframeRivenSharedCache
-            .latest(guidanceKey(warframeRivenInsightsQuery), WarframeRivenMarketGuidanceDTO.class)
-            .map(row -> new GuidanceVO(warframeRivenInsightsQuery.marketSlug(), false, null,
-                display(row.positive(), names), display(row.negative(), names), List.of(), row.notice(), SOURCE))
-            .orElseGet(() -> new GuidanceVO(warframeRivenInsightsQuery.marketSlug(), false, null, List.of(), List.of(),
-                List.of(), "市场热门词条资料暂缺", SOURCE));
+        String slug = warframeRivenInsightsQuery.marketSlug();
+        // 核验只影响最终展示，自动榜的历史稳定计算始终读取原始发布结果。
+        return warframeRivenSharedCache.reviewed(slug)
+            .map(review -> new GuidanceVO(slug, false, review.reviewedAt().toString(),
+                display(review.board().positive(), names), display(review.board().negative(), names),
+                review.board().notice(), SOURCE))
+            .orElseGet(() -> warframeRivenSharedCache
+                .latest(guidanceKey(warframeRivenInsightsQuery), WarframeRivenMarketGuidanceDTO.class)
+                .map(row -> new GuidanceVO(slug, false, null, display(row.positive(), names),
+                    display(row.negative(), names), row.notice(), SOURCE))
+                .orElseGet(() -> new GuidanceVO(slug, false, null, List.of(), List.of(), "市场热门词条资料暂缺", SOURCE)));
     }
 
     /**
@@ -100,27 +109,42 @@ class WarframeRivenMarketGuidance {
         // 单轮已完成组合复核。跨日只累计有效新挂牌，不重复累计组合次数。
         WarframeRivenMarketGuidancePublicationDTO previous =
             warframeRivenSharedCache.marketGuidancePublication(key).orElse(null);
+        // 逐族切换计分口径。两侧必须一起重建，样本不足时连同旧口径保留，下轮仍有机会重试。
+        if (previous != null && (previous.trend() == null
+            || !Objects.equals(previous.trend().rankingRevision(), MARKET_RANKING_REVISION))) {
+            if (!sample.complete() || sample.listings().size() < WarframeRivenMarketSampler.MIN_LISTINGS
+                || daily.positive().size() != DISPLAY_LIMIT || daily.negative().size() != DISPLAY_LIMIT) {
+                log.info("紫卡双榜重建等待完整样本 轮次={} 武器={} 高价样本数={} 正面数={} 负面数={}", day, key, sample.listings().size(),
+                    daily.positive().size(), daily.negative().size());
+                return previous;
+            }
+            // 复用首轮计分。只有分片认领校验通过且原子发布成功，Redis 中的重建标记才会生效。
+            previous = null;
+            log.info("紫卡按本轮挂牌重建双榜及稳定分数 轮次={} 武器={} 计分口径={}", day, key, MARKET_RANKING_REVISION);
+        }
         WarframeRivenMarketGuidancePublicationDTO stable =
             WarframeRivenMarketStability.update(day, previous, daily, sample.listings(), ranking.polarityFactors());
-        // 所有分片按同一业务日切换。日常计票照常完成，已发布家族仍由原有轮次认领机制去重。
-        if (sample.complete() && day.equals(warframeRivenMarketProperties.getPositiveReorderOn())
-            && daily.positive().size() == WarframeRivenMarketRanking.DISPLAY_LIMIT
-            && !daily.positive().equals(stable.guidance().positive())) {
-            stable = WarframeRivenMarketStability.adoptDailyPositive(stable, daily);
-            log.info("紫卡按指定轮次采用单轮正面榜 轮次={} 武器={}", day, key);
-        }
         // 发布后会回收挂牌。每轮保留有限的候选顺序，榜单不变时也能追踪榜外词条。
         List<String> selected = stable.guidance().positive();
         if (log.isInfoEnabled() && (!daily.positive().isEmpty() || !daily.negative().isEmpty())) {
             List<Long> counts = selected.stream()
                 .map(code -> sample.listings().stream().filter(listing -> listing.positive().contains(code)).count())
                 .toList();
-            log.info("紫卡热门复核 轮次={} 武器={} 单轮正面={} 单轮负面={} 主流组合覆盖={} 复核正面={} 复核负面={} 复核正面挂牌数={} 高价样本数={} 正面折算系数={}", day,
-                key, diagnosticCodes(daily.positive(), ranking.positive()),
+            log.info(
+                "紫卡热门复核 轮次={} 武器={} 单轮正面={} 单轮负面={} 主流组合覆盖={} 复核正面={} 复核负面={}"
+                    + " 复核正面挂牌数={} 高价样本数={} 正面折算系数={} 正面基础榜(高价挂牌数/基础分)={}",
+                day, key, diagnosticCodes(daily.positive(), ranking.positive()),
                 diagnosticCodes(daily.negative(), ranking.negative()), ranking.recurring(), selected,
-                stable.guidance().negative(), counts, sample.listings().size(), ranking.polarityFactors());
+                stable.guidance().negative(), counts, sample.listings().size(), ranking.polarityFactors(),
+                positiveDiagnostics(ranking.positive()));
         }
         return stable;
+    }
+
+    /** 按入榜复核前的顺序记录正面前十，保留末席分差和实际挂牌数，不保存单笔报价。 */
+    static List<String> positiveDiagnostics(List<StatScore> ranked) {
+        return ranked.stream().limit(DIAGNOSTIC_LIMIT)
+            .map(stat -> String.format(Locale.ROOT, "%s=%d/%.6f", stat.code(), stat.count(), stat.score())).toList();
     }
 
     /** 诊断先列出真实入选项，再按基础评分补足榜外候选。补充项不参与跨日复核。 */
@@ -155,8 +179,7 @@ class WarframeRivenMarketGuidance {
         List<StatScore> shortlist =
             WarframeRivenMarketFusionEvidence.shortlist(warframeRivenInsightsQuery.statType(), positive, hints, recipes,
                 base, reference.fusionTiers(), warframeRivenMarketProperties.getFusionAdmissionPremiumRatio());
-        boolean admittedFusion =
-            !shortlist.equals(positive.stream().limit(WarframeRivenMarketRanking.DISPLAY_LIMIT).toList());
+        boolean admittedFusion = !shortlist.equals(positive.stream().limit(DISPLAY_LIMIT).toList());
         List<WarframeRivenMarketListingDTO> reorderListings = sample.reorderListings();
         List<StatScore> reviewed = WarframeRivenMarketAdmission.review(positive, shortlist, sample, reorderListings,
             consensus, hints, reference, saleHintMaxWeight);
@@ -177,7 +200,7 @@ class WarframeRivenMarketGuidance {
             warframeRivenMarketProperties.getNegativeLensMaxWeight());
         boolean usesReference = shortlist.stream().map(row -> reference.tiers().get(row.code()))
             .filter(Objects::nonNull).distinct().limit(2).count() >= 2
-            || negative.stream().limit(WarframeRivenMarketRanking.DISPLAY_LIMIT)
+            || negative.stream().limit(DISPLAY_LIMIT)
                 .anyMatch(row -> reference.negativeTiers().containsKey(row.code()));
         String notice = "近 %d 天挂牌 · %d 白金起 · %d 单".formatted(warframeRivenMarketProperties.getListingAge().toDays(),
             sample.priceFloor(), base.size());
@@ -188,9 +211,9 @@ class WarframeRivenMarketGuidance {
         }
         if (usesReference)
             notice += " · RivenLens 分档参考（" + CharSequenceUtil.blankToDefault(reference.weapon(), "已确认武器") + "）";
-        WarframeRivenMarketGuidanceDTO board = new WarframeRivenMarketGuidanceDTO(
-            shortlist.stream().limit(WarframeRivenMarketRanking.DISPLAY_LIMIT).map(StatScore::code).toList(),
-            negative.stream().limit(WarframeRivenMarketRanking.DISPLAY_LIMIT).map(StatScore::code).toList(), notice);
+        WarframeRivenMarketGuidanceDTO board =
+            new WarframeRivenMarketGuidanceDTO(shortlist.stream().limit(DISPLAY_LIMIT).map(StatScore::code).toList(),
+                negative.stream().limit(DISPLAY_LIMIT).map(StatScore::code).toList(), notice);
         return new DailyRanking(board, positive, negative, factors, consensus.recurring());
     }
 

@@ -21,6 +21,19 @@ class WarframeWikiSearchServiceImplTest {
     @InjectMocks
     private WarframeWikiSearchServiceImpl wikiSearch;
 
+    /** 同页短名可用于目录复核。多义词不能反向扩张，社区快照更换后旧入口立即失效。 */
+    @Test
+    void projectsOnlyUnambiguousTermsFromCurrentSnapshot() {
+        Map<String, List<String>> terms = Map.of("profittaker", List.of("利润收割者圆蛛"), "圆蛛", List.of("利润收割者圆蛛", "剥削者圆蛛"));
+        when(warframeCommunityCatalogService.termTargets()).thenReturn(terms);
+        when(warframeCommunityCatalogService.aliasTargets()).thenReturn(Map.of("大蜘蛛", List.of("利润收割者圆蛛")));
+        assertThat(wikiSearch.equivalentKeys("大蜘蛛")).containsExactly("利润收割者圆蛛", "profittaker");
+        assertThat(wikiSearch.equivalentKeys("圆蛛")).isEmpty();
+        assertThat(wikiSearch.equivalentKeys("Profit-Take")).isEmpty();
+        when(warframeCommunityCatalogService.termTargets()).thenReturn(Map.of("新入口", List.of("利润收割者圆蛛")));
+        assertThat(wikiSearch.equivalentKeys("大蜘蛛")).containsExactly("利润收割者圆蛛", "新入口");
+    }
+
     @Test
     void ranksExactWikiAliasBeforePartialNamesAndDeduplicatesOnePage() {
         when(warframeCommunityCatalogService.termTargets()).thenReturn(
@@ -28,6 +41,19 @@ class WarframeWikiSearchServiceImplTest {
 
         assertThat(wikiSearch.search("福马")).extracting(WarframeWikiPageDTO::pageTitle).containsExactly("Forma",
             "Umbra Forma");
+    }
+
+    /** 两字错别字可给出对应 Wiki 链接，不会变成可自动读取的精确命中。 */
+    @Test
+    void suggestsVerifiedAliasesAndArcaneTitlesWithoutChangingExactIdentity() {
+        when(warframeCommunityCatalogService.termTargets())
+            .thenReturn(Map.of("mirage", List.of("Mirage"), "热学", List.of("热学赋能"), "热火", List.of("热火赋能")));
+        when(warframeCommunityCatalogService.aliasTargets()).thenReturn(Map.of("小丑", List.of("Mirage")));
+        assertThat(wikiSearch.search("小仇")).containsExactly(new WarframeWikiPageDTO("Mirage"));
+        assertThat(wikiSearch.search("热雪")).containsExactly(new WarframeWikiPageDTO("热学赋能"));
+        assertThat(wikiSearch.search("赋能·热学")).containsExactly(new WarframeWikiPageDTO("热学赋能"));
+        assertThat(wikiSearch.findExactTitles("热雪")).isEmpty();
+        assertThat(wikiSearch.equivalentKeys("小仇")).isEmpty();
     }
 
     @Test
@@ -134,7 +160,7 @@ class WarframeWikiSearchServiceImplTest {
     /** 两个来源独立失效，同一简称不能继承上一份目录中已删除的身份。 */
     @Test
     void resolvesOnlyVerifiedTitlesAndRefreshesEachSourceIndependently() {
-        when(warframeCommunityCatalogService.termTargets()).thenReturn(Map.of("蜘蛛", List.of("Khora"), "profittaker",
+        when(warframeCommunityCatalogService.termTargets()).thenReturn(Map.of("蜘蛛", List.of("Oraxia"), "profittaker",
             List.of("利润收割者圆蛛"), "刀哥", List.of("Kullervo"), "刀哥p", List.of("Kullervo Prime"), "同名",
             List.of("Alpha_B", "Alpha B", "Beta"), "测试", List.of("Special:Random", "https://example.com")));
         when(warframeCommunityCatalogService.aliasTargets()).thenReturn(Map.of());
@@ -144,7 +170,7 @@ class WarframeWikiSearchServiceImplTest {
         assertThat(wikiSearch.findExactTitles("测试")).isEmpty();
         when(warframeCommunityCatalogService.aliasTargets()).thenReturn(Map.of("大蜘蛛", List.of("利润收割者圆蛛")));
         assertThat(wikiSearch.findExactTitles("大蜘蛛")).containsExactly("利润收割者圆蛛");
-        when(warframeCommunityCatalogService.termTargets()).thenReturn(Map.of("蜘蛛", List.of("Khora")));
+        when(warframeCommunityCatalogService.termTargets()).thenReturn(Map.of("蜘蛛", List.of("Oraxia")));
         assertThat(wikiSearch.findExactTitles("大蜘蛛")).isEmpty();
     }
 }

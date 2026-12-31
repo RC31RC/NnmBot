@@ -2,6 +2,8 @@ package com.nnm.bot.warframe.persistent.official.pojo.vo.reference;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.stream.Collectors;
 
 /** 资料查找只返回公开名称和掉落事实，数据库主键及原始 JSON 留在业务层。 */
 public final class WarframeCatalogVO {
@@ -9,6 +11,19 @@ public final class WarframeCatalogVO {
 
     /** 仅作为相关结果类型的容器。 */
     private WarframeCatalogVO() {}
+
+    /** 群聊资料卡的同一行同时用于图片和文字。 */
+    public record RowVO(String name, String description) {
+    }
+
+    /** 群聊只展示当前页，结构化工具保留原始业务分页。 */
+    public record CardVO(String query, List<RowVO> items) {
+        /** 渠道缺少模板或无法发图时保留名称和说明。 */
+        public String plainText() {
+            return query + "\n" + items.stream().map(row -> row.description() == null || row.description().isBlank()
+                ? row.name() : row.name() + "\n" + row.description()).collect(Collectors.joining("\n"));
+        }
+    }
 
     /** 同名物品按来源类别展示，便于继续精确查询。 */
     public record NameVO(String category, String name, String english) {

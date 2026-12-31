@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.plugin.persistent.curated.watch;
 
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandResultStatus;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionSpecDTO;
 
@@ -79,18 +80,22 @@ public final class UnsubscribePlugin extends BotPlugin<WarframeSubscriptionComma
         BotGroupMember member =
             botGroupMemberIdentityResolver.requireMember(group.get().group().getId(), invocation.context());
         long groupId = group.get().group().getId();
+        CommandResultStatus status = CommandResultStatus.INTERACTION;
         String title = "我的订阅";
         String subject = "";
         if (input.ruleId() != null) {
             Optional<WarframeGroupWatchRuleDTO> cancelled =
                 warframeGroupWatchRuleService.cancelById(groupId, member.getId(), input.ruleId());
-            title = cancelled.isPresent() ? "订阅已取消" : "未找到该订阅";
+            status = cancelled.isPresent() ? CommandResultStatus.SUCCESS : CommandResultStatus.REJECTED;
             subject = cancelled.map(WarframeSubscriptionUsageVO::ruleLabel).orElse("#" + input.ruleId());
         } else if (parsed != null) {
-            title = warframeGroupWatchRuleService.cancel(groupId, member.getId(), parsed) ? "订阅已取消" : "未找到该订阅";
+            status = warframeGroupWatchRuleService.cancel(groupId, member.getId(), parsed) ? CommandResultStatus.SUCCESS
+                : CommandResultStatus.REJECTED;
             subject = WarframeSubscriptionUsageVO.describe(parsed);
         }
-        return SubscriptionMenu.current(Common.USAGE, title, subject,
+        if (status != CommandResultStatus.INTERACTION)
+            title = status == CommandResultStatus.SUCCESS ? "订阅已取消" : "未找到该订阅";
+        return SubscriptionMenu.current(status, Common.USAGE, title, subject,
             warframeGroupWatchRuleService.findEnabledRules(groupId, member.getId()), input.page(),
             invocation.matchedAlias());
     }

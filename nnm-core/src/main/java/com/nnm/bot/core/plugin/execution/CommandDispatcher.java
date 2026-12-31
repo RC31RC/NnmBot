@@ -1,31 +1,31 @@
 package com.nnm.bot.core.plugin.execution;
 
-import com.nnm.bot.core.metrics.BotMetrics;
-import io.micrometer.core.instrument.MeterRegistry;
-import org.springframework.beans.factory.annotation.Autowired;
 import cn.hutool.core.util.StrUtil;
 import com.nnm.bot.common.error.ExceptionCause;
-import com.nnm.bot.core.resource.ResourceScope;
-import com.nnm.bot.core.plugin.registry.RuntimeCommand;
-import com.nnm.bot.core.messaging.model.BotMessageContext;
 import com.nnm.bot.core.channel.model.BotChannelKey;
 import com.nnm.bot.core.channel.runtime.ClusterBotRuntime;
-import com.nnm.bot.core.plugin.registry.CommandRegistry;
-import com.nnm.bot.core.plugin.response.CommandResponseDispatcher;
-import com.nnm.bot.core.plugin.response.ReplyDeliveryException;
 import com.nnm.bot.core.messaging.exception.BotMessageDiagnostics;
+import com.nnm.bot.core.messaging.model.BotIncomingAttachment;
+import com.nnm.bot.core.messaging.model.BotMessageContext;
+import com.nnm.bot.core.metrics.BotMetrics;
 import com.nnm.bot.core.plugin.CommandLog;
 import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.core.plugin.api.ReplyBlock.HtmlData;
 import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandInputMode;
 import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.FailurePropagation;
-import com.nnm.bot.core.plugin.api.ReplyBlock.HtmlData;
-import com.nnm.bot.core.messaging.model.BotIncomingAttachment;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.core.plugin.execution.advice.BotExceptionResolver;
 import com.nnm.bot.core.plugin.execution.advice.BotFailureDecision;
 import com.nnm.bot.core.plugin.execution.advice.BotFailureReply;
+import com.nnm.bot.core.plugin.registry.CommandRegistry;
+import com.nnm.bot.core.plugin.registry.RuntimeCommand;
+import com.nnm.bot.core.plugin.response.CommandResponseDispatcher;
+import com.nnm.bot.core.plugin.response.ReplyDeliveryException;
+import com.nnm.bot.core.resource.ResourceScope;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.Assert;
@@ -132,7 +132,7 @@ public class CommandDispatcher {
                     return;
                 log.info("发送命令功能说明 trace={} 命令={}", trace, command);
                 commandResponseDispatcher.dispatch(match.invocation(), match.command(),
-                    CommandResult.of(List.of(usage)), resources);
+                    CommandResult.interaction(List.of(usage)), resources);
                 return;
             }
             businessStarted = System.nanoTime();
@@ -141,7 +141,7 @@ public class CommandDispatcher {
             handleExecutionFailure(match, resources, failure);
             return;
         }
-        // Pipeline 的事务代理已完成提交；渲染、平台 I/O 和回执处理在事务之外。
+        // 事务代理已提交业务或回滚交互预扣，渲染、平台 I/O 和回执处理都在事务之外。
         if (outcome == null)
             return;
         BotMetrics.duration(meterRegistry, "business", System.nanoTime() - businessStarted);

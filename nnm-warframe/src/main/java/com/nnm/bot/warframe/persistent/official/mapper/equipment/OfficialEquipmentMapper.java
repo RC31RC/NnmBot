@@ -3,6 +3,7 @@ package com.nnm.bot.warframe.persistent.official.mapper.equipment;
 import static com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.OFFICIAL_SOURCE_CODE;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.vo.equipment.WarframeEquipmentVO;
+import java.math.BigDecimal;
 import java.util.*;
 import org.springframework.stereotype.Component;
 import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues.*;
@@ -15,6 +16,10 @@ import com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialValues;
 /** 将具体官方字段转换为OfficialEquipmentMapper展示结构，不读取字符串 JSON 路径。 */
 @Component
 public class OfficialEquipmentMapper {
+    /** 官方导出 damagePerShot 的位置与伤害类型一一对应。未知尾项不猜测含义。 */
+    private static final List<String> DAMAGE_TYPES =
+        List.of("冲击", "穿刺", "切割", "火焰", "冰冻", "电击", "毒素", "爆炸", "辐射", "毒气", "磁力", "病毒", "腐蚀", "虚空", "Tau");
+
     /**
      * 按实际输入类型选择编译期字段映射。
      *
@@ -80,6 +85,14 @@ public class OfficialEquipmentMapper {
             metrics.add(new WarframeEquipmentVO.MetricVO("段位", officialWeapon.getMasteryReq()));
         if (officialWeapon.getTotalDamage() != null)
             metrics.add(new WarframeEquipmentVO.MetricVO("总伤害", officialWeapon.getTotalDamage()));
+        List<BigDecimal> damagePerShot = officialWeapon.getDamagePerShot();
+        if (damagePerShot != null) {
+            for (int index = 0; index < Math.min(damagePerShot.size(), DAMAGE_TYPES.size()); index++) {
+                BigDecimal damage = damagePerShot.get(index);
+                if (damage != null && damage.signum() > 0)
+                    metrics.add(new WarframeEquipmentVO.MetricVO(DAMAGE_TYPES.get(index) + "伤害", damage));
+            }
+        }
         if (officialWeapon.getCriticalChance() != null)
             metrics.add(new WarframeEquipmentVO.MetricVO("暴击率（原始比例）", officialWeapon.getCriticalChance()));
         if (officialWeapon.getCriticalMultiplier() != null)

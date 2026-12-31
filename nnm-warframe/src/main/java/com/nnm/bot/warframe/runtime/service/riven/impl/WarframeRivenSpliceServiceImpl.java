@@ -1,6 +1,5 @@
 package com.nnm.bot.warframe.runtime.service.riven.impl;
 
-import com.nnm.bot.warframe.runtime.parser.riven.WarframeRivenAttributeText;
 import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.common.validation.BusinessAssert;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeRivenSpliceFamily;
@@ -16,19 +15,20 @@ import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.WeaponNameM
 import com.nnm.bot.warframe.runtime.constant.WarframeRivenAnalysisConstants.SpliceLayout;
 import com.nnm.bot.warframe.runtime.constant.WarframeRivenErrorCode;
 import com.nnm.bot.warframe.runtime.constant.WarframeRivenStatType;
+import com.nnm.bot.warframe.runtime.parser.riven.WarframeRivenAttributeText;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenSelectionDTO;
 import com.nnm.bot.warframe.runtime.pojo.query.riven.WarframeRivenInsightsQuery;
 import com.nnm.bot.warframe.runtime.pojo.query.riven.WarframeRivenSpliceQuery;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenReferencesVO;
-import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenSpliceVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenSpliceVO.DirectionVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenSpliceVO.RecipeVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenSpliceVO.StatVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenSpliceVO;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketWeaponMatcher;
 import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenInsightsService;
 import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenSpliceService;
 import jakarta.annotation.Resource;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -64,12 +64,29 @@ public class WarframeRivenSpliceServiceImpl implements WarframeRivenSpliceServic
 
     /** {@inheritDoc} 先确认融合方向，再按同一武器族读取已发布的推荐。 */
     @Override
-    public WarframeRivenSpliceVO find(WarframeRivenSpliceQuery warframeRivenSpliceQuery) {
+    public WarframeRivenSelectionDTO<WarframeRivenSpliceVO> find(WarframeRivenSpliceQuery warframeRivenSpliceQuery) {
         String weaponName = warframeRivenSpliceQuery.weaponName();
         BusinessAssert.isTrue(
             CharSequenceUtil.isNotBlank(weaponName) && weaponName.strip().length() <= MAX_WEAPON_NAME_LENGTH,
             WarframeRivenErrorCode.SPLICE_WEAPON_QUERY_INVALID);
-        WarframeRivenFamilyDTO family = selectWeapon(weaponName.strip());
+        List<WarframeRivenFamilyDTO> families = warframeRivenWeaponService.families();
+        BusinessAssert.isTrue(!families.isEmpty(), WarframeRivenErrorCode.SPLICE_CATALOG_UNAVAILABLE);
+        Map<String, WarframeRivenFamilyDTO> familiesByWeapon =
+            families.stream().collect(Collectors.toMap(family -> family.selected().uniqueName(), Function.identity()));
+        List<WarframeMarketAuctionWeaponDTO> weapons = families.stream().map(family -> {
+            WarframeRivenWeaponDTO selected = family.selected();
+            return new WarframeMarketAuctionWeaponDTO(
+                CharSequenceUtil.firstNonBlank(family.marketSlug(), selected.nameEn(), selected.nameZh()),
+                selected.uniqueName(), selected.nameEn(), selected.nameZh());
+        }).toList();
+        List<WarframeMarketAuctionWeaponDTO> matches =
+            warframeMarketWeaponMatcher.match(weaponName.strip(), weapons, WeaponNameMatch.TYPO);
+        BusinessAssert.isTrue(!matches.isEmpty(), WarframeRivenErrorCode.SPLICE_WEAPON_NOT_FOUND);
+        List<WarframeMarketAuctionWeaponDTO> choices = WarframeRivenSelectionDTO.representatives(matches,
+            match -> familiesByWeapon.get(match.gameRef()).compatible());
+        if (choices.size() > 1)
+            return new WarframeRivenSelectionDTO<>(null, choices);
+        WarframeRivenFamilyDTO family = familiesByWeapon.get(choices.getFirst().gameRef());
         WarframeRivenStatType rivenType =
             WarframeRivenStatType.resolve(family, warframeCommunityCatalogService.mappingTargets());
         WarframeRivenSpliceFamily recipeFamily = WarframeRivenCardRules.spliceFamily(rivenType);
@@ -94,34 +111,9 @@ public class WarframeRivenSpliceServiceImpl implements WarframeRivenSpliceServic
         WarframeRivenInsightsQuery query = WarframeRivenInsightsQuery.forMarketFamily(family, rivenType, variant);
         WarframeRivenReferencesVO references = warframeRivenInsightsService.references(query,
             warframeRivenWeaponService.dpsRepresentativeName(family), attributeNames);
-        return new WarframeRivenSpliceVO(displayName, weapon.iconUrl(), warframeRivenSpliceQuery.layout().label(),
-            directions, references);
-    }
-
-    /** 同族变体共用适用类别，跨族重名时请用户确认具体武器。 */
-    private WarframeRivenFamilyDTO selectWeapon(String weaponName) {
-        List<WarframeRivenFamilyDTO> families = warframeRivenWeaponService.families();
-        BusinessAssert.isTrue(!families.isEmpty(), WarframeRivenErrorCode.SPLICE_CATALOG_UNAVAILABLE);
-        Map<String, WarframeRivenFamilyDTO> familiesByWeapon =
-            families.stream().collect(Collectors.toMap(family -> family.selected().uniqueName(), Function.identity()));
-        List<WarframeMarketAuctionWeaponDTO> weapons = families.stream().map(family -> {
-            WarframeRivenWeaponDTO selected = family.selected();
-            return new WarframeMarketAuctionWeaponDTO(
-                CharSequenceUtil.blankToDefault(family.marketSlug(), selected.uniqueName()), selected.uniqueName(),
-                selected.nameEn(), selected.nameZh());
-        }).toList();
-        List<WarframeMarketAuctionWeaponDTO> matches =
-            warframeMarketWeaponMatcher.match(weaponName, weapons, WeaponNameMatch.TYPO);
-        BusinessAssert.isTrue(!matches.isEmpty(), WarframeRivenErrorCode.SPLICE_WEAPON_NOT_FOUND);
-        BusinessAssert.isTrue(
-            matches.stream().map(match -> familiesByWeapon.get(match.gameRef()).compatible()).distinct().count() == 1,
-            WarframeRivenErrorCode.SPLICE_WEAPON_AMBIGUOUS);
-        WarframeMarketAuctionWeaponDTO selected = matches.stream()
-            .min(Comparator
-                .comparingInt((WarframeMarketAuctionWeaponDTO weapon) -> CharSequenceUtil.length(weapon.nameEn()))
-                .thenComparing(WarframeMarketAuctionWeaponDTO::gameRef))
-            .orElseThrow();
-        return familiesByWeapon.get(selected.gameRef());
+        WarframeRivenSpliceVO fusion = new WarframeRivenSpliceVO(displayName, weapon.iconUrl(),
+            warframeRivenSpliceQuery.layout().label(), directions, references);
+        return new WarframeRivenSelectionDTO<>(fusion, List.of());
     }
 
     /** 元素配方按两个可查询的原料双向归组，其他配方沿用目录顺序。每种词条只解析一次。 */

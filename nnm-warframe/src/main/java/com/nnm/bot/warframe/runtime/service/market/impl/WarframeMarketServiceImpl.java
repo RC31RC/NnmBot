@@ -6,6 +6,7 @@ import static com.nnm.bot.warframe.runtime.constant.WarframeRivenAnalysisConstan
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.core.util.BooleanUtil;
+import cn.hutool.core.util.HashUtil;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JavaType;
@@ -69,6 +70,7 @@ import com.nnm.bot.warframe.runtime.rawdata.market.MarketResponseRawData;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketService;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.Resource;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -647,8 +649,12 @@ public class WarframeMarketServiceImpl implements WarframeMarketService {
                 || positive.size() + negative.size() != auctionItemRawData.getAttributes().size()
                 || positive.stream().anyMatch(negative::contains))
                 continue;
+            // 只复用已有直售响应中的卖家 ID。工作窗口按武器族隔离指纹，缺失身份不剔除挂牌。
+            String sellerId = raw.getOwner().getId();
+            Long sellerFingerprint = blank(sellerId) ? null
+                : HashUtil.murmur64((slug + ":" + sellerId.strip()).getBytes(StandardCharsets.UTF_8));
             listings.putIfAbsent(raw.getId(), new WarframeRivenMarketListingDTO(raw.getId(), raw.getBuyoutPrice(),
-                Set.copyOf(positive), Set.copyOf(negative), created));
+                Set.copyOf(positive), Set.copyOf(negative), created, sellerFingerprint));
         }
         return Optional.of(
             listings.values().stream().sorted(Comparator.comparingInt(WarframeRivenMarketListingDTO::price).reversed())

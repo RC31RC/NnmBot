@@ -1,14 +1,18 @@
 package com.nnm.bot.warframe.plugin.runtime.market;
 
-import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketScreenshotDTO;
 import com.nnm.bot.core.messaging.service.MessageInputService;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.core.plugin.api.PagedCommand;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
+import com.nnm.bot.warframe.plugin.WarframeCommandChoices;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketBatchResultDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemMatchDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketScreenshotDTO;
 import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketBatchPriceQuery;
 import com.nnm.bot.warframe.runtime.pojo.vo.market.WarframeMarketBatchPriceVO;
 import com.nnm.bot.warframe.runtime.service.market.WarframeMarketBatchPriceService;
@@ -18,13 +22,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.BATCH_PRICE_LIMIT;
 
 /** 查价入口，图片读取和 OCR 在前置阶段完成，行情由市场服务统一查询。 */
 @BotPluginCommand(code = WarframeCommandCodes.MARKET_BATCH_PRICE, matchType = MatchType.PREFIX)
-public final class MarketBatchPricePlugin extends BotPlugin<WarframeMarketBatchPriceQuery> {
+public final class MarketBatchPricePlugin extends BotPlugin<WarframeMarketBatchPriceQuery> implements PagedCommand {
     private static final Pattern ITEM_SEPARATOR = Pattern.compile("[,，;；、\\r\\n]+");
 
     /** 共用平台图片和引用读取入口。 */
@@ -74,7 +79,13 @@ public final class MarketBatchPricePlugin extends BotPlugin<WarframeMarketBatchP
         WarframeMarketBatchPriceQuery warframeMarketBatchPriceQuery) {
         if (warframeMarketBatchPriceQuery == null)
             return null;
-        WarframeMarketBatchPriceVO prices = warframeMarketBatchPriceService.quote(warframeMarketBatchPriceQuery);
+        WarframeMarketBatchResultDTO batch = warframeMarketBatchPriceService.quote(warframeMarketBatchPriceQuery);
+        if (!batch.choices().isEmpty())
+            return WarframeCommandChoices.select(invocation, batch.choices(), WarframeMarketItemMatchDTO::displayName,
+                choice -> warframeMarketBatchPriceQuery.names().stream()
+                    .map(name -> name.equals(batch.unresolvedName()) ? choice.productSlug() : name)
+                    .collect(Collectors.joining("，")));
+        WarframeMarketBatchPriceVO prices = batch.prices();
         return prices.matched() ? CommandResult.htmlWithFallback(prices, prices.summary()) : null;
     }
 }

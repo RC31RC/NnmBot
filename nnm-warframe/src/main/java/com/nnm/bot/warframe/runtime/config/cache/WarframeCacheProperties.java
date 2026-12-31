@@ -1,6 +1,5 @@
 package com.nnm.bot.warframe.runtime.config.cache;
 
-import cn.hutool.core.util.ObjUtil;
 import com.nnm.bot.common.error.SystemException;
 import com.nnm.bot.warframe.constant.WarframeCacheErrorCode;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
@@ -8,48 +7,39 @@ import jakarta.annotation.PostConstruct;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import lombok.Getter;
+import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-/** 各 JVM 本地 cache2k 区域的容量（条）和写入过期时间。 */
+/** 单实例缓存预算。容量按条，TTL 从成功写入起计，读取不续期。 */
+@Getter
 @ConfigurationProperties(prefix = "warframe.cache")
 public class WarframeCacheProperties {
 
-    private final CacheRegion metadata = new CacheRegion(64, Duration.ofHours(6));
-    /** 成图缓存权重预算，按编码后图片字节计量。 */
-    private int imageCacheBytes = 32 * 1024 * 1024;
-    /** 跨群通知仅在同批推送期间短暂复用，受成图全局有效期约束。 */
-    private Duration notificationImageTtl = Duration.ofSeconds(30);
-    private final CacheRegion projections = new CacheRegion(16, Duration.ofSeconds(30));
-
-    /** @return 订阅通知从成图写入起的复用时长。 */
-    public Duration getNotificationImageTtl() {
-        return notificationImageTtl;
-    }
-
-    /** 绑定通知图片有效期，最小单位为毫秒。 */
-    public void setNotificationImageTtl(Duration notificationImageTtl) {
-        this.notificationImageTtl = notificationImageTtl;
-    }
-
-    /** 获取同一快照内的引用解析缓存配置。 */
-    public CacheRegion getProjections() {
-        return projections;
-    }
-
-    private final CacheRegion worldStateImages = new CacheRegion(32, Duration.ofHours(1));
-    private final CacheRegion marketOrders = new CacheRegion(32, Duration.ofSeconds(30));
-    private final CacheRegion marketAuctions = new CacheRegion(32, Duration.ofSeconds(60));
-    private final CacheRegion marketStatistics = new CacheRegion(64, Duration.ofHours(1));
+    /** 目录按版本换键，记录按业务键装载。每个领域拥有独立容量。 */
     private final CacheRegion datasetSnapshots = new CacheRegion(4, Duration.ofHours(8));
     private final CacheRegion datasetRecords = new CacheRegion(128, Duration.ofHours(1));
     private final CacheRegion languageRecords = new CacheRegion(10_000, Duration.ofHours(6));
     private final Map<String, CacheRegion> datasets = defaultDatasets();
-
-    /** 仅在数据库确认查无记录时保留缺失结果，默认 45 秒。 */
+    /** 仅对数据库确认不存在的记录生效。 */
+    @Setter
     private Duration negativeTtl = Duration.ofSeconds(45);
 
-    /** 保留最近成功的周成交快照，按上游刷新间隔判断陈旧。 */
-    private final CacheRegion rivenWeekly = new CacheRegion(4, null);
+    /** 市场目录、普通挂单、拍卖、统计与官方周成交各自独立过期。 */
+    private final CacheRegion metadata = new CacheRegion(64, Duration.ofHours(6));
+    private final CacheRegion marketOrders = new CacheRegion(32, Duration.ofSeconds(30));
+    private final CacheRegion marketAuctions = new CacheRegion(32, Duration.ofSeconds(60));
+    private final CacheRegion marketStatistics = new CacheRegion(64, Duration.ofHours(1));
+    private final CacheRegion rivenWeekly = new CacheRegion(4, Duration.ofDays(28));
+
+    /** 同一世界状态快照的业务投影，按轮次和静态资料版本失效。 */
+    private final CacheRegion projections = new CacheRegion(16, Duration.ofSeconds(30));
+    /** 最终 PNG 共用条数、字节数和写入有效期上限。通知另有更短的窗口。 */
+    private final CacheRegion worldStateImages = new CacheRegion(32, Duration.ofHours(1));
+    @Setter
+    private int imageCacheBytes = 32 * 1024 * 1024;
+    @Setter
+    private Duration notificationImageTtl = Duration.ofSeconds(30);
 
     /** @return 大关系表分别使用较小热点容量，不把整棵资料树套用统一大容量。 */
     private static Map<String, CacheRegion> defaultDatasets() {
@@ -61,198 +51,68 @@ public class WarframeCacheProperties {
         return result;
     }
 
-    /** @return 每个数据集的轻量快照容量；条目内的记录规模单独记录。 */
-    public CacheRegion getDatasetSnapshots() {
-        return datasetSnapshots;
+    /** 配置覆盖优先，未单独配置的语言键和普通记录分别使用所属默认预算。 */
+    public CacheRegion recordsFor(WarframeOfficialDataDomain domain) {
+        return datasets.getOrDefault(domain.domainCode(),
+            domain == WarframeOfficialDataDomain.LANGUAGE_STRING ? languageRecords : datasetRecords);
     }
 
-    /** @return 大表按业务键缓存的默认容量。 */
-    public CacheRegion getDatasetRecords() {
-        return datasetRecords;
-    }
-
-    /** @return 语言键热点缓存容量。 */
-    public CacheRegion getLanguageRecords() {
-        return languageRecords;
-    }
-
-    /** @return 按领域代码覆盖的记录缓存配置。 */
-    public Map<String, CacheRegion> getDatasets() {
-        return datasets;
-    }
-
-    /** @return 已确认查无记录的存活时间。 */
-    public Duration getNegativeTtl() {
-        return negativeTtl;
-    }
-
-    /** @param value 已确认查无记录的存活时间。 */
-    public void setNegativeTtl(Duration value) {
-        negativeTtl = value;
-    }
-
-    /**
-     * 读取紫卡每周。
-     *
-     * @return 缓存星区对象。
-     */
-    public CacheRegion getRivenWeekly() {
-        return rivenWeekly;
-    }
-
-    /** 普通订单按商品和平台保留完整快照。 */
-    public CacheRegion getMarketOrders() {
-        return marketOrders;
-    }
-
-    /** 拍卖按武器、平台、类型及词条保留完整快照。 */
-    public CacheRegion getMarketAuctions() {
-        return marketAuctions;
-    }
-
-    /**
-     * 读取市场统计。
-     *
-     * @return 缓存星区对象。
-     */
-    public CacheRegion getMarketStatistics() {
-        return marketStatistics;
-    }
-
-    /**
-     * 读取元数据。
-     *
-     * @return 缓存星区对象。
-     */
-    public CacheRegion getMetadata() {
-        return metadata;
-    }
-
-    /**
-     * 读取世界状态图片。
-     *
-     * @return 缓存星区对象。
-     */
-    public CacheRegion getWorldStateImages() {
-        return worldStateImages;
-    }
-
-    /** 返回成图缓存字节预算。 */
-    public int getImageCacheBytes() {
-        return imageCacheBytes;
-    }
-
-    /** 设置单节点缓存预算。 */
-    public void setImageCacheBytes(int imageCacheBytes) {
-        this.imageCacheBytes = imageCacheBytes;
-    }
-
-    /**
-     * 校验当前配置或输入是否满足业务约束。
-     */
+    /** 启动时验证所有区域，禁止缺失 TTL 或使用精度不足一毫秒的期限。 */
     @PostConstruct
     public void validate() {
-        validate(metadata, "warframe.cache.metadata", true);
-        if (imageCacheBytes < 1) {
-            throw new IllegalArgumentException("warframe.cache.image-cache-bytes must be positive");
-        }
-        validate(projections, "warframe.cache.projections", true);
-        validate(worldStateImages, "warframe.cache.world-state-images", true);
-        if (notificationImageTtl == null || notificationImageTtl.compareTo(Duration.ofMillis(1)) < 0)
-            throw new SystemException(WarframeCacheErrorCode.CONFIGURATION_INVALID,
-                "warframe.cache.notification-image-ttl must be at least 1ms");
-        validate(marketOrders, "warframe.cache.market-orders", true);
-        validate(marketAuctions, "warframe.cache.market-auctions", true);
-        validate(marketStatistics, "warframe.cache.market-statistics", true);
-        validate(datasetSnapshots, "warframe.cache.dataset-snapshots", true);
-        validate(datasetRecords, "warframe.cache.dataset-records", true);
-        validate(languageRecords, "warframe.cache.language-records", true);
-        datasets.forEach((name, region) -> validate(region, "warframe.cache.datasets." + name, true));
-        if (negativeTtl == null || negativeTtl.isNegative() || negativeTtl.isZero())
-            throw new SystemException(WarframeCacheErrorCode.CONFIGURATION_INVALID,
-                "Dataset negative TTL must be positive");
-        validate(rivenWeekly, "warframe.cache.riven-weekly", false);
-        if (rivenWeekly.capacity < 4) {
+        validateRegion(datasetSnapshots, "dataset-snapshots");
+        validateRegion(datasetRecords, "dataset-records");
+        validateRegion(languageRecords, "language-records");
+        datasets.forEach((name, region) -> validateRegion(region, "datasets." + name));
+        validateTtl(negativeTtl, "negative-ttl");
+
+        validateRegion(metadata, "metadata");
+        validateRegion(marketOrders, "market-orders");
+        validateRegion(marketAuctions, "market-auctions");
+        validateRegion(marketStatistics, "market-statistics");
+        validateRegion(rivenWeekly, "riven-weekly");
+        if (rivenWeekly.capacity < 4)
             throw new SystemException(WarframeCacheErrorCode.CONFIGURATION_INVALID,
                 "warframe.cache.riven-weekly.capacity must be at least 4");
-        }
+
+        validateRegion(projections, "projections");
+        validateRegion(worldStateImages, "world-state-images");
+        validateTtl(notificationImageTtl, "notification-image-ttl");
+        if (imageCacheBytes < 1)
+            throw new SystemException(WarframeCacheErrorCode.CONFIGURATION_INVALID,
+                "warframe.cache.image-cache-bytes must be positive");
     }
 
-    /**
-     * 校验当前配置或输入是否满足业务约束。
-     *
-     * @param region 星区。
-     * @param name 当前业务对象的名称。
-     * @param expiryRequired 到期必要。
-     */
-    private void validate(CacheRegion region, String name, boolean expiryRequired) {
-        if (region == null)
-            throw new SystemException(WarframeCacheErrorCode.CONFIGURATION_INVALID, name + " must be configured");
-        if (region.capacity < 1) {
+    /** 用实际配置路径定位容量或期限错误。 */
+    private static void validateRegion(CacheRegion region, String name) {
+        if (region == null || region.capacity < 1)
             throw new SystemException(WarframeCacheErrorCode.CONFIGURATION_INVALID,
-                name + ".capacity must be at least 1");
-        }
-        if (expiryRequired && (ObjUtil.isNull(region.expireAfterWrite) || region.expireAfterWrite.isZero()
-            || region.expireAfterWrite.isNegative())) {
-            throw new SystemException(WarframeCacheErrorCode.CONFIGURATION_INVALID,
-                name + ".expire-after-write must be positive");
-        }
+                "warframe.cache." + name + ".capacity must be positive");
+        validateTtl(region.expireAfterWrite, name + ".expire-after-write");
     }
 
+    /** 与底层按毫秒计算的缓存期限一致。 */
+    private static void validateTtl(Duration duration, String name) {
+        if (duration == null || duration.compareTo(Duration.ofMillis(1)) < 0)
+            throw new SystemException(WarframeCacheErrorCode.CONFIGURATION_INVALID,
+                "warframe.cache." + name + " must be at least 1ms");
+    }
+
+    /** 可绑定的单区配置，未覆盖部分使用该区域的初始化值。 */
+    @Getter
+    @Setter
     public static class CacheRegion {
-
         private int capacity;
         private Duration expireAfterWrite;
 
-        /** 创建可由配置绑定的单数据集覆盖项。 */
+        /** Spring 绑定新的单数据集覆盖项时采用普通记录的预算。 */
         public CacheRegion() {
             this(128, Duration.ofHours(1));
         }
 
-        /**
-         * 构造有界缓存区域。
-         *
-         * @param capacity 最大条目数。
-         * @param expireAfterWrite 写入过期时间；为空时由版本失效管理。
-         */
+        /** 指定默认条数和写入后有效期。 */
         CacheRegion(int capacity, Duration expireAfterWrite) {
             this.capacity = capacity;
-            this.expireAfterWrite = expireAfterWrite;
-        }
-
-        /**
-         * 读取容量。
-         *
-         * @return 当前操作计算或读取的数值。
-         */
-        public int getCapacity() {
-            return capacity;
-        }
-
-        /**
-         * 设置容量。
-         *
-         * @param capacity 容量。
-         */
-        public void setCapacity(int capacity) {
-            this.capacity = capacity;
-        }
-
-        /**
-         * 读取过期后续写入。
-         *
-         * @return 时长对象。
-         */
-        public Duration getExpireAfterWrite() {
-            return expireAfterWrite;
-        }
-
-        /**
-         * 设置过期后续写入。
-         *
-         * @param expireAfterWrite 过期后续写入。
-         */
-        public void setExpireAfterWrite(Duration expireAfterWrite) {
             this.expireAfterWrite = expireAfterWrite;
         }
     }

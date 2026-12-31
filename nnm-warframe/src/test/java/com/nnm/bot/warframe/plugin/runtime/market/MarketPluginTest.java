@@ -1,10 +1,13 @@
 package com.nnm.bot.warframe.plugin.runtime.market;
 
-import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketScreenshotDTO;
-import com.nnm.bot.warframe.runtime.mapper.market.WarframeCurrencyIconMapper;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants.CommandDisplay;
+import com.nnm.bot.core.messaging.model.RelatedCommand;
 import com.nnm.bot.core.messaging.service.MessageInputService;
 import com.nnm.bot.core.plugin.api.CommandInput;
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandResultStatus;
+import com.nnm.bot.warframe.runtime.mapper.market.WarframeCurrencyIconMapper;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketCommandDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketScreenshotDTO;
 
 import com.nnm.bot.warframe.persistent.curated.service.reference.impl.WarframeItemResolverServiceImpl;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.OrderFilter;
@@ -80,12 +83,12 @@ class MarketPluginTest {
             mock(WarframeWorldStateRecordEnrichmentService.class));
         ReflectionTestUtils.setField(plugin, "warframeMarketItemMatcher", matcher);
         ReflectionTestUtils.setField(matcher, "warframeItemResolverService", resolver);
+        when(resolver.resolvePublicName(any())).thenReturn(WarframeItemResolutionDTO.notFound());
         ReflectionTestUtils.setField(matcher, "warframeOfficialLookupService", lookup);
         ReflectionTestUtils.setField(matcher, "warframeDatasetCache", DatasetCacheTestSupport.cache());
         catalog(List.of());
         ReflectionTestUtils.setField(plugin, "warframeMarketService", service);
         when(resolver.marketSearchTerms(anyString())).thenReturn(List.of());
-        when(resolver.resolve(anyString())).thenReturn(WarframeItemResolutionDTO.notFound());
         when(service.queryOrders(any())).thenReturn(Optional.of(response));
     }
 
@@ -159,7 +162,6 @@ class MarketPluginTest {
             com.nnm.bot.warframe.support.DatasetCacheTestSupport.lookup(official));
         com.nnm.bot.warframe.support.DatasetCacheTestSupport.communityTargets(community);
         ReflectionTestUtils.setField(real, "warframeCommunityCatalogService", community);
-        ReflectionTestUtils.setField(real, "warframeDatasetCache", DatasetCacheTestSupport.cache());
         java.nio.file.Path directory = java.nio.file.Path.of(System.getProperty("nnm.test.dataset-directory"));
         com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialSnapshotParser snapshotParser =
             new com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialSnapshotParser();
@@ -200,10 +202,72 @@ class MarketPluginTest {
         }
     }
 
+    /** 候选回复只给出同命令的确定入口，点击后才会带着原条件请求商品。 */
     @Test
-    void equallyRankedMarketCandidatesDoNotSilentlyPickFirstSlug() throws Exception {
+    void offersExactProductsBeforeLookingUpOrders() {
+        catalog(List.of(item("arcane_energize", "Arcane Energize", "赋能·充沛"),
+            item("energizing_shot", "Energizing Shot", "充沛射击")));
+        CommandResult prompt = runCommand(invocation("卖家 xbox 满级 充沛 2"));
+        assertThat(prompt.status()).isEqualTo(CommandResultStatus.INTERACTION);
+        ReplyBlock.Navigation options = (ReplyBlock.Navigation)prompt.blocks().getLast();
+        assertThat(options.columns()).isEqualTo(1);
+        assertThat(options.commands()).extracting(RelatedCommand::title).containsExactly("赋能·充沛", "充沛射击");
+        assertThat(options.commands())
+            .allMatch(option -> option.targetCode().equals("market") && option.display() == CommandDisplay.REQUIRED);
+        verify(service, never()).queryOrders(any());
+        runCommand(invocation(options.commands().getFirst().arguments().getFirst().value()));
+        verify(service).queryOrders(
+            argThat(query -> query.marketSlug().equals("arcane_energize") && query.platform().equals("xbox")
+                && query.filter() == OrderFilter.SELL && query.maxLevel() && query.page() == 2));
+    }
+
+    /** 宠物的短名称在已采纳的交易目录内唯一命中对应印记。 */
+    @Test
+    void uniqueCompanionFragmentQueriesImprint() {
+        catalog(List.of(item("panzer_vulpaphyla_imprint", "Panzer Vulpaphyla Imprint", "铁甲狐帕菲拉"),
+            item("panzer_devolution", "Panzer Devolution", "铁甲回溯")));
+        runCommand(invocation("铁甲狐"));
+        verify(service).queryOrders(argThat(query -> query.marketSlug().equals("panzer_vulpaphyla_imprint")));
+    }
+
+    /** 成交走势的候选沿用独立命令编码、统计窗口和等级。 */
+    @Test
+    void trendChoicesRetainWindowAndRank() {
+        catalog(List.of(item("arcane_energize", "Arcane Energize", "赋能·充沛"),
+            item("energizing_shot", "Energizing Shot", "充沛射击")));
+        MarketTrendPlugin trend = new MarketTrendPlugin();
+        ReflectionTestUtils.setField(trend, "warframeMarketItemMatcher", matcher);
+        CommandInvocation input =
+            new CommandInvocation(mock(BotMessageContext.class), "market-trend", "看曲线", "充沛 满级 48H");
+        CommandResult prompt = trend.handle(input, trend.parse(input));
+        ReplyBlock.Navigation choices = (ReplyBlock.Navigation)prompt.blocks().getLast();
+        assertThat(choices.commands()).allMatch(choice -> choice.targetCode().equals("market-trend"));
+        assertThat(choices.commands()).extracting(choice -> choice.arguments().getFirst().value())
+            .containsExactly("arcane_energize 满级 48H", "energizing_shot 满级 48H");
+        verifyNoInteractions(service);
+    }
+
+    /** 翻候选页不会将该页码带入实际订单。 */
+    @Test
+    void pagesLargeCandidateListsSeparatelyFromOrders() {
+        catalog(List.of(item("arcane_a", "Arcane A"), item("arcane_b", "Arcane B"), item("arcane_c", "Arcane C"),
+            item("arcane_d", "Arcane D"), item("arcane_e", "Arcane E"), item("arcane_f", "Arcane F")));
+        BotMessageContext context = mock(BotMessageContext.class);
+        when(context.message()).thenReturn("wm arcane 3 第2页");
+        CommandResult prompt = runCommand(new CommandInvocation(context, "market", "wm", "arcane 3"));
+        ReplyBlock.Navigation choices = (ReplyBlock.Navigation)prompt.blocks().get(1);
+        assertThat(choices.commands()).extracting(option -> option.arguments().getFirst().value())
+            .containsExactly("arcane_e 3", "arcane_f 3");
+        ReplyBlock.Navigation pages = (ReplyBlock.Navigation)prompt.blocks().getLast();
+        assertThat(pages.commands().getFirst().arguments().getFirst().value()).isEqualTo("arcane 3 第1页");
+        verify(service, never()).queryOrders(any());
+    }
+
+    /** 英文片段也可返回候选。 */
+    @Test
+    void equallyRankedMarketCandidatesDoNotSilentlyPickFirstSlug() {
         catalog(List.of(item("arcane_a", "Arcane A"), item("arcane_b", "Arcane B")));
-        assertThat(runCommand(invocation("arcane"))).isNull();
+        assertThat(runCommand(invocation("arcane")).blocks().getLast()).isInstanceOf(ReplyBlock.Navigation.class);
         verify(service, never()).queryOrders(any());
     }
 
@@ -223,23 +287,39 @@ class MarketPluginTest {
 
     @Test
     void parsesMultiwordNameAndPageIntoPojo() {
-        com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketCommandDTO query =
-            MarketPlugin.parseQuery("满级 买家 PC ash prime set 2", false);
+        WarframeMarketCommandDTO query = plugin.parseQuery("满级 买家 PC ash prime set 2", false);
         assertThat(query.itemInput()).isEqualTo("ash prime set");
         assertThat(query.platform()).isEqualTo("pc");
         assertThat(query.page()).isEqualTo(2);
         assertThat(query.maxLevel()).isTrue();
         assertThat(query.filter()).isEqualTo(OrderFilter.BUY);
-        assertThat(MarketPlugin.parseQuery(null, false).itemInput()).isEmpty();
-        assertThat(MarketPlugin.parseQuery("ash 99999999999999999999", false).page()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(plugin.parseQuery(null, false).itemInput()).isEmpty();
+        assertThat(plugin.parseQuery("ash 99999999999999999999", false).page()).isEqualTo(Integer.MAX_VALUE);
+    }
+
+    /** 商品中的型号和 Switch 保留在名称内，名称外的页码和平台照常生效。 */
+    @Test
+    void preservesExactProductNamesWithNumericOrPlatformWords() {
+        catalog(List.of(item("vesper_77_set", "Vesper 77 Set", "夜语者 77"),
+            item("vesper_77_barrel", "Vesper 77 Barrel", "夜语者 77 枪管"), item("kill_switch", "Kill Switch", "测试开关"),
+            item("safeguard", "Safeguard"), item("safeguard_switch", "Safeguard Switch")));
+        assertThat(plugin.parse(invocation("夜语者 77")).page()).isEqualTo(1);
+        assertThat(plugin.parse(invocation("卖家 2 夜语者 77 枪管 pc")))
+            .isEqualTo(new WarframeMarketCommandDTO("夜语者 77 枪管", "pc", OrderFilter.SELL, false, 2, null));
+        assertThat(plugin.parse(invocation("Vesper 77 2")).itemInput()).isEqualTo("Vesper 77");
+        assertThat(plugin.parse(invocation("pc Vesper -77")).itemInput()).isEmpty();
+        assertThat(plugin.parse(invocation("Kill Switch 2")).itemInput()).isEqualTo("Kill Switch");
+        assertThat(plugin.parseQuery("走势 Kill Switch 48h", true).itemInput()).isEqualTo("Kill Switch");
+        assertThat(runCommand(invocation("Safeguard Switch pc 3")).successful()).isTrue();
+        verify(service).queryOrders(argThat(query -> query.marketSlug().equals("safeguard_switch")
+            && query.platform().equals("pc") && query.page() == 3));
+        assertThat(plugin.parse(invocation("switch 小丑 2")).platform()).isEqualTo("switch");
     }
 
     @Test
     void pageAndTrendOptionsCanPrecedeOrFollowTheItem() {
-        assertThat(MarketPlugin.parseQuery("卖家 2 拉特昂 pc 满级", false))
-            .isEqualTo(MarketPlugin.parseQuery("拉特昂 满级 pc 卖家 2", false));
-        assertThat(MarketPlugin.parseQuery("48 小时 满级 拉特昂 走势", true))
-            .isEqualTo(MarketPlugin.parseQuery("走势 拉特昂 满级 48h", true));
+        assertThat(plugin.parseQuery("卖家 2 拉特昂 pc 满级", false)).isEqualTo(plugin.parseQuery("拉特昂 满级 pc 卖家 2", false));
+        assertThat(plugin.parseQuery("48 小时 满级 拉特昂 走势", true)).isEqualTo(plugin.parseQuery("走势 拉特昂 满级 48h", true));
     }
 
     /** 同一名称下套装和枪管只显示各自的目录值，WM 不展开套装。 */
@@ -366,6 +446,161 @@ class MarketPluginTest {
         verify(service).queryOrders(argThat(query -> query.marketSlug().equals("ravage")));
     }
 
+    /** 不能把确认过的武器别名、完整武器名或战甲名当作跨单词缩写。 */
+    @Test
+    void unrelatedEquipmentNeverRequestsOrders() {
+        WarframeCommunityCatalogService community = installRealResolver();
+        when(community.aliases())
+            .thenReturn(List.of(new WarframeCommunityRecordDTO<>(1L, "喷火器", new AliasDTO("喷火器", "Ignis"))));
+        catalog(List.of(item("mirage_prime_neuroptics_blueprint", "Mirage Prime Neuroptics Blueprint"),
+            item("hikou_prime_set", "Hikou Prime Set"), item("afuris_prime_set", "Afuris Prime Set"),
+            item("chroma_prime_neuroptics_blueprint", "Chroma Prime Neuroptics Blueprint"),
+            item("continuity", "Continuity", "持久力")));
+        for (String input : List.of("喷火器", "Ignis", "Koumei", "Furis", "Cronus", "P持久力", "持久力P"))
+            assertThat(matcher.match(input)).as(input).isEmpty();
+        runCommand(invocation("喷火器"));
+        verify(service, never()).queryOrders(any());
+    }
+
+    /** 别名优先保留完整词，再用目录核实版本、套装、部件或本体蓝图。 */
+    @Test
+    void keepsRegisteredAliasBoundariesAndExplicitVersions() {
+        WarframeCommunityCatalogService community = installRealResolver();
+        when(community.aliases())
+            .thenReturn(List.of(new WarframeCommunityRecordDTO<>(1L, "小丑", new AliasDTO("小丑", "Mirage")),
+                new WarframeCommunityRecordDTO<>(2L, "石头", new AliasDTO("石头", "Atlas")),
+                new WarframeCommunityRecordDTO<>(3L, "蜘蛛", new AliasDTO("蜘蛛", "Oraxia")),
+                new WarframeCommunityRecordDTO<>(4L, "蜘蛛 P", new AliasDTO("蜘蛛 P", "Oraxia Prime")),
+                new WarframeCommunityRecordDTO<>(5L, "猫", new AliasDTO("猫", "Khora")),
+                new WarframeCommunityRecordDTO<>(6L, "测试", new AliasDTO("测试", "Khora")),
+                new WarframeCommunityRecordDTO<>(7L, "测试 P", new AliasDTO("测试 P", "Other Prime"))));
+        WarframeOfficialNameDTO set = item("mirage_prime_set", "Mirage Prime Set");
+        WarframeOfficialNameDTO head =
+            item("mirage_prime_neuroptics_blueprint", "Mirage Prime Neuroptics Blueprint", "Mirage Prime 头部神经光元 蓝图");
+        WarframeOfficialNameDTO blueprint = item("atlas_prime_blueprint", "Atlas Prime Blueprint", "Atlas Prime 蓝图");
+        WarframeOfficialNameDTO khora = item("khora_prime_set", "Khora Prime Set");
+        catalog(List.of(set, head, blueprint, khora));
+        for (String input : List.of("小丑", "小丑P", "小丑一套"))
+            assertThat(matcher.match(input)).as(input).extracting(WarframeMarketItemMatchDTO::item)
+                .containsExactly(set);
+        for (String input : List.of("小丑头", "小丑头部", "小丑P头", "小丑 Prime 头部", "小丑P头部蓝图"))
+            assertThat(matcher.match(input)).as(input).extracting(WarframeMarketItemMatchDTO::item)
+                .containsExactly(head);
+        assertThat(matcher.match("石头蓝图")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(blueprint);
+        for (String input : List.of("猫", "猫P"))
+            assertThat(matcher.match(input)).as(input).extracting(WarframeMarketItemMatchDTO::item)
+                .containsExactly(khora);
+        for (String input : List.of("蜘蛛", "蜘蛛P", "测试P"))
+            assertThat(matcher.match(input)).as(input).isEmpty();
+        assertThat(matcher.match("小丑P系统")).isEmpty();
+    }
+
+    /** 别名纠错复用完整商品匹配，不能丢掉部件或把缺货型号改成同族套装。 */
+    @Test
+    void correctsAliasesWhilePreservingPartsAndReplacingSnapshots() {
+        WarframeCommunityCatalogService community = installRealResolver();
+        doReturn(
+            Map.of("小丑", List.of("Mirage"), "怒炎龙骑", List.of("Chroma"), "狗圈", List.of("Kavasa Prime Kubrow Collar")))
+            .when(community).aliasTargets();
+        WarframeOfficialNameDTO set = item("mirage_prime_set", "Mirage Prime Set");
+        WarframeOfficialNameDTO head =
+            item("mirage_prime_neuroptics_blueprint", "Mirage Prime Neuroptics Blueprint", "Mirage Prime 头部神经光元 蓝图");
+        WarframeOfficialNameDTO chroma = item("chroma_prime_set", "Chroma Prime Set");
+        WarframeOfficialNameDTO collar =
+            item("kavasa_prime_kubrow_collar_blueprint", "Kavasa Prime Kubrow Collar Blueprint", "喀婆萨 Prime 库狛项圈 蓝图");
+        catalog(List.of(set, head, chroma, collar));
+        assertThat(matcher.match("小仇")).singleElement().satisfies(match -> {
+            assertThat(match.item()).isEqualTo(set);
+            assertThat(match.evidence().source()).isEqualTo(WarframeItemMatchSource.TYPO);
+        });
+        assertThat(matcher.match("小仇P头")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(head);
+        assertThat(matcher.match("怒龙骑")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(chroma);
+        assertThat(matcher.match("狗圈蓝图")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(collar);
+        assertThat(matcher.match("小仇P系统")).isEmpty();
+        assertThat(matcher.match("小仇印记")).isEmpty();
+        catalog(List.of(set, chroma));
+        assertThat(matcher.match("小仇P头")).isEmpty();
+        doReturn(Map.of("小丑", List.of("Chroma"))).when(community).aliasTargets();
+        assertThat(matcher.match("小仇")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(chroma);
+    }
+
+    /** 印记修饰语只过滤商品类型，既不替换完整商品，也不改变无修饰语的单字别名。 */
+    @Test
+    void limitsImprintQueriesToRealProductsAndKeepsExistingNames() {
+        WarframeCommunityCatalogService community = installRealResolver();
+        doReturn(Map.of("猫", List.of("Khora"), "嗜血猫", List.of("Vasca Kavat"), "吸血猫", List.of("Vasca Kavat"), "镜像猫",
+            List.of("Adarza Kavat"), "法老狗", List.of("Pharaoh Predasite"))).when(community).aliasTargets();
+        WarframeOfficialNameDTO vasca = item("vasca_kavat_imprint", "Vasca Kavat Imprint", "噬血型库娃");
+        WarframeOfficialNameDTO adarza = item("adarza_kavat_imprint", "Adarza Kavat Imprint", "镜像型库娃");
+        WarframeOfficialNameDTO pharaoh = item("pharaoh_predasite_imprint", "Pharaoh Predasite Imprint", "法老扑猎达赛");
+        WarframeOfficialNameDTO fox = item("panzer_vulpaphyla_imprint", "Panzer Vulpaphyla Imprint", "铁甲狐帕菲拉");
+        WarframeOfficialNameDTO khora = item("khora_prime_set", "Khora Prime Set");
+        WarframeOfficialNameDTO mark = item("mark_of_the_beast", "Mark of the Beast", "兽之印记");
+        WarframeOfficialNameDTO blade = item("war_blade", "War Blade", "战争之剑刀片");
+        WarframeOfficialNameDTO blood = item("bloodthirst", "Bloodthirst", "嗜血");
+        catalog(List.of(vasca, adarza, pharaoh, fox, khora, mark, blade, blood));
+        for (String input : List.of("嗜血猫", "嗜雪猫印记", "嗜血猫片", "切片 吸血猫", "嗜血猫的基因密码模板"))
+            assertThat(matcher.match(input)).as(input).extracting(WarframeMarketItemMatchDTO::item)
+                .containsExactly(vasca);
+        for (String input : List.of("法老狗", "法老狗 印记", "法佬狗切片"))
+            assertThat(matcher.match(input)).as(input).extracting(WarframeMarketItemMatchDTO::item)
+                .containsExactly(pharaoh);
+        for (String input : List.of("铁甲狐", "铁架狐", "铁甲孤印记"))
+            assertThat(matcher.match(input)).as(input).extracting(WarframeMarketItemMatchDTO::item)
+                .containsExactly(fox);
+        assertThat(matcher.match("猫")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(khora);
+        assertThat(matcher.match("猫片")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(adarza, vasca);
+        assertThat(matcher.match("狗印记")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(pharaoh);
+        assertThat(matcher.match("嗜血")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(blood);
+        assertThat(matcher.match("兽之印记")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(mark);
+        assertThat(matcher.match("战争之剑刀片")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(blade);
+        for (String input : List.of("法老狐", "法老猫", "铁甲狗", "法老狗P", "法老狗蓝图", "法佬狗套", "嗜血猫头"))
+            assertThat(matcher.match(input)).as(input).isEmpty();
+        assertThat(runCommand(invocation("卖家 xbox 法佬狗 印记 2")).successful()).isTrue();
+        verify(service).queryOrders(argThat(query -> query.marketSlug().equals("pharaoh_predasite_imprint")
+            && query.filter() == OrderFilter.SELL && query.platform().equals("xbox") && query.page() == 2));
+    }
+
+    /** 由目录派生的赋能简称只在完整查询未命中时参与同音纠错。 */
+    @Test
+    void correctsArcaneShortNameOnlyOnMiss() {
+        WarframeCommunityCatalogService community = installRealResolver();
+        doReturn(Map.of("蜘蛛", List.of("Oraxia"))).when(community).aliasTargets();
+        WarframeOfficialNameDTO energize = item("arcane_energize", "Arcane Energize", "赋能·充沛");
+        WarframeOfficialNameDTO arachne = item("arcane_arachne", "Arcane Arachne", "赋能·蜘蛛");
+        WarframeOfficialNameDTO literal = item("another", "Another", "充佩");
+        catalog(List.of(energize, arachne));
+        assertThat(matcher.match("充佩")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(energize);
+        assertThat(matcher.match("充佩赋能")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(energize);
+        assertThat(matcher.match("蜘珠")).isEmpty();
+        assertThat(matcher.match("蜘珠赋能")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(arachne);
+        assertThat(matcher.match("赋能·蜘蛛")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(arachne);
+        catalog(List.of(energize, literal));
+        assertThat(matcher.match("充佩")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(literal);
+    }
+
+    /** 武器父路径只跟随武器快照，交易目录独立换版后必须重新核对商品。 */
+    @Test
+    void verifiesWeaponVariantAndBlueprintAgainstCurrentSnapshots() {
+        installRealResolver();
+        WarframeOfficialNameDTO variant =
+            new WarframeOfficialNameDTO(2L, "/Lotus/LatronWraith", WarframeOfficialDataDomain.WEAPON.domainCode(),
+                "Latron Wraith", "拉特昂·亡魂", "/Lotus/Latron", null, null, null);
+        WarframeOfficialNameDTO set = item("latron_wraith_set", "Latron Wraith Set");
+        WarframeOfficialNameDTO blueprint = item("latron_blueprint", "Latron Blueprint");
+        catalog(List.of(set, item("latron_wraith_barrel", "Latron Wraith Barrel")));
+        when(lookup.nameIndex(WarframeOfficialDataDomain.WEAPON))
+            .thenReturn(new WarframeOfficialNameIndexDTO(Map.of(variant.bkey(), variant), Map.of()));
+        assertThat(matcher.match("拉特昂")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(set);
+        assertThat(matcher.match("Latron")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(set);
+        when(lookup.nameIndex(WarframeOfficialDataDomain.WEAPON))
+            .thenReturn(new WarframeOfficialNameIndexDTO(Map.of(), Map.of()));
+        assertThat(matcher.match("Latron")).isEmpty();
+        catalog(List.of(blueprint));
+        assertThat(matcher.match("Latron")).extracting(WarframeMarketItemMatchDTO::item).containsExactly(blueprint);
+        assertThat(matcher.match("Latron 套装")).isEmpty();
+    }
+
     @Test
     void realResolverCombinesNekrosAliasWithShortHeadAndChassis() throws Exception {
         WarframeCommunityCatalogService community = installRealResolver();
@@ -425,6 +660,8 @@ class MarketPluginTest {
 
         assertThat(runCommand(invocation("拉特盎")).successful()).isTrue();
         assertThat(runCommand(invocation("拉特盎枪管 2")).successful()).isTrue();
+        assertThat(matcher.match("拉特盎P枪管")).extracting(match -> match.item().marketSlug())
+            .containsExactly("latron_prime_barrel");
         assertThat(runCommand(invocation("拉特盎亡魂枪管")).successful()).isTrue();
 
         verify(service).queryOrders(argThat(query -> query.marketSlug().equals("latron_prime_set")));
@@ -481,13 +718,14 @@ class MarketPluginTest {
     }
 
     @Test
-    void ambiguousShortHomophonesDoNotTriggerAMarketReply() {
+    void ambiguousShortHomophonesOfferChoicesWithoutOrders() {
         catalog(List.of(item("nikana_prime_set", "Nikana Prime Set", "侍刃 Prime"),
             item("other_product", "Other Product", "始仁")));
 
         CommandResult result = runCommand(invocation("诗人"));
 
-        assertThat(result).isNull();
+        assertThat(result.successful()).isFalse();
+        assertThat(((ReplyBlock.Navigation)result.blocks().getLast()).commands()).hasSize(2);
         verify(service, never()).queryOrders(any());
     }
 
@@ -534,13 +772,16 @@ class MarketPluginTest {
         WarframeItemResolverService real = new WarframeItemResolverServiceImpl();
         WarframeCommunityCatalogService community = mock(WarframeCommunityCatalogService.class);
         ReflectionTestUtils.setField(real, "warframeCommunityCatalogService", community);
-        ReflectionTestUtils.setField(real, "warframeDatasetCache", DatasetCacheTestSupport.cache());
         WarframeOfficialRecordReadService official = mock(WarframeOfficialRecordReadService.class);
         ReflectionTestUtils.setField(real, "warframeOfficialLookupService",
             com.nnm.bot.warframe.support.DatasetCacheTestSupport.lookup(official));
         com.nnm.bot.warframe.support.DatasetCacheTestSupport.communityTargets(community);
         when(official.records(WarframeOfficialDataDomain.WEAPON))
-            .thenReturn(List.of(official(WarframeOfficialDataDomain.WEAPON, "Latron", "拉特昂", "/Lotus/Latron")));
+            .thenReturn(List.of(official(WarframeOfficialDataDomain.WEAPON, "Latron", "拉特昂", "/Lotus/Latron"),
+                official(WarframeOfficialDataDomain.WEAPON, "Furis", null, "/Lotus/Furis"),
+                official(WarframeOfficialDataDomain.WEAPON, "Ignis", "伊格尼斯", "/Lotus/Ignis")));
+        when(lookup.nameIndex(WarframeOfficialDataDomain.WEAPON))
+            .thenReturn(new WarframeOfficialNameIndexDTO(Map.of(), Map.of()));
         when(official.records(WarframeOfficialDataDomain.UPGRADE))
             .thenReturn(List.of(official(WarframeOfficialDataDomain.UPGRADE, "Ravage", "破灭", "/Lotus/Ravage")));
         when(official.records(WarframeOfficialDataDomain.MARKET_ITEM)).thenReturn(List.of(

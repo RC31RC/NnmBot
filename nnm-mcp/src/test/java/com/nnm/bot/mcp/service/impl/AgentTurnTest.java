@@ -124,11 +124,11 @@ class AgentTurnTest {
         ReflectionTestUtils.setField(marketBatchPricePlugin, "warframeMarketBatchPriceService",
             warframeMarketBatchPriceService);
 
-        String rivenCode = AgentTool.RIVEN_ANALYSE.commandCode();
+        String rivenCode = AgentTool.RIVEN_ANALYSE.getCode();
         String card = "伯斯顿 +99.7% 多重射击 +105.2% 火焰伤害";
         CommandInvocation riven = new CommandInvocation(source.forMcpCommand("a", rivenCode), rivenCode, "紫卡分析", card);
         assertThat(rivenAnalysePlugin.parse(riven).text()).isEqualTo(card);
-        String batchCode = AgentTool.MARKET_BATCH_PRICE.commandCode();
+        String batchCode = AgentTool.MARKET_BATCH_PRICE.getCode();
         CommandInvocation batch =
             new CommandInvocation(source.forMcpCommand("b", batchCode), batchCode, "查价", "传说核心，Saryn Prime 蓝图");
         assertThat(marketBatchPricePlugin.parse(batch).names()).containsExactly("传说核心", "Saryn Prime 蓝图");

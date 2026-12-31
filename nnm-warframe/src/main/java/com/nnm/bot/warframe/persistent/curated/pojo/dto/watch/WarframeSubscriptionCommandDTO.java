@@ -17,24 +17,24 @@ public record WarframeSubscriptionCommandDTO(WarframeSubscriptionSpecDTO spec, L
     private static final Pattern PAGE = Pattern.compile("(?:^| )第([1-9][0-9]{0,5})页$");
 
     /**
-     * 还原群聊命令，保留任选分隔符、最低评级与武器阈值。动作只携带条件，不携带订阅者身份。 无法精确往返的非标准规则只展示，不能退化为主题通配操作。
+     * 还原群聊命令，保留组合条件、最低评级与武器阈值。动作只携带条件，不携带订阅者身份。 无法精确往返的非标准规则只展示，不能退化为主题通配操作。
      */
     public static String commandArguments(WarframeGroupWatchRuleDTO rule) {
         WarframeSubscriptionTopic topic = WarframeSubscriptionTopic.find(rule.getWatchType());
         if (topic == null || !topic.isConfigurable() || topic.isWebOnly())
             return null;
         String value = rule.getWatchValue();
+        WarframeSubscriptionSpecDTO original =
+            new WarframeSubscriptionSpecDTO(rule.getWatchType(), rule.getWatchKey(), value);
         String condition = switch (rule.getWatchKey()) {
-            case WarframeSubscriptionSpecDTO.ARBITRATION_GRADE -> value + "级";
-            case WarframeSubscriptionSpecDTO.ARBITRATION_MIN_GRADE -> value + "级及以上";
+            case WarframeSubscriptionSpecDTO.ARBITRATION_GRADE, WarframeSubscriptionSpecDTO.ARBITRATION_MIN_GRADE ->
+                original.gradeCondition(" ");
             case WarframeSubscriptionSpecDTO.WEAPON_BONUS -> value.replace('|', ' ');
             default -> "*".equals(value) ? "" : value;
         };
         String arguments = (topic.getLabel() + " " + condition).strip();
         if (arguments.chars().anyMatch(Character::isISOControl))
             return null;
-        WarframeSubscriptionSpecDTO original =
-            new WarframeSubscriptionSpecDTO(rule.getWatchType(), rule.getWatchKey(), value);
         try {
             return original.equals(WarframeSubscriptionCommandDTO.parse(arguments, false).spec()) ? arguments : null;
         } catch (BusinessException invalid) {

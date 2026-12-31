@@ -45,6 +45,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 import com.nnm.bot.warframe.runtime.constant.WarframeRuntimeQueryConstants;
 
@@ -52,7 +53,7 @@ import com.nnm.bot.warframe.runtime.constant.WarframeRuntimeQueryConstants;
 @Slf4j
 public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyService {
     private static final Duration WEEKLY_SNAPSHOT_AGE = Duration.ofDays(7);
-    private static final Snapshot EMPTY = new Snapshot(List.of(), null, false);
+    private static final Snapshot EMPTY = new Snapshot(List.of(), null, new AtomicBoolean());
 
     private final ReentrantLock snapshotLock = new ReentrantLock();
 
@@ -193,9 +194,11 @@ public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyServic
                     FetchedText fetched = warframeRuntimeDataClient.fetch(source.getSourceCode(), source.getUrls());
                     List<RivenWeeklyEntryDTO> entries =
                         warframeRivenWeeklyParser.parse(fetched.body(), warframeRivenWeeklyProperties.getMaxRecords());
-                    cache.put(platform, new Snapshot(entries, warframeClock.instant(), false));
+                    cache.put(platform, new Snapshot(entries, warframeClock.instant(), new AtomicBoolean()));
                 } catch (IOException | RuntimeException exception) {
-                    cache.put(platform, new Snapshot(previous.entries(), previous.fetchedAt(), true));
+                    // 失败只标记这一份快照。重新 put 会把旧数据的 TTL 再延长一个周期。
+                    if (previous != EMPTY)
+                        previous.refreshFailed().set(true);
                     log.warn("官方紫卡周统计刷新失败，保留上一份快照, platform={}, message={}", platform,
                         WarframeRuntimeDataClient.failureMessage(exception));
                 }
@@ -214,7 +217,7 @@ public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyServic
 
     /** 已有结果超过一周或最近一次采集失败时，标记为上一份快照。 */
     private boolean stale(Snapshot snapshot) {
-        return snapshot.fetchedAt() != null && (snapshot.refreshFailed()
+        return snapshot.fetchedAt() != null && (snapshot.refreshFailed().get()
             || !warframeClock.instant().isBefore(snapshot.fetchedAt().plus(WEEKLY_SNAPSHOT_AGE)));
     }
 
@@ -230,7 +233,7 @@ public class WarframeRivenWeeklyServiceImpl implements WarframeRivenWeeklyServic
     }
 
     /** 最近成功的周统计及上次采集状态。 */
-    private record Snapshot(List<RivenWeeklyEntryDTO> entries, Instant fetchedAt, boolean refreshFailed) {
+    private record Snapshot(List<RivenWeeklyEntryDTO> entries, Instant fetchedAt, AtomicBoolean refreshFailed) {
     }
 
     private record EntryWithFilter(EntryVO entry, boolean hasSelectedVariant) {

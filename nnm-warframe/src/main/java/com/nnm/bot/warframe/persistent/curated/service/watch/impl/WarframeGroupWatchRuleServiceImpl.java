@@ -1,14 +1,16 @@
 package com.nnm.bot.warframe.persistent.curated.service.watch.impl;
 
-import com.nnm.bot.common.validation.BusinessAssert;
 import com.nnm.bot.common.error.BusinessException;
+import com.nnm.bot.common.validation.BusinessAssert;
 import com.nnm.bot.core.group.service.BotGroupMemberService;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeWatchErrorCode;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeGroupWatchRuleDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionCreationDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionSpecDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.entity.watch.WarframeGroupWatchRule;
 import com.nnm.bot.warframe.persistent.curated.repository.watch.WarframeGroupWatchRuleRepository;
 import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeGroupWatchRuleService;
+import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeSubscriptionValidationService;
 import jakarta.annotation.Resource;
 import java.util.Collection;
 import java.util.List;
@@ -22,6 +24,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRuleService {
 
+    /** 写入边界复核目录，覆盖管理端和普通命令，也防止确认期间静态资料变化。 */
+    @Resource
+    private WarframeSubscriptionValidationService warframeSubscriptionValidationService;
     @Resource
     private WarframeGroupWatchRuleRepository warframeGroupWatchRuleRepository;
 
@@ -32,25 +37,29 @@ public class WarframeGroupWatchRuleServiceImpl implements WarframeGroupWatchRule
     /** 成员锁串行化重复请求，已存在的规则保留管理员设置的两个开关。 */
     @Override
     @Transactional
-    public WarframeGroupWatchRuleDTO create(long groupId, long memberId, String watchType, String watchKey,
+    public WarframeSubscriptionCreationDTO create(long groupId, long memberId, String watchType, String watchKey,
         String watchValue) {
+        warframeSubscriptionValidationService
+            .validate(new WarframeSubscriptionSpecDTO(watchType, watchKey, watchValue));
         lockMember(groupId, memberId);
         String type = watchType.strip();
         String key = watchKey.strip();
         String value = watchValue.strip();
-        WarframeGroupWatchRule rule = warframeGroupWatchRuleRepository
-            .findFirstByGroupIdAndMemberIdAndWatchTypeAndWatchKeyAndWatchValue(groupId, memberId, type, key, value)
-            .orElseGet(() -> {
-                WarframeGroupWatchRule created = new WarframeGroupWatchRule();
-                created.setGroupId(groupId);
-                created.setMemberId(memberId);
-                created.setWatchType(type);
-                created.setWatchKey(key);
-                created.setWatchValue(value);
-                return warframeGroupWatchRuleRepository.save(created);
-            });
-        BusinessAssert.isTrue(rule.isEnabled(), WarframeWatchErrorCode.SUBSCRIPTION_DISABLED);
-        return WarframeGroupWatchRuleDTO.from(rule);
+        Optional<WarframeGroupWatchRule> existing = warframeGroupWatchRuleRepository
+            .findFirstByGroupIdAndMemberIdAndWatchTypeAndWatchKeyAndWatchValue(groupId, memberId, type, key, value);
+        if (existing.isPresent()) {
+            WarframeGroupWatchRule rule = existing.get();
+            BusinessAssert.isTrue(rule.isEnabled(), WarframeWatchErrorCode.SUBSCRIPTION_DISABLED);
+            return new WarframeSubscriptionCreationDTO(WarframeGroupWatchRuleDTO.from(rule), false);
+        }
+        WarframeGroupWatchRule created = new WarframeGroupWatchRule();
+        created.setGroupId(groupId);
+        created.setMemberId(memberId);
+        created.setWatchType(type);
+        created.setWatchKey(key);
+        created.setWatchValue(value);
+        return new WarframeSubscriptionCreationDTO(
+            WarframeGroupWatchRuleDTO.from(warframeGroupWatchRuleRepository.save(created)), true);
     }
 
     /** 只删除当前成员的完整匹配项。星号也作为具体规则值，不能扩大为同主题批量删除。 */

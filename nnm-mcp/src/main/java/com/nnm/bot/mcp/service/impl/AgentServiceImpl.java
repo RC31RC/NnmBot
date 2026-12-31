@@ -16,18 +16,32 @@ import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandResultS
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 import com.nnm.bot.mcp.config.AgentProperties;
 import com.nnm.bot.mcp.constant.AgentTool;
+import com.nnm.bot.mcp.mapper.AgentCommandResultMapper;
 import com.nnm.bot.mcp.pojo.dto.AgentSessionDTO;
 import com.nnm.bot.mcp.pojo.vo.AgentTicketVO;
-import com.nnm.bot.mcp.mapper.AgentCommandResultMapper;
 import com.nnm.bot.mcp.service.AgentService;
 import com.nnm.bot.mcp.service.impl.AgentCommandExecutor.Actor;
 import com.nnm.bot.warframe.constant.WarframePermissions;
+import com.nnm.bot.warframe.constant.WarframeCatalogSection;
+import com.nnm.bot.warframe.constant.WarframeWikiSection;
+import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketScreenshotDTO;
+import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketBatchPriceQuery;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionCommandDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.query.reference.WarframeWikiQuery;
+import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeSubscriptionUsageVO;
+import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeSubscriptionValidationService;
+import com.nnm.bot.warframe.persistent.official.pojo.query.reference.WarframeCatalogQuery;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.OrderFilter;
 import com.nnm.bot.warframe.runtime.constant.WikiRefreshStatus;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketCommandDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenReviewBasisDTO.FamilyDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenReviewBasisDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenReviewDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaRefreshDTO;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.AcrithisVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.vendor.NatahgasaCardVO;
+import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenReviewService;
 import com.nnm.bot.warframe.runtime.service.vendor.WarframeVendorRotationService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeDescendiaService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeRotationEntryService;
@@ -35,6 +49,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import jakarta.annotation.Resource;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -45,8 +60,8 @@ import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
-import org.cache2k.Cache;
 import org.cache2k.Cache2kBuilder;
+import org.cache2k.Cache;
 import org.springframework.stereotype.Service;
 
 /** 在授权轮次内执行只读命令、检查已发布快照或申请写入。订阅与奖励补录须由本人另发确认。 */
@@ -54,10 +69,20 @@ import org.springframework.stereotype.Service;
 @Service
 public class AgentServiceImpl implements AgentService {
     private static final Set<String> MARKET_FIELDS = Set.of("itemInput", "platform", "filter", "maxLevel", "page");
+    private static final String REVIEW = "riven-review";
+    /** 核验需要跨多次公开检索，令牌仍不能长于消息去重窗口。 */
+    private static final Duration REVIEW_LIMIT = Duration.ofMinutes(10);
     private static final String CONNECT = "连接后台";
     private static final String DISCONNECT = "断开后台";
     private static final String CONFIRM = "确认 ";
 
+    /** 与写入端共用订阅目录校验。取消旧订阅不依赖目录仍有该条目。 */
+    @Resource
+    private WarframeSubscriptionValidationService warframeSubscriptionValidationService;
+
+    /** 仅专用群轮次读取市场原榜，写入仍由命令执行器派发。 */
+    @Resource
+    private WarframeRivenReviewService warframeRivenReviewService;
     /** 与后台相同的账户、启用状态和权限来源。 */
     @Resource
     private RbacAccountService rbacAccountService;
@@ -100,8 +125,8 @@ public class AgentServiceImpl implements AgentService {
     @PostConstruct
     void initialize() {
         int capacity = agentProperties.getCapacity();
-        turns = new Cache2kBuilder<String, AgentTurn>() {}.entryCapacity(capacity)
-            .expireAfterWrite(agentProperties.getTimeout()).sharpExpiry(true).build();
+        turns = new Cache2kBuilder<String, AgentTurn>() {}.entryCapacity(capacity).expireAfterWrite(REVIEW_LIMIT)
+            .expiryPolicy((key, turn, start, previous) -> turn.deadline.toEpochMilli()).sharpExpiry(true).build();
         receipts = new Cache2kBuilder<String, Boolean>() {}.entryCapacity(capacity)
             .expireAfterWrite(agentProperties.getReceiptTtl()).sharpExpiry(true).build();
         tickets = new Cache2kBuilder<UUID, Actor>() {}.entryCapacity(capacity)
@@ -144,10 +169,13 @@ public class AgentServiceImpl implements AgentService {
         try {
             Actor actor;
             String requestKey;
+            boolean continuation = session.control() != null && session.control().startsWith(REVIEW + " ");
+            boolean reviewing = continuation || REVIEW.equals(session.control());
+            AgentTurn previous = null;
             if (session.ticket() != null) {
                 if (session.platform() != null || session.senderId() != null || session.conversationId() != null
                     || session.botAccountId() != null || session.messageId() != null || session.groupRole() != null
-                    || CONNECT.equals(session.control()))
+                    || CONNECT.equals(session.control()) || reviewing)
                     return agentCommandExecutor.error("后台不能指定群身份");
                 // 两次网页提问可能沿用同一次群授权，必须以本次票据区分，不能借用连接后台那条消息的编号。
                 requestKey = "web:" + session.ticket();
@@ -167,17 +195,50 @@ public class AgentServiceImpl implements AgentService {
                 actor = agentCommandExecutor.actor(context.withGroupSender(groupRole, null));
                 requestKey = String.join(":", session.platform().name(), session.botAccountId(),
                     session.conversationId(), session.senderId(), session.messageId());
-                if (!receipts.putIfAbsent(requestKey, true))
+                if (continuation) {
+                    // 不伪造新群消息。接续必须持有上一批的令牌，仍属原成员、原事件和原群角色。
+                    String token = session.control().substring(REVIEW.length() + 1);
+                    previous = turns.peek(token);
+                    if (previous == null || !previous.requestKey.equals(requestKey) || !previous.actor.owns(actor)
+                        || previous.actor.source().senderGroupRole() != actor.source().senderGroupRole()
+                        || !previous.retireReview() || turns.peekAndRemove(token) != previous)
+                        return agentCommandExecutor.error("核验批次已过期或身份已变化");
+                } else if (!receipts.putIfAbsent(requestKey, true))
                     return objectMapper.createObjectNode().put("status", "DUPLICATE");
             }
-            if (session.control() != null)
+            if (reviewing) {
+                if (agentProperties.getMaxCalls() < 2)
+                    return agentCommandExecutor.error("每轮至少需要一次融合查询和一次上传额度");
+                for (AgentTool tool : List.of(AgentTool.RIVEN_SPLICE, AgentTool.RIVEN_MARKET_UPLOAD)) {
+                    RuntimeCommand command = agentCommandExecutor.command(tool.getCode());
+                    if (!tool.enabled(agentProperties.getTools()) || !command.configuration().enabled()
+                        || command.readOnly() != tool.publicQuery()
+                        || !agentCommandExecutor.checkAccess(actor, command).allowed())
+                        return agentCommandExecutor.error("未获紫卡融合与市场词条上传权限");
+                }
+            }
+            if (!reviewing && session.control() != null)
                 return control(actor, session.control(), requestKey);
             String token = UUID.randomUUID().toString();
-            AgentTurn turn = new AgentTurn(actor, requestKey, Instant.now().plus(agentProperties.getTimeout()),
-                agentProperties.getMaxCalls(), agentProperties.getMaxPoints());
+            Duration timeout = reviewing
+                ? Duration.ofSeconds(Math.min(REVIEW_LIMIT.toSeconds(), agentProperties.getReceiptTtl().toSeconds()))
+                : agentProperties.getTimeout();
+            AgentTurn turn =
+                new AgentTurn(actor, requestKey, Instant.now().plus(timeout), agentProperties.getMaxCalls(),
+                    previous == null ? agentProperties.getMaxPoints() : previous.remainingQueryBudget);
+            turn.reviewing = reviewing;
+            ObjectNode grant = objectMapper.createObjectNode().put("token", token).put("maxCalls", turn.limit)
+                .put("timeoutSeconds", timeout.toSeconds());
+            if (previous != null) {
+                turn.batchesLeft = previous.batchesLeft - 1;
+            } else if (reviewing) {
+                Map<String, FamilyDTO> catalog = warframeRivenReviewService.catalog();
+                grant.set("families", objectMapper.valueToTree(catalog));
+                // 最多每个家族一批。每批重新校验角色和开关，积分上限由整个任务共享。
+                turn.batchesLeft = catalog.size() - 1;
+            }
             turns.put(token, turn);
-            return objectMapper.createObjectNode().put("token", token).put("maxCalls", turn.limit).put("timeoutSeconds",
-                agentProperties.getTimeout().toSeconds());
+            return grant;
         } catch (BusinessException | NoSuchElementException denied) {
             return agentCommandExecutor.error("请检查群组绑定和成员权限");
         }
@@ -237,7 +298,7 @@ public class AgentServiceImpl implements AgentService {
         return turn != null && Instant.now().isBefore(turn.deadline);
     }
 
-    /** 目录按当前身份过滤。相同成员门槛仅检查一次，资料子工具共用 Wiki 命令策略。 */
+    /** 目录按当前身份过滤。相同成员门槛仅检查一次，资料子工具共用 catalog 命令策略。 */
     @Override
     public List<Map<String, Object>> listTools(String token) {
         AgentTurn turn = turns.peek(token);
@@ -250,9 +311,9 @@ public class AgentServiceImpl implements AgentService {
         Map<CommandPolicyDTO, Boolean> decisions = new HashMap<>();
         // 维护命令还有独立的后台权限，不能复用普通查询的授权结果。
         Map<CommandPolicyDTO, Boolean> entryDecisions = new HashMap<>();
-        boolean maintenance = agentProperties.getTools().isMaintenance() && canMaintainWorld(actor);
+        boolean maintenance = !turn.reviewing && agentProperties.getTools().isMaintenance() && canMaintainWorld(actor);
         for (AgentTool tool : AgentTool.values()) {
-            if (!tool.enabled(agentProperties.getTools()))
+            if (!turn.permitsTool(tool) || !tool.enabled(agentProperties.getTools()))
                 continue;
             if (tool.refresh()) {
                 if (maintenance)
@@ -261,17 +322,19 @@ public class AgentServiceImpl implements AgentService {
             }
             RuntimeCommand command;
             try {
-                command = agentCommandExecutor.command(tool.commandCode());
+                command = agentCommandExecutor.command(tool.getCode());
             } catch (NoSuchElementException missing) {
                 continue;
             }
-            if (!command.configuration().enabled()
-                || !command.readOnly() && !tool.subscriptionChange() && !tool.rotationEntry())
+            if (!command.configuration().enabled() || !command.readOnly() && !tool.subscriptionChange()
+                && !tool.rotationEntry() && tool != AgentTool.RIVEN_MARKET_UPLOAD)
                 continue;
             Map<CommandPolicyDTO, Boolean> commandDecisions = tool.rotationEntry() ? entryDecisions : decisions;
             if (commandDecisions.computeIfAbsent(command.configuration().policy(),
                 policy -> agentCommandExecutor.checkAccess(actor, command).allowed())) {
                 long costPoints = agentCommandExecutor.configuredCostPoints(command);
+                if (turn.reviewReferenceLookup(tool) && costPoints != 0)
+                    continue;
                 if (tool.publicQuery() && costPoints == 0)
                     turn.advertiseFreeQuery(tool);
                 definitions.add(tool.definition(command, costPoints, commandUsage(actor, tool, command)));
@@ -280,19 +343,20 @@ public class AgentServiceImpl implements AgentService {
         return definitions;
     }
 
-    /** 只读取插件提供的展示示例，不派发命令。Wiki 资料子视图在普通群里没有同名入口。 */
+    /** 只读取插件提供的展示示例，不派发命令。资料工具按实际命令触发词和分类提供示例。 */
     private String commandUsage(Actor actor, AgentTool tool, RuntimeCommand command) {
-        if (!tool.getCode().equals(tool.commandCode()))
-            return "";
         String trigger = command.descriptor().preferredTrigger();
         if (trigger == null || trigger.isBlank())
             return "";
         // 订阅插件的用法是图片菜单，没有独立纯文本。参数示例由工具说明提供。
+        if (tool == AgentTool.CATALOG)
+            return String.join(" ",
+                Arrays.stream(WarframeCatalogSection.values()).map(section -> section.example(trigger)).toList());
         if (tool.subscriptionChange())
             return "「" + trigger + " 主题 [条件]」";
         if (!tool.parsesQuery() && tool != AgentTool.MARKET && tool != AgentTool.WIKI)
             return trigger;
-        CommandInvocation invocation = new CommandInvocation(actor.source(), tool.commandCode(), trigger, "");
+        CommandInvocation invocation = new CommandInvocation(actor.source(), tool.getCode(), trigger, "");
         String usage = command.plugin().resultUsage(invocation);
         return usage == null || usage.isBlank() ? trigger : usage;
     }
@@ -305,12 +369,13 @@ public class AgentServiceImpl implements AgentService {
             throw new IllegalArgumentException("无效轮次");
         AgentTool tool =
             Arrays.stream(AgentTool.values()).filter(item -> item.getCode().equals(name)).findFirst().orElse(null);
-        if (tool == null || !arguments.isObject())
+        if (tool == null || !turn.permitsTool(tool) || !arguments.isObject())
             return turn.once(callId, name, arguments, false, () -> agentCommandExecutor.error("工具或参数无效"));
         // 先校验再用不可变查询对象比较，省略默认页码和显式传入 1 共用回执。写入仍按完整原文比对。
         Object input;
         try {
-            input = tool.refresh() || tool.subscriptionChange() ? arguments : queryInput(tool, arguments);
+            input = tool == AgentTool.RIVEN_MARKET_UPLOAD ? reviewInput(turn, arguments)
+                : tool.refresh() || tool.subscriptionChange() ? arguments : queryInput(tool, arguments);
         } catch (IllegalArgumentException invalid) {
             return turn.once(callId, name, arguments, false, () -> agentCommandExecutor.error("工具参数不符合要求，请核对字段和数值范围"));
         }
@@ -319,12 +384,18 @@ public class AgentServiceImpl implements AgentService {
                 if (!active(token))
                     return agentCommandExecutor.error("轮次已结束");
                 // 工具名可以被客户端直接提交，不能仅依靠目录过滤。
-                if (!tool.enabled(agentProperties.getTools()))
+                if (!turn.permitsTool(tool) || !tool.enabled(agentProperties.getTools()))
                     return agentCommandExecutor.error("MCP 未开放该工具");
                 if (tool.refresh())
                     return refreshRotation(turn, tool, arguments);
-                RuntimeCommand command = agentCommandExecutor.command(tool.commandCode());
+                RuntimeCommand command = agentCommandExecutor.command(tool.getCode());
                 if (tool.rotationEntry()) {
+                    if ("本周候选".equals(input) && tool != AgentTool.PROPOSE_WEAPON) {
+                        if (!command.configuration().enabled()
+                            || !agentCommandExecutor.checkAccess(turn.actor, command).allowed())
+                            return agentCommandExecutor.error("当前身份不可读取维护候选");
+                        return rotationOptions(tool);
+                    }
                     if (turn.proposed)
                         return agentCommandExecutor.error("每轮只能提交一个待确认操作");
                     ObjectNode preview = AgentCommandResultMapper.confirmation(
@@ -336,6 +407,11 @@ public class AgentServiceImpl implements AgentService {
                     return preview;
                 }
                 long cost = agentCommandExecutor.configuredCostPoints(command);
+                // 直接提交工具名也要重新检查免费和授权条件，避免补查消耗上传预算。
+                if (turn.reviewReferenceLookup(tool)
+                    && (cost != 0 || !command.readOnly() || !command.configuration().enabled()
+                        || !agentCommandExecutor.checkAccess(turn.actor, command).allowed()))
+                    return agentCommandExecutor.error("本次核验不可补查资料");
                 if (tool.subscriptionChange()) {
                     CommandAccessDecision decision = agentCommandExecutor.checkAccess(turn.actor, command);
                     if (!decision.allowed())
@@ -349,18 +425,37 @@ public class AgentServiceImpl implements AgentService {
                         WarframeSubscriptionCommandDTO.parse(condition, tool == AgentTool.CANCEL);
                     if (subscriptionInput.spec() == null)
                         return agentCommandExecutor.error("请指定完整订阅条件");
+                    if (tool == AgentTool.SUBSCRIBE)
+                        warframeSubscriptionValidationService.validate(subscriptionInput.spec());
+                    // 显示解析后的实际逻辑，避免用户确认了模型原文却收到另一套匹配规则。
+                    String label = WarframeSubscriptionUsageVO.describe(subscriptionInput.spec());
                     return requestConfirmation(turn,
                         new SubscriptionProposal(turn.actor, name, subscriptionInput, cost,
                             commandEventId(turn, name, subscriptionInput)),
-                        command.descriptor().name() + "「" + condition + "」，消耗 " + cost + " 积分");
+                        command.descriptor().name() + "「" + label + "」，消耗 " + cost + " 积分");
                 }
-                if (!command.readOnly() || !turn.reserveBudget(tool, cost))
+                if (tool == AgentTool.RIVEN_MARKET_UPLOAD
+                    && (command.readOnly() || !agentCommandExecutor.checkAccess(turn.actor, command).allowed()))
+                    return agentCommandExecutor.error("上传命令不可用或授权已失效");
+                if ((!command.readOnly() && tool != AgentTool.RIVEN_MARKET_UPLOAD) || !turn.reserveBudget(tool, cost))
                     return agentCommandExecutor.error("命令不可自动执行或超过积分预算");
-                // 只限制模型的单轮自动调用总额。明确拒绝时恢复额度，结果未知时可能已结算，保留占用。
+                // 候选选择和明确拒绝均未结算，归还本轮预算。超时等未知状态保留占用。
                 String eventId = commandEventId(turn, name, input);
                 ObjectNode output = agentCommandExecutor.execute(turn.actor, command, input, eventId);
-                if (CommandResultStatus.REJECTED.name().equals(output.path("status").asText()))
+                String status = output.path("status").asText();
+                if (CommandResultStatus.REJECTED.name().equals(status)
+                    || CommandResultStatus.INTERACTION.name().equals(status))
                     turn.releaseBudget(cost);
+                if (turn.reviewing && tool == AgentTool.RIVEN_SPLICE
+                    && CommandResultStatus.SUCCESS.name().equals(output.path("status").asText())) {
+                    String slug = output.at("/blocks/0/data/references/guidance/weapon").asText("");
+                    if (!slug.isBlank()) {
+                        WarframeRivenReviewBasisDTO basis = warframeRivenReviewService.basis(slug);
+                        output.set("review", objectMapper.valueToTree(basis));
+                        if (basis.round() != null)
+                            turn.reviewRounds.put(slug, basis.round());
+                    }
+                }
                 return output;
             } catch (BusinessException invalid) {
                 return agentCommandExecutor.error(invalid.getMessage());
@@ -373,6 +468,49 @@ public class AgentServiceImpl implements AgentService {
                 return agentCommandExecutor.error("工具不可用或参数无效");
             }
         });
+    }
+
+    /** 仅返回本周缺口及受管选项，不创建确认码，也不将上报内容作为授权。 */
+    private ObjectNode rotationOptions(AgentTool tool) {
+        ObjectNode result = objectMapper.createObjectNode().put("status", "SUCCESS");
+        if (tool == AgentTool.PROPOSE_DESCENDIA) {
+            Map<String, List<String>> options = warframeDescendiaService.missingRewardOptions();
+            result.set("options", objectMapper.valueToTree(options));
+            return result.put("missing", !options.isEmpty());
+        }
+        if (tool == AgentTool.PROPOSE_ACRITHIS) {
+            AcrithisVO vendor = warframeVendorRotationService.acrithis();
+            result.put("limit", vendor.limit() - vendor.selected().size());
+            result.set("options", objectMapper.valueToTree(vendor.options().stream()
+                .filter(option -> !vendor.selected().contains(option)).map(AcrithisVO.OfferVO::name).toList()));
+            return result.put("missing", vendor.selected().size() < vendor.limit());
+        }
+        NatahgasaCardVO vendor = warframeVendorRotationService.natahgasa();
+        result.set("known",
+            objectMapper.valueToTree(vendor.offers().stream().map(NatahgasaCardVO.OfferVO::name).toList()));
+        result.set("needCosts", objectMapper.valueToTree(vendor.offers().stream().filter(item -> item.costs().isEmpty())
+            .map(NatahgasaCardVO.OfferVO::name).toList()));
+        return result.put("missing",
+            vendor.offers().size() < 9 || vendor.offers().stream().anyMatch(item -> item.costs().isEmpty()));
+    }
+
+    /** 固定参数形状，禁止 JSON 类型强制转换或指定操作者。 */
+    private WarframeRivenReviewDTO reviewInput(AgentTurn turn, JsonNode arguments) {
+        List<String> fields = List.of("weapon", "reason", "round", "previous", "operation");
+        if (arguments.size() != fields.size() + 3 || fields.stream().anyMatch(name -> !arguments.path(name).isTextual())
+            || !arguments.path("round").asText().equals(turn.reviewRounds.get(arguments.path("weapon").asText())))
+            throw new IllegalArgumentException("核验参数或轮次不符");
+        for (String name : List.of("positive", "negative", "sources")) {
+            JsonNode items = arguments.path(name);
+            boolean sources = "sources".equals(name);
+            if (!items.isArray() || items.size() > (sources ? 6 : 5) || ("positive".equals(name) && items.size() != 5)
+                || (sources && items.isEmpty()))
+                throw new IllegalArgumentException("核验列表无效");
+            for (JsonNode item : items)
+                if (!item.isTextual() || item.asText().isBlank() || item.asText().length() > (sources ? 512 : 100))
+                    throw new IllegalArgumentException("核验内容无效");
+        }
+        return objectMapper.convertValue(arguments, WarframeRivenReviewDTO.class);
     }
 
     /**
@@ -415,7 +553,7 @@ public class AgentServiceImpl implements AgentService {
             return agentCommandExecutor.error("Wiki 版本检查或下载失败，保留原有有效数据");
         if (refresh == null) {
             String summary = status == WikiRefreshStatus.UPDATED ? "已加载新版轮换快照，单项商品可能未变化" : "已检查轮换快照，没有新的发布版本";
-            return objectMapper.createObjectNode().put("status", "SUCCESS").put("message", summary + "，人工结果优先。")
+            return objectMapper.createObjectNode().put("status", "SUCCESS").put("message", summary + "。")
                 .put("snapshot", status.name());
         }
         String change = refresh.reportChanged() ? "本机已加载本周沉沦之地的新上报" : "已检查发布版，沉沦之地上报无变化";
@@ -443,28 +581,75 @@ public class AgentServiceImpl implements AgentService {
             if (arguments.isEmpty() && tool.acceptsEmptyQuery())
                 return "";
             if (arguments.size() != 1)
-                throw new IllegalArgumentException("仅接受 query");
-            String query = checkedText(arguments.path("query"), tool.queryLimit());
+                throw new IllegalArgumentException("需要唯一的命令输入");
+            JsonNode image = arguments.get("image");
+            if (image != null && (tool == AgentTool.RIVEN_ANALYSE || tool == AgentTool.MARKET_BATCH_PRICE))
+                return imageInput(tool, image);
+            if (image != null && (!tool.rotationEntry() || !image.isObject() || image.size() != 1))
+                throw new IllegalArgumentException("不支持该图片参数");
+            String query =
+                checkedText(image == null ? arguments.path("query") : image.path("entry"), tool.queryLimit());
             // 工具只能申请预览，确认必须从可信客户端的下一条本人消息进入。
             if (tool.rotationEntry() && query.contains("确认"))
                 throw new IllegalArgumentException("仅接受补录文字");
             return query;
         }
-        if (tool.section() != null) {
+        if (tool == AgentTool.WIKI || tool == AgentTool.CATALOG) {
             String keyword = checkedText(arguments.path("keyword"), 100);
-            boolean compare = tool == AgentTool.COMPARE_WEAPONS;
+            WarframeCatalogSection section = tool == AgentTool.CATALOG
+                ? WarframeCatalogSection.valueOf(checkedText(arguments.path("type"), 32)) : null;
+            boolean compare = section == WarframeCatalogSection.COMPARE_WEAPONS;
             String other = compare ? checkedText(arguments.path("other"), 100) : null;
             int page = !compare && arguments.has("page") ? integer(arguments.get("page"), 1, 20) : 1;
-            boolean hasRank = (tool == AgentTool.GET_MOD || tool == AgentTool.GET_ARCANE) && arguments.has("rank");
+            boolean hasRank =
+                (section == WarframeCatalogSection.GET_MOD || section == WarframeCatalogSection.GET_ARCANE)
+                    && arguments.has("rank");
             Integer rank = hasRank ? integer(arguments.get("rank"), 0, 10) : null;
             int expected = compare ? 2 : 1 + (hasRank ? 1 : 0) + (arguments.has("page") ? 1 : 0);
-            if (arguments.size() != expected)
+            if (arguments.size() != expected + (section == null ? 0 : 1))
                 throw new IllegalArgumentException("资料参数无效");
-            return new WarframeWikiQuery(keyword, page, tool.section(), rank, other);
+            if (tool == AgentTool.WIKI)
+                return new WarframeWikiQuery(keyword, page, WarframeWikiSection.PAGE_CANDIDATES);
+            return new WarframeCatalogQuery(keyword, page, section, rank, other);
         }
         if (!arguments.isEmpty())
             throw new IllegalArgumentException("该工具不接受参数");
         return null;
+    }
+
+    /** 将识图字段交给原有命令。批量查价保留截图格子语义，卡面数值仍由紫卡解析器统一校验。 */
+    private static Object imageInput(AgentTool tool, JsonNode image) {
+        if (!image.isObject())
+            throw new IllegalArgumentException("需要识图字段");
+        if (tool == AgentTool.MARKET_BATCH_PRICE) {
+            JsonNode items = image.path("items");
+            if (image.size() != 2 || !items.isArray() || items.isEmpty()
+                || items.size() > WarframeMarketConstants.BATCH_PRICE_LIMIT
+                || !image.path("rewardSelection").isBoolean())
+                throw new IllegalArgumentException("需要逐格商品及奖励选择标记");
+            List<String> names = new ArrayList<>();
+            items.forEach(item -> names.add(checkedText(item, 100)));
+            return new WarframeMarketBatchPriceQuery(List.of(),
+                new WarframeMarketScreenshotDTO(names, image.path("rewardSelection").asBoolean()));
+        }
+        JsonNode attributes = image.path("attributes");
+        if (!attributes.isArray() || attributes.isEmpty() || attributes.size() > 4
+            || image.size() != 2 + (image.has("rank") ? 1 : 0) + (image.has("mastery") ? 1 : 0))
+            throw new IllegalArgumentException("需要一张卡的武器和词条");
+        StringBuilder card = new StringBuilder(checkedText(image.path("weapon"), 100));
+        for (JsonNode attribute : attributes) {
+            String value = checkedText(attribute.path("value"), 24);
+            if (attribute.size() != 2 || !value.matches("[+−×xX-]?[0-9]+(?:[.][0-9]+)?[%％秒米xX×]?"))
+                throw new IllegalArgumentException("词条数值无效");
+            card.append(' ').append(value).append(' ').append(checkedText(attribute.path("name"), 50));
+        }
+        if (image.has("rank"))
+            card.append(" 等级 ").append(integer(image.get("rank"), 0, 8));
+        if (image.has("mastery"))
+            card.append(" 段位 ").append(integer(image.get("mastery"), 0, 30));
+        if (card.length() > tool.queryLimit())
+            throw new IllegalArgumentException("卡面过长");
+        return card.toString();
     }
 
     /** 防止宽松 JSON 转换将浮点、溢出或字符串解释为合法的页码和等级。 */

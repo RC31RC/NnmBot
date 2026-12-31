@@ -31,6 +31,7 @@ final class WarframeRivenAttributeParser {
     /** 升级预览中同方向、同为百分比的左右两值，保留箭头右侧的目标值。 */
     private static final Pattern UPGRADE_PREVIEW =
         Pattern.compile("^([+-])\\h*\\d+(?:[.,]\\d+)?\\h*%\\h*(?:▶|►|→|》|>)\\h*(?=\\1\\h*\\d+(?:[.,]\\d+)?\\h*%)");
+    private static final Pattern ALIAS_SEPARATOR = Pattern.compile("\\h*/\\h*");
     private static final Pattern ATTRIBUTE_GAP = Pattern.compile("[\\s:=()\\[\\]]*");
     /** 词条名称确定身份；仅在词条和值之间接受游戏图标标签及 OCR 图形符号。 */
     private static final Pattern CARD_DECORATION = Pattern.compile(
@@ -345,7 +346,17 @@ final class WarframeRivenAttributeParser {
         int consumedEnd = -1;
         for (Occurrence match : matches) {
             if (match.start() >= consumedEnd) {
-                accepted.add(match);
+                // WM 用斜杠并列同一属性在不同武器上的名称。绑定数值前合成一个名称跨度，
+                // 只合并已唯一解析的同一编码，夹有数值或独立换行的重复词条仍由卡型校验拒绝。
+                Occurrence previous = accepted.isEmpty() ? null : accepted.getLast();
+                if (previous != null && previous.mapping() != null && match.mapping() != null
+                    && match.mapping().codes().size() == 1 && previous.mapping().codes().equals(match.mapping().codes())
+                    && ALIAS_SEPARATOR.matcher(text).region(previous.end(), match.start()).matches()) {
+                    accepted.set(accepted.size() - 1,
+                        new Occurrence(previous.start(), match.end(), previous.mapping()));
+                } else {
+                    accepted.add(match);
+                }
                 consumedEnd = match.end();
             }
         }

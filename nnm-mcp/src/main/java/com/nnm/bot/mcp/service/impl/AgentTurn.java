@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
 
@@ -22,6 +23,34 @@ final class AgentTurn {
     final int limit;
     long remainingQueryBudget;
     boolean proposed;
+    /** 仅可信群事件可申请专用轮次。限定本轮已读取的武器，不能从网页指定写入目标。 */
+    boolean reviewing;
+    int batchesLeft;
+    private boolean retired;
+
+    /** 仅在本批调用全部完成后交接一次。旧令牌不能并发发起新调用或重复领取积分预算。 */
+    synchronized boolean retireReview() {
+        if (!reviewing || retired || batchesLeft <= 0 || receipts.isEmpty() || !Instant.now().isBefore(deadline)
+            || receipts.values().stream().anyMatch(receipt -> !receipt.result.isDone()))
+            return false;
+        retired = true;
+        return true;
+    }
+
+    final Map<String, String> reviewRounds = new ConcurrentHashMap<>();
+
+    /** 目录和直接调用共用授权范围，普通对话和网页不能进入核验写入口。 */
+    boolean permitsTool(AgentTool tool) {
+        return reviewing
+            ? tool == AgentTool.RIVEN_SPLICE || tool == AgentTool.RIVEN_MARKET_UPLOAD || reviewReferenceLookup(tool)
+            : tool != AgentTool.RIVEN_MARKET_UPLOAD;
+    }
+
+    /** 核验时只允许免费补查资料。普通问答仍按原命令的权限、冷却和标价执行。 */
+    boolean reviewReferenceLookup(AgentTool tool) {
+        return reviewing && (tool == AgentTool.CATALOG || tool == AgentTool.TRANSLATION);
+    }
+
     private static final int READ_LIMIT = 2;
     /** 公平排队，独占操作不会被后续的查询一直插队。 */
     private final Semaphore permits = new Semaphore(READ_LIMIT, true);
@@ -65,7 +94,7 @@ final class AgentTurn {
         Receipt receipt;
         boolean owner;
         synchronized (this) {
-            if (!Instant.now().isBefore(deadline))
+            if (retired || !Instant.now().isBefore(deadline))
                 throw new IllegalArgumentException("轮次过期");
             Receipt known = receipts.get(id);
             if (known != null && (!known.name.equals(name) || !Objects.equals(known.arguments, arguments)))

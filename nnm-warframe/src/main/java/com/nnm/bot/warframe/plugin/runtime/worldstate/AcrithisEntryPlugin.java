@@ -14,7 +14,7 @@ import jakarta.annotation.Resource;
 import java.util.Arrays;
 import java.util.List;
 
-/** 补录本周言录使整组轮换商品。 */
+/** 按商品补录本周言录使轮换。 */
 @BotPluginCommand(code = WarframeCommandCodes.PROPOSE_ACRITHIS, matchType = MatchType.PREFIX, readOnly = false)
 public final class AcrithisEntryPlugin extends RotationEntryPlugin {
     /** 使用当前有效候选和原补录校验。 */
@@ -24,7 +24,7 @@ public final class AcrithisEntryPlugin extends RotationEntryPlugin {
     /** {@inheritDoc} */
     @Override
     public ReplyBlock.HtmlData<?> usage(CommandInvocation invocation) {
-        return ReplyBlock.HtmlData.usage("「%s 商品一、商品二」，或附一张含整组轮换商品名称的截图。".formatted(invocation.matchedAlias()));
+        return ReplyBlock.HtmlData.usage("「%s 商品一、商品二」，或附一张含轮换商品名称的截图。".formatted(invocation.matchedAlias()));
     }
 
     /** {@inheritDoc} */

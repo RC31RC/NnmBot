@@ -112,6 +112,11 @@ public record CommandResult(CommandResultStatus status, List<ReplyBlock> blocks,
         return new CommandResult(CommandResultStatus.SUCCESS, blocks, false);
     }
 
+    /** 展示中间步骤或未改变业务状态的回执。可继续选择，不触发成功结算。 */
+    public static CommandResult interaction(List<ReplyBlock> blocks) {
+        return new CommandResult(CommandResultStatus.INTERACTION, blocks, false);
+    }
+
     /**
      * 构造或读取命令结果使用的文件回复。
      *

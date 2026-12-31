@@ -48,7 +48,6 @@ final class WikiRotationParser {
         "The_Descendia", TENET, "Ergo_Glast", CODA, "Eleanor", NATAHGASA, "Natahgasa");
     private static final Pattern WARES_DATE =
         Pattern.compile("([A-Za-z]+),? ([0-9]{1,2})(?:st|nd|rd|th)?(?:,? ([0-9]{4}))?");
-    private static final Set<String> REGULAR_WARES = Set.of("Vosfor Cache", "Kuva");
     private static final int MAX_QUANTITY = 999_999_999;
     private static final int MAX_NAME_LENGTH = 120;
     private static final DateTimeFormatter OFFER_DATE =
@@ -91,7 +90,8 @@ final class WikiRotationParser {
             throw new IllegalArgumentException("Invalid week");
         if (ACRITHIS.equals(kind)) {
             List<Reward> offers = data.offers();
-            if (offers == null || offers.size() != 5 || offers.stream().anyMatch(item -> !valid(item))
+            if (offers == null || offers.isEmpty() || offers.size() > 5
+                || offers.stream().anyMatch(item -> !valid(item))
                 || offers.stream().map(Reward::name).distinct().count() != offers.size())
                 throw new IllegalArgumentException("Invalid offers");
             return new WikiRotationRawData(report.expiry(), Map.of(), List.copyOf(offers), null, List.of());
@@ -126,11 +126,11 @@ final class WikiRotationParser {
         return false;
     }
 
-    /** 常驻商品只用于识别残缺页面。缺材料时拒绝该组，不补全价格。 */
+    /** 可只上报部分商品，单项兑换配方仍须通过原有校验，不能推断其余价格。 */
     private static Wares wares(Report report, WaresPage page) {
         List<Ware> offers = page.offers();
         if (!WikiRotationRawData.nextMonday(report.observedAt()).equals(report.expiry())
-            || !currentLabel(page.dateLabel(), report.observedAt()) || offers == null || offers.size() < 3
+            || !currentLabel(page.dateLabel(), report.observedAt()) || offers == null || offers.isEmpty()
             || offers.size() > 9)
             throw new IllegalArgumentException("Invalid weekly wares");
         Set<String> names = new HashSet<>();
@@ -141,8 +141,6 @@ final class WikiRotationParser {
                 || ware.costs().stream().map(Reward::name).distinct().count() != ware.costs().size())
                 throw new IllegalArgumentException("Invalid ware or cost");
         }
-        if (!names.containsAll(REGULAR_WARES))
-            throw new IllegalArgumentException("Incomplete weekly wares");
         return new Wares(report.expiry(), List.copyOf(offers));
     }
 

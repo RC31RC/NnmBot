@@ -68,9 +68,11 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
     public AcrithisCardVO acrithisCard() {
         AcrithisVO rotation = warframeVendorRotationService.acrithis();
         Map<String, String> icons = missingIcons(rotation, List.of());
-        List<OfferVO> offers = rotation.selected().stream().map(item -> new OfferVO(item.key(), item.name(),
-            image(item.imageUrl(), item.key(), icons), item.count(), item.prices())).toList();
-        String source = rotation.manual() ? "人工确认" : "社区上报";
+        List<OfferVO> offers = rotation.selected().stream()
+            .map(item -> new OfferVO(item.key(), item.name(), image(item.imageUrl(), item.key(), icons), item.count(),
+                item.prices(), item.editablePrice(), item.manualPriceKeys()))
+            .toList();
+        String source = rotation.source();
         return new AcrithisCardVO(WarframeTimeDisplay.formatMinute(rotation.expiry()),
             offers.isEmpty() ? "本周商品待确认" : source, rotation.limit(), offers);
     }
@@ -87,7 +89,7 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
         List<Map<?, ?>> floors = state == null ? List.of() : activeFloors(warframeDescendiaService.project(state), now);
         Map<String, String> icons = missingIcons(offerings, floors);
         if (offerings != null && offerings.expiry().isAfter(now))
-            add(groups, offerings.manual() ? "言录使 · 人工确认" : "言录使",
+            add(groups, "言录使",
                 offerings.selected().stream().map(item -> new RewardVO(countedName(item.name(), item.count()),
                     image(item.imageUrl(), item.key(), icons), "", null, false, null, List.of())).toList());
         // 周报只展示本周商品和份数，具体兑换材料由独立命令展示。
@@ -96,7 +98,8 @@ public class WarframeWeeklyRewardsServiceImpl implements WarframeWeeklyRewardsSe
             add(groups, "娜塔喀萨",
                 wares.offers().stream()
                     .map(item -> new RewardVO(countedName(item.name(), item.count()), item.imageUrl(),
-                        item.multiplier() > 1 ? item.multiplier() + " 份" : "", null, false, null, List.of()))
+                        item.multiplier() == null ? "数量待补" : item.multiplier() > 1 ? item.multiplier() + " 份" : "",
+                        null, false, null, List.of()))
                     .toList());
         addDescendia(groups, floors, icons);
         for (VendorVO vendor : warframeVendorRotationService.weapons().vendors()) {

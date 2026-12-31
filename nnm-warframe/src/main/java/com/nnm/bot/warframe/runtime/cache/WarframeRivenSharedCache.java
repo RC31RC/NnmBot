@@ -5,6 +5,10 @@ import com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstants;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketGuidanceDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketGuidancePublicationDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketGuidancePublicationDTO.TrendDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketReportDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenMarketReportDTO.StatisticsDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenReviewedBoardDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenReviewBasisDTO.SnapshotDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenPriceDayDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenPriceHistoryDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenPriceSummaryDTO;
@@ -31,6 +35,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.redisson.api.RBatch;
 import org.redisson.api.RFuture;
+import org.redisson.api.RMapAsync;
 import org.redisson.api.RRateLimiter;
 import org.redisson.api.RScript;
 import org.redisson.api.RScriptAsync;
@@ -41,6 +46,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.core.type.TypeReference;
 
 import static com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.MARKET_HISTORY_ZONE;
+import static com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstants.MARKET_GUIDANCE_PREFIX;
 import static com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstants.PRICE_HISTORY_DAYS;
 import static com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstants.REFRESH_START;
 import static com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstants.TASK_ID;
@@ -50,12 +56,28 @@ import static com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstant
 @Component
 public class WarframeRivenSharedCache {
     private static final String CHECK_PUBLISH_AUTHORITY = RedisShardFence.REQUIRE_CURRENT + "return 1";
+    private static final String REVIEW_PREFIX = "market-review:";
+    private static final Duration REVIEW_TTL = Duration.ofDays(30);
+    // 覆盖最长挂牌窗口。只要代表武器仍在刷新计划内就续期，来源故障不应中断跨日计分。
+    private static final Duration MARKET_GUIDANCE_RETENTION = Duration.ofDays(90);
+    // 与采样处于同一任务槽。只读原榜轮次，并发维护通过前一操作编号互斥，重放不延长有效期。
+    private static final String SAVE_REVIEW = """
+        local last = redis.call('GET', KEYS[1])
+        local id = last and cjson.decode(last).operation or ''
+        if id == ARGV[1] then return last == ARGV[5] and 1 or 0 end
+        if id ~= ARGV[2] then return 0 end
+        if ARGV[3] ~= '' and redis.call('HGET', KEYS[2], 'round') ~= ARGV[3] then return 0 end
+        redis.call('SET', KEYS[1], ARGV[5], 'EX', ARGV[4])
+        return 1
+        """;
     private static final String PUBLISHED = "warframe-riven-published";
     private static final String ROUND = "round";
     private static final String RESULT = "result";
     private static final String CARRYOVER_DONE = "carryover-done";
     private static final String PRICE_SUMMARY = "price-summary";
     private static final String MARKET_TREND = "market-trend";
+    private static final String MARKET_STATISTICS = "market-statistics";
+    private static final Set<String> MARKET_REVIEW_FIELDS = Set.of(ROUND, RESULT, MARKET_STATISTICS);
     private static final Set<String> MARKET_PUBLICATION_FIELDS = Set.of(RESULT, MARKET_TREND);
     private static final Set<String> PUBLICATION_HEAD = Set.of(ROUND, CARRYOVER_DONE, PRICE_SUMMARY);
     private static final Set<String> PUBLICATION_FIELDS = Set.of(ROUND, RESULT, CARRYOVER_DONE);
@@ -69,6 +91,8 @@ public class WarframeRivenSharedCache {
             redis.call('HSET', KEYS[4], 'round', ARGV[3], 'result', ARGV[6], '%1$s', '1')
             if ARGV[7] ~= '' then redis.call('HSET', KEYS[4], '%2$s', ARGV[7]) end
             if ARGV[8] ~= '' then redis.call('HSET', KEYS[4], '%3$s', ARGV[8]) end
+            if ARGV[9] ~= '' then redis.call('HSET', KEYS[4], '%4$s', ARGV[9]) end
+            if tonumber(ARGV[10]) > 0 then redis.call('PEXPIRE', KEYS[4], ARGV[10]) end
           end
           if not round or round <= ARGV[3] then
             for index = 5, #KEYS do
@@ -79,13 +103,14 @@ public class WarframeRivenSharedCache {
           redis.call('SET', KEYS[4], ARGV[6], 'PX', ARGV[5])
         end
         return 1
-        """.formatted(CARRYOVER_DONE, PRICE_SUMMARY, MARKET_TREND);
+        """.formatted(CARRYOVER_DONE, PRICE_SUMMARY, MARKET_TREND, MARKET_STATISTICS);
     // 旧键和新键可以跨槽。只对目标做原子比较，后台补录不得覆盖其间已提交的结果。
     private static final String CARRY_FORWARD = """
         local round = redis.call('HGET', KEYS[1], 'round')
         if (round or '') ~= ARGV[1] then return round end
         if redis.call('HEXISTS', KEYS[1], '%1$s') == 0 then
           redis.call('HSET', KEYS[1], 'round', ARGV[2], 'result', ARGV[3], '%1$s', '1')
+          if tonumber(ARGV[5]) > 0 then redis.call('PEXPIRE', KEYS[1], ARGV[5]) end
         end
         if ARGV[4] ~= '' and redis.call('HEXISTS', KEYS[1], '%2$s') == 0 then
           redis.call('HSET', KEYS[1], '%2$s', ARGV[4])
@@ -153,6 +178,33 @@ public class WarframeRivenSharedCache {
             : Optional.ofNullable(jsonCodec.read(publishedSnapshot.payload(), type));
     }
 
+    /** 读取独立核验结果。过期或缺失时展示最新自动榜。 */
+    public Optional<WarframeRivenReviewedBoardDTO> reviewed(String slug) {
+        String encoded =
+            cacheRedisClient.<String>getBucket(publishedKey(REVIEW_PREFIX + slug), StringCodec.INSTANCE).get();
+        return Optional.ofNullable(encoded).map(value -> jsonCodec.read(value, WarframeRivenReviewedBoardDTO.class));
+    }
+
+    /** 核验只接受已成功发布到当前槽的原榜。一次读取避免跨日取得前一轮日期和新榜。 */
+    public SnapshotDTO marketSnapshot(String name) {
+        Map<String, String> published = cacheRedisClient
+            .<String, String>getMap(publishedKey(name), StringCodec.INSTANCE).getAll(MARKET_REVIEW_FIELDS);
+        String payload = published.get(RESULT);
+        String statistics = published.get(MARKET_STATISTICS);
+        return new SnapshotDTO(published.get(ROUND),
+            payload == null ? null : jsonCodec.read(payload, WarframeRivenMarketGuidanceDTO.class),
+            WarframeRivenMarketCacheCodec.decode(statistics, StatisticsDTO.class));
+    }
+
+    /** 原子替换单个家族的展示榜。手工录入没有原榜轮次，仍校验前一操作编号。 */
+    public boolean publishReview(String slug, String name, String previous, String expectedRound,
+        WarframeRivenReviewedBoardDTO review) {
+        return cacheRedisClient.getScript(StringCodec.INSTANCE).<Boolean>eval(RScript.Mode.READ_WRITE, SAVE_REVIEW,
+            RScript.ReturnType.BOOLEAN, List.of(publishedKey(REVIEW_PREFIX + slug), publishedKey(name)),
+            review.operation(), previous, Objects.toString(expectedRound, ""), REVIEW_TTL.toSeconds(),
+            jsonCodec.write(review));
+    }
+
     /**
      * @param name 武器价格序列的业务键
      * @return 最近一次采样所在七日窗口，键为实际采样日期
@@ -202,7 +254,7 @@ public class WarframeRivenSharedCache {
         String encodedTrend = values.get(MARKET_TREND);
         return Optional.of(new WarframeRivenMarketGuidancePublicationDTO(
             jsonCodec.read(encodedGuidance, WarframeRivenMarketGuidanceDTO.class),
-            encodedTrend == null ? null : jsonCodec.read(encodedTrend, TrendDTO.class)));
+            WarframeRivenMarketCacheCodec.decode(encodedTrend, TrendDTO.class)));
     }
 
     /**
@@ -250,8 +302,11 @@ public class WarframeRivenSharedCache {
         RBatch batch = cacheRedisClient.createBatch();
         Map<String, RFuture<Map<String, String>>> heads = new HashMap<>();
         for (String name : Set.copyOf(names)) {
-            heads.put(name,
-                batch.<String, String>getMap(publishedKey(name), StringCodec.INSTANCE).getAllAsync(PUBLICATION_HEAD));
+            RMapAsync<String, String> publication = batch.getMap(publishedKey(name), StringCodec.INSTANCE);
+            heads.put(name, publication.getAllAsync(PUBLICATION_HEAD));
+            // 仅对计划中的自动榜随批次续期。换代表后旧键自然到期，普通查询不续期，也无需扫描全库。
+            if (name.startsWith(MARKET_GUIDANCE_PREFIX))
+                publication.expireAsync(MARKET_GUIDANCE_RETENTION);
         }
         batch.execute();
         Map<String, String> rounds = new HashMap<>();
@@ -308,7 +363,7 @@ public class WarframeRivenSharedCache {
                 commits.put(name,
                     scripts.evalAsync(RScript.Mode.READ_WRITE, CARRY_FORWARD, RScript.ReturnType.VALUE,
                         List.of(publishedKey(name)), fields.getOrDefault(ROUND, ""), snapshot.round(),
-                        snapshot.payload(), priceSummary));
+                        snapshot.payload(), priceSummary, publishedRetentionMillis(name)));
             }
         }
         if (!commits.isEmpty()) {
@@ -436,6 +491,7 @@ public class WarframeRivenSharedCache {
         List<String> supersededNames, List<String> consumedInputs) {
         String priceSummary = "";
         String marketTrend = "";
+        String marketStatistics = "";
         if (value instanceof WarframeRivenPriceDayDTO sample) {
             Map<LocalDate, WarframeRivenPriceDayDTO> series = new HashMap<>(history(name));
             retainPriceWindow(series, day);
@@ -443,8 +499,11 @@ public class WarframeRivenSharedCache {
             priceSummary = jsonCodec.write(summarize(series, day));
             value = series;
         }
-        if (value instanceof WarframeRivenMarketGuidancePublicationDTO publication) {
-            marketTrend = publication.trend() == null ? "" : jsonCodec.write(publication.trend());
+        if (value instanceof WarframeRivenMarketReportDTO report) {
+            // 在原认领脚本中同时发布，避免重试、跨轮或被接管时把别轮统计交给核验者。
+            WarframeRivenMarketGuidancePublicationDTO publication = report.publication();
+            marketStatistics = WarframeRivenMarketCacheCodec.encode(report.statistics());
+            marketTrend = publication.trend() == null ? "" : WarframeRivenMarketCacheCodec.encode(publication.trend());
             value = publication.guidance();
         }
         long ttl = remaining(day).toMillis();
@@ -456,7 +515,13 @@ public class WarframeRivenSharedCache {
         consumedInputs.stream().map(input -> workKey(day, input)).forEach(scriptKeys::add);
         return ttl > 0 && cacheRedisClient.getScript(StringCodec.INSTANCE).<Boolean>eval(RScript.Mode.READ_WRITE,
             PUBLISH, RScript.ReturnType.BOOLEAN, scriptKeys, claim.fence().epoch(), claim.token(), day.toString(),
-            storage.name(), ttl, jsonCodec.write(value), priceSummary, marketTrend);
+            storage.name(), ttl, jsonCodec.write(value), priceSummary, marketTrend, marketStatistics,
+            publishedRetentionMillis(name));
+    }
+
+    /** 发布或补录时在同一脚本内设置自动榜保留期。零表示不改变其他类型的过期策略。 */
+    private static long publishedRetentionMillis(String name) {
+        return name.startsWith(MARKET_GUIDANCE_PREFIX) ? MARKET_GUIDANCE_RETENTION.toMillis() : 0;
     }
 
     /**

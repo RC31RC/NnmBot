@@ -64,6 +64,7 @@ public final class WarframeCommandCodes {
     public static final String OSTRONS = "ostrons";
     public static final String RELICS = "relics";
     public static final String RIVEN_ANALYSE = "riven-analyse";
+    public static final String RIVEN_MARKET_UPLOAD = "riven-market-upload";
     public static final String RIVEN_SPLICE = "riven-splice";
     public static final String RIVEN_PRICE_TREND = "riven-price-trend";
     public static final String RANKING = "warframe-ranking";
@@ -81,6 +82,7 @@ public final class WarframeCommandCodes {
     public static final String HOLDFASTS = "holdfasts";
     public static final String HEX_BOUNTIES = "hex-bounties";
     public static final String TAU_BOUNTIES = "tau-bounties";
+    public static final String CATALOG = "catalog";
     public static final String WIKI = "wiki";
 
     public static final String IN_GAME_MARKET = "in-game-market";
@@ -90,6 +92,7 @@ public final class WarframeCommandCodes {
     public static final String WEAPON_VENDORS = "weapon-vendors";
     public static final String PROPOSE_DESCENDIA = "propose-descendia-reward";
     public static final String PROPOSE_ACRITHIS = "propose-acrithis";
+    public static final String PROPOSE_NATAHGASA = "propose-natahgasa";
     public static final String PROPOSE_WEAPON = "propose-weapon-bonus";
 
     /** 强类型命令定义，统一维护编码、中文名称与排序。 */
@@ -98,7 +101,8 @@ public final class WarframeCommandCodes {
     public enum Definition implements CommandSpecification {
         MARKET(WarframeCommandCodes.MARKET, "市场", 20), MARKET_TREND(WarframeCommandCodes.MARKET_TREND, "商品走势", 21),
         MARKET_BATCH_PRICE(WarframeCommandCodes.MARKET_BATCH_PRICE, "查价", 20),
-        WIKI(WarframeCommandCodes.WIKI, "Wiki", 20), FORUM_LOADOUT(WarframeCommandCodes.FORUM_LOADOUT, "wf配装", 21),
+        CATALOG(WarframeCommandCodes.CATALOG, "资料", 22), WIKI(WarframeCommandCodes.WIKI, "Wiki", 20),
+        FORUM_LOADOUT(WarframeCommandCodes.FORUM_LOADOUT, "wf配装", 21),
         ARBITRATION(WarframeCommandCodes.ARBITRATION, "仲裁", 30), ALERTS(WarframeCommandCodes.ALERTS, "警报", 40),
         SORTIES(WarframeCommandCodes.SORTIES, "突击", 41), ARCHON_HUNTS(WarframeCommandCodes.ARCHON_HUNTS, "执刑官猎杀", 42),
         VOID_TRADER(WarframeCommandCodes.VOID_TRADER, "奸商", 43),
@@ -127,6 +131,7 @@ public final class WarframeCommandCodes {
         GOLD_TRASH(WarframeCommandCodes.GOLD_TRASH, "金垃圾", 69),
         SILVER_TRASH(WarframeCommandCodes.SILVER_TRASH, "银垃圾", 70), RELICS(WarframeCommandCodes.RELICS, "遗物", 71),
         RIVEN_ANALYSE(WarframeCommandCodes.RIVEN_ANALYSE, "紫卡分析", 73),
+        RIVEN_MARKET_UPLOAD(WarframeCommandCodes.RIVEN_MARKET_UPLOAD, "紫卡热门词条上传", 74),
         RIVEN_SPLICE(WarframeCommandCodes.RIVEN_SPLICE, "紫卡融合", 73),
         CALENDAR_1999(WarframeCommandCodes.CALENDAR_1999, "1999日历", 74),
         SUBSCRIBE(WarframeCommandCodes.SUBSCRIBE, "订阅", 75), UNSUBSCRIBE(WarframeCommandCodes.UNSUBSCRIBE, "取消订阅", 76),
@@ -145,6 +150,7 @@ public final class WarframeCommandCodes {
         WEAPON_VENDORS(WarframeCommandCodes.WEAPON_VENDORS, "玄骸武器", 68),
         PROPOSE_DESCENDIA(WarframeCommandCodes.PROPOSE_DESCENDIA, "补录沉沦之地", 91),
         PROPOSE_ACRITHIS(WarframeCommandCodes.PROPOSE_ACRITHIS, "补录言录使", 92),
+        PROPOSE_NATAHGASA(WarframeCommandCodes.PROPOSE_NATAHGASA, "补录娜塔喀萨", 94),
         PROPOSE_WEAPON(WarframeCommandCodes.PROPOSE_WEAPON, "补录玄骸武器", 93);
 
         private final String code;
@@ -168,7 +174,8 @@ public final class WarframeCommandCodes {
         @Override
         public String maintenancePermission() {
             return switch (this) {
-                case PROPOSE_DESCENDIA, PROPOSE_ACRITHIS, PROPOSE_WEAPON -> WarframePermissions.WORLD_REFRESH;
+                case PROPOSE_DESCENDIA, PROPOSE_ACRITHIS, PROPOSE_NATAHGASA, PROPOSE_WEAPON ->
+                    WarframePermissions.WORLD_REFRESH;
                 default -> "";
             };
         }
@@ -177,17 +184,17 @@ public final class WarframeCommandCodes {
         @Override
         public String helpSection() {
             return switch (this) {
-                case MARKET, MARKET_TREND, MARKET_BATCH_PRICE, MARKET_RIVEN, MARKET_LICH, RIVEN_PRICE_TREND, GOLD_TRASH,
-                    SILVER_TRASH, VOID_TRADER, VAULT_TRADER, ACRITHIS, NATAHGASA, DAILY_DEALS, IN_GAME_MARKET,
-                    FLASH_SALES -> "市场交易";
+                case RIVEN_MARKET_UPLOAD, MARKET, MARKET_TREND, MARKET_BATCH_PRICE, MARKET_RIVEN, MARKET_LICH,
+                    RIVEN_PRICE_TREND, GOLD_TRASH, SILVER_TRASH, VOID_TRADER, VAULT_TRADER, ACRITHIS, NATAHGASA,
+                    DAILY_DEALS, IN_GAME_MARKET, FLASH_SALES -> "市场交易";
                 case OSTRONS, ENTRATI, SOLARIS, CAVIA, HOLDFASTS, HEX_BOUNTIES, TAU_BOUNTIES, SYNDICATE_MISSIONS ->
                     "赏金任务";
                 case SORTIES, ARCHON_HUNTS, NIGHTWAVE, DEEP_ARCHIMEDEAS, HEX_ARCHIMEDEAS, DESCENTS, CALENDAR_1999,
                     CLAN_INITIATIVE, CIRCUIT, WEEKLY_REWARDS, STEEL_PATH, STEEL_INCURSIONS -> "日常与周常";
-                case WIKI, FORUM_LOADOUT, RELICS, RIVEN_ANALYSE, RIVEN_SPLICE, RANKING, TRANSLATION, WEAPON_VENDORS ->
-                    "装备与资料";
+                case CATALOG, WIKI, FORUM_LOADOUT, RELICS, RIVEN_ANALYSE, RIVEN_SPLICE, RANKING, TRANSLATION,
+                    WEAPON_VENDORS -> "装备与资料";
                 case SUBSCRIBE, UNSUBSCRIBE, WATCH_LIST -> "订阅提醒";
-                case PROPOSE_DESCENDIA, PROPOSE_ACRITHIS, PROPOSE_WEAPON -> "轮换维护";
+                case PROPOSE_DESCENDIA, PROPOSE_ACRITHIS, PROPOSE_NATAHGASA, PROPOSE_WEAPON -> "轮换维护";
                 default -> "世界状态";
             };
         }
@@ -196,10 +203,12 @@ public final class WarframeCommandCodes {
         @Override
         public List<CommandTemplateScene> templateScenes() {
             return switch (this) {
-                case MARKET, MARKET_TREND, FORUM_LOADOUT, RIVEN_PRICE_TREND, RIVEN_SPLICE, MARKET_RIVEN, MARKET_LICH,
-                    MARKET_BATCH_PRICE, RANKING, RIVEN_ANALYSE, TRANSLATION -> List.of(Common.USAGE, Common.PRIMARY);
+                case CATALOG, MARKET, MARKET_TREND, FORUM_LOADOUT, RIVEN_PRICE_TREND, RIVEN_SPLICE, MARKET_RIVEN,
+                    MARKET_LICH, MARKET_BATCH_PRICE, RANKING, RIVEN_ANALYSE, TRANSLATION ->
+                    List.of(Common.USAGE, Common.PRIMARY);
                 case SUBSCRIBE -> List.of(Common.USAGE, SubscriptionTemplateScene.NOTIFICATION);
-                case WIKI, UNSUBSCRIBE, PROPOSE_DESCENDIA, PROPOSE_ACRITHIS, PROPOSE_WEAPON -> List.of(Common.USAGE);
+                case RIVEN_MARKET_UPLOAD, WIKI, UNSUBSCRIBE, PROPOSE_DESCENDIA, PROPOSE_ACRITHIS, PROPOSE_NATAHGASA,
+                    PROPOSE_WEAPON -> List.of(Common.USAGE);
                 default -> CommandSpecification.super.templateScenes();
             };
         }

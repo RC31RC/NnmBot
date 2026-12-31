@@ -2,11 +2,15 @@ package com.nnm.bot.warframe.runtime.service.worldstate;
 
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.warframe.runtime.ocr.WarframeRotationScreenshot;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaBatchDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaEntryDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaRefreshDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaRewardSelectionDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.RotationProposalDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateCommandVO;
+import java.util.List;
+import java.util.Map;
 
 /** 沉沦之地快照、楼层资料与本周人工确认的统一入口。 */
 public interface WarframeDescendiaService {
@@ -18,6 +22,15 @@ public interface WarframeDescendiaService {
 
     /** 检查已发布的 Wiki 版本，按当前有效周汇总实际可用的奖励。 */
     DescendiaRefreshDTO refreshReports();
+
+    /** 按真实挑战给出本周缺报的非固定奖池，名称和每份数量来自本地目录。 */
+    Map<String, List<String>> missingRewardOptions();
+
+    /** 一次读取本周奖池并核对全部候选，日期为本轮 UTC 周一。 */
+    RotationProposalDTO<DescendiaBatchDTO> prepareMissingRewards(String monday, List<DescendiaEntryDTO> entries);
+
+    /** 复核同一周的所有候选后原子补齐。 */
+    void confirmMissingRewards(DescendiaBatchDTO batch);
 
     /** 只接受指定难度、楼层奖池中唯一匹配的奖励名称。 */
     RotationProposalDTO<DescendiaRewardSelectionDTO> prepareMissingReward(int floor, String difficulty,

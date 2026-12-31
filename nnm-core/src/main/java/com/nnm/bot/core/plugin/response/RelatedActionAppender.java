@@ -3,10 +3,12 @@ package com.nnm.bot.core.plugin.response;
 import cn.hutool.core.collection.CollUtil;
 import com.nnm.bot.core.config.ReplyProperties;
 import com.nnm.bot.core.messaging.constant.BotMessageConstants;
+import com.nnm.bot.core.messaging.model.RelatedCommand;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.core.plugin.api.ReplyAction;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandResultStatus;
 import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
@@ -53,7 +55,11 @@ public class RelatedActionAppender {
                 blocks.add(block);
                 continue;
             }
-            if (actionProvider == null || !runtimeCommand.configuration().enabled() || !commandResult.successful()
+            // 交互菜单可跨命令导航，例如从订阅菜单到个人列表。明确拒绝时只允许重试当前命令。
+            List<RelatedCommand> commands =
+                commandResult.status() != CommandResultStatus.REJECTED ? navigation.commands() : navigation.commands()
+                    .stream().filter(link -> link.targetCode().equals(invocation.commandCode())).toList();
+            if (actionProvider == null || !runtimeCommand.configuration().enabled() || commands.isEmpty()
                 || resolved.size() >= available) {
                 log.debug("跳过导航 命令={} 解析器可用={} 业务成功={} 剩余按钮数={}", invocation.commandCode(), actionProvider != null,
                     commandResult.successful(), available - resolved.size());
@@ -61,7 +67,7 @@ public class RelatedActionAppender {
             }
             List<ReplyAction> actions;
             try {
-                actions = actionProvider.actions(invocation, navigation.commands());
+                actions = actionProvider.actions(invocation, commands);
             } catch (RuntimeException exception) {
                 // 可选导航无法解析时继续发送原业务内容。
                 log.warn("关联命令解析失败 command={}", runtimeCommand.descriptor().code(), exception);
@@ -74,9 +80,9 @@ public class RelatedActionAppender {
                 if (resolved.putIfAbsent(action.value(), action) == null)
                     resolvedNavigation.add(action);
             }
-            if (resolvedNavigation.size() < navigation.commands().size())
-                log.info("导航精简 命令={} 声明={} 解析={} 容量={} 去重限额后={}", invocation.commandCode(),
-                    navigation.commands().size(), CollUtil.size(actions), available, resolvedNavigation.size());
+            if (resolvedNavigation.size() < commands.size())
+                log.info("导航精简 命令={} 声明={} 解析={} 容量={} 去重限额后={}", invocation.commandCode(), commands.size(),
+                    CollUtil.size(actions), available, resolvedNavigation.size());
             if (!resolvedNavigation.isEmpty())
                 blocks.add(new ReplyBlock.Actions(navigation.columns(), resolvedNavigation));
         }

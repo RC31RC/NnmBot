@@ -11,7 +11,7 @@ public interface WarframeMarketWeaponMatcher {
      *
      * @param input 玩家输入的武器名称、别名或 slug
      * @param weapons 当前拍卖类别的市场目录
-     * @param mode 允许搜索到的最宽阶段，前一阶段命中后即返回
+     * @param mode 紫卡完整阶段允许武器族核实，片段及纠错阶段只在传入目录内匹配
      * @return 最优阶段的候选，纠错时保留分数接近的候选
      */
     List<WarframeMarketAuctionWeaponDTO> match(String input, List<WarframeMarketAuctionWeaponDTO> weapons,

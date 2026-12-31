@@ -197,6 +197,37 @@ The development script compiles all reactor modules first, then starts `nnm-app`
 with each module's current `target/classes`. This avoids loading stale internal
 module JARs from the local Maven repository and does not create a production package.
 
+## 缓存与失效
+
+先按数据的归属排查。一次查询可能复用官方资料、行情和图标，最后仍要执行浏览器截图。TTL 只决定可复用多久，后台采集的时间由各自调度器决定。容量是每个进程、每个区域的上限，可能提前淘汰，多实例的本地内存开销需要分别计算。
+
+### Warframe 本机查询
+
+[application-warframe.yml](nnm-app/src/main/resources/application-warframe.yml) 的 `warframe.cache` 集中管理下表。
+[WarframeCacheProperties](nnm-warframe/src/main/java/com/nnm/bot/warframe/runtime/config/cache/WarframeCacheProperties.java) 定义区域和覆盖优先级，[WarframeCacheConfiguration](nnm-warframe/src/main/java/com/nnm/bot/warframe/runtime/config/WarframeCacheConfiguration.java) 负责注册。容量和写入有效期必须为正，期限至少 1 毫秒。普通读取不续期。
+
+| 查什么 | 本机默认预算 | 怎么失效 |
+|---|---|---|
+| 官方与社区资料 | 每数据集快照 4 条 / 8 小时。普通记录 128 条 / 1 小时，语言 10,000 条 / 6 小时 | 按版本隔离，资料变更时主动失效。未命中默认只留 45 秒。手工 SQL 不触发应用通知 |
+| 大型关系记录 | 掉落表 16、奖励池 32、赏金和遗物各 64 条，均为 1 小时 | `datasets` 下的域级配置优先于通用默认值 |
+| 市场 | 目录 64 条 / 6 小时，订单 32 条 / 30 秒，拍卖 32 条 / 60 秒，统计 64 条 / 1 小时 | 独立保存分页前的结果，翻页不延长报价时效 |
+| 官方紫卡周成交 | 4 条 / 28 天 | 按平台留最近一次成功快照。采集失败或超过一周标旧，失败不重新写入，过期后显示暂不可用 |
+| 世界状态解析 | 16 条 / 30 秒 | 与原始快照、静态资料版本关联。读取时仍过滤过期条目。第三方赏金补全按本轮截止复用，缺失的随世界状态刷新再取 |
+| 整卡 PNG | 32 条且合计最多 32 MiB | 静态场景最长 1 小时，通知 30 秒，实时场景只合并同时请求。详见下方渲染章节 |
+
+### 渠道、共享状态与文件
+
+| 位置 | 复用内容和生命周期 | 维护边界 |
+|---|---|---|
+| Java 机器人进程 | 消息防重 16,384 条 / 10 分钟，路由回执 2 分钟。冷却记录 8,192 条 / 24 小时，群名片 16,384 条 / 24 小时，引用附件摘要 4,096 个索引 / 30 分钟 | [核心配置](nnm-core/src/main/java/com/nnm/bot/core/config) 分开管理。实际命令冷却按命令设置。观察时间写入合并窗口 30 秒，最多 8,192 条，观察数据保留 30 天 |
+| 路由、模板和动态来源 | 拓扑默认每 60 秒复查。模板按主题替换，世界状态、仲裁等按来源更新 | 以最新有效快照服务，更新失败时按来源规则保留已有数据。这类常驻快照没有通用逐条 TTL |
+| MCP 和确认操作 | 会话 60 秒、回执 15 分钟、一次性票据 30 秒、委托 15 分钟、订阅确认 2 分钟，每区 512 条。轮换补录确认单独 256 条 / 2 分钟 | [application-system.yml](nnm-app/src/main/resources/application-system.yml) 的 `nnm.agent` 和 `warframe.rotation-entry`。清除会中断会话或丢失防重依据 |
+| 浏览器及发送渠道 | 公共素材内存 16 MiB、磁盘 128 MiB，共用来源期限且最长 7 天。QQ 的 `file_info` 最多 512 条、最长 10 分钟 | 缩略图共用原图预算和截止时间。成图命中可跳过截图，上传凭据命中可跳过上传。JM 成品缓存另保留 15 分钟 |
+| Redis 业务数据 | 周仲裁评分、轮换确认、Twitch 掉落、紫卡热度按业务周期或来源截止管理。市场排行按样本窗口维护，未对每个样本设 TTL | 由各业务写入端维护。不要按普通 JVM 缓存的 TTL 统一清理 |
+| 通知与基础设施 | 通知结果可查 15 分钟，附件在对象存储保留 24 小时。RDT 调度结果默认保留 1 天 | 登录态、机器人连接租约、队列与分布式调度有各自的一致性要求。不要通过清空 Redis 来刷新游戏资料 |
+
+AstrBot 是另一个进程。聊天历史、检索、上一轮业务明细和攻略短期记忆的容量与期限见 [NNM Agent 使用与开发指南](../astrbot_plugin_nnm_agent/README.md)，重启 Java 不会清空它们。
+
 ## Render Engine
 
 Playwright is the built-in image renderer. The default `nnm.system.render.engine=auto`

@@ -15,7 +15,7 @@ import jakarta.annotation.Resource;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** 三项维护命令共用的输入和确认流程。权限由命令管线在解析前、执行前分别检查。 */
+/** 轮换维护命令共用的输入和确认流程。权限由命令管线在解析前、执行前分别检查。 */
 abstract class RotationEntryPlugin extends BotPlugin<RotationEntryDTO> {
     private static final Pattern CONFIRM = Pattern.compile("确认\\s+([a-f0-9]{16})");
     /** 仅普通命令可读取接收账号自身的图片和显式引用。 */
@@ -30,7 +30,7 @@ abstract class RotationEntryPlugin extends BotPlugin<RotationEntryDTO> {
 
     /** {@inheritDoc} */
     @Override
-    public final boolean acceptsImageInput() {
+    public boolean acceptsImageInput() {
         return true;
     }
 
@@ -46,6 +46,7 @@ abstract class RotationEntryPlugin extends BotPlugin<RotationEntryDTO> {
         }
         WarframeRotationScreenshot screenshot = null;
         if (attached) {
+            BusinessAssert.isTrue(acceptsImageInput(), WarframeWorldStateErrorCode.ROTATION_INPUT_INVALID);
             byte[] image = messageInputService.readSingleImage(invocation).orElse(null);
             BusinessAssert.isTrue(image != null, WarframeWorldStateErrorCode.ROTATION_INPUT_INVALID);
             screenshot = new WarframeRotationScreenshot(ocrService.recognize(image));
@@ -69,7 +70,7 @@ abstract class RotationEntryPlugin extends BotPlugin<RotationEntryDTO> {
         String instruction = invocation.context().isMcpCommand() ? "群内回复「nnm 确认 " + key + "」，Art Bot 回复「确认 " + key + "」"
             : "请在原群回复「" + invocation.matchedAlias() + " 确认 " + key + "」";
         String source = input.screenshot() ? "截图识别，请核对 " : "人工补录 ";
-        return CommandResult
-            .text("待确认 " + source + input.proposal().description() + "。对所有群生效，优先于 Wiki，不消耗积分。" + instruction + "。");
+        return CommandResult.text(
+            "待确认 " + source + input.proposal().description() + "。对所有群生效，与 GitHub 按缺项合并，不消耗积分。" + instruction + "。");
     }
 }

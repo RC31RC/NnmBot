@@ -12,7 +12,10 @@ import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopi
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic.FissureMode;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateService;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
+import java.math.BigDecimal;
 import java.time.Clock;
+import java.util.EnumMap;
+import java.util.Map;
 import java.time.Instant;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -33,6 +36,10 @@ public class WarframeSubscriptionNodeServiceImpl implements WarframeSubscription
     private WarframeWorldStateService warframeWorldStateService;
     @Resource
     private Clock warframeClock;
+    private static final BigDecimal HOLLVANIA_SYSTEM = BigDecimal.valueOf(23);
+    private static final String ZARIMAN_TILESET = "ZarimanTileset";
+    private static final String LAB_TILESET = "EntratiTileset";
+    private Map<WarframeSubscriptionTopic, List<WarframeSubscriptionNodeDTO>> bountyOptions = Map.of();
     private WarframeOfficialNameIndexDTO source;
     private List<WarframeSubscriptionNodeDTO> options;
 
@@ -65,6 +72,8 @@ public class WarframeSubscriptionNodeServiceImpl implements WarframeSubscription
             .filter(key -> key.startsWith("SolNode") || key.startsWith("ClanNode") || key.startsWith("CrewBattleNode"))
             .distinct().toList();
         List<WarframeSubscriptionNodeDTO> nodes = new ArrayList<>();
+        Map<WarframeSubscriptionTopic, List<WarframeSubscriptionNodeDTO>> bountyNodes =
+            new EnumMap<>(WarframeSubscriptionTopic.class);
         for (WarframeOfficialRecordReadDTO record : warframeOfficialLookupService.records(domain, keys).values()) {
             if (!(record.data() instanceof OfficialRegionDTO region))
                 continue;
@@ -73,13 +82,41 @@ public class WarframeSubscriptionNodeServiceImpl implements WarframeSubscription
             String name = record.localizedName();
             String planet = region.getZhSystemName();
             if (name != null && !name.isBlank() && planet != null && !planet.isBlank() && mission != null
-                && !mission.isBlank() && !"自由航行".equals(name))
-                nodes.add(new WarframeSubscriptionNodeDTO(record.bkey(), railjack, mission, planet, name));
+                && !mission.isBlank() && !"自由航行".equals(name)) {
+                WarframeSubscriptionNodeDTO node =
+                    new WarframeSubscriptionNodeDTO(record.bkey(), railjack, mission, planet, name);
+                nodes.add(node);
+                WarframeSubscriptionTopic topic = bountyTopic(region);
+                if (topic != null)
+                    bountyNodes.computeIfAbsent(topic, ignored -> new ArrayList<>()).add(node);
+            }
         }
         options = nodes.stream().distinct().sorted(
             Comparator.comparing(WarframeSubscriptionNodeDTO::planet).thenComparing(WarframeSubscriptionNodeDTO::name))
             .toList();
+        bountyNodes.replaceAll((topic, values) -> List.copyOf(values));
+        bountyOptions = Map.copyOf(bountyNodes);
         source = index;
         return options;
+    }
+
+    /** 与裂缝共用同一版星图，版本变化时一起替换，不单独缓存当前轮换。 */
+    @Override
+    public synchronized List<WarframeSubscriptionNodeDTO> bountyNodes(WarframeSubscriptionTopic topic) {
+        nodes();
+        return bountyOptions.getOrDefault(
+            topic == WarframeSubscriptionTopic.HEX_CACHES ? WarframeSubscriptionTopic.HEX_BOUNTIES : topic, List.of());
+    }
+
+    /** 圣所与火卫二其他区域按场景集区分。霍瓦尼亚缺少场景集，按官方星系编号排除对战节点。 */
+    private static WarframeSubscriptionTopic bountyTopic(OfficialRegionDTO region) {
+        if (ZARIMAN_TILESET.equals(region.getTileset()))
+            return WarframeSubscriptionTopic.HOLDFASTS;
+        if (LAB_TILESET.equals(region.getTileset()))
+            return WarframeSubscriptionTopic.CAVIA;
+        if (region.getSystemIndex() != null && HOLLVANIA_SYSTEM.compareTo(region.getSystemIndex()) == 0
+            && region.getMissionType() != null && !region.getMissionType().startsWith("MT_PVP"))
+            return WarframeSubscriptionTopic.HEX_BOUNTIES;
+        return null;
     }
 }

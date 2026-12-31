@@ -1,7 +1,7 @@
 package com.nnm.bot.core.plugin.constant;
 
-import java.util.Locale;
 import com.nnm.bot.common.error.ErrorCode;
+import java.util.Locale;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -44,9 +44,13 @@ public final class CommandExecutionConstants {
         COMPLETE, RETHROW
     }
 
+    /** 业务处理结果决定是否结算，与渠道能否送达分开判断。 */
     public enum CommandResultStatus {
         /** 业务处理完成，可以提交扣费和奖励。 */
         SUCCESS,
+
+        /** 仅展示选项或已有状态。保留交互内容，不提交写入、扣费或奖励。 */
+        INTERACTION,
 
         /** 参数校验或业务条件不满足，响应可发送，但不能视为成功执行。 */
         REJECTED

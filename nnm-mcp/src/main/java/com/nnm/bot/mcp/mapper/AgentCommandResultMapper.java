@@ -4,17 +4,25 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.nnm.bot.core.messaging.constant.BotMessageConstants.CommandDisplay;
+import com.nnm.bot.core.messaging.model.RelatedCommand;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.core.plugin.api.ReplyAction;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandResultStatus;
+import com.nnm.bot.core.plugin.constant.CommandPresentationConstants.ParameterType;
+import com.nnm.bot.mcp.constant.AgentTool;
+import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
+import java.util.HashSet;
+import java.util.Set;
 
-/** MCP 的命令回执边界。只依赖公共回复协议，不识别某个游戏、命令或图片模板的类型。 */
+/** MCP 的命令回执边界。复用命令回复协议，不依赖图片模板或渠道按钮实现。 */
 public final class AgentCommandResultMapper {
     /** 无状态投影。 */
     private AgentCommandResultMapper() {}
 
     /** 在命令资源释放前提取正文、公开链接及业务字段。附件、按钮回调与模板转换函数均留在 Java 内部。 */
-    public static ObjectNode toolResult(ObjectMapper objectMapper, CommandResult result) {
+    public static ObjectNode toolResult(ObjectMapper objectMapper, String commandCode, CommandResult result) {
         ObjectNode output = objectMapper.createObjectNode().put("status", result.status().name());
         ArrayNode blocks = output.putArray("blocks");
         for (ReplyBlock block : result.blocks()) {
@@ -33,7 +41,34 @@ public final class AgentCommandResultMapper {
                 }
             }
         }
+        if (result.status() == CommandResultStatus.INTERACTION) {
+            if (AgentTool.supportsChoice(commandCode))
+                appendChoices(commandCode, result, output);
+            output.put("message", confirmation(output).path("message").asText());
+        }
         return output;
+    }
+
+    /**
+     * 复用原选择按钮已经消歧的查询参数，保留批量清单、词条等上下文。按参数去重，允许同名不同物品。 只交付业务参数，不传触发词、回调或执行凭证。续查仍须在新委托中通过原工具校验。
+     */
+    private static void appendChoices(String commandCode, CommandResult result, ObjectNode output) {
+        Set<String> seen = new HashSet<>();
+        for (ReplyBlock block : result.blocks()) {
+            if (!(block instanceof ReplyBlock.Navigation navigation))
+                continue;
+            for (RelatedCommand link : navigation.commands()) {
+                if (link.display() != CommandDisplay.REQUIRED || !link.targetCode().equals(commandCode)
+                    || link.arguments().size() != 1)
+                    continue;
+                RelatedCommand.Argument argument = link.arguments().getFirst();
+                if (argument.parameter().type() != ParameterType.QUERY || !"query".equals(argument.parameter().name())
+                    || argument.value().length() > WarframeCommandInputConstants.MAX_QUERY_LENGTH
+                    || !seen.add(argument.value()))
+                    continue;
+                output.withArray("choices").addObject().put("label", link.title()).put("query", argument.value());
+            }
+        }
     }
 
     /** 写操作确认只返回简短回执，避免把个人订阅列表带入确认消息。只读查询保留原始结构。 */

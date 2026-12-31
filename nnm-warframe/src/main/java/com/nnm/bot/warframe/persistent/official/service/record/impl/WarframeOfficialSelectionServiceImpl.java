@@ -5,8 +5,11 @@ import static com.nnm.bot.warframe.persistent.official.parser.WarframeOfficialVa
 
 import cn.hutool.core.text.CharSequenceUtil;
 import com.nnm.bot.warframe.constant.WarframeCommandCatalog.Category;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeItemNameDTO;
+import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeItemResolverService;
 import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameIndexDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialRecordReadDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialRegionDTO.SystemsDTO;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.world.OfficialRegionDTO;
@@ -25,9 +28,13 @@ import org.springframework.stereotype.Service;
 /** 按命令业务类型选择官方资料，数据访问委托给官方目录服务。 */
 @Service
 public class WarframeOfficialSelectionServiceImpl implements WarframeOfficialSelectionService {
+    /** 装备类资料复用同一份别名表，其他目录保持业务键和片段搜索。 */
+    @Resource
+    private WarframeItemResolverService warframeItemResolverService;
     /** 关键词查询先过滤名称索引，按命中的主键批量加载详情。 */
     @Resource
     private WarframeOfficialLookupService warframeOfficialLookupService;
+    /** 星系子项来自唯一的地区元数据记录。 */
     @Resource
     private WarframeOfficialRecordReadService warframeOfficialRecordReadService;
 
@@ -104,8 +111,23 @@ public class WarframeOfficialSelectionServiceImpl implements WarframeOfficialSel
     @Override
     public List<WarframeOfficialNameDTO> matchingNames(WarframeOfficialDataDomain domain, String keyword) {
         String query = CharSequenceUtil.trimToEmpty(keyword).toLowerCase(Locale.ROOT);
-        return warframeOfficialLookupService.nameIndex(domain).items().values().stream()
+        WarframeOfficialNameIndexDTO index = warframeOfficialLookupService.nameIndex(domain);
+        // 内部查询允许传完整业务键和空串。只对物品目录中的明确别名收紧到正式名称。
+        boolean itemDomain = switch (domain) {
+            case WEAPON, WARFRAME, UPGRADE, ARCANE, RESOURCES, SENTINELS, GEAR, COMPONENT -> true;
+            default -> false;
+        };
+        if (itemDomain && !query.isEmpty() && !query.startsWith("/")) {
+            WarframeItemNameDTO name = warframeItemResolverService.resolveName(query);
+            if (name.alias())
+                return name.keys().stream().flatMap(key -> index.publicNames(key).stream()).distinct().toList();
+        }
+        List<WarframeOfficialNameDTO> matches = index.items().values().stream()
             .filter(row -> matchesName(row.bkey(), row.officialName(), row.localizedName(), query)).toList();
+        if (!matches.isEmpty() || !itemDomain || query.isEmpty() || query.startsWith("/"))
+            return matches;
+        return warframeItemResolverService.suggestQueryNames(keyword, List.of(domain)).keys().stream()
+            .flatMap(key -> index.publicNames(key).stream()).distinct().toList();
     }
 
     /**

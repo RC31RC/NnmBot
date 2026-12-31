@@ -1,21 +1,21 @@
 package com.nnm.bot.warframe.plugin.runtime.market;
 
 import cn.hutool.core.text.CharSequenceUtil;
+import com.nnm.bot.common.validation.BusinessAssert;
 import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
+import com.nnm.bot.core.plugin.api.PagedCommand;
 import com.nnm.bot.warframe.constant.WarframeCommandInputConstants.BareNumber;
-import com.nnm.bot.warframe.persistent.official.pojo.dto.record.WarframeOfficialNameDTO;
-import com.nnm.bot.warframe.plugin.WarframeCommandArguments;
+import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
+import com.nnm.bot.warframe.persistent.official.constant.WarframeOfficialDataDomain;
 import com.nnm.bot.warframe.plugin.WarframeCommandArguments.PagedInput;
+import com.nnm.bot.warframe.plugin.WarframeCommandChoices;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.MarketErrorCode;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.OrderFilter;
 import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.TrendWindow;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketCommandDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketItemMatchDTO;
-import com.nnm.bot.warframe.runtime.service.market.WarframeMarketItemMatcher;
-import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -26,20 +26,15 @@ import lombok.extern.slf4j.Slf4j;
 
 /** 两个市场入口共用商品身份消歧和无序参数解析，业务查询由各自命令完成。 */
 @Slf4j
-abstract class AbstractMarketItemPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO> {
+abstract class AbstractMarketItemPlugin extends AbstractMarketPlugin<WarframeMarketCommandDTO> implements PagedCommand {
     protected static final Pattern TREND_ARGUMENT = Pattern.compile("(?<!\\S)走势(?!\\S)");
-    private static final Set<String> PLATFORMS = Set.of("pc", "ps4", "xbox", "switch", "mobile");
     private static final Pattern TRAILING_TEXT_MENTIONS = Pattern.compile("(?U)(?<!\\S)@[^\\s@]+(?:\\s+@[^\\s@]+)*$");
-
-    /** 使用已采纳的市场目录解析商品及别名。 */
-    @Resource
-    private WarframeMarketItemMatcher warframeMarketItemMatcher;
 
     /**
      * 执行市场插件命令，并组装可供回复层投递的数据。
      *
      * @param invocation 已经匹配的命令及其触发消息上下文
-     * @param parsed 解析完成的
+     * @param parsed 已分离筛选选项、尚未确认商品身份的参数
      * @return 包含业务状态和待回复内容的命令结果
      */
     @Override
@@ -52,33 +47,50 @@ abstract class AbstractMarketItemPlugin extends AbstractMarketPlugin<WarframeMar
         List<WarframeMarketItemMatchDTO> matches = warframeMarketItemMatcher.match(parsed.itemInput());
         log.info("市场商品匹配完成 trace={} 命令={} 候选数={} 匹配ms={}", invocation.context().traceId(), invocation.commandCode(),
             matches.size(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - matchStart));
-        if (matches.size() > 1)
-            return null;
+        if (matches.size() > 1) {
+            String suffix = productOptions(parsed.platform(), parsed.filter(), parsed.maxLevel())
+                + (parsed.trend() == TrendWindow.HOURS_48 ? " 48H" : "")
+                + (parsed.page() > 1 ? " " + parsed.page() : "");
+            return WarframeCommandChoices.select(invocation, matches, WarframeMarketItemMatchDTO::displayName,
+                match -> match.productSlug() + suffix);
+        }
         String slug;
         if (matches.isEmpty()) {
             // 明确的 Market slug 可以直接查询尚未被本地快照采纳的商品。
             String explicit = parsed.itemInput().strip().toLowerCase(Locale.ROOT).replaceAll("\\s+", "_");
-            if (!explicit.matches("[a-z0-9]+(?:_[a-z0-9]+)+"))
+            if (!explicit.matches("[a-z0-9]+(?:_[a-z0-9]+)+")) {
+                // 群命令保留静默未命中。工具只对明确的商品名称未命中开放纠错。
+                BusinessAssert.isTrue(!invocation.context().isMcpCommand(), MarketErrorCode.ITEM_NOT_FOUND);
                 return null;
+            }
             slug = explicit;
         } else {
-            WarframeOfficialNameDTO warframeOfficialName = matches.getFirst().item();
-            slug = CharSequenceUtil.blankToDefault(warframeOfficialName.marketSlug(), warframeOfficialName.bkey());
+            slug = matches.getFirst().productSlug();
         }
         try {
-            return queryProduct(parsed, slug);
+            CommandResult result = queryProduct(parsed, slug);
+            BusinessAssert.isTrue(result != null || !invocation.context().isMcpCommand(),
+                MarketErrorCode.NO_MATCHING_ORDERS);
+            return result;
         } catch (BusinessException failure) {
-            if (failure.getCode() == MarketErrorCode.ITEM_NOT_FOUND.getCode())
+            if (failure.getCode() == MarketErrorCode.ITEM_NOT_FOUND.getCode() && !invocation.context().isMcpCommand())
                 return null;
             throw failure;
         }
+    }
+
+    /** 选品和订单翻页使用相同的可回发选项，平台未指定时继续沿用服务配置。 */
+    protected static String productOptions(String platform, OrderFilter filter, boolean maxLevel) {
+        String platformOption = CharSequenceUtil.isBlank(platform) ? "" : " " + platform;
+        String direction = filter == OrderFilter.ALL ? "" : " " + filter.name().toLowerCase(Locale.ROOT);
+        return platformOption + direction + (maxLevel ? " 满级" : "");
     }
 
     /** 只查询已消歧的商品或明确提供的市场标识。 */
     protected abstract CommandResult queryProduct(WarframeMarketCommandDTO parsed, String slug);
 
     /** 走势按时间窗口拆参，订单按页码拆参，物品名和等级共用同一套解析。 */
-    static WarframeMarketCommandDTO parseQuery(String raw, boolean isTrend) {
+    WarframeMarketCommandDTO parseQuery(String raw, boolean isTrend) {
         String arguments = TRAILING_TEXT_MENTIONS.matcher(CharSequenceUtil.trimToEmpty(raw)).replaceFirst("").strip();
         String shortWindow = "(?:48\\s*(?:h|小时|时)|近期)";
         TrendWindow trend = null;
@@ -89,7 +101,8 @@ abstract class AbstractMarketItemPlugin extends AbstractMarketPlugin<WarframeMar
                 : TrendWindow.DAYS_90;
             arguments = arguments.replaceAll(shortWindowOption, "").replaceAll("90天(?!\\S)", "").strip();
         }
-        PagedInput page = WarframeCommandArguments.page(arguments, isTrend ? BareNumber.NONE : BareNumber.ANY);
+        PagedInput page = marketArguments(arguments, isTrend ? BareNumber.NONE : BareNumber.ANY,
+            WarframeOfficialDataDomain.MARKET_ITEM);
         if (page.page() == 0)
             return new WarframeMarketCommandDTO("", "", OrderFilter.ALL, false, 1, null);
         boolean maxLevel = false;

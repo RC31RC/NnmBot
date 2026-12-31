@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.function.ToDoubleFunction;
 
+import static com.nnm.bot.warframe.runtime.constant.WarframeRivenRefreshConstants.MARKET_RANKING_REVISION;
 import static com.nnm.bot.warframe.runtime.service.riven.impl.WarframeRivenMarketRanking.DISPLAY_LIMIT;
 
 /** 用新增市场证据更新历史支持率，避免同一批挂牌每日重复计票。 */
@@ -48,13 +49,11 @@ final class WarframeRivenMarketStability {
             return previous == null ? new WarframeRivenMarketGuidancePublicationDTO(daily, null) : previous;
         }
         if (oldTrend == null) {
-            WarframeRivenMarketGuidanceDTO initial =
-                oldBoard == null || oldBoard.positive().isEmpty() && oldBoard.negative().isEmpty() ? daily : oldBoard;
             Observation observation = observe(listings, Instant.MIN, Map.of());
             TrendDTO initialTrend = new TrendDTO(observation.latestCreatedAt(), observation.quoteBands(), NO_EVIDENCE,
                 day, seed(listings, WarframeRivenMarketListingDTO::positive),
-                seed(listings, WarframeRivenMarketListingDTO::negative));
-            return new WarframeRivenMarketGuidancePublicationDTO(initial, initialTrend);
+                seed(listings, WarframeRivenMarketListingDTO::negative), MARKET_RANKING_REVISION);
+            return new WarframeRivenMarketGuidancePublicationDTO(daily, initialTrend);
         }
 
         Observation observation = observe(listings, oldTrend.latestCreatedAt(), oldTrend.quoteBands());
@@ -64,7 +63,7 @@ final class WarframeRivenMarketStability {
             counts(oldTrend.pending().negative(), novel, WarframeRivenMarketListingDTO::negative));
         if (pending.offers() < MIN_EVIDENCE_OFFERS || !day.isAfter(oldTrend.scoredOn())) {
             TrendDTO collecting = new TrendDTO(observation.latestCreatedAt(), observation.quoteBands(), pending,
-                oldTrend.scoredOn(), oldTrend.positive(), oldTrend.negative());
+                oldTrend.scoredOn(), oldTrend.positive(), oldTrend.negative(), oldTrend.rankingRevision());
             return new WarframeRivenMarketGuidancePublicationDTO(oldBoard, collecting);
         }
         double elapsed = ChronoUnit.DAYS.between(oldTrend.scoredOn(), day);
@@ -76,22 +75,8 @@ final class WarframeRivenMarketStability {
         WarframeRivenMarketGuidanceDTO stable =
             new WarframeRivenMarketGuidanceDTO(positive.order(), negative.order(), daily.notice() + " · 跨日稳定榜");
         TrendDTO updated = new TrendDTO(observation.latestCreatedAt(), observation.quoteBands(), NO_EVIDENCE, day,
-            positive.state(), negative.state());
+            positive.state(), negative.state(), oldTrend.rankingRevision());
         return new WarframeRivenMarketGuidancePublicationDTO(stable, updated);
-    }
-
-    /**
-     * 已完成正常采样计票后，只调整指定轮次的正面展示。原正面换位确认基于旧名次，换榜后不再适用。 原始分数、水位、待累计证据及负面榜与正常更新完全一致。
-     */
-    static WarframeRivenMarketGuidancePublicationDTO
-        adoptDailyPositive(WarframeRivenMarketGuidancePublicationDTO stable, WarframeRivenMarketGuidanceDTO daily) {
-        TrendDTO trend = stable.trend();
-        SideDTO positive = new SideDTO(trend.positive().scores(), null);
-        TrendDTO reordered = new TrendDTO(trend.latestCreatedAt(), trend.quoteBands(), trend.pending(),
-            trend.scoredOn(), positive, trend.negative());
-        WarframeRivenMarketGuidanceDTO board = new WarframeRivenMarketGuidanceDTO(daily.positive(),
-            stable.guidance().negative(), daily.notice() + " · 正面采用本轮排序");
-        return new WarframeRivenMarketGuidancePublicationDTO(board, reordered);
     }
 
     /** 首轮与后续批次使用相同的挂牌分母。保留榜外词条的证据，不用展示名次推断支持率。 */

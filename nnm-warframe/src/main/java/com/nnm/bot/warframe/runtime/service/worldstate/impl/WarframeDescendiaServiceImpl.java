@@ -4,8 +4,10 @@ import static com.nnm.bot.warframe.runtime.service.worldstate.impl.WarframeWorld
 
 import cn.hutool.core.util.StrUtil;
 import com.nnm.bot.common.validation.BusinessAssert;
-import com.nnm.bot.warframe.persistent.curated.pojo.dto.worldstate.DescendiaRewardGroupDTO;
+import com.nnm.bot.warframe.normalization.WarframeNameNormalizer;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.worldstate.DescendiaRewardGroupDTO.RewardOptionDTO;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.worldstate.DescendiaRewardGroupDTO;
+import com.nnm.bot.warframe.persistent.curated.service.reference.WarframeItemResolverService;
 import com.nnm.bot.warframe.persistent.curated.service.worldstate.WarframeDescendiaRewardCatalogService;
 import com.nnm.bot.warframe.runtime.cache.WarframeRotationConfirmationCache;
 import com.nnm.bot.warframe.runtime.client.worldstate.WarframeRotationWikiSource;
@@ -13,27 +15,33 @@ import com.nnm.bot.warframe.runtime.constant.WarframeWorldStateErrorCode;
 import com.nnm.bot.warframe.runtime.constant.WikiRefreshStatus;
 import com.nnm.bot.warframe.runtime.mapper.worldstate.WarframeWorldStateProjector;
 import com.nnm.bot.warframe.runtime.ocr.WarframeRotationScreenshot;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaBatchDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaEntryDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaRefreshDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaRewardSelectionDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.RotationProposalDTO;
 import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.WorldStateDTO;
 import com.nnm.bot.warframe.runtime.pojo.vo.worldstate.WarframeWorldStateCommandVO;
-import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiRotationRawData;
 import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiRotationRawData.Reward;
+import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiRotationRawData;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeDescendiaService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateService;
 import jakarta.annotation.Resource;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 /** 按官方周次读取共享的人工确认，并与当前有效挑战合并。 */
@@ -151,13 +159,143 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
         return new DescendiaRefreshDTO(status, changed, reported, confirmed);
     }
 
+    /** 仅展开受管别名，不启用模糊纠错。最终仍需在对应楼层唯一命中。 */
+    @Resource
+    private WarframeItemResolverService warframeItemResolverService;
+
+    /** {@inheritDoc} 仅给出未填的可选位置，固定和已上报的条目不参与自动补录。 */
+    @Override
+    public Map<String, List<String>> missingRewardOptions() {
+        WorldStateDTO state = warframeWorldStateService.getCurrentState();
+        BusinessAssert.isTrue(state != null, WarframeWorldStateErrorCode.DESCENDIA_WEEK_CHANGED);
+        Map<String, List<String>> missing = new LinkedHashMap<>();
+        for (Map<?, ?> current : rows(project(state).data().get("items"))) {
+            if (current.get("weekKey") == null)
+                continue;
+            for (Map<?, ?> challenge : rows(current.get("challenges"))) {
+                for (String field : List.of("normalReward", "steelPathReward")) {
+                    if (!(challenge.get(field) instanceof Map<?, ?> reward)
+                        || Boolean.TRUE.equals(reward.get("guaranteed")))
+                        continue;
+                    List<Map<?, ?>> options = rows(reward.get("options"));
+                    if (options.isEmpty()
+                        || options.stream().anyMatch(option -> Boolean.TRUE.equals(option.get("confirmed"))
+                            || Boolean.TRUE.equals(option.get("reported"))))
+                        continue;
+                    String label = ("normalReward".equals(field) ? "普通" : "钢铁") + challenge.get("index");
+                    missing.put(label, options.stream().map(option -> Objects.toString(option.get("name"), "") + "×"
+                        + Objects.toString(option.get("count"), "1")).toList());
+                }
+            }
+        }
+        return missing;
+    }
+
+    /** 展示、申请和确认按同一口径判断 GitHub 是否已经补齐该位置。 */
+    private static List<RewardOptionDTO> reportedOptions(DescendiaRewardGroupDTO group, Reward report) {
+        if (report == null || group.guaranteed())
+            return List.of();
+        return group.options().stream()
+            .filter(option -> report.name().equalsIgnoreCase(option.nameEn()) && Objects
+                .requireNonNullElse(option.count(), BigDecimal.ONE).compareTo(BigDecimal.valueOf(report.count())) == 0)
+            .toList();
+    }
+
+    /** 批量申请和确认都以当前快照中存在的楼层为准，禁止把旧奖池直接带到下一周。 */
+    private Map<Floor, DescendiaRewardGroupDTO> selectablePools(Map<?, ?> current) {
+        Set<Integer> floors = rows(current.get("challenges")).stream().map(row -> row.get("index"))
+            .filter(Number.class::isInstance).map(number -> ((Number)number).intValue()).collect(Collectors.toSet());
+        Map<Floor, DescendiaRewardGroupDTO> pools = new LinkedHashMap<>();
+        Map<Integer, WikiRotationRawData.Floor> reports =
+            warframeRotationWikiSource.descendia(Instant.parse(current.get("expiryInstant").toString()))
+                .map(WikiRotationRawData::floors).orElse(Map.of());
+        for (DescendiaRewardGroupDTO group : warframeDescendiaRewardCatalogService.findAll()) {
+            if (group.guaranteed() || !floors.contains(group.floor()))
+                continue;
+            WikiRotationRawData.Floor floor = reports.get(group.floor());
+            Reward report =
+                floor == null ? null : NORMAL.equals(group.difficulty()) ? floor.normal() : floor.steelPath();
+            if (reportedOptions(group, report).size() != 1)
+                pools.put(new Floor(group.floor(), group.difficulty()), group);
+        }
+        return pools;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public RotationProposalDTO<DescendiaBatchDTO> prepareMissingRewards(String monday,
+        List<DescendiaEntryDTO> entries) {
+        Map<?, ?> current = requireCurrentWeek();
+        String week = key(current);
+        Instant expiry = Instant.parse((String)current.get("expiryInstant"));
+        BusinessAssert.isTrue(expiry.atZone(ZoneOffset.UTC).toLocalDate().minusWeeks(1).toString().equals(monday),
+            WarframeWorldStateErrorCode.DESCENDIA_WEEK_CHANGED);
+        Map<Floor, DescendiaRewardGroupDTO> pools = selectablePools(current);
+        Map<String, String> confirmed = warframeRotationConfirmationCache.descendiaSelections(week);
+        Set<Floor> seen = new HashSet<>();
+        List<DescendiaRewardSelectionDTO> selections = new ArrayList<>();
+        List<String> preview = new ArrayList<>();
+        BusinessAssert.isTrue(!entries.isEmpty() && entries.size() <= pools.size(),
+            WarframeWorldStateErrorCode.DESCENDIA_BATCH_INVALID);
+        for (DescendiaEntryDTO entry : entries) {
+            Floor target = new Floor(entry.floor(), entry.difficulty());
+            DescendiaRewardGroupDTO group = pools.get(target);
+            BusinessAssert.isTrue(group != null && seen.add(target),
+                WarframeWorldStateErrorCode.DESCENDIA_BATCH_INVALID);
+            BusinessAssert.isTrue(
+                !confirmed.containsKey(
+                    WarframeRotationConfirmationCache.descendiaField(target.number(), target.difficulty())),
+                WarframeWorldStateErrorCode.DESCENDIA_ALREADY_CONFIRMED);
+            Predicate<RewardOptionDTO> matches = namedReward(entry.name());
+            List<RewardOptionDTO> options = group.options().stream().filter(matches).toList();
+            BusinessAssert.isTrue(options.size() == 1, WarframeWorldStateErrorCode.DESCENDIA_REWARD_INVALID);
+            RewardOptionDTO option = options.getFirst();
+            selections.add(new DescendiaRewardSelectionDTO(week, entry.floor(), entry.difficulty(), optionKey(option)));
+            preview.add(
+                "%s%d层 %s ×%s".formatted(NORMAL.equals(entry.difficulty()) ? "普通" : "钢铁", entry.floor(), option.name(),
+                    Objects.requireNonNullElse(option.count(), BigDecimal.ONE).stripTrailingZeros().toPlainString()));
+        }
+        return new RotationProposalDTO<>(new DescendiaBatchDTO(week, selections),
+            monday + " 沉沦之地 · " + preview.size() + " 项\n" + String.join("\n", preview));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void confirmMissingRewards(DescendiaBatchDTO batch) {
+        Map<?, ?> current = requireCurrentWeek();
+        BusinessAssert.isTrue(key(current).equals(batch.week()), WarframeWorldStateErrorCode.DESCENDIA_WEEK_CHANGED);
+        Map<Floor, DescendiaRewardGroupDTO> pools = selectablePools(current);
+        Set<Floor> seen = new HashSet<>();
+        BusinessAssert.isTrue(!batch.selections().isEmpty(), WarframeWorldStateErrorCode.DESCENDIA_BATCH_INVALID);
+        for (DescendiaRewardSelectionDTO selection : batch.selections()) {
+            Floor target = new Floor(selection.floor(), selection.difficulty());
+            DescendiaRewardGroupDTO group = pools.get(target);
+            BusinessAssert.isTrue(
+                batch.week().equals(selection.week()) && seen.add(target) && group != null && group.options().stream()
+                    .filter(option -> optionKey(option).equals(selection.optionKey())).count() == 1,
+                WarframeWorldStateErrorCode.DESCENDIA_BATCH_INVALID);
+        }
+        BusinessAssert.isTrue(
+            warframeRotationConfirmationCache.saveMissingRewards(batch,
+                Instant.parse((String)current.get("expiryInstant"))),
+            WarframeWorldStateErrorCode.DESCENDIA_ALREADY_CONFIRMED);
+    }
+
+    /** 名称按完整中英文或已审核别名匹配，不依赖模型的物品编号和相似度。 */
+    private Predicate<RewardOptionDTO> namedReward(String name) {
+        Set<String> keys = new HashSet<>(warframeItemResolverService.resolveName(name).keys());
+        keys.add(WarframeNameNormalizer.item(name));
+        keys.remove("");
+        return option -> keys.contains(WarframeNameNormalizer.item(option.name()))
+            || keys.contains(WarframeNameNormalizer.item(option.nameEn()));
+    }
+
     /** 人工补录只从本周奖池精确匹配，禁止按模型猜测的物品路径或候选序号写入。 */
     @Override
     public RotationProposalDTO<DescendiaRewardSelectionDTO> prepareMissingReward(int floor, String difficulty,
         String rewardName) {
         BusinessAssert.isTrue(StrUtil.isNotBlank(rewardName), WarframeWorldStateErrorCode.DESCENDIA_REWARD_INVALID);
-        return matchCurrentReward(floor, difficulty,
-            option -> rewardName.equalsIgnoreCase(option.name()) || rewardName.equalsIgnoreCase(option.nameEn()));
+        return matchCurrentReward(floor, difficulty, namedReward(rewardName));
     }
 
     /** {@inheritDoc} */
@@ -283,10 +421,7 @@ public class WarframeDescendiaServiceImpl implements WarframeDescendiaService {
             return;
         String selectedOption =
             confirmed.get(WarframeRotationConfirmationCache.descendiaField(floor.number(), floor.difficulty()));
-        List<RewardOptionDTO> matched = report == null || selectedOption != null || group.guaranteed() ? List.of()
-            : group.options().stream().filter(option -> report.name().equalsIgnoreCase(option.nameEn()) && Objects
-                .requireNonNullElse(option.count(), BigDecimal.ONE).compareTo(BigDecimal.valueOf(report.count())) == 0)
-                .toList();
+        List<RewardOptionDTO> matched = selectedOption == null ? reportedOptions(group, report) : List.of();
         LinkedHashMap<String, Object> reward = new LinkedHashMap<String, Object>();
         reward.put("label", group.label());
         reward.put("guaranteed", group.guaranteed());

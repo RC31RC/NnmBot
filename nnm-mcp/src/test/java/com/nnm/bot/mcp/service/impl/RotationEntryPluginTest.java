@@ -1,5 +1,6 @@
 package com.nnm.bot.mcp.service.impl;
 
+import com.nnm.bot.warframe.runtime.constant.WeeklyShopSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
@@ -150,7 +151,7 @@ class RotationEntryPluginTest {
         }
         verify(ocr, times(2)).recognize(any());
         verify(rewards, never()).confirmMissingReward(any());
-        verify(vendors, never()).confirmMissingAcrithis(any());
+        verify(vendors, never()).confirmMissingAcrithis(any(), any());
         verify(vendors, never()).confirmMissingObservation(any());
         String preview = reply(plugin.handle(request, prepared));
         Matcher confirmation = Pattern.compile("nnm 确认 ([a-f0-9]{16})").matcher(preview);
@@ -172,7 +173,10 @@ class RotationEntryPluginTest {
             .isInstanceOf(BusinessException.class);
         switch (code) {
             case WarframeCommandCodes.PROPOSE_DESCENDIA -> verify(rewards, times(2)).confirmMissingReward(reward);
-            case WarframeCommandCodes.PROPOSE_ACRITHIS -> verify(vendors, times(2)).confirmMissingAcrithis(offers);
+            case WarframeCommandCodes.PROPOSE_ACRITHIS -> {
+                verify(vendors).confirmMissingAcrithis(offers, WeeklyShopSource.AGENT);
+                verify(vendors).confirmMissingAcrithis(offers, WeeklyShopSource.GROUP);
+            }
             default -> verify(vendors, times(2)).confirmMissingObservation(weapon);
         }
     }

@@ -29,6 +29,11 @@
   "gameCode" : "warframe",
   "matchType" : "EXACT"
 }, {
+  "code" : "catalog",
+  "name" : "资料",
+  "gameCode" : "warframe",
+  "matchType" : "PREFIX"
+}, {
   "code" : "cavia",
   "name" : "科维兽赏金",
   "gameCode" : "warframe",
@@ -209,6 +214,11 @@
   "gameCode" : "warframe",
   "matchType" : "PREFIX"
 }, {
+  "code" : "propose-natahgasa",
+  "name" : "补录娜塔喀萨",
+  "gameCode" : "warframe",
+  "matchType" : "PREFIX"
+}, {
   "code" : "propose-weapon-bonus",
   "name" : "补录玄骸武器",
   "gameCode" : "warframe",
@@ -221,6 +231,11 @@
 }, {
   "code" : "riven-analyse",
   "name" : "紫卡分析",
+  "gameCode" : "warframe",
+  "matchType" : "PREFIX"
+}, {
+  "code" : "riven-market-upload",
+  "name" : "紫卡热门词条上传",
   "gameCode" : "warframe",
   "matchType" : "PREFIX"
 }, {

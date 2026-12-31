@@ -1,9 +1,9 @@
 package com.nnm.bot.warframe.plugin.persistent.official.rewards;
 
-import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.WarframeRelicCommandDTO;
 
@@ -20,6 +20,6 @@ public final class RelicsPlugin extends AbstractRelicPlugin {
      */
     @Override
     public CommandResult handle(CommandInvocation invocation, WarframeRelicCommandDTO parsed) {
-        return relics(parsed);
+        return relics(invocation, parsed);
     }
 }

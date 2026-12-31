@@ -189,946 +189,367 @@ WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_official_item_localization_root WHERE 
 INSERT INTO nnmbot.wf_official_item_localization_root (maintenance_type, bkey, official_name, localized_name, description, enabled, created_at, updated_at, root_state, description_value_state, iconurl_state, name_state, uniquename_state, uniquename, zhdescription_state, zhdescription, zhname_state, zhname)
 SELECT 'SELF_MAINTAINED', '/Lotus/Upgrades/Calendar/ReviveEnemyAsSpectreOnKill', NULL, '救赎契机', '敌人死亡时每有一层异常状态，就增加1%的几率复活为友方魅影。持续30秒。', true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 5, 0, 0, 0, 2, '/Lotus/Upgrades/Calendar/ReviveEnemyAsSpectreOnKill', 2, '敌人死亡时每有一层异常状态，就增加1%的几率复活为友方魅影。持续30秒。', 2, '救赎契机'
 WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_official_item_localization_root WHERE lower(bkey)=lower('/Lotus/Upgrades/Calendar/ReviveEnemyAsSpectreOnKill'));
--- 社区alias：按业务内容去重，多目标别名分别保留，既有人工记录优先。
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:d47deffa0afaedec5e17b7916c5ff6c40a04cd4f592c33fbeea23e20deaf9392', 'C喷', '弧电离子枪', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:d47deffa0afaedec5e17b7916c5ff6c40a04cd4f592c33fbeea23e20deaf9392' OR (alias_name='C喷' AND target_name='弧电离子枪'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:69ac9bd897914f77a055f61e6ac8be1611ea4ee213c431e8493009fb0aed66cf', 'C矛', '铁晶磁轨炮', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:69ac9bd897914f77a055f61e6ac8be1611ea4ee213c431e8493009fb0aed66cf' OR (alias_name='C矛' AND target_name='铁晶磁轨炮'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:6195617da4ebed89b5d869f0206351f46e9de41eb4228262d03378030f79e8f0', 'DJ P', 'Octavia Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:6195617da4ebed89b5d869f0206351f46e9de41eb4228262d03378030f79e8f0' OR (alias_name='DJ P' AND target_name='Octavia Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:e6bed4933b7759da3ab328b1c02b73887d809bb8d7854298e03f7a6147a2e65b', 'Dj', 'Octavia', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:e6bed4933b7759da3ab328b1c02b73887d809bb8d7854298e03f7a6147a2e65b' OR (alias_name='Dj' AND target_name='Octavia'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:0702db8bb6124cdda0be0951b7a5b2b95c313fe094138e6226b618af0cabc728', 'I鞭', '脊椎节鞭', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:0702db8bb6124cdda0be0951b7a5b2b95c313fe094138e6226b618af0cabc728' OR (alias_name='I鞭' AND target_name='脊椎节鞭'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:c840a2a85b55333fb06d24a293df6b3453ef493a9119d84eb95a0f19f95a9572', 'O炮', '奥堤克光子枪', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:c840a2a85b55333fb06d24a293df6b3453ef493a9119d84eb95a0f19f95a9572' OR (alias_name='O炮' AND target_name='奥堤克光子枪'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:97a8f64ee4de8fafb0b9f8ab7a42b1af5e09af4e5d22a70dec3fe6c0f013e131', '☯️暗影阴阳双子生 PRIME', 'EQUINOX PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:97a8f64ee4de8fafb0b9f8ab7a42b1af5e09af4e5d22a70dec3fe6c0f013e131' OR (alias_name='☯️暗影阴阳双子生 PRIME' AND target_name='EQUINOX PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:6bd776af8e306a9a23becbe47c1746ee4332bb5e37cf71dbd5f252e229604fb6', '☵♒︎💧水男 PRIME', 'HYDROID PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:6bd776af8e306a9a23becbe47c1746ee4332bb5e37cf71dbd5f252e229604fb6' OR (alias_name='☵♒︎💧水男 PRIME' AND target_name='HYDROID PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:de81d9983fddf5973161b19ecc9f97bb3b082d3dd89b8da9bbf51e53ed42097f', '✝主教 PRIME', 'HARROW PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:de81d9983fddf5973161b19ecc9f97bb3b082d3dd89b8da9bbf51e53ed42097f' OR (alias_name='✝主教 PRIME' AND target_name='HARROW PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:c417071123179494c8897ada591201462560da1550fc5144d9c5bfb1ea25a7af', '一拳超人', 'Atlas', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:c417071123179494c8897ada591201462560da1550fc5144d9c5bfb1ea25a7af' OR (alias_name='一拳超人' AND target_name='Atlas'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:cf1cfc70ef76984f7ba41a6d73c8b0f4d78f68a26641b0a08aeab3216a2ddaf3', '三位一体 PRIME', 'TRINITY PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:cf1cfc70ef76984f7ba41a6d73c8b0f4d78f68a26641b0a08aeab3216a2ddaf3' OR (alias_name='三位一体 PRIME' AND target_name='TRINITY PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:61a373f9b67277f05ecac69bac5497e26628a4270c09cf3768f49a1b6c39c8bf', '三傻', 'Hydrolyst', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:61a373f9b67277f05ecac69bac5497e26628a4270c09cf3768f49a1b6c39c8bf' OR (alias_name='三傻' AND target_name='Hydrolyst'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:5f73719962746d75c44d90dc8e59490ca7932577c05b003ad2feaa50cdc34260', '主教', 'Harrow', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:5f73719962746d75c44d90dc8e59490ca7932577c05b003ad2feaa50cdc34260' OR (alias_name='主教' AND target_name='Harrow'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:21c51e82db6dca4d1ca778a004f93f00a60e385fe8635eec1561425040b00fc1', '主教 P', 'Harrow Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:21c51e82db6dca4d1ca778a004f93f00a60e385fe8635eec1561425040b00fc1' OR (alias_name='主教 P' AND target_name='Harrow Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:2ad781d938b682c48a429d3c1c27c568aa8d6ff393787939d278c158ed93d2a6', '二傻', 'Gantulyst', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:2ad781d938b682c48a429d3c1c27c568aa8d6ff393787939d278c158ed93d2a6' OR (alias_name='二傻' AND target_name='Gantulyst'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:a2bc925b25db9c491b4165eee797a86c32fda571f55f51a38194e4706565ca13', '人马', 'Dagath', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:a2bc925b25db9c491b4165eee797a86c32fda571f55f51a38194e4706565ca13' OR (alias_name='人马' AND target_name='Dagath'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:2106b0e34775829b1c087e02c1483f6265396f7b292be487d4c170aebefaf532', '人马 P', 'Dagath Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:2106b0e34775829b1c087e02c1483f6265396f7b292be487d4c170aebefaf532' OR (alias_name='人马 P' AND target_name='Dagath Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:a6b732309d90c4a1725f16771f02470e6afe743d8462740a8c4f1687158148e4', '但丁', 'Dante', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:a6b732309d90c4a1725f16771f02470e6afe743d8462740a8c4f1687158148e4' OR (alias_name='但丁' AND target_name='Dante'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:4b71639711715142f239450c32e0818def5b5aafb01d2eef2f014cbe2e7743be', '但丁 P', 'Dante Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:4b71639711715142f239450c32e0818def5b5aafb01d2eef2f014cbe2e7743be' OR (alias_name='但丁 P' AND target_name='Dante Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:468e69cbf8c9510f5f6495b1d8f579d1b0b105b94022b6a6140de676e4188375', '僧甲', 'Baruuk', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:468e69cbf8c9510f5f6495b1d8f579d1b0b105b94022b6a6140de676e4188375' OR (alias_name='僧甲' AND target_name='Baruuk'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:ab7c3a0b33d58898a006c6ed9ac2332c75d4a08e3212dd9a39fd2562283282ae', '兆力使', 'Teralyst', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:ab7c3a0b33d58898a006c6ed9ac2332c75d4a08e3212dd9a39fd2562283282ae' OR (alias_name='兆力使' AND target_name='Teralyst'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:6da8dbc382d90867711286db5af32ed408ac4e8bf9e687c11c91b1b8de91677b', '冰男', 'Frost', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:6da8dbc382d90867711286db5af32ed408ac4e8bf9e687c11c91b1b8de91677b' OR (alias_name='冰男' AND target_name='Frost'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:3f730d765c2625a7e210267daebac7b6c4b667c33e19bac1f78b780868ec53ca', '冰男 P', 'Frost Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:3f730d765c2625a7e210267daebac7b6c4b667c33e19bac1f78b780868ec53ca' OR (alias_name='冰男 P' AND target_name='Frost Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:38321e71bbeed072a9678ea60556c22b66ced3aa74ba0867cc7d820775f4a319', '冰队', 'Frost', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:38321e71bbeed072a9678ea60556c22b66ced3aa74ba0867cc7d820775f4a319' OR (alias_name='冰队' AND target_name='Frost'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:30fbdee6d45b4132d62d27593af540fbe3cc184744f2795ad4a5df646a9fafa1', '冰队 P', 'Frost Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:30fbdee6d45b4132d62d27593af540fbe3cc184744f2795ad4a5df646a9fafa1' OR (alias_name='冰队 P' AND target_name='Frost Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:d69930053b0b862063017487b9096754c22d58ce83cc8209d8dae9479d7eb583', '冰雪寒霜', 'Frost', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:d69930053b0b862063017487b9096754c22d58ce83cc8209d8dae9479d7eb583' OR (alias_name='冰雪寒霜' AND target_name='Frost'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:ad955c775e3b0a2e46e5ac00ba660cdcaed2dbd54706c6a89f8e218366ddca1f', '减速娃', 'Nova', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:ad955c775e3b0a2e46e5ac00ba660cdcaed2dbd54706c6a89f8e218366ddca1f' OR (alias_name='减速娃' AND target_name='Nova'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:962c1678fd0f73a97de2072259094cea3bcf14de667ae14e42f93f551a38f418', '刀哥', 'Kullervo', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:962c1678fd0f73a97de2072259094cea3bcf14de667ae14e42f93f551a38f418' OR (alias_name='刀哥' AND target_name='Kullervo'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:df8642fbbd7246a0e0573e9d61380c6ef18b641dd11a2dab3ff63c112297d822', '刀哥 P', 'Kullervo Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:df8642fbbd7246a0e0573e9d61380c6ef18b641dd11a2dab3ff63c112297d822' OR (alias_name='刀哥 P' AND target_name='Kullervo Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:745e202621df604b35953c5cebea6bf21e1d2c7d6886a94ed8f6adf5969d685b', '加速娃', 'Nova', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:745e202621df604b35953c5cebea6bf21e1d2c7d6886a94ed8f6adf5969d685b' OR (alias_name='加速娃' AND target_name='Nova'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:eead4639351a3e465ab8ef6662bb982300b28c7c49caf3669b426048d4c64ea0', '加速娃 P', 'Nova Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:eead4639351a3e465ab8ef6662bb982300b28c7c49caf3669b426048d4c64ea0' OR (alias_name='加速娃 P' AND target_name='Nova Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:204d92fa4d231882c7e4825417a8b9672c740a3bcbda06485e061015a3453e7d', '卡利班', 'Caliban', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:204d92fa4d231882c7e4825417a8b9672c740a3bcbda06485e061015a3453e7d' OR (alias_name='卡利班' AND target_name='Caliban'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:5a537c144d918493e8e4b36a768df64f27aaa7841a8d98f4727961c98704fd2b', '卡利班 P', 'Caliban Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:5a537c144d918493e8e4b36a768df64f27aaa7841a8d98f4727961c98704fd2b' OR (alias_name='卡利班 P' AND target_name='Caliban Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:d790eeb48a9521cd1ddc6494f6a5474dbe70e9598d780b22a5d2a48d2f4415e3', '双子', 'Equinox', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:d790eeb48a9521cd1ddc6494f6a5474dbe70e9598d780b22a5d2a48d2f4415e3' OR (alias_name='双子' AND target_name='Equinox'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:070910ddaab71cc8e4f7c69875af58bc51a77a262618d93f0df65f0f9039c5ab', '双子', 'Orion', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:070910ddaab71cc8e4f7c69875af58bc51a77a262618d93f0df65f0f9039c5ab' OR (alias_name='双子' AND target_name='Orion'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:75251c6bda06c4acac3edf4edd6d69a92202494c92be88b69eddf86bb0ac19a9', '双子', 'Sirius', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:75251c6bda06c4acac3edf4edd6d69a92202494c92be88b69eddf86bb0ac19a9' OR (alias_name='双子' AND target_name='Sirius'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:bb47b791d07fe315ce169e128ec3a243f3adfe5eea38362cb805c793a73ae933', '双子 p', 'Orion Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:bb47b791d07fe315ce169e128ec3a243f3adfe5eea38362cb805c793a73ae933' OR (alias_name='双子 p' AND target_name='Orion Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:99ca0d8edf5b1083c7c9047eeebb37fd348566f16b6cd6e7aea8703bc33a9983', '双子 p', 'Sirius Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:99ca0d8edf5b1083c7c9047eeebb37fd348566f16b6cd6e7aea8703bc33a9983' OR (alias_name='双子 p' AND target_name='Sirius Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:a4e68040df2e093e42121d9a26a8754e6d0a92557fdfb816279268cf9572b438', '吉他 p', 'Temple Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:a4e68040df2e093e42121d9a26a8754e6d0a92557fdfb816279268cf9572b438' OR (alias_name='吉他 p' AND target_name='Temple Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:c632d36407c37b19b015692bbc8c0da3f28eecc14a6f1e3af17ccdb6586e6bab', '吉他甲', 'Temple', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:c632d36407c37b19b015692bbc8c0da3f28eecc14a6f1e3af17ccdb6586e6bab' OR (alias_name='吉他甲' AND target_name='Temple'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:a2831bb9948406c8cae93c10c2d45cadd430fdd8ec5180ba2f522a9bead1dd16', '吹风机', '寇恩热能枪', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:a2831bb9948406c8cae93c10c2d45cadd430fdd8ec5180ba2f522a9bead1dd16' OR (alias_name='吹风机' AND target_name='寇恩热能枪'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:b2f03db1f969717c46889ec670797027f37415c7a78efff2957a9cfbcff585fe', '咖喱', 'Excalibur', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:b2f03db1f969717c46889ec670797027f37415c7a78efff2957a9cfbcff585fe' OR (alias_name='咖喱' AND target_name='Excalibur'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:1086ee81215c431c8dab8ddd5967a5c62ecb649a10d3f9186abc716b10917689', '咖喱 P', 'Excalibur Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:1086ee81215c431c8dab8ddd5967a5c62ecb649a10d3f9186abc716b10917689' OR (alias_name='咖喱 P' AND target_name='Excalibur Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:36fd773ac83ed866a751ea2afa6e7d089872398be01a805179ab74fcbd9cb149', '咖喱棒', 'Excalibur', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:36fd773ac83ed866a751ea2afa6e7d089872398be01a805179ab74fcbd9cb149' OR (alias_name='咖喱棒' AND target_name='Excalibur'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:93c1ed05a31f617923a3e839858dab3cf568f9245b5d2017cfd22ccbdd38ef99', '咖喱棒 P', 'Excalibur Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:93c1ed05a31f617923a3e839858dab3cf568f9245b5d2017cfd22ccbdd38ef99' OR (alias_name='咖喱棒 P' AND target_name='Excalibur Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:29be6da31ec7e6f642b7a2fc5efeb22a53edd2480267ff84655186bdbee18216', '哪吒', 'Nezha', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:29be6da31ec7e6f642b7a2fc5efeb22a53edd2480267ff84655186bdbee18216' OR (alias_name='哪吒' AND target_name='Nezha'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:8aea5721c1378dcc2ded82466ecf62336230aa28bb038e3e6e982f588223aee3', '哪吒 P', 'Nezha Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:8aea5721c1378dcc2ded82466ecf62336230aa28bb038e3e6e982f588223aee3' OR (alias_name='哪吒 P' AND target_name='Nezha Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:d1b578ba93aad06ec9f34ef68d6c4adb341aa7ba5bd199fcc230a21e39a55a1c', '哪吒 PRIME', 'NEZHA PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:d1b578ba93aad06ec9f34ef68d6c4adb341aa7ba5bd199fcc230a21e39a55a1c' OR (alias_name='哪吒 PRIME' AND target_name='NEZHA PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:e4baf0f83fd43524dad4fa7980752629acfd10cd49c0a11f5cc14a61ced420ca', '啊什', 'Ash', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:e4baf0f83fd43524dad4fa7980752629acfd10cd49c0a11f5cc14a61ced420ca' OR (alias_name='啊什' AND target_name='Ash'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:4e91d5a044df5303f285d6f6d6814b3e85f2c4529a7f327a0fdd743da77564b5', '啊屎', 'Ash', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:4e91d5a044df5303f285d6f6d6814b3e85f2c4529a7f327a0fdd743da77564b5' OR (alias_name='啊屎' AND target_name='Ash'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:46931e9ce059e354872e6987fb2b466c985ab24d6fb54d50d3197fbc61679bb8', '喵猫😺😸😹😻😼😽🙀😿😾🐱甲 PRIME', 'KHORA PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:46931e9ce059e354872e6987fb2b466c985ab24d6fb54d50d3197fbc61679bb8' OR (alias_name='喵猫😺😸😹😻😼😽🙀😿😾🐱甲 PRIME' AND target_name='KHORA PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:c5a6f4cb9c4f2394ecf10ac3d8fb7d2dcd5189adc576162e4e36e79836c4590d', '喷火器', 'Ignis', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:c5a6f4cb9c4f2394ecf10ac3d8fb7d2dcd5189adc576162e4e36e79836c4590d' OR (alias_name='喷火器' AND target_name='Ignis'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:5bbaf4c7e018f8efaf0ccc1b2366e7f6c8e194fe670d7a885b8899138a4d8268', '土甲', 'Atlas', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:5bbaf4c7e018f8efaf0ccc1b2366e7f6c8e194fe670d7a885b8899138a4d8268' OR (alias_name='土甲' AND target_name='Atlas'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:7d6ceec6700ed75b93e54c02aaf9d537efffe44878ab1a4d57c5d984cace5115', '土甲 P', 'Atlas Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:7d6ceec6700ed75b93e54c02aaf9d537efffe44878ab1a4d57c5d984cace5115' OR (alias_name='土甲 P' AND target_name='Atlas Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:2f57c10da8a3913b95d31fe35e992f9167685539bfe07b58942a02a8e3ac02f1', '土甲 PRIME', 'ATLAS PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:2f57c10da8a3913b95d31fe35e992f9167685539bfe07b58942a02a8e3ac02f1' OR (alias_name='土甲 PRIME' AND target_name='ATLAS PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:f2d099711d659418ac6dbbe431be7defdcfb655f237780b264565a1cd531cbba', '圣剑', 'Excalibur', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f2d099711d659418ac6dbbe431be7defdcfb655f237780b264565a1cd531cbba' OR (alias_name='圣剑' AND target_name='Excalibur'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:29fd44f66346b7aa7fa9ba0b6f4fd3b7d6544cee024794b78511a86f9c78a1b3', '圣剑 p', 'Excalibur Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:29fd44f66346b7aa7fa9ba0b6f4fd3b7d6544cee024794b78511a86f9c78a1b3' OR (alias_name='圣剑 p' AND target_name='Excalibur Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:25a1e513e6615f6813795610d56b47fc8300214dc3453278cc37cbf58c7b427c', '圣拳武僧', 'Baruuk', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:25a1e513e6615f6813795610d56b47fc8300214dc3453278cc37cbf58c7b427c' OR (alias_name='圣拳武僧' AND target_name='Baruuk'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:22a84b5ee2b136b05f310d37420017ffabb8bfa61812fdb02d3aab09a035a836', '圣枪弥撒', 'Mesa', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:22a84b5ee2b136b05f310d37420017ffabb8bfa61812fdb02d3aab09a035a836' OR (alias_name='圣枪弥撒' AND target_name='Mesa'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:305a8e9c2837a29a507672d03cbb9ce08174973849bb3c6dbef3d1c39e4f2f78', '圣殿', 'Arca Plasmor', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:305a8e9c2837a29a507672d03cbb9ce08174973849bb3c6dbef3d1c39e4f2f78' OR (alias_name='圣殿' AND target_name='Arca Plasmor'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:ee15fb4d3bc81c67ae962c2d5dc9b8cd1351ee00a7353512374877fc24ae6765', '夜店', 'Revenant', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:ee15fb4d3bc81c67ae962c2d5dc9b8cd1351ee00a7353512374877fc24ae6765' OR (alias_name='夜店' AND target_name='Revenant'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:cb448339365f036c14a9dc067891d9eb075d2cc0b35b31b25876c828b5192608', '夜店 P', 'Revenant Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:cb448339365f036c14a9dc067891d9eb075d2cc0b35b31b25876c828b5192608' OR (alias_name='夜店 P' AND target_name='Revenant Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:6dce4bab69917437a617c3fdfe29fc28ad084f6370034126d64c27b3f633b3d6', '夜灵', 'Revenant', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:6dce4bab69917437a617c3fdfe29fc28ad084f6370034126d64c27b3f633b3d6' OR (alias_name='夜灵' AND target_name='Revenant'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:ac8363caa25fa993ef1b48930f6faffc909933b6c88f8b4d6fef6dfeb6968d90', '夜灵夜店 PRIME', 'REVENANT PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:ac8363caa25fa993ef1b48930f6faffc909933b6c88f8b4d6fef6dfeb6968d90' OR (alias_name='夜灵夜店 PRIME' AND target_name='REVENANT PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:4442df71b25e98377c15b9edda04ccd5c10e28aaf00d16c394ecf6f2097d33c6', '夜灵甲', 'Revenant', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:4442df71b25e98377c15b9edda04ccd5c10e28aaf00d16c394ecf6f2097d33c6' OR (alias_name='夜灵甲' AND target_name='Revenant'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:c4485d1da107083b2325b26f4bc59750c8c87645dc121551c782e6a987239bc5', '夜灵甲 P', 'Revenant Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:c4485d1da107083b2325b26f4bc59750c8c87645dc121551c782e6a987239bc5' OR (alias_name='夜灵甲 P' AND target_name='Revenant Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:bfff4dfe6491669366750055d188e0fa910dad11b74c583dfd54c433c73e3f5a', '大neinei', 'Trinity', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:bfff4dfe6491669366750055d188e0fa910dad11b74c583dfd54c433c73e3f5a' OR (alias_name='大neinei' AND target_name='Trinity'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:515e019632e67c86fe4511cd3fad3bba8f428f18e9197445e7fce002e6b9dad8', '大傻', 'Teralyst', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:515e019632e67c86fe4511cd3fad3bba8f428f18e9197445e7fce002e6b9dad8' OR (alias_name='大傻' AND target_name='Teralyst'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:8a0aab5e5782d3d6243d71211926dabd94e76a692588dce3679c52a3623a35ae', '女枪', 'Mesa', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:8a0aab5e5782d3d6243d71211926dabd94e76a692588dce3679c52a3623a35ae' OR (alias_name='女枪' AND target_name='Mesa'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:2d29b3dbdb99387225361158ceb1649924e1c33ed24131398bf053276e8b823d', '女枪 P', 'Mesa Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:2d29b3dbdb99387225361158ceb1649924e1c33ed24131398bf053276e8b823d' OR (alias_name='女枪 P' AND target_name='Mesa Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:e9f1dbfb1c79cd8e8719adc08629f4310abc781814262ff558cee7aa12601269', '女枪🔫 PRIME', 'MESA PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:e9f1dbfb1c79cd8e8719adc08629f4310abc781814262ff558cee7aa12601269' OR (alias_name='女枪🔫 PRIME' AND target_name='MESA PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:64f29842376d40c187972c80872957e8b578030c92cbd513bb0e91fd2dfc6341', '女汉 P', 'Valkyr Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:64f29842376d40c187972c80872957e8b578030c92cbd513bb0e91fd2dfc6341' OR (alias_name='女汉 P' AND target_name='Valkyr Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:8e1c178bf1109033f0128015b991fed71b11b448484a1f677dc9bfec9a608891', '女汉子', 'Valkyr', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:8e1c178bf1109033f0128015b991fed71b11b448484a1f677dc9bfec9a608891' OR (alias_name='女汉子' AND target_name='Valkyr'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:41294008b44b94d0b74531bd2b9ff138bb16f3b2f54d8576c8e68e8b1fbe63f8', '女汉子 PRIME', 'VALKYR PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:41294008b44b94d0b74531bd2b9ff138bb16f3b2f54d8576c8e68e8b1fbe63f8' OR (alias_name='女汉子 PRIME' AND target_name='VALKYR PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:694a199cac3121a7206dfe2eeff6375cbde49f67af300e6663df18b3a50ea88c', '奶', 'Trinity', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:694a199cac3121a7206dfe2eeff6375cbde49f67af300e6663df18b3a50ea88c' OR (alias_name='奶' AND target_name='Trinity'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:1416c01c20d73fe6675a816fbf571aec877684eea980d2ab784ff449f3cdea10', '奶 P', 'Trinity Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:1416c01c20d73fe6675a816fbf571aec877684eea980d2ab784ff449f3cdea10' OR (alias_name='奶 P' AND target_name='Trinity Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:0e93a2d59cbda37f09d26aa63c9d8f08e04edf60909db0c645059d5aa0076681', '奶妈', 'Trinity', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:0e93a2d59cbda37f09d26aa63c9d8f08e04edf60909db0c645059d5aa0076681' OR (alias_name='奶妈' AND target_name='Trinity'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:675b66b33016e1a942147f4fcf938abf4285e179bd5d8719747a9a24ddde418a', '奶妈 P', 'Trinity Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:675b66b33016e1a942147f4fcf938abf4285e179bd5d8719747a9a24ddde418a' OR (alias_name='奶妈 P' AND target_name='Trinity Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:964adc00f0e1770982f92a757f760c1379f9a94027f488cb2a0d987f7b5dec2d', '奶爸', 'Oberon', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:964adc00f0e1770982f92a757f760c1379f9a94027f488cb2a0d987f7b5dec2d' OR (alias_name='奶爸' AND target_name='Oberon'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:e89699bb4b9cab60ed7f57a65b37c69373902db6a5aab9ad6b105ba5b540abcb', '奶爸 p', 'Oberon Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:e89699bb4b9cab60ed7f57a65b37c69373902db6a5aab9ad6b105ba5b540abcb' OR (alias_name='奶爸 p' AND target_name='Oberon Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:05d15e4a1f6e9801114a1fe6298c6666c5b3a547b2d84ef2a47b07a97a634463', '奶🍼👵🐄👨‍🍼爸 PRIME', 'OBERON PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:05d15e4a1f6e9801114a1fe6298c6666c5b3a547b2d84ef2a47b07a97a634463' OR (alias_name='奶🍼👵🐄👨‍🍼爸 PRIME' AND target_name='OBERON PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:25b6e01dc1b4fd8fcc3273d723ad0e700ccffd07a0d91bc6b4c0c5dd52ee784b', '奶🍼👵🐄👩‍🍼妈 PRIME', 'TRINITY PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:25b6e01dc1b4fd8fcc3273d723ad0e700ccffd07a0d91bc6b4c0c5dd52ee784b' OR (alias_name='奶🍼👵🐄👩‍🍼妈 PRIME' AND target_name='TRINITY PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:efa136607d31396da424f1f88aac77e45eb78165fd2c22e3cdac6d51e3c81e90', '奸商', 'Baro Ki''Teer', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:efa136607d31396da424f1f88aac77e45eb78165fd2c22e3cdac6d51e3c81e90' OR (alias_name='奸商' AND target_name='Baro Ki''Teer'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:09fe91f3a10346d7fdd0baf6ab32a6e4597a2ca3db9b198f54e9acbdfb866bd8', '姐妹', 'Sister', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:09fe91f3a10346d7fdd0baf6ab32a6e4597a2ca3db9b198f54e9acbdfb866bd8' OR (alias_name='姐妹' AND target_name='Sister'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:a6c9d7dea700d55d48b8f49ace750209f321b3e285426134265b3f59d660e73e', '孔梅', 'Koumei', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:a6c9d7dea700d55d48b8f49ace750209f321b3e285426134265b3f59d660e73e' OR (alias_name='孔梅' AND target_name='Koumei'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:08a248b047181afb7fe8ad853dd4e5386ced859beef6566d89e001910f8f9504', '孔梅 P', 'Koumei Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:08a248b047181afb7fe8ad853dd4e5386ced859beef6566d89e001910f8f9504' OR (alias_name='孔梅 P' AND target_name='Koumei Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:6dab087bc03a12dde7255e498dfc3a101ae59bc2fc83c6c5396af8338c832895', '孙悟空 PRIME', 'WUKONG PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:6dab087bc03a12dde7255e498dfc3a101ae59bc2fc83c6c5396af8338c832895' OR (alias_name='孙悟空 PRIME' AND target_name='WUKONG PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:5d78619c7491da9708b14a1a2ed5b67b51a0bcd8e02b413a48845374d30d411f', '宝石妹', 'Citrine', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:5d78619c7491da9708b14a1a2ed5b67b51a0bcd8e02b413a48845374d30d411f' OR (alias_name='宝石妹' AND target_name='Citrine'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:a683defd17080358d72588636476b0767bb9a38308e9c6008686c996a8539c1f', '宝石妹 P', 'Citrine Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:a683defd17080358d72588636476b0767bb9a38308e9c6008686c996a8539c1f' OR (alias_name='宝石妹 P' AND target_name='Citrine Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:9110ace7389c8c225c97e250304e1369b021d6a386c9b57bc925099d9a69d6dc', '宝石甲', 'Citrine', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:9110ace7389c8c225c97e250304e1369b021d6a386c9b57bc925099d9a69d6dc' OR (alias_name='宝石甲' AND target_name='Citrine'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:f8d5c1fdd8b94a7a37f6f5998267409cf8045ccf2e0d4b34921ff4225aedce35', '小丑', 'Mirage', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f8d5c1fdd8b94a7a37f6f5998267409cf8045ccf2e0d4b34921ff4225aedce35' OR (alias_name='小丑' AND target_name='Mirage'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:6aa65cca54695ce23c44d483e5d995be7718676f3f3978d465b3f3b1c08368af', '小丑 P', 'Mirage Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:6aa65cca54695ce23c44d483e5d995be7718676f3f3978d465b3f3b1c08368af' OR (alias_name='小丑 P' AND target_name='Mirage Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:a53c9be97611ef30444e900887deacaa678aaa89723a30fade817041aebd58b0', '小丑🃠🃏🤡🃏 PRIME', 'MIRAGE PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:a53c9be97611ef30444e900887deacaa678aaa89723a30fade817041aebd58b0' OR (alias_name='小丑🃠🃏🤡🃏 PRIME' AND target_name='MIRAGE PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:0eb6ec0e0f409d5f610a7df3c63850cd9c51821fad8f2a36aaf426aaba118167', '小明', 'Limbo', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:0eb6ec0e0f409d5f610a7df3c63850cd9c51821fad8f2a36aaf426aaba118167' OR (alias_name='小明' AND target_name='Limbo'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:da19d853caa34fbb794651b2944c037339635c1b2f1891cf697203bff8caff88', '小明 P', 'Limbo Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:da19d853caa34fbb794651b2944c037339635c1b2f1891cf697203bff8caff88' OR (alias_name='小明 P' AND target_name='Limbo Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:ad84b602af0757894e11f6ffe04f94c524ea1fb123434696be419b9968a69b32', '小李明博 PRIME', 'LIMBO PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:ad84b602af0757894e11f6ffe04f94c524ea1fb123434696be419b9968a69b32' OR (alias_name='小李明博 PRIME' AND target_name='LIMBO PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:3d8599085a952cc45f59959d2eaf576f2112b2c143fb3eb21dcfa4b29512772c', '工程', 'Vauban', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:3d8599085a952cc45f59959d2eaf576f2112b2c143fb3eb21dcfa4b29512772c' OR (alias_name='工程' AND target_name='Vauban'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:a7e3c553d589d147c5fc57a7c45ce96c9a04bac82157b30f5b7a2ec53f17a23f', '工程 P', 'Vauban Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:a7e3c553d589d147c5fc57a7c45ce96c9a04bac82157b30f5b7a2ec53f17a23f' OR (alias_name='工程 P' AND target_name='Vauban Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:4b0540571b533cab61ddcc3a46586e3f3e95392c77b811de8720e74b8263b43b', '工程 PRIME', 'VAUBAN PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:4b0540571b533cab61ddcc3a46586e3f3e95392c77b811de8720e74b8263b43b' OR (alias_name='工程 PRIME' AND target_name='VAUBAN PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:85b1b691a6c1eec17bf54b72b8ce263d75b99d293808f31ad156d63f30c3b9eb', '巨力使', 'Gantulyst', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:85b1b691a6c1eec17bf54b72b8ce263d75b99d293808f31ad156d63f30c3b9eb' OR (alias_name='巨力使' AND target_name='Gantulyst'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:c2cd8fcffcac16f06faa91712718baf86fb41aea311468a30e358b4d3a2bfa1a', '弓妹', 'Ivara', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:c2cd8fcffcac16f06faa91712718baf86fb41aea311468a30e358b4d3a2bfa1a' OR (alias_name='弓妹' AND target_name='Ivara'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:ba5c0f1c533835b6d00e455dcd70f1aad0f4d006325b0df5877dec8541f83d44', '弓妹 P', 'Ivara Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:ba5c0f1c533835b6d00e455dcd70f1aad0f4d006325b0df5877dec8541f83d44' OR (alias_name='弓妹 P' AND target_name='Ivara Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:37a657a21fdfe4ad591190271a88bec0a1003a678b58fa838ad4180f8de1028d', '弓🏹️妹 PRIME', 'IVARA PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:37a657a21fdfe4ad591190271a88bec0a1003a678b58fa838ad4180f8de1028d' OR (alias_name='弓🏹️妹 PRIME' AND target_name='IVARA PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:fba427e4e9e51851ab572afdb81745763475f415cbbae3eca0e311b159025b3d', '弱鸡', 'Loki', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:fba427e4e9e51851ab572afdb81745763475f415cbbae3eca0e311b159025b3d' OR (alias_name='弱鸡' AND target_name='Loki'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:28219f09976acc6b3eae54fd77a4a1330531e18bca62e021d3fa5f43716c7d0e', '御魂主宰', 'Nekros', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:28219f09976acc6b3eae54fd77a4a1330531e18bca62e021d3fa5f43716c7d0e' OR (alias_name='御魂主宰' AND target_name='Nekros'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:43e3edd33f1779b3c54f8d70a411b5fd31b1e14e7cad2e27f3ecce02b96e86db', '恶魔甲', 'Uriel', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:43e3edd33f1779b3c54f8d70a411b5fd31b1e14e7cad2e27f3ecce02b96e86db' OR (alias_name='恶魔甲' AND target_name='Uriel'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:c2442e1bfdcc6fa61bf1e722e302d17265fef124f3d1ee45626cef04d03e9081', '恶魔甲 p', 'Uriel Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:c2442e1bfdcc6fa61bf1e722e302d17265fef124f3d1ee45626cef04d03e9081' OR (alias_name='恶魔甲 p' AND target_name='Uriel Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:381c95c55ce2117e5ba13388c5d1f3bed0ad17ede37e52baf53c1e5d684c5c58', '恸哭女妖', 'Banshee', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:381c95c55ce2117e5ba13388c5d1f3bed0ad17ede37e52baf53c1e5d684c5c58' OR (alias_name='恸哭女妖' AND target_name='Banshee'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:81e16a2bc349e3fc295898d964d49cb29ea2de24e0f8c18228787225bbd170a3', '悟空', 'Wukong', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:81e16a2bc349e3fc295898d964d49cb29ea2de24e0f8c18228787225bbd170a3' OR (alias_name='悟空' AND target_name='Wukong'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:055b85d84083b066ec44ba21a54dad32400d010d0db406b36fb34fc480a421d2', '悟空 P', 'Wukong Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:055b85d84083b066ec44ba21a54dad32400d010d0db406b36fb34fc480a421d2' OR (alias_name='悟空 P' AND target_name='Wukong Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:8539bf54a9cb5de2ec20b4ed35e2aaee11a446ea94bf43f20e40841090cf424b', '惊涛骇浪', 'Hydroid', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:8539bf54a9cb5de2ec20b4ed35e2aaee11a446ea94bf43f20e40841090cf424b' OR (alias_name='惊涛骇浪' AND target_name='Hydroid'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:298fa8885cbd52e6f52036c48780b55a6a95dfdd9c3c1bce3a4616b4195af57f', '感染甲', 'Nidus', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:298fa8885cbd52e6f52036c48780b55a6a95dfdd9c3c1bce3a4616b4195af57f' OR (alias_name='感染甲' AND target_name='Nidus'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:04b4f41d32d949aace1410b254523e142b6fb7a38ecd904988955e19827e719d', '扶他', 'Equinox', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:04b4f41d32d949aace1410b254523e142b6fb7a38ecd904988955e19827e719d' OR (alias_name='扶他' AND target_name='Equinox'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:afb4c94be32531cf469eed39c5aed1e653b3a44673d6cd0e9a463b064bf5e7bd', '扶她', 'Equinox', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:afb4c94be32531cf469eed39c5aed1e653b3a44673d6cd0e9a463b064bf5e7bd' OR (alias_name='扶她' AND target_name='Equinox'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:77615e76381f8fd9bc6b96cae512f3ba2c91d901218631ee6b0a6a5f1b45a5e5', '扶她 P', 'Equinox Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:77615e76381f8fd9bc6b96cae512f3ba2c91d901218631ee6b0a6a5f1b45a5e5' OR (alias_name='扶她 P' AND target_name='Equinox Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:8e81fa62d575f65f1b1dab5cb4e55f3b2ce73596ac1f2992120b55c6a21d372f', '扶她 PRIME', 'EQUINOX PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:8e81fa62d575f65f1b1dab5cb4e55f3b2ce73596ac1f2992120b55c6a21d372f' OR (alias_name='扶她 PRIME' AND target_name='EQUINOX PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:448ac17515f5192beb5141860483401e908b1af2db845dcdb38b129bbf8908bd', '摸', 'Nekros', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:448ac17515f5192beb5141860483401e908b1af2db845dcdb38b129bbf8908bd' OR (alias_name='摸' AND target_name='Nekros'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:f97f99a32f2f3a63df9c7d0d1393291d9dfcc0524b9f629b5e3f599e667b6e04', '摸尸', 'Nekros', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f97f99a32f2f3a63df9c7d0d1393291d9dfcc0524b9f629b5e3f599e667b6e04' OR (alias_name='摸尸' AND target_name='Nekros'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:38e243e566b94aad91ed5397ec7acae2a96418f5b09d0a138aa95ae576b8538d', '摸尸 P', 'Nekros Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:38e243e566b94aad91ed5397ec7acae2a96418f5b09d0a138aa95ae576b8538d' OR (alias_name='摸尸 P' AND target_name='Nekros Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:0acb76e0b4618f06fb863afc94330cc0c7c44f1b7031741ae4c693f01c39e71c', '摸尸 PRIME', 'NEKROS PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:0acb76e0b4618f06fb863afc94330cc0c7c44f1b7031741ae4c693f01c39e71c' OR (alias_name='摸尸 PRIME' AND target_name='NEKROS PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:bee89ce7b29ae7fd11fb99e7c4187708cd202cf86fe91080843918ac449c8c52', '撼天', 'Atlas', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:bee89ce7b29ae7fd11fb99e7c4187708cd202cf86fe91080843918ac449c8c52' OR (alias_name='撼天' AND target_name='Atlas'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:3ba8a3ffcd4289672ac79d513db485c750556c102fe2d1f4ee1d4830eee87849', '撼天刑者', 'Atlas', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:3ba8a3ffcd4289672ac79d513db485c750556c102fe2d1f4ee1d4830eee87849' OR (alias_name='撼天刑者' AND target_name='Atlas'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:c0f4cd1d64c78425a62e0e4a2e02c90e39f8e4053637288a9165fe91aab90e7a', '救赎者', 'Redeemer', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:c0f4cd1d64c78425a62e0e4a2e02c90e39f8e4053637288a9165fe91aab90e7a' OR (alias_name='救赎者' AND target_name='Redeemer'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:5289da220d1c0bc8ca5da25f013a5234757eca1e4dfb9f8db17d9981918c1b0a', '斯巴达', 'Styanax', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:5289da220d1c0bc8ca5da25f013a5234757eca1e4dfb9f8db17d9981918c1b0a' OR (alias_name='斯巴达' AND target_name='Styanax'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:5d1a0840204bc9ab5afadbc076c4c833a753de936722f7601aaa2ad283fde7d4', '斯巴达 P', 'Styanax Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:5d1a0840204bc9ab5afadbc076c4c833a753de936722f7601aaa2ad283fde7d4' OR (alias_name='斯巴达 P' AND target_name='Styanax Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:edc0ad9c8db7274cdccdbf5989deb2cdf60448b0f39292e7b5a22db9dd7a1c82', '无头', 'Dagath', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:edc0ad9c8db7274cdccdbf5989deb2cdf60448b0f39292e7b5a22db9dd7a1c82' OR (alias_name='无头' AND target_name='Dagath'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:0cb13da2985d515bdac2f7713e268f55ac1cba9bad767c7b3e50231b550f0d4e', '无头 P', 'Dagath Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:0cb13da2985d515bdac2f7713e268f55ac1cba9bad767c7b3e50231b550f0d4e' OR (alias_name='无头 P' AND target_name='Dagath Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:79d3ce2660cc265ee1f4cdd7a81576259b21fda3e82f131be2241f71a1e9de05', '易爆反弹', 'Volatile Rebound', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:79d3ce2660cc265ee1f4cdd7a81576259b21fda3e82f131be2241f71a1e9de05' OR (alias_name='易爆反弹' AND target_name='Volatile Rebound'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:cfbdcf7d3379e6cf9445422449604b2655478770b45959148044a32c064cb1b2', '易爆速返', 'Volatile Quick Return', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:cfbdcf7d3379e6cf9445422449604b2655478770b45959148044a32c064cb1b2' OR (alias_name='易爆速返' AND target_name='Volatile Quick Return'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:d53ae4c1cdb5cb76787e1e96b0e483cf74618c77f4dd1fde88f32dc7c0d3ea95', '杀妈刀', 'Paracesis', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:d53ae4c1cdb5cb76787e1e96b0e483cf74618c77f4dd1fde88f32dc7c0d3ea95' OR (alias_name='杀妈刀' AND target_name='Paracesis'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:b96baf628aae250164ee84313d49608d4ccb08e27ff98bdf64b406536b0c7bb5', '李明博', 'Limbo', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:b96baf628aae250164ee84313d49608d4ccb08e27ff98bdf64b406536b0c7bb5' OR (alias_name='李明博' AND target_name='Limbo'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:a923d03c5f5998f32b0edf43ae2ca6892f8f0fdf57cc0d656c7e84c05a3da796', '杰德', 'Jade', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:a923d03c5f5998f32b0edf43ae2ca6892f8f0fdf57cc0d656c7e84c05a3da796' OR (alias_name='杰德' AND target_name='Jade'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:58101216ca400bef582145f12be4aeaa052a4224cf474f9bfb4a0c034409ece5', '杰德 P', 'Jade Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:58101216ca400bef582145f12be4aeaa052a4224cf474f9bfb4a0c034409ece5' OR (alias_name='杰德 P' AND target_name='Jade Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:9ecc208070ca2316c8cd78b1b5df5ea694dfe20e268edfee588eecdd22f5cdf6', '核桃', 'Relic', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:9ecc208070ca2316c8cd78b1b5df5ea694dfe20e268edfee588eecdd22f5cdf6' OR (alias_name='核桃' AND target_name='Relic'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:1e0a289cd34aaf90cc19ac5d25b855ba4cf8389893d8c3f3561dd2409db89dc8', '歌姬', 'Octavia', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:1e0a289cd34aaf90cc19ac5d25b855ba4cf8389893d8c3f3561dd2409db89dc8' OR (alias_name='歌姬' AND target_name='Octavia'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:fdfc92a6fe6c012f1f1c17c12a12aae164da3bd6d9d555eaf00157d71a8e9f05', '武僧', 'Baruuk', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:fdfc92a6fe6c012f1f1c17c12a12aae164da3bd6d9d555eaf00157d71a8e9f05' OR (alias_name='武僧' AND target_name='Baruuk'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:4a1c7c5ba066d3a1376d1b83213e1d4b3040001b3f9612c8cedd6ce6d15e04cc', '武僧拳师 PRIME', 'BARUUK PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:4a1c7c5ba066d3a1376d1b83213e1d4b3040001b3f9612c8cedd6ce6d15e04cc' OR (alias_name='武僧拳师 PRIME' AND target_name='BARUUK PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:c7a435bb4f4c624142728f7f0b694089d12293a168984622a250562f1f9739ef', '武增', 'Baruuk', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:c7a435bb4f4c624142728f7f0b694089d12293a168984622a250562f1f9739ef' OR (alias_name='武增' AND target_name='Baruuk'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:f748e967e42e3c3505c0099fa5c7ce3c256bc9b32099df79e2e4a348a867f3fe', '武增', 'Baruuk Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f748e967e42e3c3505c0099fa5c7ce3c256bc9b32099df79e2e4a348a867f3fe' OR (alias_name='武增' AND target_name='Baruuk Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:7f28fe937af655813c4d0d7622463b91535a37d9dd693344dbc8a248660214c2', '母牛', 'Hildryn', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:7f28fe937af655813c4d0d7622463b91535a37d9dd693344dbc8a248660214c2' OR (alias_name='母牛' AND target_name='Hildryn'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:73714ee5fa7bcdfbf77f12647e61d1471deba50521cdeae02eece7c7851db1f5', '母牛 P', 'Hildryn Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:73714ee5fa7bcdfbf77f12647e61d1471deba50521cdeae02eece7c7851db1f5' OR (alias_name='母牛 P' AND target_name='Hildryn Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:eae47c04fd6301326fcf0d45866fe2429e033488ef8fadd3425a505f82ebad77', '毒妈', 'Saryn', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:eae47c04fd6301326fcf0d45866fe2429e033488ef8fadd3425a505f82ebad77' OR (alias_name='毒妈' AND target_name='Saryn'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:ed283ee5adfe8f8cc525e56ffbffc45234dff731c611cf7209bc11130121fb19', '毒妈 P', 'Saryn Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:ed283ee5adfe8f8cc525e56ffbffc45234dff731c611cf7209bc11130121fb19' OR (alias_name='毒妈 P' AND target_name='Saryn Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:4fc625148314a7714a7c56d2d367aa7fd5c55f43a60b350660f32b29219c4dfb', '水力使', 'Hydrolyst', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:4fc625148314a7714a7c56d2d367aa7fd5c55f43a60b350660f32b29219c4dfb' OR (alias_name='水力使' AND target_name='Hydrolyst'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:f7b4ea5d8ec77d93039cb9c338901741e255a83be6c2b6dc387ce475faf5e28b', '水妹', 'Yareli', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f7b4ea5d8ec77d93039cb9c338901741e255a83be6c2b6dc387ce475faf5e28b' OR (alias_name='水妹' AND target_name='Yareli'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:4d250cc1e0d086653200e5e0c3ee3e290d079873cef76433321081e59970cd54', '水妹 P', 'Yareli Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:4d250cc1e0d086653200e5e0c3ee3e290d079873cef76433321081e59970cd54' OR (alias_name='水妹 P' AND target_name='Yareli Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:0221fefd26054f335ec28069fee02e71a0da9f67c525ae44eaf55c88f1a38fa0', '水晶', 'Citrine', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:0221fefd26054f335ec28069fee02e71a0da9f67c525ae44eaf55c88f1a38fa0' OR (alias_name='水晶' AND target_name='Citrine'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:26943687bb8b2a32e42bce5c651079015709b8974bb6645ae9922036ac5f80f3', '水晶 P', 'Citrine Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:26943687bb8b2a32e42bce5c651079015709b8974bb6645ae9922036ac5f80f3' OR (alias_name='水晶 P' AND target_name='Citrine Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:88e04a826a179046855bfc5cdb7574d89bcadfe2b1e8326624179fcad8cfa191', '水甲', 'Hydroid', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:88e04a826a179046855bfc5cdb7574d89bcadfe2b1e8326624179fcad8cfa191' OR (alias_name='水甲' AND target_name='Hydroid'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:0218859d4812a4c651328a109423993d1f9744800346e88654086c28794e9229', '水男', 'Hydroid', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:0218859d4812a4c651328a109423993d1f9744800346e88654086c28794e9229' OR (alias_name='水男' AND target_name='Hydroid'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:6268d28e74744cf6bcf259a2cd63624e80f2b02e0c658ffa93376d145fde995e', '水男 P', 'Hydroid Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:6268d28e74744cf6bcf259a2cd63624e80f2b02e0c658ffa93376d145fde995e' OR (alias_name='水男 P' AND target_name='Hydroid Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:add7732ca6ca5da2bec1311a0a4c492b83e4a6a0d6a0f51e3168ed74f9628618', '永恒烈焰', 'Ember', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:add7732ca6ca5da2bec1311a0a4c492b83e4a6a0d6a0f51e3168ed74f9628618' OR (alias_name='永恒烈焰' AND target_name='Ember'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:095202cf438958ab813bd237ab2fc0f923351ce637510e2d0555d9806bf94056', '沙⏳🏜️甲 PRIME', 'INAROS PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:095202cf438958ab813bd237ab2fc0f923351ce637510e2d0555d9806bf94056' OR (alias_name='沙⏳🏜️甲 PRIME' AND target_name='INAROS PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:1c624cf37393de7bbf2e4810e68cad11d9e17f1bf1bf6b5346d41888021a54fe', '沙甲', 'Inaros', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:1c624cf37393de7bbf2e4810e68cad11d9e17f1bf1bf6b5346d41888021a54fe' OR (alias_name='沙甲' AND target_name='Inaros'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:993e9b949e1207109e439ce19e04b1f54d4e74a28371e664ffe3699c0d5fb2be', '沙甲 P', 'Inaros Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:993e9b949e1207109e439ce19e04b1f54d4e74a28371e664ffe3699c0d5fb2be' OR (alias_name='沙甲 P' AND target_name='Inaros Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:ca25daec5f0238d34a7960fd1c2f2218d6779dd060dce2e4817ee796b6876fed', '洛基', 'Loki', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:ca25daec5f0238d34a7960fd1c2f2218d6779dd060dce2e4817ee796b6876fed' OR (alias_name='洛基' AND target_name='Loki'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:bb24385e4e40c00a7e16bd9709db2e8f31ab5c644410d4a8fbaad330b4a5da0a', '洛基 P', 'Loki Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:bb24385e4e40c00a7e16bd9709db2e8f31ab5c644410d4a8fbaad330b4a5da0a' OR (alias_name='洛基 P' AND target_name='Loki Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:7a4f0fc82cd6c771945a1518afda1f70f76996542e2a31cee308ae761f3f7217', '洛弱基鸡🐔🐤🐓🐥🐣 PRIME', 'LOKI PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:7a4f0fc82cd6c771945a1518afda1f70f76996542e2a31cee308ae761f3f7217' OR (alias_name='洛弱基鸡🐔🐤🐓🐥🐣 PRIME' AND target_name='LOKI PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:02a735ff208d921ecb7f40752cc44bfb467703cdb3d7d37135332fa516bb5700', '海王', 'Hydroid', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:02a735ff208d921ecb7f40752cc44bfb467703cdb3d7d37135332fa516bb5700' OR (alias_name='海王' AND target_name='Hydroid'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:7c9f19762c91a6ac7e037ed55b593135fe5edd65a84db1eb6c1435f8ce7e861a', '滑板妹', 'Yareli', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:7c9f19762c91a6ac7e037ed55b593135fe5edd65a84db1eb6c1435f8ce7e861a' OR (alias_name='滑板妹' AND target_name='Yareli'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:2fd803c6dfb42921497d39848b22324eebac4e8aadb1e016beab6dc4840e7955', '滑板妹 P', 'Yareli Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:2fd803c6dfb42921497d39848b22324eebac4e8aadb1e016beab6dc4840e7955' OR (alias_name='滑板妹 P' AND target_name='Yareli Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:7073e52180791a7ff03016282fd9ce6206e3f42a358a8dbe6c8352836a36a562', '火女', 'Ember', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:7073e52180791a7ff03016282fd9ce6206e3f42a358a8dbe6c8352836a36a562' OR (alias_name='火女' AND target_name='Ember'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:5fc7f499d39d86ef9746685e561729813328ee9613f233c9129f306c8e50f101', '火妹', 'Ember', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:5fc7f499d39d86ef9746685e561729813328ee9613f233c9129f306c8e50f101' OR (alias_name='火妹' AND target_name='Ember'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:625e2c536d9bb28c23e20b9c3f0c925530df23e5b8d299f07e8d567c584e290b', '火妹 P', 'Ember Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:625e2c536d9bb28c23e20b9c3f0c925530df23e5b8d299f07e8d567c584e290b' OR (alias_name='火妹 P' AND target_name='Ember Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:69f16c29ebd0973c76d52e27b2d4e6573f0d84adcb5f75d50054f976e4de19c9', '火甲', 'Ember', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:69f16c29ebd0973c76d52e27b2d4e6573f0d84adcb5f75d50054f976e4de19c9' OR (alias_name='火甲' AND target_name='Ember'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:72a009d84952ad0e2a648afcdd1fe2675a74a8a9206ee1bc95d78ed29221c88c', '火男', 'Ember', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:72a009d84952ad0e2a648afcdd1fe2675a74a8a9206ee1bc95d78ed29221c88c' OR (alias_name='火男' AND target_name='Ember'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:5f5be036c92da660c614276f80f4b6782ee1d01da98c4fa75f952cdd8179e377', '火鸡', 'Ember', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:5f5be036c92da660c614276f80f4b6782ee1d01da98c4fa75f952cdd8179e377' OR (alias_name='火鸡' AND target_name='Ember'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:d1651a1350dd46bed886474b83f4092e7efe5926ea28718f08e032a3d7a730a2', '火鸡 P', 'Ember Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:d1651a1350dd46bed886474b83f4092e7efe5926ea28718f08e032a3d7a730a2' OR (alias_name='火鸡 P' AND target_name='Ember Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:77952df917df613779bffec99f881844e580c2fc867f8d54449cbbbc573a390d', '火鸡🦃️🐔🐤🐓🐥🐣 PRIME', 'EMBER PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:77952df917df613779bffec99f881844e580c2fc867f8d54449cbbbc573a390d' OR (alias_name='火鸡🦃️🐔🐤🐓🐥🐣 PRIME' AND target_name='EMBER PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:c35d94e3d89cd731059f7d6f9ec690eb25ef3e9a295d9c1282a8e7a580d1569f', '灰烬', 'Ash', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:c35d94e3d89cd731059f7d6f9ec690eb25ef3e9a295d9c1282a8e7a580d1569f' OR (alias_name='灰烬' AND target_name='Ash'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:a37730661fc11db9a2007892f3c2311ed93d2262d9f324578f8fcbcbd6f1f1e6', '炼金', 'Lavos', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:a37730661fc11db9a2007892f3c2311ed93d2262d9f324578f8fcbcbd6f1f1e6' OR (alias_name='炼金' AND target_name='Lavos'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:e7eee83a310e931ec9215f2dd49b0160a076402da412ec0aefbda8d93ab116b1', '炼金 P', 'Lavos Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:e7eee83a310e931ec9215f2dd49b0160a076402da412ec0aefbda8d93ab116b1' OR (alias_name='炼金 P' AND target_name='Lavos Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:257c0efe111c0a01f690ae91b02a4629fc6277675fb00bcac5a0bccfb14df699', '牛', 'Rhino', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:257c0efe111c0a01f690ae91b02a4629fc6277675fb00bcac5a0bccfb14df699' OR (alias_name='牛' AND target_name='Rhino'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:b9f4dcb630504e67b9c53b66fa9cbd27d816768879a78ffb49d76e1dce231bec', '牛 P', 'Rhino Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:b9f4dcb630504e67b9c53b66fa9cbd27d816768879a78ffb49d76e1dce231bec' OR (alias_name='牛 P' AND target_name='Rhino Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:4a66705fbfd430fbb14832e572a3a31861206e524d36299812da25a36bc2da30', '牛甲', 'Rhino', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:4a66705fbfd430fbb14832e572a3a31861206e524d36299812da25a36bc2da30' OR (alias_name='牛甲' AND target_name='Rhino'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:63924561cb0afcce6a773f9c31356642172e4cd5586e907934f9ea5ad2e77e2b', '牛甲 P', 'Rhino Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:63924561cb0afcce6a773f9c31356642172e4cd5586e907934f9ea5ad2e77e2b' OR (alias_name='牛甲 P' AND target_name='Rhino Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:28584285500b440c364e509c4c1c27abc5f5269092c1c9199f553575324e17e5', '牢九', 'Cyte-09', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:28584285500b440c364e509c4c1c27abc5f5269092c1c9199f553575324e17e5' OR (alias_name='牢九' AND target_name='Cyte-09'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:53ac7d30ced8d03fe36e4e8e6ff4731dbeb3cd75b943c308f6bc103ca08f8ac0', '牢九 P', 'Cyte-09 Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:53ac7d30ced8d03fe36e4e8e6ff4731dbeb3cd75b943c308f6bc103ca08f8ac0' OR (alias_name='牢九 P' AND target_name='Cyte-09 Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:b10cbf1029fe535d182eccd9b586f6fd73aa10908d9240955ebd352511a7a775', '犀牛', 'Rhino', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:b10cbf1029fe535d182eccd9b586f6fd73aa10908d9240955ebd352511a7a775' OR (alias_name='犀牛' AND target_name='Rhino'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:76b0c07fdda5445122ebc3167f217994956e34ffe3895e19328634639e5c8147', '犀牛🐂🐄🐃🦏🐌🐮 PRIME', 'RHINO PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:76b0c07fdda5445122ebc3167f217994956e34ffe3895e19328634639e5c8147' OR (alias_name='犀牛🐂🐄🐃🦏🐌🐮 PRIME' AND target_name='RHINO PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:3b20b80f046def557ab771e94a3a107adfd0fe5221d996fb97eb3ee4be13eaf2', '狼妹', 'Voruna', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:3b20b80f046def557ab771e94a3a107adfd0fe5221d996fb97eb3ee4be13eaf2' OR (alias_name='狼妹' AND target_name='Voruna'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:aa755a00888098878c4df2105b75c0edd8587751b796b6f113c96b799cd3ceda', '狼妹 P', 'Voruna Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:aa755a00888098878c4df2105b75c0edd8587751b796b6f113c96b799cd3ceda' OR (alias_name='狼妹 P' AND target_name='Voruna Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:bc68598913ff95c12c1d203f6c8191a2e6487d6a9340f64bda53ebe2885a4357', '狼甲', 'Voruna', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:bc68598913ff95c12c1d203f6c8191a2e6487d6a9340f64bda53ebe2885a4357' OR (alias_name='狼甲' AND target_name='Voruna'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:aa18d4096478832e2f71f1ea85c8139ff2e2e67e00768c7c74dc06185e0a046f', '狼甲 P', 'Voruna Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:aa18d4096478832e2f71f1ea85c8139ff2e2e67e00768c7c74dc06185e0a046f' OR (alias_name='狼甲 P' AND target_name='Voruna Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:68d85093e4a40a2a70804455257d8ac35f51564df7fa2f86e7e5a2daf630ab19', '猫甲', 'Khora', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:68d85093e4a40a2a70804455257d8ac35f51564df7fa2f86e7e5a2daf630ab19' OR (alias_name='猫甲' AND target_name='Khora'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:ff31615eb781f9a0427630b611aea2242bffdfd9cc9ab9f6c44079320f7eb524', '猫甲 P', 'Khora Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:ff31615eb781f9a0427630b611aea2242bffdfd9cc9ab9f6c44079320f7eb524' OR (alias_name='猫甲 P' AND target_name='Khora Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:b37f82813678b4c5853256028c8979d7e188ccc907fad3d7cf2a2df271f4ec15', '猴', 'Wukong', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:b37f82813678b4c5853256028c8979d7e188ccc907fad3d7cf2a2df271f4ec15' OR (alias_name='猴' AND target_name='Wukong'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:6bd8c11b2c9bbf523f17b0d0a01c68cbcf08eafbc951e11d3d6810f558a59e90', '猴子', 'Wukong', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:6bd8c11b2c9bbf523f17b0d0a01c68cbcf08eafbc951e11d3d6810f558a59e90' OR (alias_name='猴子' AND target_name='Wukong'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:0cee3b8a07bdcc466febaac06ae1ecdb7f9c36e5735446e2b33f599e6ec7e4b4', '猴子 P', 'Wukong Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:0cee3b8a07bdcc466febaac06ae1ecdb7f9c36e5735446e2b33f599e6ec7e4b4' OR (alias_name='猴子 P' AND target_name='Wukong Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:d6a83e52f7364c8944b247e5f77d31d7cfeac4f4e259f8e68bb4212a595a8555', '玄骸', 'Kuva Lich', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:d6a83e52f7364c8944b247e5f77d31d7cfeac4f4e259f8e68bb4212a595a8555' OR (alias_name='玄骸' AND target_name='Kuva Lich'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:f72461cb5592b9e8f581ac105a7e0636d7def88de7c1920e63d2c2037d9f7fe1', '玻琉璃 PRIME', 'GARA PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f72461cb5592b9e8f581ac105a7e0636d7def88de7c1920e63d2c2037d9f7fe1' OR (alias_name='玻琉璃 PRIME' AND target_name='GARA PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:fb5bc6d778a1bf298f74f4ac0b40f7de0e7d1e41332e3a81dc99e98223f90bde', '玻璃', 'Gara', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:fb5bc6d778a1bf298f74f4ac0b40f7de0e7d1e41332e3a81dc99e98223f90bde' OR (alias_name='玻璃' AND target_name='Gara'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:e68982bafff8bbb44557c8a5be170d0653905f675ff03d99d9259a5df088e52a', '玻璃 P', 'Gara Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:e68982bafff8bbb44557c8a5be170d0653905f675ff03d99d9259a5df088e52a' OR (alias_name='玻璃 P' AND target_name='Gara Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:8f2e35129c771048b1c810b912e11794ff0fc3123e0d0abee051f256f35b48bb', '玻璃喷', '碎裂者', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:8f2e35129c771048b1c810b912e11794ff0fc3123e0d0abee051f256f35b48bb' OR (alias_name='玻璃喷' AND target_name='碎裂者'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:200612b3e20e475c1b9a14ee00272cb93fce34eb21ff317e9c959b0ac98b4b69', '玻璃甲', 'Gara', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:200612b3e20e475c1b9a14ee00272cb93fce34eb21ff317e9c959b0ac98b4b69' OR (alias_name='玻璃甲' AND target_name='Gara'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:e85955e93cbbd8f330515ee4a6a2c7ef53eed543bb5d15646b6d9516d60f32f1', '琉璃仕女', 'Gara', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:e85955e93cbbd8f330515ee4a6a2c7ef53eed543bb5d15646b6d9516d60f32f1' OR (alias_name='琉璃仕女' AND target_name='Gara'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:cb41617bd2fe4a2454a5313dcf9aa45042389ed476ebf8b183c7bb66c9474fc6', '瓦喵', 'Valkyr', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:cb41617bd2fe4a2454a5313dcf9aa45042389ed476ebf8b183c7bb66c9474fc6' OR (alias_name='瓦喵' AND target_name='Valkyr'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:5d879548ce513b3a6ef887d1ac2fe7ea08fe1fb921413014eb57e88f60ea1185', '瓦喵 P', 'Valkyr Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:5d879548ce513b3a6ef887d1ac2fe7ea08fe1fb921413014eb57e88f60ea1185' OR (alias_name='瓦喵 P' AND target_name='Valkyr Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:5712e0e0e3dd15f8182d9edd8f0193b25a04cf4fa54b760f27ab4f2e314e84d2', '瓦姐', 'Valkyr', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:5712e0e0e3dd15f8182d9edd8f0193b25a04cf4fa54b760f27ab4f2e314e84d2' OR (alias_name='瓦姐' AND target_name='Valkyr'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:88d87953c7bf2057a1d4e670652b518c7389360fc88d2d4bad8e18884d24480d', '瓦尔基里喵 PRIME', 'VALKYR PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:88d87953c7bf2057a1d4e670652b518c7389360fc88d2d4bad8e18884d24480d' OR (alias_name='瓦尔基里喵 PRIME' AND target_name='VALKYR PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:f941d5b7628ba41d73e309adbd2c886deaefc5316025cf91bcab43cada24df85', '电⚡️男队 PRIME', 'VOLT PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f941d5b7628ba41d73e309adbd2c886deaefc5316025cf91bcab43cada24df85' OR (alias_name='电⚡️男队 PRIME' AND target_name='VOLT PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:91ac1e0030a287f255e67def1c329a3806af1a2d251a09f3a3416df0f740890b', '电妹', 'Gyre', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:91ac1e0030a287f255e67def1c329a3806af1a2d251a09f3a3416df0f740890b' OR (alias_name='电妹' AND target_name='Gyre'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:64de2848c86151b929c9395a24e6daf59f0d014a7dc67e1dc7fce1233aff5785', '电妹 P', 'Gyre Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:64de2848c86151b929c9395a24e6daf59f0d014a7dc67e1dc7fce1233aff5785' OR (alias_name='电妹 P' AND target_name='Gyre Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:78e18c5a815b065d11a81af86d389e3696d72ce36771eab0c491447543dbdb99', '电浆炮', 'Arca Plasmor', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:78e18c5a815b065d11a81af86d389e3696d72ce36771eab0c491447543dbdb99' OR (alias_name='电浆炮' AND target_name='Arca Plasmor'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:85980f5dbe4ff9502803b203addc5181e2b747a8e9dbaac1c5a1c25770215236', '电男', 'Volt', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:85980f5dbe4ff9502803b203addc5181e2b747a8e9dbaac1c5a1c25770215236' OR (alias_name='电男' AND target_name='Volt'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:08638e5c17c4664d203d16b752d3edd93732bcd236bb86b6c6117277aef49949', '电男 P', 'Volt Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:08638e5c17c4664d203d16b752d3edd93732bcd236bb86b6c6117277aef49949' OR (alias_name='电男 P' AND target_name='Volt Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:7d03574e6f234d8436c13787792f1094c51fc99100720e9adbf82bac8dbfc327', '电队', 'Volt', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:7d03574e6f234d8436c13787792f1094c51fc99100720e9adbf82bac8dbfc327' OR (alias_name='电队' AND target_name='Volt'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:f5e9a6dde1f41e4cc28ca658a3046ee0fd63aefdbaaded4034ddd2a8db3d97c3', '矛兵', 'Styanax', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f5e9a6dde1f41e4cc28ca658a3046ee0fd63aefdbaaded4034ddd2a8db3d97c3' OR (alias_name='矛兵' AND target_name='Styanax'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:e50647ff978e329703af2dbe82fff2a399a831e63861b08ab704a92c07462da5', '石头', 'Atlas', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:e50647ff978e329703af2dbe82fff2a399a831e63861b08ab704a92c07462da5' OR (alias_name='石头' AND target_name='Atlas'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:42fa0297323dd8083baf09cf926168777891f25bdecadc64b60631e7080d6bff', '石甲', 'Atlas', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:42fa0297323dd8083baf09cf926168777891f25bdecadc64b60631e7080d6bff' OR (alias_name='石甲' AND target_name='Atlas'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:c8a5f9a10c6ea8f5ca7767660623941a56154fff405e33f80e0633973b05bfdb', '石甲 P', 'Atlas Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:c8a5f9a10c6ea8f5ca7767660623941a56154fff405e33f80e0633973b05bfdb' OR (alias_name='石甲 P' AND target_name='Atlas Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:379adaf74d156d1c6c480c1b754e4e5ef699532f673d99883d705585d65ef606', '石男', 'Atlas', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:379adaf74d156d1c6c480c1b754e4e5ef699532f673d99883d705585d65ef606' OR (alias_name='石男' AND target_name='Atlas'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:b36a9a9917466b8be5ff77b7b96109aca9d6e04902d3a117693ebc0dac708377', '磁力', 'Mag', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:b36a9a9917466b8be5ff77b7b96109aca9d6e04902d3a117693ebc0dac708377' OR (alias_name='磁力' AND target_name='Mag'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:0fa783b99f3afdcdabec69e6f6d20b3bd445be46f3ada625bbb23972e07be191', '磁妹', 'Mag', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:0fa783b99f3afdcdabec69e6f6d20b3bd445be46f3ada625bbb23972e07be191' OR (alias_name='磁妹' AND target_name='Mag'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:a128e59719d3423de3f3949cceec86d7523277fe8de0c376ec0c4a09a2cf7de0', '磁妹 P', 'Mag Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:a128e59719d3423de3f3949cceec86d7523277fe8de0c376ec0c4a09a2cf7de0' OR (alias_name='磁妹 P' AND target_name='Mag Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:1056673ac31fb8b6997eec5f98686ba1cb92cec45614bb32d44b39a4fe0cc841', '磁🧲妹 PRIME', 'MAG PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:1056673ac31fb8b6997eec5f98686ba1cb92cec45614bb32d44b39a4fe0cc841' OR (alias_name='磁🧲妹 PRIME' AND target_name='MAG PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:26ef076641b6b7df1c56dab568531a7f75105f402e8cad47abd32d6874849cc0', '神弓游侠', 'Ivara', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:26ef076641b6b7df1c56dab568531a7f75105f402e8cad47abd32d6874849cc0' OR (alias_name='神弓游侠' AND target_name='Ivara'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:f3b9fdc774b58cba18ed6ed3f9fc17f9ae693b44b0486da34e08241278f7dfa4', '紫卡', 'Riven Mod', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f3b9fdc774b58cba18ed6ed3f9fc17f9ae693b44b0486da34e08241278f7dfa4' OR (alias_name='紫卡' AND target_name='Riven Mod'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:e0afb990def18374d7b30e273e8141458d72353843f426cd770d315216281c03', '翡翠', 'Jade', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:e0afb990def18374d7b30e273e8141458d72353843f426cd770d315216281c03' OR (alias_name='翡翠' AND target_name='Jade'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:7e7738fb73d140e081812edd8f7b31e2bd4b4eda82fb89e45c570b11cb6247bc', '翡翠 P', 'Jade Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:7e7738fb73d140e081812edd8f7b31e2bd4b4eda82fb89e45c570b11cb6247bc' OR (alias_name='翡翠 P' AND target_name='Jade Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:a57b0b14aae11df895301c738ce475bcb54a97c228fa43e770dd7567dd7fe8b4', '肥宅', 'Grendel', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:a57b0b14aae11df895301c738ce475bcb54a97c228fa43e770dd7567dd7fe8b4' OR (alias_name='肥宅' AND target_name='Grendel'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:3e8faf6f2ca38176f329fc2eb57ef7f0bfdf7d044386cdf355ceac51c9eda463', '肥宅 P', 'Grendel Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:3e8faf6f2ca38176f329fc2eb57ef7f0bfdf7d044386cdf355ceac51c9eda463' OR (alias_name='肥宅 P' AND target_name='Grendel Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:150825e36f4be2baf17567916ace9db5611e0673399428c211e2c6301633aa01', '胖哥', 'Grendel', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:150825e36f4be2baf17567916ace9db5611e0673399428c211e2c6301633aa01' OR (alias_name='胖哥' AND target_name='Grendel'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:902b3d1a6e9dd7dbed52fee1b043c526f40d30a2922080877612ef7057c20f77', '脑淤血', 'Nyx', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:902b3d1a6e9dd7dbed52fee1b043c526f40d30a2922080877612ef7057c20f77' OR (alias_name='脑淤血' AND target_name='Nyx'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:eddbe4c370caac2ddc6a74a6620239bc2a8c271e44c49d82b08320be3fc76571', '脑溢血', 'Nyx', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:eddbe4c370caac2ddc6a74a6620239bc2a8c271e44c49d82b08320be3fc76571' OR (alias_name='脑溢血' AND target_name='Nyx'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:22b47a270d728d9bc7b81b2a296d4863efa5f59e63bf81b49bbb6dd20ac4dca9', '脑溢血 PRIME', 'NYX PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:22b47a270d728d9bc7b81b2a296d4863efa5f59e63bf81b49bbb6dd20ac4dca9' OR (alias_name='脑溢血 PRIME' AND target_name='NYX PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:79152c248e0dcb9e2618df214a23e463c2b5c138b63afe65f166f0e48baf4eb5', '脑溢血 p', 'Nyx Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:79152c248e0dcb9e2618df214a23e463c2b5c138b63afe65f166f0e48baf4eb5' OR (alias_name='脑溢血 p' AND target_name='Nyx Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:9205863e81e739b255f93fd9ba27b6669195ec2c067dffde273fd0519d557706', '花女', 'Wisp', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:9205863e81e739b255f93fd9ba27b6669195ec2c067dffde273fd0519d557706' OR (alias_name='花女' AND target_name='Wisp'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:49ad5003ae741b942e26d6d0c9211486c3d87364ce88577fccd1190646a5aa04', '花妈', 'Wisp', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:49ad5003ae741b942e26d6d0c9211486c3d87364ce88577fccd1190646a5aa04' OR (alias_name='花妈' AND target_name='Wisp'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:f07bd7d69106de7b95d6e1f7e9874331170a880cec1d7ac6bc4da807189c6e7f', '花甲', 'Wisp', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f07bd7d69106de7b95d6e1f7e9874331170a880cec1d7ac6bc4da807189c6e7f' OR (alias_name='花甲' AND target_name='Wisp'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:fc3e7b58e7094510ed52b77b76ea265541d138472aab88703b2b6b9fa6705c81', '花甲 P', 'Wisp Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:fc3e7b58e7094510ed52b77b76ea265541d138472aab88703b2b6b9fa6705c81' OR (alias_name='花甲 P' AND target_name='Wisp Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:c6600dbd8c2fc08a9aefb2741ca2431285d2b226ea4cd22e6d5e91b0620d59d4', '茶妹', 'Protea', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:c6600dbd8c2fc08a9aefb2741ca2431285d2b226ea4cd22e6d5e91b0620d59d4' OR (alias_name='茶妹' AND target_name='Protea'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:58d77712211acedbd89896d1c9ded9db477a45ffb39f194fb5cf6516077ce83a', '茶妹 P', 'Protea Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:58d77712211acedbd89896d1c9ded9db477a45ffb39f194fb5cf6516077ce83a' OR (alias_name='茶妹 P' AND target_name='Protea Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:2e0349dffed060ebbfd276bc29a408681e72e3c01dded01513d6eb730936822e', '菊花', '阿耶檀识 Anasa 塑像', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:2e0349dffed060ebbfd276bc29a408681e72e3c01dded01513d6eb730936822e' OR (alias_name='菊花' AND target_name='阿耶檀识 Anasa 塑像'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:33b4206d47387632909346da1cb819820f239cce5b58635bc0f0f9e6838b3253', '蓝星', 'Ayatan Cyan Star', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:33b4206d47387632909346da1cb819820f239cce5b58635bc0f0f9e6838b3253' OR (alias_name='蓝星' AND target_name='Ayatan Cyan Star'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:a2110bf767bec722337975e57f20e15b49ef46f983f402a775e2566e6e68199b', '蘑菇 p', 'Nokko Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:a2110bf767bec722337975e57f20e15b49ef46f983f402a775e2566e6e68199b' OR (alias_name='蘑菇 p' AND target_name='Nokko Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:f05e135c448c70986a50ee71ef364b93936873af8e00cde4b0509fc1b67cd1e7', '蘑菇甲', 'Nokko', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f05e135c448c70986a50ee71ef364b93936873af8e00cde4b0509fc1b67cd1e7' OR (alias_name='蘑菇甲' AND target_name='Nokko'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:94c78ddb8a03b2d0dc2d691b258ac9266ce859a44eee8b8029b3ee2cf5f8cb9e', '虚空甲', 'Xaku', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:94c78ddb8a03b2d0dc2d691b258ac9266ce859a44eee8b8029b3ee2cf5f8cb9e' OR (alias_name='虚空甲' AND target_name='Xaku'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:b25c1359e9620b1ac592bdf03189386a93823673f75f17bd8d6a08752146baee', '虚空甲 P', 'Xaku Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:b25c1359e9620b1ac592bdf03189386a93823673f75f17bd8d6a08752146baee' OR (alias_name='虚空甲 P' AND target_name='Xaku Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:51992e7ef319e49a3267c72a6620f39e8ec25630fa645d35c28efa8d2561da1f', '蛆', 'Nidus', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:51992e7ef319e49a3267c72a6620f39e8ec25630fa645d35c28efa8d2561da1f' OR (alias_name='蛆' AND target_name='Nidus'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:36dea77f2b06f6a2113786a8e77362ebd276557c229c18501197d5772f5d3c69', '蛆爹', 'Nidus', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:36dea77f2b06f6a2113786a8e77362ebd276557c229c18501197d5772f5d3c69' OR (alias_name='蛆爹' AND target_name='Nidus'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:721eafe5a3f460903ad60df9cf09a6600cdb5ebcf0a938cf31db5b8430af75b1', '蛆甲', 'Nidus', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:721eafe5a3f460903ad60df9cf09a6600cdb5ebcf0a938cf31db5b8430af75b1' OR (alias_name='蛆甲' AND target_name='Nidus'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:75b72cfa38bff63f6a4cfc09512a98f9426b36d9f5457537584109c9b4dd35bf', '蛆甲 P', 'Nidus Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:75b72cfa38bff63f6a4cfc09512a98f9426b36d9f5457537584109c9b4dd35bf' OR (alias_name='蛆甲 P' AND target_name='Nidus Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:f41dc0d88b74aa1c0dbc1559889c9f76377a39a5a05f1a88b45b3ef07480822f', '蛇发女妖', 'Gorgon', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f41dc0d88b74aa1c0dbc1559889c9f76377a39a5a05f1a88b45b3ef07480822f' OR (alias_name='蛇发女妖' AND target_name='Gorgon'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:fda3ea44dec98c3d2badbc22b3181c0f67ea34c72a0ef59dc148f92b38738ae5', '蛇甲', 'Lavos', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:fda3ea44dec98c3d2badbc22b3181c0f67ea34c72a0ef59dc148f92b38738ae5' OR (alias_name='蛇甲' AND target_name='Lavos'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:fa36c96d533559242072cca3e8fa55e775e0986a1d6eb4e87dd7f7c0452fa905', '蛇甲 P', 'Lavos Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:fa36c96d533559242072cca3e8fa55e775e0986a1d6eb4e87dd7f7c0452fa905' OR (alias_name='蛇甲 P' AND target_name='Lavos Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:6a6778264b660aa2997f306ae86d285cbf509605400d9ab482e78da4b49f09a4', '蜘蛛', 'Khora', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:6a6778264b660aa2997f306ae86d285cbf509605400d9ab482e78da4b49f09a4' OR (alias_name='蜘蛛' AND target_name='Khora'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:5bf404f33f6fb4ebcf96213687a4746c4446cb213c789b86afb445e87b042714', '蜘蛛 p', 'Oraxia Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:5bf404f33f6fb4ebcf96213687a4746c4446cb213c789b86afb445e87b042714' OR (alias_name='蜘蛛 p' AND target_name='Oraxia Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:287f42ff7bbbe889aa541621b3cf4fd24a1637394f71ec6ba408dee0a51b62e8', '蜘蛛甲', 'Oraxia', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:287f42ff7bbbe889aa541621b3cf4fd24a1637394f71ec6ba408dee0a51b62e8' OR (alias_name='蜘蛛甲' AND target_name='Oraxia'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:ed3c7eac681aba27e91450e5506b8085d7222e9d53e4224d1aae9ed40b065ffb', '蝶', 'Titania', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:ed3c7eac681aba27e91450e5506b8085d7222e9d53e4224d1aae9ed40b065ffb' OR (alias_name='蝶' AND target_name='Titania'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:0e1a6421d8d4c39f89c787205e9da531201a13087236625e8a200634929140f9', '蝶妹', 'Titania', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:0e1a6421d8d4c39f89c787205e9da531201a13087236625e8a200634929140f9' OR (alias_name='蝶妹' AND target_name='Titania'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:58bcb0ba3663b379c34602e74008504bc8677cf53b9655817ca4be6fe4f046e2', '蝶妹 P', 'Titania Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:58bcb0ba3663b379c34602e74008504bc8677cf53b9655817ca4be6fe4f046e2' OR (alias_name='蝶妹 P' AND target_name='Titania Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:aa0a46bc9870e0e8fbb6a853c7b8726b3b1be1c63a2cfc39dc9d47755933b0c9', '蝶甲', 'Titania', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:aa0a46bc9870e0e8fbb6a853c7b8726b3b1be1c63a2cfc39dc9d47755933b0c9' OR (alias_name='蝶甲' AND target_name='Titania'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:7320f1cb398f4b10604ac5134101018bdff9a1d523e90be2faa2603c320336e3', '蝶甲 P', 'Titania Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:7320f1cb398f4b10604ac5134101018bdff9a1d523e90be2faa2603c320336e3' OR (alias_name='蝶甲 P' AND target_name='Titania Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:c42f933b2572453f9057b3556ce96673a1e33d2246858c4f5c1dfdd89ec70147', '血妈', 'Garuda', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:c42f933b2572453f9057b3556ce96673a1e33d2246858c4f5c1dfdd89ec70147' OR (alias_name='血妈' AND target_name='Garuda'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:2d50be928af1ac2b0645bd86dc0b3a11e83e9b32d5856603c1edf2ca74b313e9', '血妈 P', 'Garuda Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:2d50be928af1ac2b0645bd86dc0b3a11e83e9b32d5856603c1edf2ca74b313e9' OR (alias_name='血妈 P' AND target_name='Garuda Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:8a5a0ffa65b614f334295a2e3fbd40633a9c9706dc65be7cd73bcd308623401b', '裂罅', 'Riven Mod', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:8a5a0ffa65b614f334295a2e3fbd40633a9c9706dc65be7cd73bcd308623401b' OR (alias_name='裂罅' AND target_name='Riven Mod'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:c9ac971b6160180c3c3463155f093a087e402eac48be8a2d08a94a4a83b78c85', '诺加减速娃 PRIME', 'NOVA PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:c9ac971b6160180c3c3463155f093a087e402eac48be8a2d08a94a4a83b78c85' OR (alias_name='诺加减速娃 PRIME' AND target_name='NOVA PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:f0721d9db4005ee2663d5a6f7c1b9408452ffc279482df43f1c12704df370bd7', '诺娃', 'Nova', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f0721d9db4005ee2663d5a6f7c1b9408452ffc279482df43f1c12704df370bd7' OR (alias_name='诺娃' AND target_name='Nova'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:6da45057102496d9aa57e888e249b2443b1e2d44472d91875025f1785476c000', '诺娃 P', 'Nova Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:6da45057102496d9aa57e888e249b2443b1e2d44472d91875025f1785476c000' OR (alias_name='诺娃 P' AND target_name='Nova Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:45616e45da68afa49ebbceb9c7dbd80f5e8f1d5e30a4b743e9e8803eb89a6250', '轮椅', 'Ash', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:45616e45da68afa49ebbceb9c7dbd80f5e8f1d5e30a4b743e9e8803eb89a6250' OR (alias_name='轮椅' AND target_name='Ash'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:fe2e83e43441058e884ea5cbbb8089286cb1eaa27ab0bba49e748eca78973cff', '辐射甲', 'Qorvex', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:fe2e83e43441058e884ea5cbbb8089286cb1eaa27ab0bba49e748eca78973cff' OR (alias_name='辐射甲' AND target_name='Qorvex'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:a68931f9b3fc95997e197f327a1cfd3e696600fd447d91c66c92e41f3d49e94b', '辐射甲 P', 'Qorvex Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:a68931f9b3fc95997e197f327a1cfd3e696600fd447d91c66c92e41f3d49e94b' OR (alias_name='辐射甲 P' AND target_name='Qorvex Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:4b0f5e83d789f327373b89f7912448ec0ce574ec9e10a857a4360e5895074c2e', '迦楼罗', 'Garuda', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:4b0f5e83d789f327373b89f7912448ec0ce574ec9e10a857a4360e5895074c2e' OR (alias_name='迦楼罗' AND target_name='Garuda'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:fa990d2ae3b9eca1952db0a822580af2672873b20d8550af3577e0e84fd78ba8', '邪神', 'Loki', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:fa990d2ae3b9eca1952db0a822580af2672873b20d8550af3577e0e84fd78ba8' OR (alias_name='邪神' AND target_name='Loki'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:3e20da9625b465bc8e56535ae1b9646833fa67d667b2878f34163e5955c177db', '金首发', '膛室 Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:3e20da9625b465bc8e56535ae1b9646833fa67d667b2878f34163e5955c177db' OR (alias_name='金首发' AND target_name='膛室 Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:4ae4cbb277b4e93bab36ebfd260a4f138f3e6501565969802e9ca153ea5ef426', '阴阳', 'Equinox', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:4ae4cbb277b4e93bab36ebfd260a4f138f3e6501565969802e9ca153ea5ef426' OR (alias_name='阴阳' AND target_name='Equinox'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:cb7865411a634f3ce302bbf85ec0b713744d82623dffa716170bf2ad051095c3', '阴阳 P', 'Equinox Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:cb7865411a634f3ce302bbf85ec0b713744d82623dffa716170bf2ad051095c3' OR (alias_name='阴阳 P' AND target_name='Equinox Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:3e6bd43a8c31863282ce01c773f7641062a53cb66b1e6580a20d70d4709fb825', '阴阳甲', 'Equinox', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:3e6bd43a8c31863282ce01c773f7641062a53cb66b1e6580a20d70d4709fb825' OR (alias_name='阴阳甲' AND target_name='Equinox'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:297548d400d21d4619898730fc6fec26f95e500d773dae64af7627722dade841', '阿什屎💩 PRIME', 'ASH PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:297548d400d21d4619898730fc6fec26f95e500d773dae64af7627722dade841' OR (alias_name='阿什屎💩 PRIME' AND target_name='ASH PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:ce69feb0bf8234e4e232da42bb0ab835e931c8ed6691e6bc3af2f6f6e3046e61', '阿屎', 'Ash', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:ce69feb0bf8234e4e232da42bb0ab835e931c8ed6691e6bc3af2f6f6e3046e61' OR (alias_name='阿屎' AND target_name='Ash'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:1205bcb1d94e66e8de3c25180ebc8622cbc45457db0e0e1415c9a7a727fb41a8', '阿屎', 'Ash Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:1205bcb1d94e66e8de3c25180ebc8622cbc45457db0e0e1415c9a7a727fb41a8' OR (alias_name='阿屎' AND target_name='Ash Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:e53c64de0b922083bb3d5a74aa8ad14e6be4000d917abdd051270ed28ebfbf5e', '雕像', '阿耶檀识 Anasa 塑像', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:e53c64de0b922083bb3d5a74aa8ad14e6be4000d917abdd051270ed28ebfbf5e' OR (alias_name='雕像' AND target_name='阿耶檀识 Anasa 塑像'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:3f5d33ec6fcdbab24e2e3e313cb2015f1630e77eac3f190beba06bb32d1aa403', '音妈', 'Banshee', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:3f5d33ec6fcdbab24e2e3e313cb2015f1630e77eac3f190beba06bb32d1aa403' OR (alias_name='音妈' AND target_name='Banshee'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:d9f6567f672e752505f797cfe166732fee4dfadb88438f4f86faef2ef0e19352', '音妈 P', 'Banshee Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:d9f6567f672e752505f797cfe166732fee4dfadb88438f4f86faef2ef0e19352' OR (alias_name='音妈 P' AND target_name='Banshee Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:2ba112057d73144b6234cd43637be54c62a264240c66a0262763acd86e1f8d2d', '音妈 PRIME', 'BANSHEE PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:2ba112057d73144b6234cd43637be54c62a264240c66a0262763acd86e1f8d2d' OR (alias_name='音妈 PRIME' AND target_name='BANSHEE PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:6fac1fd54932cc2bdc0fb408845daf3d01d0376d75d59cd48e8fd84fe9c0af04', '马哥 PRIME', 'MAG PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:6fac1fd54932cc2bdc0fb408845daf3d01d0376d75d59cd48e8fd84fe9c0af04' OR (alias_name='马哥 PRIME' AND target_name='MAG PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:e0e018d2f3a00f7f29cc294c8adf4d6f89a63d825fe5712b187a5b104032f2be', '马良', 'Follie', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:e0e018d2f3a00f7f29cc294c8adf4d6f89a63d825fe5712b187a5b104032f2be' OR (alias_name='马良' AND target_name='Follie'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:14728e3835dfe39926fb6e0c246a1c9cd93265bf5ed26bcc67b8251b8e78b43b', '马良 P', 'Follie Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:14728e3835dfe39926fb6e0c246a1c9cd93265bf5ed26bcc67b8251b8e78b43b' OR (alias_name='马良 P' AND target_name='Follie Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:319a71a70a93e9bc76f061eebd2d60db81fc741a5519348279fac606f7b4caf4', '驱魔使者', 'Harrow', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:319a71a70a93e9bc76f061eebd2d60db81fc741a5519348279fac606f7b4caf4' OR (alias_name='驱魔使者' AND target_name='Harrow'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:92282c77732de1181b38f6f6aed351623f784cb7bd040b1ce04b31d282b6a5ff', '驴龙王奥博勃 PRIME', 'OBERON PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:92282c77732de1181b38f6f6aed351623f784cb7bd040b1ce04b31d282b6a5ff' OR (alias_name='驴龙王奥博勃 PRIME' AND target_name='OBERON PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:75b24fd672816961638eecedf516e047cb026bcfce29e3d0a22991974cd3a791', '骰子 P', 'Koumei Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:75b24fd672816961638eecedf516e047cb026bcfce29e3d0a22991974cd3a791' OR (alias_name='骰子 P' AND target_name='Koumei Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:413131070002c9e862d8f167db0079947dd9f13fc1b836ea38df6d5fab80ba4f', '骰子甲', 'Koumei', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:413131070002c9e862d8f167db0079947dd9f13fc1b836ea38df6d5fab80ba4f' OR (alias_name='骰子甲' AND target_name='Koumei'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:2378eb6eebe093497947664ceacd19b98bdff27d850de2c570b813cbe15a3bf5', '高斯', 'Gauss', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:2378eb6eebe093497947664ceacd19b98bdff27d850de2c570b813cbe15a3bf5' OR (alias_name='高斯' AND target_name='Gauss'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:d4ee9ec423d4e995f2d793be428fca2b75b3144bfec07842355389b16d570df0', '高斯 P', 'Gauss Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:d4ee9ec423d4e995f2d793be428fca2b75b3144bfec07842355389b16d570df0' OR (alias_name='高斯 P' AND target_name='Gauss Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:5f9b34446685a7e31c5dd3c5a15011c34ad96b87ea73ac9da215cbe9e9a92e2a', '鬼妹', 'Wisp', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:5f9b34446685a7e31c5dd3c5a15011c34ad96b87ea73ac9da215cbe9e9a92e2a' OR (alias_name='鬼妹' AND target_name='Wisp'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:cdf0ba276a9288e5083c0cfb40a6c4b28bcd467475e75b94df808554fcb6433a', '鬼妹 P', 'Wisp Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:cdf0ba276a9288e5083c0cfb40a6c4b28bcd467475e75b94df808554fcb6433a' OR (alias_name='鬼妹 P' AND target_name='Wisp Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:f1098ce1eda4a900e97241ccecae6422d62cc5058dfb98b89eb16d07b8f7c271', '鬼甲', 'Sevagoth', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f1098ce1eda4a900e97241ccecae6422d62cc5058dfb98b89eb16d07b8f7c271' OR (alias_name='鬼甲' AND target_name='Sevagoth'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:f17555c0c1f0a32f6593c42db2bc62691cfd839e9b53726d78417bb8b75819ec', '鬼甲 P', 'Sevagoth Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f17555c0c1f0a32f6593c42db2bc62691cfd839e9b53726d78417bb8b75819ec' OR (alias_name='鬼甲 P' AND target_name='Sevagoth Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:42a2599d56fe04d17557b639bea1b58cb24987b2c4d9f9e4dfc8e345c61dc7a0', '魅影精灵', 'Mirage', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:42a2599d56fe04d17557b639bea1b58cb24987b2c4d9f9e4dfc8e345c61dc7a0' OR (alias_name='魅影精灵' AND target_name='Mirage'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:d1ee5b0a336d303dfae2b7b41f5a8afc992d31640901f8dc1a4095bd667dbaf9', '鱼刀', '鲮鲤剑', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:d1ee5b0a336d303dfae2b7b41f5a8afc992d31640901f8dc1a4095bd667dbaf9' OR (alias_name='鱼刀' AND target_name='鲮鲤剑'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:151af65f23f130353cc64653b036cf3c495478974f71cd012a0da6cdda1d46bd', '鸟', 'Zephyr', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:151af65f23f130353cc64653b036cf3c495478974f71cd012a0da6cdda1d46bd' OR (alias_name='鸟' AND target_name='Zephyr'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:c5337f828f4fc58ebf6ad60d8d4493c0dca6abcbcd81bd46b09f05fdf32532f0', '鸟姐', 'Zephyr', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:c5337f828f4fc58ebf6ad60d8d4493c0dca6abcbcd81bd46b09f05fdf32532f0' OR (alias_name='鸟姐' AND target_name='Zephyr'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:f44857d8a65029bbe7cacb9607fecf4882e2a2d8f300c39b84c257a68e2deba7', '鸟姐 P', 'Zephyr Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f44857d8a65029bbe7cacb9607fecf4882e2a2d8f300c39b84c257a68e2deba7' OR (alias_name='鸟姐 P' AND target_name='Zephyr Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:d4089f3a68bbba09aba2f716cdbe792dba275b3b95c2f219e099a15287e17ced', '鸡', 'Ember', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:d4089f3a68bbba09aba2f716cdbe792dba275b3b95c2f219e099a15287e17ced' OR (alias_name='鸡' AND target_name='Ember'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:f268bbea300c6ff83c75995c53c23b85fb37fc63f3cf01fe7adf6ba1107f7079', '鸭梨', 'Yareli', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f268bbea300c6ff83c75995c53c23b85fb37fc63f3cf01fe7adf6ba1107f7079' OR (alias_name='鸭梨' AND target_name='Yareli'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:83afbd681ac3916c3ca621f046e8026443edb73cf4cf87241f2b75142008bbe9', '鸭梨 P', 'Yareli Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:83afbd681ac3916c3ca621f046e8026443edb73cf4cf87241f2b75142008bbe9' OR (alias_name='鸭梨 P' AND target_name='Yareli Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:e15e9fca371ff3b9d5adc039a634f002aa5f0771634cbf8d6ec2a541514a662a', '黄星', '阿耶檀识琥珀星', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:e15e9fca371ff3b9d5adc039a634f002aa5f0771634cbf8d6ec2a541514a662a' OR (alias_name='黄星' AND target_name='阿耶檀识琥珀星'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:1476bc17217e883d7fed456e4400f1fd6b1fa6e46ea9bdad07527821a0599967', '黑咖喱', 'Excalibur Umbra', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:1476bc17217e883d7fed456e4400f1fd6b1fa6e46ea9bdad07527821a0599967' OR (alias_name='黑咖喱' AND target_name='Excalibur Umbra'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:ffd593bec308090c624e237af02c2b0aa9ea7140e92719681eedde561377d335', '齐天大圣', 'Wukong', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:ffd593bec308090c624e237af02c2b0aa9ea7140e92719681eedde561377d335' OR (alias_name='齐天大圣' AND target_name='Wukong'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:f9ef41484b0e85e7619c9846ceae329c73e9b56a9b7c0563d5d9dcf2b6c6fb00', '龙甲', 'Chroma', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:f9ef41484b0e85e7619c9846ceae329c73e9b56a9b7c0563d5d9dcf2b6c6fb00' OR (alias_name='龙甲' AND target_name='Chroma'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:ec714d742e7138e88909c32e6d6bf3db9b749710d6428cb4508f892cc5e544c0', '龙甲 P', 'Chroma Prime', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:ec714d742e7138e88909c32e6d6bf3db9b749710d6428cb4508f892cc5e544c0' OR (alias_name='龙甲 P' AND target_name='Chroma Prime'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:90481a7cc3c40b449b09725611639efabbf4afe68692c33b27fbbf3d77d0fd78', '龙🐲🐉甲 PRIME', 'CHROMA PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:90481a7cc3c40b449b09725611639efabbf4afe68692c33b27fbbf3d77d0fd78' OR (alias_name='龙🐲🐉甲 PRIME' AND target_name='CHROMA PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:01e1948dde924fcf80b01ab995f3df22e313aa1cdeb0267de13ec0e33a4a44a3', '龟', 'Atlas', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:01e1948dde924fcf80b01ab995f3df22e313aa1cdeb0267de13ec0e33a4a44a3' OR (alias_name='龟' AND target_name='Atlas'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:2bf5ebb22c4df2e296fca7bbf749decf0743333ae50a8b5272ee86cf1d752a98', '🎵🎶🎼音乐甲 PRIME', 'OCTAVIA PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:2bf5ebb22c4df2e296fca7bbf749decf0743333ae50a8b5272ee86cf1d752a98' OR (alias_name='🎵🎶🎼音乐甲 PRIME' AND target_name='OCTAVIA PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:37f42dc849dcd06d2de2783769f1c47323d7ca6afa4aa672e47e54b418de22a7', '🐒🐵🙈🙉🙊🦍🦧猴子 PRIME', 'WUKONG PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:37f42dc849dcd06d2de2783769f1c47323d7ca6afa4aa672e47e54b418de22a7' OR (alias_name='🐒🐵🙈🙉🙊🦍🦧猴子 PRIME' AND target_name='WUKONG PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:be17084ce9f8e78dfd5dce5b28db3a91dc60f49127cc47bd332c949f1e6879e0', '🐛🪱🪰蛆 PRIME', 'NIDUS PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:be17084ce9f8e78dfd5dce5b28db3a91dc60f49127cc47bd332c949f1e6879e0' OR (alias_name='🐛🪱🪰蛆 PRIME' AND target_name='NIDUS PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:fff7056455cfd7a6808fb34ead8ee45e47b63293faacd547684d2cb886b122de', '🐦🦜🕊🦩🦢鸟姐 PRIME', 'ZEPHYR PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:fff7056455cfd7a6808fb34ead8ee45e47b63293faacd547684d2cb886b122de' OR (alias_name='🐦🦜🕊🦩🦢鸟姐 PRIME' AND target_name='ZEPHYR PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:a7bcfd830505649cf0190cd06ba8a6f19306da869bc4e20dfebe058192dba36c', '💿DJ PRIME', 'OCTAVIA PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:a7bcfd830505649cf0190cd06ba8a6f19306da869bc4e20dfebe058192dba36c' OR (alias_name='💿DJ PRIME' AND target_name='OCTAVIA PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:88476d258c7a3d3f4cc617f5342fc83afaab0f3e811defd1ee152b6d99aba855', '🦋蝴蝶妹 PRIME', 'TITANIA PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:88476d258c7a3d3f4cc617f5342fc83afaab0f3e811defd1ee152b6d99aba855' OR (alias_name='🦋蝴蝶妹 PRIME' AND target_name='TITANIA PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:4eef693cb5fd0cf0f7f9fe067cef7567f9689a789174a02dbbb64fc38d1d86a2', '🦠毒妈 PRIME', 'SARYN PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:4eef693cb5fd0cf0f7f9fe067cef7567f9689a789174a02dbbb64fc38d1d86a2' OR (alias_name='🦠毒妈 PRIME' AND target_name='SARYN PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:fb43755336d4e3221f4b41a030aa2d383d6c271a7f2050b75811bb5a76872322', '🦽 🦼 ♿︎♿♿️轮椅 PRIME', 'ASH PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:fb43755336d4e3221f4b41a030aa2d383d6c271a7f2050b75811bb5a76872322' OR (alias_name='🦽 🦼 ♿︎♿♿️轮椅 PRIME' AND target_name='ASH PRIME'));
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:7fc2aab6fbf86fe70f864a4369f0bd3f3ff1130f76f0e8192dea0666a5046a0b', '🧊冰男队 PRIME', 'FROST PRIME', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE record_key='alias:7fc2aab6fbf86fe70f864a4369f0bd3f3ff1130f76f0e8192dea0666a5046a0b' OR (alias_name='🧊冰男队 PRIME' AND target_name='FROST PRIME'));
+-- 社区别名按正式名称绑定。蜘蛛指 Oraxia，双子只指完整战甲名，外观和 Prime 单独区分。
+-- 传说核心使用市场 slug，大蜘蛛和二蜘蛛按已采纳敌人名称匹配。
+INSERT INTO nnmbot.wf_community_alias (id, record_key, alias_name, target_name, updated_at, version)
+SELECT seed.id, seed.record_key, seed.alias_name, seed.target_name, CURRENT_TIMESTAMP, 0
+FROM (VALUES
+    (1, 'alias:d47deffa0afaedec5e17b7916c5ff6c40a04cd4f592c33fbeea23e20deaf9392', 'C喷', '弧电离子枪'),
+    (2, 'alias:69ac9bd897914f77a055f61e6ac8be1611ea4ee213c431e8493009fb0aed66cf', 'C矛', '铁晶磁轨炮'),
+    (3, 'alias:6195617da4ebed89b5d869f0206351f46e9de41eb4228262d03378030f79e8f0', 'DJ P', 'Octavia Prime'),
+    (4, 'alias:e6bed4933b7759da3ab328b1c02b73887d809bb8d7854298e03f7a6147a2e65b', 'Dj', 'Octavia'),
+    (5, 'alias:0702db8bb6124cdda0be0951b7a5b2b95c313fe094138e6226b618af0cabc728', 'I鞭', '脊椎节鞭'),
+    (6, 'alias:c840a2a85b55333fb06d24a293df6b3453ef493a9119d84eb95a0f19f95a9572', 'O炮', '奥堤克光子枪'),
+    (7, 'alias:97a8f64ee4de8fafb0b9f8ab7a42b1af5e09af4e5d22a70dec3fe6c0f013e131', '☯️暗影阴阳双子生 PRIME', 'EQUINOX PRIME'),
+    (8, 'alias:6bd776af8e306a9a23becbe47c1746ee4332bb5e37cf71dbd5f252e229604fb6', '☵♒︎💧水男 PRIME', 'HYDROID PRIME'),
+    (9, 'alias:de81d9983fddf5973161b19ecc9f97bb3b082d3dd89b8da9bbf51e53ed42097f', '✝主教 PRIME', 'HARROW PRIME'),
+    (10, 'alias:c417071123179494c8897ada591201462560da1550fc5144d9c5bfb1ea25a7af', '一拳超人', 'Atlas'),
+    (11, 'alias:cf1cfc70ef76984f7ba41a6d73c8b0f4d78f68a26641b0a08aeab3216a2ddaf3', '三位一体 PRIME', 'TRINITY PRIME'),
+    (12, 'alias:61a373f9b67277f05ecac69bac5497e26628a4270c09cf3768f49a1b6c39c8bf', '三傻', 'Hydrolyst'),
+    (13, 'alias:5f73719962746d75c44d90dc8e59490ca7932577c05b003ad2feaa50cdc34260', '主教', 'Harrow'),
+    (14, 'alias:21c51e82db6dca4d1ca778a004f93f00a60e385fe8635eec1561425040b00fc1', '主教 P', 'Harrow Prime'),
+    (15, 'alias:2ad781d938b682c48a429d3c1c27c568aa8d6ff393787939d278c158ed93d2a6', '二傻', 'Gantulyst'),
+    (16, 'alias:a2bc925b25db9c491b4165eee797a86c32fda571f55f51a38194e4706565ca13', '人马', 'Dagath'),
+    (17, 'alias:2106b0e34775829b1c087e02c1483f6265396f7b292be487d4c170aebefaf532', '人马 P', 'Dagath Prime'),
+    (18, 'alias:a6b732309d90c4a1725f16771f02470e6afe743d8462740a8c4f1687158148e4', '但丁', 'Dante'),
+    (19, 'alias:4b71639711715142f239450c32e0818def5b5aafb01d2eef2f014cbe2e7743be', '但丁 P', 'Dante Prime'),
+    (20, 'alias:468e69cbf8c9510f5f6495b1d8f579d1b0b105b94022b6a6140de676e4188375', '僧甲', 'Baruuk'),
+    (21, 'alias:ab7c3a0b33d58898a006c6ed9ac2332c75d4a08e3212dd9a39fd2562283282ae', '兆力使', 'Teralyst'),
+    (22, 'alias:6da8dbc382d90867711286db5af32ed408ac4e8bf9e687c11c91b1b8de91677b', '冰男', 'Frost'),
+    (23, 'alias:3f730d765c2625a7e210267daebac7b6c4b667c33e19bac1f78b780868ec53ca', '冰男 P', 'Frost Prime'),
+    (24, 'alias:38321e71bbeed072a9678ea60556c22b66ced3aa74ba0867cc7d820775f4a319', '冰队', 'Frost'),
+    (25, 'alias:30fbdee6d45b4132d62d27593af540fbe3cc184744f2795ad4a5df646a9fafa1', '冰队 P', 'Frost Prime'),
+    (26, 'alias:d69930053b0b862063017487b9096754c22d58ce83cc8209d8dae9479d7eb583', '冰雪寒霜', 'Frost'),
+    (27, 'alias:ad955c775e3b0a2e46e5ac00ba660cdcaed2dbd54706c6a89f8e218366ddca1f', '减速娃', 'Nova'),
+    (28, 'alias:962c1678fd0f73a97de2072259094cea3bcf14de667ae14e42f93f551a38f418', '刀哥', 'Kullervo'),
+    (29, 'alias:df8642fbbd7246a0e0573e9d61380c6ef18b641dd11a2dab3ff63c112297d822', '刀哥 P', 'Kullervo Prime'),
+    (30, 'alias:745e202621df604b35953c5cebea6bf21e1d2c7d6886a94ed8f6adf5969d685b', '加速娃', 'Nova'),
+    (31, 'alias:eead4639351a3e465ab8ef6662bb982300b28c7c49caf3669b426048d4c64ea0', '加速娃 P', 'Nova Prime'),
+    (32, 'alias:204d92fa4d231882c7e4825417a8b9672c740a3bcbda06485e061015a3453e7d', '卡利班', 'Caliban'),
+    (33, 'alias:5a537c144d918493e8e4b36a768df64f27aaa7841a8d98f4727961c98704fd2b', '卡利班 P', 'Caliban Prime'),
+    (39, 'alias:a4e68040df2e093e42121d9a26a8754e6d0a92557fdfb816279268cf9572b438', '吉他 p', 'Temple Prime'),
+    (40, 'alias:c632d36407c37b19b015692bbc8c0da3f28eecc14a6f1e3af17ccdb6586e6bab', '吉他甲', 'Temple'),
+    (41, 'alias:a2831bb9948406c8cae93c10c2d45cadd430fdd8ec5180ba2f522a9bead1dd16', '吹风机', '寇恩热能枪'),
+    (42, 'alias:b2f03db1f969717c46889ec670797027f37415c7a78efff2957a9cfbcff585fe', '咖喱', 'Excalibur'),
+    (43, 'alias:1086ee81215c431c8dab8ddd5967a5c62ecb649a10d3f9186abc716b10917689', '咖喱 P', 'Excalibur Prime'),
+    (44, 'alias:36fd773ac83ed866a751ea2afa6e7d089872398be01a805179ab74fcbd9cb149', '咖喱棒', 'Excalibur'),
+    (45, 'alias:93c1ed05a31f617923a3e839858dab3cf568f9245b5d2017cfd22ccbdd38ef99', '咖喱棒 P', 'Excalibur Prime'),
+    (46, 'alias:29be6da31ec7e6f642b7a2fc5efeb22a53edd2480267ff84655186bdbee18216', '哪吒', 'Nezha'),
+    (47, 'alias:8aea5721c1378dcc2ded82466ecf62336230aa28bb038e3e6e982f588223aee3', '哪吒 P', 'Nezha Prime'),
+    (48, 'alias:d1b578ba93aad06ec9f34ef68d6c4adb341aa7ba5bd199fcc230a21e39a55a1c', '哪吒 PRIME', 'NEZHA PRIME'),
+    (49, 'alias:e4baf0f83fd43524dad4fa7980752629acfd10cd49c0a11f5cc14a61ced420ca', '啊什', 'Ash'),
+    (50, 'alias:4e91d5a044df5303f285d6f6d6814b3e85f2c4529a7f327a0fdd743da77564b5', '啊屎', 'Ash'),
+    (51, 'alias:46931e9ce059e354872e6987fb2b466c985ab24d6fb54d50d3197fbc61679bb8', '喵猫😺😸😹😻😼😽🙀😿😾🐱甲 PRIME', 'KHORA PRIME'),
+    (52, 'alias:c5a6f4cb9c4f2394ecf10ac3d8fb7d2dcd5189adc576162e4e36e79836c4590d', '喷火器', 'Ignis'),
+    (53, 'alias:5bbaf4c7e018f8efaf0ccc1b2366e7f6c8e194fe670d7a885b8899138a4d8268', '土甲', 'Atlas'),
+    (54, 'alias:7d6ceec6700ed75b93e54c02aaf9d537efffe44878ab1a4d57c5d984cace5115', '土甲 P', 'Atlas Prime'),
+    (55, 'alias:2f57c10da8a3913b95d31fe35e992f9167685539bfe07b58942a02a8e3ac02f1', '土甲 PRIME', 'ATLAS PRIME'),
+    (56, 'alias:f2d099711d659418ac6dbbe431be7defdcfb655f237780b264565a1cd531cbba', '圣剑', 'Excalibur'),
+    (57, 'alias:29fd44f66346b7aa7fa9ba0b6f4fd3b7d6544cee024794b78511a86f9c78a1b3', '圣剑 p', 'Excalibur Prime'),
+    (58, 'alias:25a1e513e6615f6813795610d56b47fc8300214dc3453278cc37cbf58c7b427c', '圣拳武僧', 'Baruuk'),
+    (59, 'alias:22a84b5ee2b136b05f310d37420017ffabb8bfa61812fdb02d3aab09a035a836', '圣枪弥撒', 'Mesa'),
+    (60, 'alias:305a8e9c2837a29a507672d03cbb9ce08174973849bb3c6dbef3d1c39e4f2f78', '圣殿', 'Arca Plasmor'),
+    (61, 'alias:ee15fb4d3bc81c67ae962c2d5dc9b8cd1351ee00a7353512374877fc24ae6765', '夜店', 'Revenant'),
+    (62, 'alias:cb448339365f036c14a9dc067891d9eb075d2cc0b35b31b25876c828b5192608', '夜店 P', 'Revenant Prime'),
+    (63, 'alias:6dce4bab69917437a617c3fdfe29fc28ad084f6370034126d64c27b3f633b3d6', '夜灵', 'Revenant'),
+    (64, 'alias:ac8363caa25fa993ef1b48930f6faffc909933b6c88f8b4d6fef6dfeb6968d90', '夜灵夜店 PRIME', 'REVENANT PRIME'),
+    (65, 'alias:4442df71b25e98377c15b9edda04ccd5c10e28aaf00d16c394ecf6f2097d33c6', '夜灵甲', 'Revenant'),
+    (66, 'alias:c4485d1da107083b2325b26f4bc59750c8c87645dc121551c782e6a987239bc5', '夜灵甲 P', 'Revenant Prime'),
+    (67, 'alias:bfff4dfe6491669366750055d188e0fa910dad11b74c583dfd54c433c73e3f5a', '大neinei', 'Trinity'),
+    (68, 'alias:515e019632e67c86fe4511cd3fad3bba8f428f18e9197445e7fce002e6b9dad8', '大傻', 'Teralyst'),
+    (69, 'alias:8a0aab5e5782d3d6243d71211926dabd94e76a692588dce3679c52a3623a35ae', '女枪', 'Mesa'),
+    (70, 'alias:2d29b3dbdb99387225361158ceb1649924e1c33ed24131398bf053276e8b823d', '女枪 P', 'Mesa Prime'),
+    (71, 'alias:e9f1dbfb1c79cd8e8719adc08629f4310abc781814262ff558cee7aa12601269', '女枪🔫 PRIME', 'MESA PRIME'),
+    (72, 'alias:64f29842376d40c187972c80872957e8b578030c92cbd513bb0e91fd2dfc6341', '女汉 P', 'Valkyr Prime'),
+    (73, 'alias:8e1c178bf1109033f0128015b991fed71b11b448484a1f677dc9bfec9a608891', '女汉子', 'Valkyr'),
+    (74, 'alias:41294008b44b94d0b74531bd2b9ff138bb16f3b2f54d8576c8e68e8b1fbe63f8', '女汉子 PRIME', 'VALKYR PRIME'),
+    (75, 'alias:694a199cac3121a7206dfe2eeff6375cbde49f67af300e6663df18b3a50ea88c', '奶', 'Trinity'),
+    (76, 'alias:1416c01c20d73fe6675a816fbf571aec877684eea980d2ab784ff449f3cdea10', '奶 P', 'Trinity Prime'),
+    (77, 'alias:0e93a2d59cbda37f09d26aa63c9d8f08e04edf60909db0c645059d5aa0076681', '奶妈', 'Trinity'),
+    (78, 'alias:675b66b33016e1a942147f4fcf938abf4285e179bd5d8719747a9a24ddde418a', '奶妈 P', 'Trinity Prime'),
+    (79, 'alias:964adc00f0e1770982f92a757f760c1379f9a94027f488cb2a0d987f7b5dec2d', '奶爸', 'Oberon'),
+    (80, 'alias:e89699bb4b9cab60ed7f57a65b37c69373902db6a5aab9ad6b105ba5b540abcb', '奶爸 p', 'Oberon Prime'),
+    (81, 'alias:05d15e4a1f6e9801114a1fe6298c6666c5b3a547b2d84ef2a47b07a97a634463', '奶🍼👵🐄👨‍🍼爸 PRIME', 'OBERON PRIME'),
+    (82, 'alias:25b6e01dc1b4fd8fcc3273d723ad0e700ccffd07a0d91bc6b4c0c5dd52ee784b', '奶🍼👵🐄👩‍🍼妈 PRIME', 'TRINITY PRIME'),
+    (83, 'alias:efa136607d31396da424f1f88aac77e45eb78165fd2c22e3cdac6d51e3c81e90', '奸商', 'Baro Ki''Teer'),
+    (84, 'alias:09fe91f3a10346d7fdd0baf6ab32a6e4597a2ca3db9b198f54e9acbdfb866bd8', '姐妹', 'Sister'),
+    (85, 'alias:a6c9d7dea700d55d48b8f49ace750209f321b3e285426134265b3f59d660e73e', '孔梅', 'Koumei'),
+    (86, 'alias:08a248b047181afb7fe8ad853dd4e5386ced859beef6566d89e001910f8f9504', '孔梅 P', 'Koumei Prime'),
+    (87, 'alias:6dab087bc03a12dde7255e498dfc3a101ae59bc2fc83c6c5396af8338c832895', '孙悟空 PRIME', 'WUKONG PRIME'),
+    (88, 'alias:5d78619c7491da9708b14a1a2ed5b67b51a0bcd8e02b413a48845374d30d411f', '宝石妹', 'Citrine'),
+    (89, 'alias:a683defd17080358d72588636476b0767bb9a38308e9c6008686c996a8539c1f', '宝石妹 P', 'Citrine Prime'),
+    (90, 'alias:9110ace7389c8c225c97e250304e1369b021d6a386c9b57bc925099d9a69d6dc', '宝石甲', 'Citrine'),
+    (91, 'alias:f8d5c1fdd8b94a7a37f6f5998267409cf8045ccf2e0d4b34921ff4225aedce35', '小丑', 'Mirage'),
+    (92, 'alias:6aa65cca54695ce23c44d483e5d995be7718676f3f3978d465b3f3b1c08368af', '小丑 P', 'Mirage Prime'),
+    (93, 'alias:a53c9be97611ef30444e900887deacaa678aaa89723a30fade817041aebd58b0', '小丑🃠🃏🤡🃏 PRIME', 'MIRAGE PRIME'),
+    (94, 'alias:0eb6ec0e0f409d5f610a7df3c63850cd9c51821fad8f2a36aaf426aaba118167', '小明', 'Limbo'),
+    (95, 'alias:da19d853caa34fbb794651b2944c037339635c1b2f1891cf697203bff8caff88', '小明 P', 'Limbo Prime'),
+    (96, 'alias:ad84b602af0757894e11f6ffe04f94c524ea1fb123434696be419b9968a69b32', '小李明博 PRIME', 'LIMBO PRIME'),
+    (97, 'alias:3d8599085a952cc45f59959d2eaf576f2112b2c143fb3eb21dcfa4b29512772c', '工程', 'Vauban'),
+    (98, 'alias:a7e3c553d589d147c5fc57a7c45ce96c9a04bac82157b30f5b7a2ec53f17a23f', '工程 P', 'Vauban Prime'),
+    (99, 'alias:4b0540571b533cab61ddcc3a46586e3f3e95392c77b811de8720e74b8263b43b', '工程 PRIME', 'VAUBAN PRIME'),
+    (100, 'alias:85b1b691a6c1eec17bf54b72b8ce263d75b99d293808f31ad156d63f30c3b9eb', '巨力使', 'Gantulyst'),
+    (101, 'alias:c2cd8fcffcac16f06faa91712718baf86fb41aea311468a30e358b4d3a2bfa1a', '弓妹', 'Ivara'),
+    (102, 'alias:ba5c0f1c533835b6d00e455dcd70f1aad0f4d006325b0df5877dec8541f83d44', '弓妹 P', 'Ivara Prime'),
+    (103, 'alias:37a657a21fdfe4ad591190271a88bec0a1003a678b58fa838ad4180f8de1028d', '弓🏹️妹 PRIME', 'IVARA PRIME'),
+    (104, 'alias:fba427e4e9e51851ab572afdb81745763475f415cbbae3eca0e311b159025b3d', '弱鸡', 'Loki'),
+    (105, 'alias:28219f09976acc6b3eae54fd77a4a1330531e18bca62e021d3fa5f43716c7d0e', '御魂主宰', 'Nekros'),
+    (106, 'alias:43e3edd33f1779b3c54f8d70a411b5fd31b1e14e7cad2e27f3ecce02b96e86db', '恶魔甲', 'Uriel'),
+    (107, 'alias:c2442e1bfdcc6fa61bf1e722e302d17265fef124f3d1ee45626cef04d03e9081', '恶魔甲 p', 'Uriel Prime'),
+    (108, 'alias:381c95c55ce2117e5ba13388c5d1f3bed0ad17ede37e52baf53c1e5d684c5c58', '恸哭女妖', 'Banshee'),
+    (109, 'alias:81e16a2bc349e3fc295898d964d49cb29ea2de24e0f8c18228787225bbd170a3', '悟空', 'Wukong'),
+    (110, 'alias:055b85d84083b066ec44ba21a54dad32400d010d0db406b36fb34fc480a421d2', '悟空 P', 'Wukong Prime'),
+    (111, 'alias:8539bf54a9cb5de2ec20b4ed35e2aaee11a446ea94bf43f20e40841090cf424b', '惊涛骇浪', 'Hydroid'),
+    (112, 'alias:298fa8885cbd52e6f52036c48780b55a6a95dfdd9c3c1bce3a4616b4195af57f', '感染甲', 'Nidus'),
+    (113, 'alias:04b4f41d32d949aace1410b254523e142b6fb7a38ecd904988955e19827e719d', '扶他', 'Equinox'),
+    (114, 'alias:afb4c94be32531cf469eed39c5aed1e653b3a44673d6cd0e9a463b064bf5e7bd', '扶她', 'Equinox'),
+    (115, 'alias:77615e76381f8fd9bc6b96cae512f3ba2c91d901218631ee6b0a6a5f1b45a5e5', '扶她 P', 'Equinox Prime'),
+    (116, 'alias:8e81fa62d575f65f1b1dab5cb4e55f3b2ce73596ac1f2992120b55c6a21d372f', '扶她 PRIME', 'EQUINOX PRIME'),
+    (117, 'alias:448ac17515f5192beb5141860483401e908b1af2db845dcdb38b129bbf8908bd', '摸', 'Nekros'),
+    (118, 'alias:f97f99a32f2f3a63df9c7d0d1393291d9dfcc0524b9f629b5e3f599e667b6e04', '摸尸', 'Nekros'),
+    (119, 'alias:38e243e566b94aad91ed5397ec7acae2a96418f5b09d0a138aa95ae576b8538d', '摸尸 P', 'Nekros Prime'),
+    (120, 'alias:0acb76e0b4618f06fb863afc94330cc0c7c44f1b7031741ae4c693f01c39e71c', '摸尸 PRIME', 'NEKROS PRIME'),
+    (121, 'alias:bee89ce7b29ae7fd11fb99e7c4187708cd202cf86fe91080843918ac449c8c52', '撼天', 'Atlas'),
+    (122, 'alias:3ba8a3ffcd4289672ac79d513db485c750556c102fe2d1f4ee1d4830eee87849', '撼天刑者', 'Atlas'),
+    (123, 'alias:c0f4cd1d64c78425a62e0e4a2e02c90e39f8e4053637288a9165fe91aab90e7a', '救赎者', 'Redeemer'),
+    (124, 'alias:5289da220d1c0bc8ca5da25f013a5234757eca1e4dfb9f8db17d9981918c1b0a', '斯巴达', 'Styanax'),
+    (125, 'alias:5d1a0840204bc9ab5afadbc076c4c833a753de936722f7601aaa2ad283fde7d4', '斯巴达 P', 'Styanax Prime'),
+    (126, 'alias:edc0ad9c8db7274cdccdbf5989deb2cdf60448b0f39292e7b5a22db9dd7a1c82', '无头', 'Dagath'),
+    (127, 'alias:0cb13da2985d515bdac2f7713e268f55ac1cba9bad767c7b3e50231b550f0d4e', '无头 P', 'Dagath Prime'),
+    (128, 'alias:79d3ce2660cc265ee1f4cdd7a81576259b21fda3e82f131be2241f71a1e9de05', '易爆反弹', 'Volatile Rebound'),
+    (129, 'alias:cfbdcf7d3379e6cf9445422449604b2655478770b45959148044a32c064cb1b2', '易爆速返', 'Volatile Quick Return'),
+    (130, 'alias:d53ae4c1cdb5cb76787e1e96b0e483cf74618c77f4dd1fde88f32dc7c0d3ea95', '杀妈刀', 'Paracesis'),
+    (131, 'alias:b96baf628aae250164ee84313d49608d4ccb08e27ff98bdf64b406536b0c7bb5', '李明博', 'Limbo'),
+    (132, 'alias:a923d03c5f5998f32b0edf43ae2ca6892f8f0fdf57cc0d656c7e84c05a3da796', '杰德', 'Jade'),
+    (133, 'alias:58101216ca400bef582145f12be4aeaa052a4224cf474f9bfb4a0c034409ece5', '杰德 P', 'Jade Prime'),
+    (134, 'alias:9ecc208070ca2316c8cd78b1b5df5ea694dfe20e268edfee588eecdd22f5cdf6', '核桃', 'Relic'),
+    (135, 'alias:1e0a289cd34aaf90cc19ac5d25b855ba4cf8389893d8c3f3561dd2409db89dc8', '歌姬', 'Octavia'),
+    (136, 'alias:fdfc92a6fe6c012f1f1c17c12a12aae164da3bd6d9d555eaf00157d71a8e9f05', '武僧', 'Baruuk'),
+    (137, 'alias:4a1c7c5ba066d3a1376d1b83213e1d4b3040001b3f9612c8cedd6ce6d15e04cc', '武僧拳师 PRIME', 'BARUUK PRIME'),
+    (138, 'alias:c7a435bb4f4c624142728f7f0b694089d12293a168984622a250562f1f9739ef', '武增', 'Baruuk'),
+    (140, 'alias:7f28fe937af655813c4d0d7622463b91535a37d9dd693344dbc8a248660214c2', '母牛', 'Hildryn'),
+    (141, 'alias:73714ee5fa7bcdfbf77f12647e61d1471deba50521cdeae02eece7c7851db1f5', '母牛 P', 'Hildryn Prime'),
+    (142, 'alias:eae47c04fd6301326fcf0d45866fe2429e033488ef8fadd3425a505f82ebad77', '毒妈', 'Saryn'),
+    (143, 'alias:ed283ee5adfe8f8cc525e56ffbffc45234dff731c611cf7209bc11130121fb19', '毒妈 P', 'Saryn Prime'),
+    (144, 'alias:4fc625148314a7714a7c56d2d367aa7fd5c55f43a60b350660f32b29219c4dfb', '水力使', 'Hydrolyst'),
+    (145, 'alias:f7b4ea5d8ec77d93039cb9c338901741e255a83be6c2b6dc387ce475faf5e28b', '水妹', 'Yareli'),
+    (146, 'alias:4d250cc1e0d086653200e5e0c3ee3e290d079873cef76433321081e59970cd54', '水妹 P', 'Yareli Prime'),
+    (147, 'alias:0221fefd26054f335ec28069fee02e71a0da9f67c525ae44eaf55c88f1a38fa0', '水晶', 'Citrine'),
+    (148, 'alias:26943687bb8b2a32e42bce5c651079015709b8974bb6645ae9922036ac5f80f3', '水晶 P', 'Citrine Prime'),
+    (149, 'alias:88e04a826a179046855bfc5cdb7574d89bcadfe2b1e8326624179fcad8cfa191', '水甲', 'Hydroid'),
+    (150, 'alias:0218859d4812a4c651328a109423993d1f9744800346e88654086c28794e9229', '水男', 'Hydroid'),
+    (151, 'alias:6268d28e74744cf6bcf259a2cd63624e80f2b02e0c658ffa93376d145fde995e', '水男 P', 'Hydroid Prime'),
+    (152, 'alias:add7732ca6ca5da2bec1311a0a4c492b83e4a6a0d6a0f51e3168ed74f9628618', '永恒烈焰', 'Ember'),
+    (153, 'alias:095202cf438958ab813bd237ab2fc0f923351ce637510e2d0555d9806bf94056', '沙⏳🏜️甲 PRIME', 'INAROS PRIME'),
+    (154, 'alias:1c624cf37393de7bbf2e4810e68cad11d9e17f1bf1bf6b5346d41888021a54fe', '沙甲', 'Inaros'),
+    (155, 'alias:993e9b949e1207109e439ce19e04b1f54d4e74a28371e664ffe3699c0d5fb2be', '沙甲 P', 'Inaros Prime'),
+    (156, 'alias:ca25daec5f0238d34a7960fd1c2f2218d6779dd060dce2e4817ee796b6876fed', '洛基', 'Loki'),
+    (157, 'alias:bb24385e4e40c00a7e16bd9709db2e8f31ab5c644410d4a8fbaad330b4a5da0a', '洛基 P', 'Loki Prime'),
+    (158, 'alias:7a4f0fc82cd6c771945a1518afda1f70f76996542e2a31cee308ae761f3f7217', '洛弱基鸡🐔🐤🐓🐥🐣 PRIME', 'LOKI PRIME'),
+    (159, 'alias:02a735ff208d921ecb7f40752cc44bfb467703cdb3d7d37135332fa516bb5700', '海王', 'Hydroid'),
+    (160, 'alias:7c9f19762c91a6ac7e037ed55b593135fe5edd65a84db1eb6c1435f8ce7e861a', '滑板妹', 'Yareli'),
+    (161, 'alias:2fd803c6dfb42921497d39848b22324eebac4e8aadb1e016beab6dc4840e7955', '滑板妹 P', 'Yareli Prime'),
+    (162, 'alias:7073e52180791a7ff03016282fd9ce6206e3f42a358a8dbe6c8352836a36a562', '火女', 'Ember'),
+    (163, 'alias:5fc7f499d39d86ef9746685e561729813328ee9613f233c9129f306c8e50f101', '火妹', 'Ember'),
+    (164, 'alias:625e2c536d9bb28c23e20b9c3f0c925530df23e5b8d299f07e8d567c584e290b', '火妹 P', 'Ember Prime'),
+    (165, 'alias:69f16c29ebd0973c76d52e27b2d4e6573f0d84adcb5f75d50054f976e4de19c9', '火甲', 'Ember'),
+    (166, 'alias:72a009d84952ad0e2a648afcdd1fe2675a74a8a9206ee1bc95d78ed29221c88c', '火男', 'Ember'),
+    (167, 'alias:5f5be036c92da660c614276f80f4b6782ee1d01da98c4fa75f952cdd8179e377', '火鸡', 'Ember'),
+    (168, 'alias:d1651a1350dd46bed886474b83f4092e7efe5926ea28718f08e032a3d7a730a2', '火鸡 P', 'Ember Prime'),
+    (169, 'alias:77952df917df613779bffec99f881844e580c2fc867f8d54449cbbbc573a390d', '火鸡🦃️🐔🐤🐓🐥🐣 PRIME', 'EMBER PRIME'),
+    (170, 'alias:c35d94e3d89cd731059f7d6f9ec690eb25ef3e9a295d9c1282a8e7a580d1569f', '灰烬', 'Ash'),
+    (171, 'alias:a37730661fc11db9a2007892f3c2311ed93d2262d9f324578f8fcbcbd6f1f1e6', '炼金', 'Lavos'),
+    (172, 'alias:e7eee83a310e931ec9215f2dd49b0160a076402da412ec0aefbda8d93ab116b1', '炼金 P', 'Lavos Prime'),
+    (173, 'alias:257c0efe111c0a01f690ae91b02a4629fc6277675fb00bcac5a0bccfb14df699', '牛', 'Rhino'),
+    (174, 'alias:b9f4dcb630504e67b9c53b66fa9cbd27d816768879a78ffb49d76e1dce231bec', '牛 P', 'Rhino Prime'),
+    (175, 'alias:4a66705fbfd430fbb14832e572a3a31861206e524d36299812da25a36bc2da30', '牛甲', 'Rhino'),
+    (176, 'alias:63924561cb0afcce6a773f9c31356642172e4cd5586e907934f9ea5ad2e77e2b', '牛甲 P', 'Rhino Prime'),
+    (177, 'alias:28584285500b440c364e509c4c1c27abc5f5269092c1c9199f553575324e17e5', '牢九', 'Cyte-09'),
+    (178, 'alias:53ac7d30ced8d03fe36e4e8e6ff4731dbeb3cd75b943c308f6bc103ca08f8ac0', '牢九 P', 'Cyte-09 Prime'),
+    (179, 'alias:b10cbf1029fe535d182eccd9b586f6fd73aa10908d9240955ebd352511a7a775', '犀牛', 'Rhino'),
+    (180, 'alias:76b0c07fdda5445122ebc3167f217994956e34ffe3895e19328634639e5c8147', '犀牛🐂🐄🐃🦏🐌🐮 PRIME', 'RHINO PRIME'),
+    (181, 'alias:3b20b80f046def557ab771e94a3a107adfd0fe5221d996fb97eb3ee4be13eaf2', '狼妹', 'Voruna'),
+    (182, 'alias:aa755a00888098878c4df2105b75c0edd8587751b796b6f113c96b799cd3ceda', '狼妹 P', 'Voruna Prime'),
+    (183, 'alias:bc68598913ff95c12c1d203f6c8191a2e6487d6a9340f64bda53ebe2885a4357', '狼甲', 'Voruna'),
+    (184, 'alias:aa18d4096478832e2f71f1ea85c8139ff2e2e67e00768c7c74dc06185e0a046f', '狼甲 P', 'Voruna Prime'),
+    (185, 'alias:68d85093e4a40a2a70804455257d8ac35f51564df7fa2f86e7e5a2daf630ab19', '猫甲', 'Khora'),
+    (186, 'alias:ff31615eb781f9a0427630b611aea2242bffdfd9cc9ab9f6c44079320f7eb524', '猫甲 P', 'Khora Prime'),
+    (187, 'alias:b37f82813678b4c5853256028c8979d7e188ccc907fad3d7cf2a2df271f4ec15', '猴', 'Wukong'),
+    (188, 'alias:6bd8c11b2c9bbf523f17b0d0a01c68cbcf08eafbc951e11d3d6810f558a59e90', '猴子', 'Wukong'),
+    (189, 'alias:0cee3b8a07bdcc466febaac06ae1ecdb7f9c36e5735446e2b33f599e6ec7e4b4', '猴子 P', 'Wukong Prime'),
+    (190, 'alias:d6a83e52f7364c8944b247e5f77d31d7cfeac4f4e259f8e68bb4212a595a8555', '玄骸', 'Kuva Lich'),
+    (191, 'alias:f72461cb5592b9e8f581ac105a7e0636d7def88de7c1920e63d2c2037d9f7fe1', '玻琉璃 PRIME', 'GARA PRIME'),
+    (192, 'alias:fb5bc6d778a1bf298f74f4ac0b40f7de0e7d1e41332e3a81dc99e98223f90bde', '玻璃', 'Gara'),
+    (193, 'alias:e68982bafff8bbb44557c8a5be170d0653905f675ff03d99d9259a5df088e52a', '玻璃 P', 'Gara Prime'),
+    (194, 'alias:8f2e35129c771048b1c810b912e11794ff0fc3123e0d0abee051f256f35b48bb', '玻璃喷', '碎裂者'),
+    (195, 'alias:200612b3e20e475c1b9a14ee00272cb93fce34eb21ff317e9c959b0ac98b4b69', '玻璃甲', 'Gara'),
+    (196, 'alias:e85955e93cbbd8f330515ee4a6a2c7ef53eed543bb5d15646b6d9516d60f32f1', '琉璃仕女', 'Gara'),
+    (197, 'alias:cb41617bd2fe4a2454a5313dcf9aa45042389ed476ebf8b183c7bb66c9474fc6', '瓦喵', 'Valkyr'),
+    (198, 'alias:5d879548ce513b3a6ef887d1ac2fe7ea08fe1fb921413014eb57e88f60ea1185', '瓦喵 P', 'Valkyr Prime'),
+    (199, 'alias:5712e0e0e3dd15f8182d9edd8f0193b25a04cf4fa54b760f27ab4f2e314e84d2', '瓦姐', 'Valkyr'),
+    (200, 'alias:88d87953c7bf2057a1d4e670652b518c7389360fc88d2d4bad8e18884d24480d', '瓦尔基里喵 PRIME', 'VALKYR PRIME'),
+    (201, 'alias:f941d5b7628ba41d73e309adbd2c886deaefc5316025cf91bcab43cada24df85', '电⚡️男队 PRIME', 'VOLT PRIME'),
+    (202, 'alias:91ac1e0030a287f255e67def1c329a3806af1a2d251a09f3a3416df0f740890b', '电妹', 'Gyre'),
+    (203, 'alias:64de2848c86151b929c9395a24e6daf59f0d014a7dc67e1dc7fce1233aff5785', '电妹 P', 'Gyre Prime'),
+    (204, 'alias:78e18c5a815b065d11a81af86d389e3696d72ce36771eab0c491447543dbdb99', '电浆炮', 'Arca Plasmor'),
+    (205, 'alias:85980f5dbe4ff9502803b203addc5181e2b747a8e9dbaac1c5a1c25770215236', '电男', 'Volt'),
+    (206, 'alias:08638e5c17c4664d203d16b752d3edd93732bcd236bb86b6c6117277aef49949', '电男 P', 'Volt Prime'),
+    (207, 'alias:7d03574e6f234d8436c13787792f1094c51fc99100720e9adbf82bac8dbfc327', '电队', 'Volt'),
+    (208, 'alias:f5e9a6dde1f41e4cc28ca658a3046ee0fd63aefdbaaded4034ddd2a8db3d97c3', '矛兵', 'Styanax'),
+    (209, 'alias:e50647ff978e329703af2dbe82fff2a399a831e63861b08ab704a92c07462da5', '石头', 'Atlas'),
+    (210, 'alias:42fa0297323dd8083baf09cf926168777891f25bdecadc64b60631e7080d6bff', '石甲', 'Atlas'),
+    (211, 'alias:c8a5f9a10c6ea8f5ca7767660623941a56154fff405e33f80e0633973b05bfdb', '石甲 P', 'Atlas Prime'),
+    (212, 'alias:379adaf74d156d1c6c480c1b754e4e5ef699532f673d99883d705585d65ef606', '石男', 'Atlas'),
+    (213, 'alias:b36a9a9917466b8be5ff77b7b96109aca9d6e04902d3a117693ebc0dac708377', '磁力', 'Mag'),
+    (214, 'alias:0fa783b99f3afdcdabec69e6f6d20b3bd445be46f3ada625bbb23972e07be191', '磁妹', 'Mag'),
+    (215, 'alias:a128e59719d3423de3f3949cceec86d7523277fe8de0c376ec0c4a09a2cf7de0', '磁妹 P', 'Mag Prime'),
+    (216, 'alias:1056673ac31fb8b6997eec5f98686ba1cb92cec45614bb32d44b39a4fe0cc841', '磁🧲妹 PRIME', 'MAG PRIME'),
+    (217, 'alias:26ef076641b6b7df1c56dab568531a7f75105f402e8cad47abd32d6874849cc0', '神弓游侠', 'Ivara'),
+    (218, 'alias:f3b9fdc774b58cba18ed6ed3f9fc17f9ae693b44b0486da34e08241278f7dfa4', '紫卡', 'Riven Mod'),
+    (219, 'alias:e0afb990def18374d7b30e273e8141458d72353843f426cd770d315216281c03', '翡翠', 'Jade'),
+    (220, 'alias:7e7738fb73d140e081812edd8f7b31e2bd4b4eda82fb89e45c570b11cb6247bc', '翡翠 P', 'Jade Prime'),
+    (221, 'alias:a57b0b14aae11df895301c738ce475bcb54a97c228fa43e770dd7567dd7fe8b4', '肥宅', 'Grendel'),
+    (222, 'alias:3e8faf6f2ca38176f329fc2eb57ef7f0bfdf7d044386cdf355ceac51c9eda463', '肥宅 P', 'Grendel Prime'),
+    (223, 'alias:150825e36f4be2baf17567916ace9db5611e0673399428c211e2c6301633aa01', '胖哥', 'Grendel'),
+    (224, 'alias:902b3d1a6e9dd7dbed52fee1b043c526f40d30a2922080877612ef7057c20f77', '脑淤血', 'Nyx'),
+    (225, 'alias:eddbe4c370caac2ddc6a74a6620239bc2a8c271e44c49d82b08320be3fc76571', '脑溢血', 'Nyx'),
+    (226, 'alias:22b47a270d728d9bc7b81b2a296d4863efa5f59e63bf81b49bbb6dd20ac4dca9', '脑溢血 PRIME', 'NYX PRIME'),
+    (227, 'alias:79152c248e0dcb9e2618df214a23e463c2b5c138b63afe65f166f0e48baf4eb5', '脑溢血 p', 'Nyx Prime'),
+    (228, 'alias:9205863e81e739b255f93fd9ba27b6669195ec2c067dffde273fd0519d557706', '花女', 'Wisp'),
+    (229, 'alias:49ad5003ae741b942e26d6d0c9211486c3d87364ce88577fccd1190646a5aa04', '花妈', 'Wisp'),
+    (230, 'alias:f07bd7d69106de7b95d6e1f7e9874331170a880cec1d7ac6bc4da807189c6e7f', '花甲', 'Wisp'),
+    (231, 'alias:fc3e7b58e7094510ed52b77b76ea265541d138472aab88703b2b6b9fa6705c81', '花甲 P', 'Wisp Prime'),
+    (232, 'alias:c6600dbd8c2fc08a9aefb2741ca2431285d2b226ea4cd22e6d5e91b0620d59d4', '茶妹', 'Protea'),
+    (233, 'alias:58d77712211acedbd89896d1c9ded9db477a45ffb39f194fb5cf6516077ce83a', '茶妹 P', 'Protea Prime'),
+    (234, 'alias:2e0349dffed060ebbfd276bc29a408681e72e3c01dded01513d6eb730936822e', '菊花', '阿耶檀识 Anasa 塑像'),
+    (235, 'alias:33b4206d47387632909346da1cb819820f239cce5b58635bc0f0f9e6838b3253', '蓝星', 'Ayatan Cyan Star'),
+    (236, 'alias:a2110bf767bec722337975e57f20e15b49ef46f983f402a775e2566e6e68199b', '蘑菇 p', 'Nokko Prime'),
+    (237, 'alias:f05e135c448c70986a50ee71ef364b93936873af8e00cde4b0509fc1b67cd1e7', '蘑菇甲', 'Nokko'),
+    (238, 'alias:94c78ddb8a03b2d0dc2d691b258ac9266ce859a44eee8b8029b3ee2cf5f8cb9e', '虚空甲', 'Xaku'),
+    (239, 'alias:b25c1359e9620b1ac592bdf03189386a93823673f75f17bd8d6a08752146baee', '虚空甲 P', 'Xaku Prime'),
+    (240, 'alias:51992e7ef319e49a3267c72a6620f39e8ec25630fa645d35c28efa8d2561da1f', '蛆', 'Nidus'),
+    (241, 'alias:36dea77f2b06f6a2113786a8e77362ebd276557c229c18501197d5772f5d3c69', '蛆爹', 'Nidus'),
+    (242, 'alias:721eafe5a3f460903ad60df9cf09a6600cdb5ebcf0a938cf31db5b8430af75b1', '蛆甲', 'Nidus'),
+    (243, 'alias:75b72cfa38bff63f6a4cfc09512a98f9426b36d9f5457537584109c9b4dd35bf', '蛆甲 P', 'Nidus Prime'),
+    (244, 'alias:f41dc0d88b74aa1c0dbc1559889c9f76377a39a5a05f1a88b45b3ef07480822f', '蛇发女妖', 'Gorgon'),
+    (245, 'alias:fda3ea44dec98c3d2badbc22b3181c0f67ea34c72a0ef59dc148f92b38738ae5', '蛇甲', 'Lavos'),
+    (246, 'alias:fa36c96d533559242072cca3e8fa55e775e0986a1d6eb4e87dd7f7c0452fa905', '蛇甲 P', 'Lavos Prime'),
+    (248, 'alias:5bf404f33f6fb4ebcf96213687a4746c4446cb213c789b86afb445e87b042714', '蜘蛛 p', 'Oraxia Prime'),
+    (249, 'alias:287f42ff7bbbe889aa541621b3cf4fd24a1637394f71ec6ba408dee0a51b62e8', '蜘蛛甲', 'Oraxia'),
+    (250, 'alias:ed3c7eac681aba27e91450e5506b8085d7222e9d53e4224d1aae9ed40b065ffb', '蝶', 'Titania'),
+    (251, 'alias:0e1a6421d8d4c39f89c787205e9da531201a13087236625e8a200634929140f9', '蝶妹', 'Titania'),
+    (252, 'alias:58bcb0ba3663b379c34602e74008504bc8677cf53b9655817ca4be6fe4f046e2', '蝶妹 P', 'Titania Prime'),
+    (253, 'alias:aa0a46bc9870e0e8fbb6a853c7b8726b3b1be1c63a2cfc39dc9d47755933b0c9', '蝶甲', 'Titania'),
+    (254, 'alias:7320f1cb398f4b10604ac5134101018bdff9a1d523e90be2faa2603c320336e3', '蝶甲 P', 'Titania Prime'),
+    (255, 'alias:c42f933b2572453f9057b3556ce96673a1e33d2246858c4f5c1dfdd89ec70147', '血妈', 'Garuda'),
+    (256, 'alias:2d50be928af1ac2b0645bd86dc0b3a11e83e9b32d5856603c1edf2ca74b313e9', '血妈 P', 'Garuda Prime'),
+    (257, 'alias:8a5a0ffa65b614f334295a2e3fbd40633a9c9706dc65be7cd73bcd308623401b', '裂罅', 'Riven Mod'),
+    (258, 'alias:c9ac971b6160180c3c3463155f093a087e402eac48be8a2d08a94a4a83b78c85', '诺加减速娃 PRIME', 'NOVA PRIME'),
+    (259, 'alias:f0721d9db4005ee2663d5a6f7c1b9408452ffc279482df43f1c12704df370bd7', '诺娃', 'Nova'),
+    (260, 'alias:6da45057102496d9aa57e888e249b2443b1e2d44472d91875025f1785476c000', '诺娃 P', 'Nova Prime'),
+    (261, 'alias:45616e45da68afa49ebbceb9c7dbd80f5e8f1d5e30a4b743e9e8803eb89a6250', '轮椅', 'Ash'),
+    (262, 'alias:fe2e83e43441058e884ea5cbbb8089286cb1eaa27ab0bba49e748eca78973cff', '辐射甲', 'Qorvex'),
+    (263, 'alias:a68931f9b3fc95997e197f327a1cfd3e696600fd447d91c66c92e41f3d49e94b', '辐射甲 P', 'Qorvex Prime'),
+    (264, 'alias:4b0f5e83d789f327373b89f7912448ec0ce574ec9e10a857a4360e5895074c2e', '迦楼罗', 'Garuda'),
+    (265, 'alias:fa990d2ae3b9eca1952db0a822580af2672873b20d8550af3577e0e84fd78ba8', '邪神', 'Loki'),
+    (266, 'alias:3e20da9625b465bc8e56535ae1b9646833fa67d667b2878f34163e5955c177db', '金首发', '膛室 Prime'),
+    (267, 'alias:4ae4cbb277b4e93bab36ebfd260a4f138f3e6501565969802e9ca153ea5ef426', '阴阳', 'Equinox'),
+    (268, 'alias:cb7865411a634f3ce302bbf85ec0b713744d82623dffa716170bf2ad051095c3', '阴阳 P', 'Equinox Prime'),
+    (269, 'alias:3e6bd43a8c31863282ce01c773f7641062a53cb66b1e6580a20d70d4709fb825', '阴阳甲', 'Equinox'),
+    (270, 'alias:297548d400d21d4619898730fc6fec26f95e500d773dae64af7627722dade841', '阿什屎💩 PRIME', 'ASH PRIME'),
+    (271, 'alias:ce69feb0bf8234e4e232da42bb0ab835e931c8ed6691e6bc3af2f6f6e3046e61', '阿屎', 'Ash'),
+    (273, 'alias:e53c64de0b922083bb3d5a74aa8ad14e6be4000d917abdd051270ed28ebfbf5e', '雕像', '阿耶檀识 Anasa 塑像'),
+    (274, 'alias:3f5d33ec6fcdbab24e2e3e313cb2015f1630e77eac3f190beba06bb32d1aa403', '音妈', 'Banshee'),
+    (275, 'alias:d9f6567f672e752505f797cfe166732fee4dfadb88438f4f86faef2ef0e19352', '音妈 P', 'Banshee Prime'),
+    (276, 'alias:2ba112057d73144b6234cd43637be54c62a264240c66a0262763acd86e1f8d2d', '音妈 PRIME', 'BANSHEE PRIME'),
+    (277, 'alias:6fac1fd54932cc2bdc0fb408845daf3d01d0376d75d59cd48e8fd84fe9c0af04', '马哥 PRIME', 'MAG PRIME'),
+    (278, 'alias:e0e018d2f3a00f7f29cc294c8adf4d6f89a63d825fe5712b187a5b104032f2be', '马良', 'Follie'),
+    (279, 'alias:14728e3835dfe39926fb6e0c246a1c9cd93265bf5ed26bcc67b8251b8e78b43b', '马良 P', 'Follie Prime'),
+    (280, 'alias:319a71a70a93e9bc76f061eebd2d60db81fc741a5519348279fac606f7b4caf4', '驱魔使者', 'Harrow'),
+    (281, 'alias:92282c77732de1181b38f6f6aed351623f784cb7bd040b1ce04b31d282b6a5ff', '驴龙王奥博勃 PRIME', 'OBERON PRIME'),
+    (282, 'alias:75b24fd672816961638eecedf516e047cb026bcfce29e3d0a22991974cd3a791', '骰子 P', 'Koumei Prime'),
+    (283, 'alias:413131070002c9e862d8f167db0079947dd9f13fc1b836ea38df6d5fab80ba4f', '骰子甲', 'Koumei'),
+    (284, 'alias:2378eb6eebe093497947664ceacd19b98bdff27d850de2c570b813cbe15a3bf5', '高斯', 'Gauss'),
+    (285, 'alias:d4ee9ec423d4e995f2d793be428fca2b75b3144bfec07842355389b16d570df0', '高斯 P', 'Gauss Prime'),
+    (286, 'alias:5f9b34446685a7e31c5dd3c5a15011c34ad96b87ea73ac9da215cbe9e9a92e2a', '鬼妹', 'Wisp'),
+    (287, 'alias:cdf0ba276a9288e5083c0cfb40a6c4b28bcd467475e75b94df808554fcb6433a', '鬼妹 P', 'Wisp Prime'),
+    (288, 'alias:f1098ce1eda4a900e97241ccecae6422d62cc5058dfb98b89eb16d07b8f7c271', '鬼甲', 'Sevagoth'),
+    (289, 'alias:f17555c0c1f0a32f6593c42db2bc62691cfd839e9b53726d78417bb8b75819ec', '鬼甲 P', 'Sevagoth Prime'),
+    (290, 'alias:42a2599d56fe04d17557b639bea1b58cb24987b2c4d9f9e4dfc8e345c61dc7a0', '魅影精灵', 'Mirage'),
+    (291, 'alias:d1ee5b0a336d303dfae2b7b41f5a8afc992d31640901f8dc1a4095bd667dbaf9', '鱼刀', '鲮鲤剑'),
+    (292, 'alias:151af65f23f130353cc64653b036cf3c495478974f71cd012a0da6cdda1d46bd', '鸟', 'Zephyr'),
+    (293, 'alias:c5337f828f4fc58ebf6ad60d8d4493c0dca6abcbcd81bd46b09f05fdf32532f0', '鸟姐', 'Zephyr'),
+    (294, 'alias:f44857d8a65029bbe7cacb9607fecf4882e2a2d8f300c39b84c257a68e2deba7', '鸟姐 P', 'Zephyr Prime'),
+    (295, 'alias:d4089f3a68bbba09aba2f716cdbe792dba275b3b95c2f219e099a15287e17ced', '鸡', 'Ember'),
+    (296, 'alias:f268bbea300c6ff83c75995c53c23b85fb37fc63f3cf01fe7adf6ba1107f7079', '鸭梨', 'Yareli'),
+    (297, 'alias:83afbd681ac3916c3ca621f046e8026443edb73cf4cf87241f2b75142008bbe9', '鸭梨 P', 'Yareli Prime'),
+    (298, 'alias:e15e9fca371ff3b9d5adc039a634f002aa5f0771634cbf8d6ec2a541514a662a', '黄星', '阿耶檀识琥珀星'),
+    (299, 'alias:1476bc17217e883d7fed456e4400f1fd6b1fa6e46ea9bdad07527821a0599967', '黑咖喱', 'Excalibur Umbra'),
+    (300, 'alias:ffd593bec308090c624e237af02c2b0aa9ea7140e92719681eedde561377d335', '齐天大圣', 'Wukong'),
+    (301, 'alias:f9ef41484b0e85e7619c9846ceae329c73e9b56a9b7c0563d5d9dcf2b6c6fb00', '龙甲', 'Chroma'),
+    (302, 'alias:ec714d742e7138e88909c32e6d6bf3db9b749710d6428cb4508f892cc5e544c0', '龙甲 P', 'Chroma Prime'),
+    (303, 'alias:90481a7cc3c40b449b09725611639efabbf4afe68692c33b27fbbf3d77d0fd78', '龙🐲🐉甲 PRIME', 'CHROMA PRIME'),
+    (304, 'alias:01e1948dde924fcf80b01ab995f3df22e313aa1cdeb0267de13ec0e33a4a44a3', '龟', 'Atlas'),
+    (305, 'alias:2bf5ebb22c4df2e296fca7bbf749decf0743333ae50a8b5272ee86cf1d752a98', '🎵🎶🎼音乐甲 PRIME', 'OCTAVIA PRIME'),
+    (306, 'alias:37f42dc849dcd06d2de2783769f1c47323d7ca6afa4aa672e47e54b418de22a7', '🐒🐵🙈🙉🙊🦍🦧猴子 PRIME', 'WUKONG PRIME'),
+    (307, 'alias:be17084ce9f8e78dfd5dce5b28db3a91dc60f49127cc47bd332c949f1e6879e0', '🐛🪱🪰蛆 PRIME', 'NIDUS PRIME'),
+    (308, 'alias:fff7056455cfd7a6808fb34ead8ee45e47b63293faacd547684d2cb886b122de', '🐦🦜🕊🦩🦢鸟姐 PRIME', 'ZEPHYR PRIME'),
+    (309, 'alias:a7bcfd830505649cf0190cd06ba8a6f19306da869bc4e20dfebe058192dba36c', '💿DJ PRIME', 'OCTAVIA PRIME'),
+    (310, 'alias:88476d258c7a3d3f4cc617f5342fc83afaab0f3e811defd1ee152b6d99aba855', '🦋蝴蝶妹 PRIME', 'TITANIA PRIME'),
+    (311, 'alias:4eef693cb5fd0cf0f7f9fe067cef7567f9689a789174a02dbbb64fc38d1d86a2', '🦠毒妈 PRIME', 'SARYN PRIME'),
+    (312, 'alias:fb43755336d4e3221f4b41a030aa2d383d6c271a7f2050b75811bb5a76872322', '🦽 🦼 ♿︎♿♿️轮椅 PRIME', 'ASH PRIME'),
+    (313, 'alias:7fc2aab6fbf86fe70f864a4369f0bd3f3ff1130f76f0e8192dea0666a5046a0b', '🧊冰男队 PRIME', 'FROST PRIME'),
+    (314, 'alias:market:legendary_fusion_core:zh-hans', '传说核心', 'legendary_fusion_core'),
+    (315, 'alias:9e72192f42a5b4efd897742447af73add84ed8711e8bb8abbf0e811a93a0e310', '大蜘蛛', '利润收割者圆蛛'),
+    (316, 'alias:fa0edd76b5096c651f3318f3e29e2acc87fb08ff3bd009988bd41e75770cf5a9', '二蜘蛛', '剥削者圆蛛'),
+    (317, 'alias:01e18c263b90a28bc91fc56b0ca81347ab06aec31b7449b7c73f2d0cc891802f', '蜘蛛', 'Oraxia'),
+    (318, 'alias:22863087371d97a4e7621383206358328950aaded4148383c2afa32ffc4a8b0e', '猫', 'Khora'),
+    (319, 'alias:ed5116aec160af52f3171b48649721eeae9562c1cd4cb706c8edb070e8253c0c', '猫 P', 'Khora Prime'),
+    (320, 'alias:b2875eb8b31c06733229487af9fb061a7046fc185bb572360c3efc8ed73193c3', '双子', 'Orion & Sirius'),
+    (321, 'alias:11a82a68668bf4a6c8b13668575b7a353eb2014f05737193e6329072ee2febe1', '武增 P', 'Baruuk Prime'),
+    (322, 'alias:e835e8745e38fcb76b7b149edc0db2182c2cb4ef3b189765283c7c8eee2c6ad4', '双子', 'Sirius & Orion'),
+    (323, 'alias:4f9c4f0085ce8efa827cfcb09ea632b4526a55c8a34153c1e5b9fa4fd96d96ae', '阿屎 P', 'Ash Prime'),
+    (324, 'alias:beb4031be3df19d0174abb4399a6f1917dc63ee25f38e24100dd1c250fcd0027', '波波枪', 'Nukor'),
+    (325, 'alias:52c845e4dcc600d8b2471b98be46528b3e50a9d37290de155d38402477c7b4ae', '宰相狗', 'Vizier Predasite'),
+    (326, 'alias:c1eff6dcba03b8571a8e24ae560556fb6188276815670b7102d30cd76a307c35', '招财猫', 'Smeeta Kavat'),
+    (327, 'alias:42753ead148dfce58ec08964868583ddf77acecdbab4171d4cb753cee144cc8d', '镜像猫', 'Adarza Kavat'),
+    (328, 'alias:ca91fcf892568fec6f3cf547b948e9be481f0afb3a853d40bb77c9cf7bdf885c', '吸血猫', 'Vasca Kavat'),
+    (329, 'alias:d5a1dbba7c6d68e71607605ad5a111237a5bfa0ed1f953a3aa3e66946a1cb267', '笑面猫', 'Smeeta Kavat'),
+    (330, 'alias:d860725363fffba29b1b78eb82e50dbdb6f8c0c9afdc2a52f4d4041024a690eb', '法老狗', 'Pharaoh Predasite'),
+    (331, 'alias:71d23e7947640c3f72fab8a26bf7886a3b0840bdd007b90ddff06a975b8fc513', '挖掘狗', 'Sahasa Kubrow'),
+    (332, 'alias:2c3dc74c848587a18b0ae404072726d210fde6f8f72759e5464182f973208739', '疾冲狗', 'Helminth Charger'),
+    (333, 'alias:8f8819e640f938dc1c9517db9f9852bde7355e4a2713d76aeed3ceaa8dc7e61f', '防护狗', 'Raksa Kubrow'),
+    (334, 'alias:b89f18f125adeaa11f613c687790ef74a596faf06f516acdd401350731614451', '笑猫', 'Smeeta Kavat'),
+    (335, 'alias:fac35c3186c889e780676c72955b32d199723c6a1b0bf9d0c812908c88962a0a', '噬血猫', 'Vasca Kavat'),
+    (336, 'alias:3589a902842282c818306d01ab707c4b807189e4bdb3885ffa7d51709951fe2f', '猎杀狗', 'Sunika Kubrow'),
+    (337, 'alias:f1a957fc28d0cb6f5b6f5d4e5d426dc1a6bba00c2097474d8b565d0955af7bfe', '三位一体', 'Trinity'),
+    (338, 'alias:48ebc764672a6eed9bc44ec82f82f8902aee51596a4da27b837f67b28348f3d7', '瘤子狗', 'Helminth Charger'),
+    (339, 'alias:6cf371e122d4378bd0d8f1b3f58dd0d29b5f1b67633bb4cc8b71e89995be0dd4', '伏特', 'Volt'),
+    (340, 'alias:cfe3c6ac8332e2b02fa928efe1e4df7737e823af028967254ee78f146ce5c9d4', '暴击猫', 'Adarza Kavat'),
+    (341, 'alias:f8fa19e8497cc62dd2eab9c9b815f93057b068bcc4866b30d010b02a91a1c397', '匿踪狗', 'Huras Kubrow'),
+    (342, 'alias:6da391c2f3d05afb53db03c2c6fe7526d7d04dd230d101205e3d6e2a88911e85', '狗圈', 'Kavasa Prime Kubrow Collar'),
+    (343, 'alias:d126f86aa523e59905866583a12a1ba276473d9d90a5c3097f919bfe850eeee8', '狗项圈', 'Kavasa Prime Kubrow Collar'),
+    (344, 'alias:76b5588f472c781eef3fd7eed9c9415bcc4203d1dcbd9aeb8b61041c6e37d334', '突击狗', 'Sahasa Kubrow'),
+    (345, 'alias:0a91fb84d8b0d375e61672b36892f8da78baf83bcb2db6d611fc4dc18737e950', '嗜血猫', 'Vasca Kavat'),
+    (346, 'alias:d691cb86db0d03e849643f10b2de23a6273df77d21c869a1fbee1f90b2a7628b', '寻猎狗', 'Chesa Kubrow'),
+    (347, 'alias:d005cd121f3bb8e4c63ac8386380e7ac739a4d09ff0fd70fb9b9c221046e0484', '守卫狗', 'Medjay Predasite'),
+    (348, 'alias:14300f77fde041fd616e401bfe428b0363d6910ce40f626a8c13a3ed945b0ac8', '潘德罗', 'Pandero'),
+    (349, 'alias:18c6ca396213719d01f2041f0a2c5cf0e017a4b0170f8351e2ae8d787bd835ba', '怒炎龙骑', 'Chroma'),
+    (350, 'alias:7da31eb9dfecb0222161b1a627352f3a7998de7d752643bbe548a4c871e7a31a', '镜猫', 'Adarza Kavat'),
+    (351, 'alias:299552572c3b5cdc15cc06314591741b594208caa53c2fdb43e9d7724b807618', '隐身狗', 'Huras Kubrow')
+) AS seed(id, record_key, alias_name, target_name)
+WHERE NOT EXISTS (
+    SELECT 1 FROM nnmbot.wf_community_alias existing
+    WHERE existing.alias_name = seed.alias_name AND existing.target_name = seed.target_name
+)
+ON CONFLICT DO NOTHING;
+
+-- 保留别名已分配编号和数据集版本，重复导入不降低当前值。
+SELECT pg_catalog.setval('nnmbot.wf_community_alias_id_seq', max(id), true)
+FROM nnmbot.wf_community_alias
+HAVING max(id) >= (SELECT last_value FROM nnmbot.wf_community_alias_id_seq);
+UPDATE nnmbot.wf_community_dataset_lock SET data_revision = 2 WHERE dataset = 'alias' AND data_revision < 2;
+
 -- 社区riven_alias：按业务内容去重，多目标别名分别保留，既有人工记录优先。
 INSERT INTO nnmbot.wf_community_riven_alias (record_key, alias_name, attribute_code, updated_at, version)
 SELECT '备弹', '备弹', 'ammo_maximum', CURRENT_TIMESTAMP, 0
@@ -1244,115 +665,9 @@ WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_riven_alias WHERE record_key
 INSERT INTO nnmbot.wf_community_riven_alias (record_key, alias_name, attribute_code, updated_at, version)
 SELECT '变焦', '变焦', 'zoom', CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_riven_alias WHERE record_key='变焦' OR (alias_name='变焦' AND attribute_code='zoom'));
--- 已核实用途的科研整词与赏金短码由解析映射按作用域读取。
-INSERT INTO nnmbot.wf_community_reference_mapping (record_key, mapping_scope, source_key, target_key, updated_at, version)
-VALUES ('archimedea:EMP Black Hole', 'archimedea', 'EMP Black Hole', 'EMP 黑洞', CURRENT_TIMESTAMP, 0)
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_reference_mapping (record_key, mapping_scope, source_key, target_key, updated_at, version)
-VALUES ('archimedea:EMPBlackHole', 'archimedea', 'EMPBlackHole', 'EMP 黑洞', CURRENT_TIMESTAMP, 0)
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_reference_mapping (record_key, mapping_scope, source_key, target_key, updated_at, version)
-VALUES ('archimedea:Operator Only', 'archimedea', 'Operator Only', '仅限操作者', CURRENT_TIMESTAMP, 0)
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_reference_mapping (record_key, mapping_scope, source_key, target_key, updated_at, version)
-VALUES ('archimedea:Shieldless', 'archimedea', 'Shieldless', '无护盾', CURRENT_TIMESTAMP, 0)
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_reference_mapping (record_key, mapping_scope, source_key, target_key, updated_at, version)
-VALUES ('archimedea:Vampire Rock', 'archimedea', 'Vampire Rock', '吸血岩', CURRENT_TIMESTAMP, 0)
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_reference_mapping (record_key, mapping_scope, source_key, target_key, updated_at, version)
-VALUES ('archimedea:Warframe Only', 'archimedea', 'Warframe Only', '仅限战甲', CURRENT_TIMESTAMP, 0)
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_reference_mapping (record_key, mapping_scope, source_key, target_key, updated_at, version)
-VALUES ('bounty_stage:ChamberA', 'bounty_stage', 'ChamberA', '隔离库（等级2）', CURRENT_TIMESTAMP, 0)
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_reference_mapping (record_key, mapping_scope, source_key, target_key, updated_at, version)
-VALUES ('bounty_stage:ChamberB', 'bounty_stage', 'ChamberB', '隔离库（等级1）', CURRENT_TIMESTAMP, 0)
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_reference_mapping (record_key, mapping_scope, source_key, target_key, updated_at, version)
-VALUES ('bounty_stage:ChamberC', 'bounty_stage', 'ChamberC', '隔离库（等级3）', CURRENT_TIMESTAMP, 0)
-ON CONFLICT (record_key) DO NOTHING;
 -- END WARFRAME REFERENCE SEED
 
 -- BEGIN COMMUNITY WORLDSTATE STATIC SEEDS
-
-
--- 回廊简称指向玩家装备，而不是同名的 BaseStaff 模板；只在灵化轮换查这个别名。
-INSERT INTO nnmbot.wf_community_reference_mapping (record_key, mapping_scope, source_key, target_key, updated_at, version)
-VALUES ('circuit:Bo', 'circuit', 'Bo', '/Lotus/Weapons/Tenno/Melee/Staff/Staff', CURRENT_TIMESTAMP, 0)
-ON CONFLICT (record_key) DO NOTHING;
-
--- 已核对的原值、奖池及图标关系由解析映射维护。
-INSERT INTO nnmbot.wf_community_reference_mapping (record_key, mapping_scope, source_key, target_key, updated_at, version)
-SELECT mapping_key, split_part(mapping_key, ':', 1), substring(mapping_key from position(':' in mapping_key) + 1),
-    target_key, CURRENT_TIMESTAMP, CASE WHEN mapping_key = 'worldstate-image:regal-aya' THEN 1 ELSE 0 END
-FROM (VALUES
-    ('mission-type:Assassination', 'MT_ASSASSINATION'),
-    ('mission-type:Capture', 'MT_CAPTURE'),
-    ('mission-type:Defense', 'MT_DEFENSE'),
-    ('mission-type:Exterminate', 'MT_EXTERMINATION'),
-    ('mission-type:MobileDefense', 'MT_MOBILE_DEFENSE'),
-    ('mission-type:Sabotage', 'MT_SABOTAGE'),
-    ('mission-type:Spy', 'MT_INTEL'),
-    ('mission-type:Survival', 'MT_SURVIVAL'),
-    ('mission-type:Rescue', 'MT_RESCUE'),
-    ('mission-type:Territory', 'MT_TERRITORY'),
-    ('bounty-pool:HexSyndicate', 'rewardPools/Hex Bounty Rewards'),
-    ('bounty-pool:ZarimanSyndicate', 'rewardPools/Zariman Bounty Rewards'),
-    ('bounty-pool:EntratiLabSyndicate', 'rewardPools/Albrecht''s Laboratories Bounty Rewards'),
-    -- 阿耶精华来自已采纳的 IMAGE，御品阿耶精华使用 Prime 宝库官网的独立图标。
-    ('worldstate-image:aya', '/Lotus/Interface/Icons/StoreIcons/Currency/Aya.png'),
-    ('worldstate-image:regal-aya', '/api/bot-template-assets/built-in/regal-aya.png?v=67d004c299f3'),
-    ('worldstate-image:cetus', '/Lotus/Interface/Icons/StoreIcons/Captura/PlainsOfEidolonLandscape.png'),
-    ('worldstate-image:vallis', '/Lotus/Interface/Icons/StoreIcons/Captura/VallisLandscape.png'),
-    ('worldstate-image:cambion', '/Lotus/Interface/Icons/StoreIcons/Captura/DeimosCambionDriftLandscape.png'),
-    ('worldstate-image:earth', '/Lotus/Interface/Icons/StoreIcons/Captura/TeacherEarth.png'),
-    ('worldstate-image:zariman', '/Lotus/Interface/Icons/StoreIcons/Captura/Zariman/ZarParkHub.png'),
-    ('worldstate-image:duviri', '/Lotus/Interface/Icons/StoreIcons/Captura/Duviri/DuviriMainlandA.png'),
-    ('item-icon:/Lotus/Types/Recipes/Components/UmbraFormaBlueprint', '/Lotus/Types/Items/MiscItems/FormaUmbra'),
-    ('item-icon:/Lotus/Types/BoosterPacks/CalendarRivenPack', '/Lotus/Upgrades/Mods/Randomized/RawMeleeRandomMod'),
-    ('worldstate-reward:Endo', '/Lotus/Upgrades/Mods/FusionBundles/AlertFusionBundleLarge'),
-    ('worldstate-reward:Kuva', '/Lotus/Types/Items/MiscItems/Kuva'),
-    ('worldstate-reward:Steel Essence', '/Lotus/Types/Items/MiscItems/SteelEssence'),
-    ('worldstate-reward:内融核心', '/Lotus/Upgrades/Mods/FusionBundles/AlertFusionBundleLarge'),
-    ('worldstate-reward:赤毒', '/Lotus/Types/Items/MiscItems/Kuva'),
-    ('worldstate-reward:钢铁精华', '/Lotus/Types/Items/MiscItems/SteelEssence')
-) AS mapping(mapping_key, target_key)
-ON CONFLICT (record_key) DO NOTHING;
-
--- Oracle 友军对象并非官方物品；完整路径只在赏金友军词条分组内解释。
-INSERT INTO nnmbot.wf_community_reference_mapping (record_key, mapping_scope, source_key, target_key, updated_at, version)
-SELECT 'bounty_ally:' || source_key, 'bounty_ally', source_key, display_name, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-    ('Arthur', '亚瑟'),
-    ('Lettie', '莱蒂'),
-    ('Amir', '阿米尔'),
-    ('Aoi', '碧'),
-    ('Eleanor', '埃莉诺'),
-    ('Quincy', '昆西')
-) AS ally(agent, display_name)
-CROSS JOIN LATERAL (SELECT '/Lotus/Types/Gameplay/1999Wf/ProtoframeAllies/' || agent || 'AllyAgent') AS identity(source_key)
-ON CONFLICT (record_key) DO NOTHING;
-
--- 普通隔离库的官方 Final Stage 与游戏池下标 2 对应；下标 3 是秘典隔离库的最终阶段字段。
-INSERT INTO nnmbot.wf_community_reference_mapping (record_key, mapping_scope, source_key, target_key, updated_at, version)
-SELECT 'vault-clear-pool:' || source_key, 'vault-clear-pool', source_key, '2', CURRENT_TIMESTAMP, 0
-FROM (VALUES ('A'), ('B'), ('C')) AS tier(code)
-CROSS JOIN (VALUES ('A'), ('B'), ('C')) AS rotation(code)
-CROSS JOIN LATERAL (SELECT '/Lotus/Types/Game/MissionDecks/DeimosMissionRewards/VaultBountyTier'
-    || tier.code || 'Table' || rotation.code || 'Rewards') AS identity(source_key)
-ON CONFLICT (record_key) DO NOTHING;
-
--- 固定目标用于普通隔离库展示，额外开启储藏室单独标为可选步骤。
-INSERT INTO nnmbot.wf_community_reference_mapping (record_key, mapping_scope, source_key, target_key, updated_at, version)
-SELECT 'isolation_vault_phase:' || code, 'isolation_vault_phase', code, display_name, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-    ('BAIT', '收集残留物，制备诱饵并开启洞口'),
-    ('TOXICITY', '抵御感染者并控制毒性'),
-    ('GUARDIANS', '击败守卫殁世机甲（完成奖励）'),
-    ('BONUS', '护送洛德并解锁储藏室（可选）')
-) AS phase(code, display_name)
-ON CONFLICT (record_key) DO NOTHING;
 
 -- 灰机 Wiki 专用页名和查询别名，仅由 Wiki 命令读取。先保留原有人工映射，再加载已确认的分类、索引及重定向种子。
 INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chinese_text, updated_at, version) VALUES
@@ -5147,15 +4462,6 @@ INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chin
     ('wiki:龙骑兵', 'wiki', '龙骑兵', '龙骑兵', CURRENT_TIMESTAMP, 0)
 ON CONFLICT (record_key) DO NOTHING;
 
--- Warframe Market 未为该交易条目提供中文名。关联到已经发布的市场商品 slug。
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:market:legendary_fusion_core:zh-hans', '传说核心', 'legendary_fusion_core', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (
-    SELECT 1 FROM nnmbot.wf_community_alias
-    WHERE alias_name = '传说核心' AND target_name = 'legendary_fusion_core'
-)
-ON CONFLICT (record_key) DO NOTHING;
-
 -- 灰机 Wiki 的鱼类目录。
 -- 灰机 Warframe Wiki 捕鱼主条目及站内图标索引提供的正式页名和英文入口。
 -- https://warframe.huijiwiki.com/wiki/捕鱼
@@ -5431,60 +4737,6 @@ INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chin
     ('wiki:震地攻击', 'wiki', '近战', '震地攻击', CURRENT_TIMESTAMP, 0),
     ('wiki:霍瓦尼亚中央商场', 'wiki', '霍瓦尼亚中央商场', '霍瓦尼亚中央商场', CURRENT_TIMESTAMP, 0),
     ('wiki:骨骸寡妇', 'wiki', '骨骸寡妇', '骨骸寡妇', CURRENT_TIMESTAMP, 0)
-ON CONFLICT (record_key) DO NOTHING;
-
--- 地区到官方 BOUNTY 记录的身份映射。奖池奖励、概率及图标仍从官方表读取。
-INSERT INTO nnmbot.wf_community_reference_mapping (record_key, mapping_scope, source_key, target_key, updated_at, version)
-VALUES ('bounty-pool:TauFornaxSyndicate', 'bounty-pool', 'TauFornaxSyndicate',
-    'rewardPools/Tau Fornax Bounty Rewards', CURRENT_TIMESTAMP, 0)
-ON CONFLICT (record_key) DO NOTHING;
-
--- 纪元配图引用已采纳的官方图片表，缺图时沿用已解析的纪元名称。
--- 熔城映射只解释掉落表标出的据点，名称在运行时读取已采纳的官方语言表。
-INSERT INTO nnmbot.wf_community_reference_mapping (record_key, mapping_scope, source_key, target_key, updated_at, version)
-SELECT scope || ':' || source, scope, source, target, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-    ('worldstate-image', 'fissure-tier:VoidT1', '/Lotus/Interface/Icons/Relics/RelicLithA.png'),
-    ('worldstate-image', 'fissure-tier:VoidT2', '/Lotus/Interface/Icons/Relics/RelicMesoA.png'),
-    ('worldstate-image', 'fissure-tier:VoidT3', '/Lotus/Interface/Icons/Relics/RelicNeoA.png'),
-    ('worldstate-image', 'fissure-tier:VoidT4', '/Lotus/Interface/Icons/Relics/RelicAxiA.png'),
-    ('worldstate-image', 'fissure-tier:VoidT5', '/Lotus/Interface/Icons/Relics/RelicImmortalA.png'),
-    ('bounty-pool', 'TauFornaxSyndicate/Casino', '/Lotus/Language/TauMafia/HubCasinoName'),
-    ('bounty-pool', 'TauFornaxSyndicate/Docks', '/Lotus/Language/TauMafia/HubDocksName'),
-    ('bounty-pool', 'TauFornaxSyndicate/Junkyard', '/Lotus/Language/TauMafia/HubJunkyardName')
-) AS mapping(scope, source, target)
-ON CONFLICT (record_key) DO NOTHING;
-
--- 熔城难度映射原占用 116～123 号。保留空号以对齐已有库的后续主键，重放时不回拨序列。
-SELECT pg_catalog.setval('nnmbot.wf_community_reference_mapping_id_seq', 123, true)
-FROM nnmbot.wf_community_reference_mapping_id_seq
-WHERE last_value < 123;
-
--- 命令标题使用已核验的 Warframe 图标纹理，熔城使用官网发布的图片。
-INSERT INTO nnmbot.wf_community_reference_mapping
-    (record_key, mapping_scope, source_key, target_key, updated_at, version)
-SELECT 'worldstate-image:command:' || command_code, 'worldstate-image', 'command:' || command_code,
-    asset_path, CURRENT_TIMESTAMP, version
-FROM (VALUES
-    ('steel-path', '/Lotus/Interface/Icons/Episodes/Hardcore/CompleteSteelPathMissions.png!00_6+eGtR3DnMUeD6+zoH3UOg', 1),
-    ('void-trader', '/Lotus/Interface/Icons/Player/BaroKiteerAvatar.png!00_8RoX+EEsi+DO0i4lMx2PRQ', 1),
-    ('ostrons', '/Lotus/Interface/Icons/Player/OstronCommunityGlyph.png!00_7ODbrDo1o+Ci5VY6gQdYow', 1),
-    ('solaris', '/Lotus/Interface/Icons/Syndicates/FactionSigilSolarisUnitedLevel5.png!00_f4xFTDgBtCVYOpwIrNkqFw', 1),
-    ('entrati', '/Lotus/Interface/Icons/Syndicates/FactionSigilEntratiLevel5.png!00_cw5XGg0epctpr9meM6NYSQ', 1),
-    ('cavia', '/Lotus/Interface/Icons/Syndicates/FactionSigilCaviaLevel5.png!00_kYChdrsZYumXU6KxOrdHDA', 1),
-    ('holdfasts', '/Lotus/Interface/Icons/Syndicates/FactionHoldFastLevel5.png!00_ofjP72woFQGea1qlqj9DUQ', 1),
-    ('hex-bounties', '/Lotus/Interface/Icons/Syndicates/FactionHexLevel5.png!00_yH5mpdvj6EFmkLqX2dqBQw', 1),
-    ('tau-bounties', 'https://www-static.warframe.com/uploads/11d3f7cae3ee6c1739bd16c2358109fa.png', 0),
-    ('fissures', '/Lotus/Interface/Icons/Episodes/Weekly/UnlockRelics.png!00_PHvxkuNy5bM+X8L+l5ENkg', 1),
-    ('steel-fissures', '/Lotus/Interface/Icons/Episodes/Hardcore/CompleteSteelPathMissions.png!00_6+eGtR3DnMUeD6+zoH3UOg', 1),
-    ('arbitration', '/Lotus/Materials/Emblems/EliteAlertIcon.png!00_lPlYHBxqP9jN5jmO0YuQAw', 0),
-    ('archon-hunts', '/Lotus/Interface/Icons/Episodes/Hardcore/ArchonHunter.png!00_wPk8ic17GBWltkyPA7-Zrg', 0),
-    ('calendar-1999', '/Lotus/Interface/Icons/Syndicates/FactionHexLevel5.png!00_yH5mpdvj6EFmkLqX2dqBQw', 0),
-    ('hex-archimedeas', '/Lotus/Interface/Icons/Syndicates/FactionHexLevel5.png!00_yH5mpdvj6EFmkLqX2dqBQw', 0),
-    ('nightwave', '/Lotus/Interface/Icons/AirSupport/AirSupportNightwave.png!00_ouq3eiYQz7RPdUD4+DE6Xg', 0),
-    ('sorties', '/Lotus/Interface/Icons/Episodes/Hardcore/Sortie.png!00_-S1OwqpY26izTE9ZEWS5zw', 0),
-    ('void-storms', '/Lotus/Interface/Icons/Episodes/Weekly/Complete3RailjackMissions.png!00_MG645cKcJbSvnrdOmumnEg', 0)
-) AS icons(command_code, asset_path, version)
 ON CONFLICT (record_key) DO NOTHING;
 
 -- 官方文本图标的现金像素使用 Warframe 战星日页面公开的同一素材。
@@ -5897,125 +5149,6 @@ INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chin
     ('wiki:齐阿', 'wiki', '齐阿', '齐阿', CURRENT_TIMESTAMP, 0)
 ON CONFLICT (record_key) DO NOTHING;
 
--- 命令纹章和市场排行类别采用 NNM 已采集的 Warframe 官方 IMAGE 纹理。
--- 路径与内容哈希指向同一张素材，保留已存在的人工映射。
-INSERT INTO nnmbot.wf_community_reference_mapping
-    (record_key, mapping_scope, source_key, target_key, updated_at, version)
-SELECT 'worldstate-image:command:' || role, 'worldstate-image', 'command:' || role,
-    asset_path, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-    ('alerts', '/Lotus/Interface/Icons/Player/LotusSymbol.png!00_WC8orfy4NOtWelndlH7qmQ'),
-    ('invasions', '/Lotus/Interface/Icons/Episodes/Weekly/InvasionMissions.png!00_jxZynD2zjY4B3M4CFkh6Ng'),
-    ('market', '/Lotus/Interface/Icons/Sigils/PrimeTraderSigil.png!00_FWJxeCi1bxpwPDdJAzIgMw'),
-    ('warframe-ranking', '/Lotus/Interface/Icons/Player/BaroVoidTraderGlyph.png!00_KQ5muZ1H13CGUp16929oDQ'),
-    ('warframe-ranking:overview', '/Lotus/Interface/Icons/Player/BaroVoidTraderGlyph.png!00_KQ5muZ1H13CGUp16929oDQ'),
-    ('warframe-ranking:warframe', '/Lotus/Interface/Icons/StoreIcons/Warframes/Excalibur.png!00_rogoG1Uk9x46s7X-HwTx1A'),
-    ('warframe-ranking:weapon', '/Lotus/Interface/Icons/StoreIcons/Weapons/PrimaryWeapons/Weapons/Braton.png!00_aLP996vHJrrQMBUOfWV4dA'),
-    ('warframe-ranking:prime-weapon', '/Lotus/Interface/Icons/StoreIcons/Weapons/PrimaryWeapons/Weapons/BratonPrime.png!00_PCAHas9fsU8PVac+9N1lRg'),
-    ('warframe-ranking:primary', '/Lotus/Interface/Icons/Episodes/Daily/CompleteMissionPrimaryWeapon.png!00_V9IZtnFArBspnPs15K1Uvw'),
-    ('warframe-ranking:secondary', '/Lotus/Interface/Icons/Episodes/Daily/CompleteMissionSecondaryWeapon.png!00_k72vwgXZLpD-Ui37H9FM-Q'),
-    ('warframe-ranking:melee', '/Lotus/Interface/Icons/Episodes/Daily/CompleteMissionMeleeWeapon.png!00_vYB-bBqJZrLirDcTMHGdjA'),
-    ('warframe-ranking:mod', '/Lotus/Interface/Icons/Episodes/Daily/FindMod.png!00_+6eMHQFvcOOWCUnzYkQ4Rw'),
-    ('warframe-ranking:prime-mod', '/Lotus/Interface/Icons/Episodes/Daily/TransmuteMods.png!00_pnn+xUmGwl5Jkf-j-wcMGQ'),
-    ('warframe-ranking:arcane', '/Lotus/Interface/Icons/CosmeticEnhancers/Arcanes/Projections/ArcaneEnergise.png!00_Rq180X+K7xeLzlHptKlpgA'),
-    ('warframe-ranking:relic', '/Lotus/Interface/Icons/Relics/RelicAxiA.png!00_Y7Yqi0KKUYDf-XOiKVHGOQ'),
-    ('warframe-ranking:component', '/Lotus/Interface/Icons/StoreIcons/Resources/CraftingComponents/GenericArchwingSystems.png!00_uotWwFz2T4hxqBytVPDuHQ'),
-    ('warframe-ranking:companion', '/Lotus/Interface/Icons/StoreIcons/Companions/Sentinels/Types/Carrier.png!00_AomgzWMcQko1jLAUG88DBA'),
-    ('warframe-ranking:appearance', '/Lotus/Interface/Icons/StoreIcons/Cosmetics/Helmets/ExcaliburPrimeHelmet.png!00_sX94iTULMpcD1uE4E6MErA'),
-    ('warframe-ranking:material', '/Lotus/Interface/Icons/StoreIcons/Resources/CraftingComponents/ArgonCrystal.png!00_se0cgRFlo90W8INxR3nTQA'),
-    ('warframe-ranking:other', '/Lotus/Interface/Icons/Episodes/Weekly/AyatanSculptures.png!00_05LhfVCuvUgN+o1AcMnnJg'),
-    ('warframe-ranking:riven', '/Lotus/Interface/Icons/StoreIcons/Gear/RivenCipher.png!00_EZkOI6rJOd1Xia3tcX2QlA'),
-    ('warframe-ranking:riven-rifle', '/Lotus/Interface/Icons/StoreIcons/Weapons/PrimaryWeapons/Weapons/Braton.png!00_aLP996vHJrrQMBUOfWV4dA'),
-    ('warframe-ranking:riven-shotgun', '/Lotus/Interface/Icons/StoreIcons/Weapons/PrimaryWeapons/Weapons/Hek.png!00_IyNMZLrLYJub+eCvoxh0ag'),
-    ('warframe-ranking:riven-pistol', '/Lotus/Interface/Icons/StoreIcons/Weapons/SecondaryWeapons/Weapons/Lex.png!00_l7uQLoXyqpwGe3Wg8CbN5g'),
-    ('warframe-ranking:riven-melee', '/Lotus/Interface/Icons/StoreIcons/Weapons/MeleeWeapons/Weapons/Skana.png!00_bmOTwJx1ub-wL0Y+L9JzqA'),
-    ('warframe-ranking:riven-archgun', '/Lotus/Interface/Icons/Store/NewUI/SummonArchwingGun.png!00_xAvud1Cw1afAKQ+Ve6Fx7g')
-) AS icons(role, asset_path)
-ON CONFLICT (record_key) DO NOTHING;
-
--- 其余命令场景使用已核验的官方 IMAGE 纹理，紫卡融合与紫卡走势复用紫卡碎片。
--- 已有默认徽记按官方素材更新，保留不同于旧默认地址的手工覆盖。
-WITH badges (role, asset_path, previous_path) AS (
-    VALUES
-    ('bind', '/Lotus/Interface/Icons/StoreIcons/Gear/Cipher.png!00_JdpdA31Aail1zibuJ04XPw', NULL),
-    ('calendar-1999', '/Lotus/Interface/Icons/StoreIcons/MiscItems/Gifts/DigitalPhone.png!00_lmY3kvCBC2tVE88iiGfqQw', '/Lotus/Interface/Icons/Syndicates/FactionHexLevel5.png!00_yH5mpdvj6EFmkLqX2dqBQw'),
-    ('circuit-hard', '/Lotus/Interface/Icons/StoreIcons/Weapons/IncarnonWeapons/BratonIncarnonAdapter.png!00_2GoRNk2Va8Jlco6OMo02xQ', NULL),
-    ('circuit', '/Lotus/Interface/Icons/StoreIcons/Cosmetics/Sigils/DuviriDragonSigil.png!00_8OzU4QflGV5yqjAMBZDUOw', NULL),
-    ('clan-initiative', '/Lotus/Interface/Icons/StoreIcons/Emblems/ClanEmblemHolo.png!00_kBUjZdD0e779yNX3xVncSA', NULL),
-    ('construction-progress', '/Lotus/Interface/Icons/StoreIcons/Gear/FomorianDisruptor.png!00_33JCnkeX+TIqmSW9Qm0eFw', NULL),
-    ('cycles', '/Lotus/Interface/Icons/Episodes/Weekly/NightAndDay.png!00_kcfevyhcpCWiiHcwZALFJQ', NULL),
-    ('daily-deals', '/Lotus/Interface/Icons/StoreIcons/ShipDecos/Bobbleheads/BobbleheadDarvo.png!00_suDfBXgHmfvT9ME3Zzgwlw', NULL),
-    ('deep-archimedeas', '/Lotus/Interface/Icons/Syndicates/FactionSigilNecraloidLevel2.png!00_6rKPpn+oIGPYRty-IpdX+g', NULL),
-    ('descents', '/Lotus/Interface/Icons/Abilities/UrielDemonium.png!00_g8+CQ-FvRO-lQ5CtBlDUWQ', NULL),
-    ('efficient-arbitration', '/Lotus/Interface/Icons/Player/Syndicates/ArbitersHexisAvatar.png!00_0xyJ6lraK4eTyezL4JUuiA', NULL),
-    ('events', '/Lotus/Interface/Icons/Sigils/SplashEventIcon.png!00_wIscXOgcIFmdkeKNyrkzLA', NULL),
-    ('flash-sales', '/Lotus/Interface/Icons/StoreIcons/Boosters/CreditBoosterSilver.png!00_dz+5reGTRauuXR56gZgdQQ', NULL),
-    ('forum-loadout', '/Lotus/Interface/Icons/Episodes/Weekly/FormaWeapons.png!00_8HD-HsFu3c5IC9PoEvsoSw', NULL),
-    ('global-upgrades', '/Lotus/Interface/Icons/StoreIcons/Boosters/AffinityBoosterGold.png!00_hRlLG4FHI16BijoeOetVvg', NULL),
-    ('gold-trash', '/Lotus/Interface/Icons/StoreIcons/Currency/Ducat.png!00_-49OhiZUiif4NhKrOS8EpA', NULL),
-    ('help', '/Lotus/Interface/Icons/Episodes/Weekly/HelpClem.png!00_XajtLD78SOpr8Ki95l2LNQ', NULL),
-    ('hex-archimedeas', '/Lotus/Interface/Icons/Player/KayaPixelGlyph.png!00_CLCWvXSMd1iOkYdjEhMLQg', '/Lotus/Interface/Icons/Syndicates/FactionHexLevel5.png!00_yH5mpdvj6EFmkLqX2dqBQw'),
-    ('in-game-market', '/Lotus/Interface/Icons/StoreIcons/MiscItems/CorpusExecutiveTrade.png!00_iYVcQFmCxv7zU9ewBcx5hQ', NULL),
-    ('jm', '/Lotus/Interface/Icons/StoreIcons/ShipDecos/Decorations/YareliQuestComic.png!00_gGj3sEJGbNgX20aJpSubrQ', NULL),
-    ('kuva-missions', '/Lotus/Interface/Icons/Episodes/Weekly/CompleteKuvaSiphonMissions.png!00_fvtdbJdTOARkQWlwoskN-g', NULL),
-    ('market-batch-price', '/Lotus/Interface/Icons/StoreIcons/Currency/CorpusCreditCardMedium.png!00_yT3Wyuyu4pp995e9W13qnQ', NULL),
-    ('market-lich', '/Lotus/Interface/Icons/Sigils/KuvaLichSigil.png!00_nAUjS-ttePyDWX0xW8Qkiw', NULL),
-    ('market-riven', '/Lotus/Interface/Icons/StoreIcons/Gear/RivenCipher.png!00_EZkOI6rJOd1Xia3tcX2QlA', NULL),
-    ('market:product-trend', '/Lotus/Interface/Icons/StoreIcons/Currency/CorpusCreditCardHigh.png!00_vJOgLs7rn60VxoMjIjpe1w', NULL),
-    ('news', '/Lotus/Interface/Icons/StoreIcons/Emblems/RadioLegionEmblem.png!00_BrirvywkNr-yQLazZe5muw', NULL),
-    ('relics', '/Lotus/Interface/Icons/Relics/RelicLithA.png!00_o+aB7CHT3LXTVTU2TWHRgw', NULL),
-    ('riven-analyse', '/Lotus/Interface/Icons/Episodes/Daily/FindMod.png!00_+6eMHQFvcOOWCUnzYkQ4Rw', NULL),
-    ('riven-price-trend', '/Lotus/Interface/Icons/StoreIcons/Consumables/RivenFragment.png!00_eRRMcWZURkoRHAuTkGm6iw', NULL),
-    ('sentient-outposts', '/Lotus/Interface/Icons/StoreIcons/Currency/AnomalyShard.png!00_4V331h9pBKPQgIXUfPB0GA', NULL),
-    ('sign-in', '/Lotus/Interface/Icons/Player/LoginGlyphA.png!00_1Fhj9JwzhXFAwbBhbqOEfQ', NULL),
-    ('silver-trash', '/Lotus/Interface/Icons/Relics/RelicMesoA.png!00_7sltmEHPJwdU-LSMPdrFTA', NULL),
-    ('status', '/Lotus/Interface/Icons/Player/Community10YearOrdis.png!00_7eOcS+wSWj5O2YW-P7tPmg', NULL),
-    ('steel-fissures', '/Lotus/Interface/Icons/Episodes/Hardcore/UnlockRelicsHardcore.png!00_3sYn2zgrUfHF9c2RB46VQw', '/Lotus/Interface/Icons/Episodes/Hardcore/CompleteSteelPathMissions.png!00_6+eGtR3DnMUeD6+zoH3UOg'),
-    ('steel-incursions', '/Lotus/Interface/Icons/Episodes/Hardcore/KillEnemiesonTheSteelPath.png!00_PisAemL1s5hWoW9ZuJ-FiA', NULL),
-    ('subscribe', '/Lotus/Interface/Icons/Sigils/AmirHijackRadioSigil.png!00_8bYIaF23f+F5-BjVnvQGUg', NULL),
-    ('syndicate-missions', '/Lotus/Interface/Icons/Episodes/Weekly/SyndicateDailies.png!00_3wENTlEEL6aeUDTqe5ErPA', NULL),
-    ('tau-bounties', '/Lotus/Interface/Icons/StoreIcons/Resources/Tau/TwelveResourceCurrencyItem.png!00_wmS3EJ2oRT+tq-ahZI3zNA', 'https://www-static.warframe.com/uploads/11d3f7cae3ee6c1739bd16c2358109fa.png'),
-    ('temporary-activities', '/Lotus/Interface/Icons/StoreIcons/ShipDecos/Decorations/ArthurPager.png!00_08LpXBVjweQyPRlWn8zh8Q', NULL),
-    ('translation', '/Lotus/Interface/Icons/StoreIcons/Gear/OrokinCipher.png!00_wxT1DSt5lrzdwCH-UoyiOQ', NULL),
-    ('twitch-drops', '/Lotus/Interface/Icons/Sigils/TwitchDropSigil.png!00_uJVXCaGjec9G38pPGvUIiw', NULL),
-    ('unsubscribe', '/Lotus/Interface/Icons/Sigils/RadioLegionSigil.png!00_EATZib44KQPtUCLUAyns8g', NULL),
-    ('vault-trader', '/Lotus/Interface/Icons/StoreIcons/Currency/Aya.png!00_g2EgEhh1p-TqSO9xMU-LgQ', NULL),
-    ('void-trader', '/Lotus/Interface/Icons/Player/GlyphBaro.png!00_kD3z+IOEoJCxKAPvSByqug', '/Lotus/Interface/Icons/Player/BaroKiteerAvatar.png!00_8RoX+EEsi+DO0i4lMx2PRQ'),
-    ('watch-list', '/Lotus/Interface/Icons/StoreIcons/MiscItems/Gifts/Notepad.png!00_yHkxnjZP3Uf2HoUp6Zx6JQ', NULL),
-    ('weapon-vendors', '/Lotus/Interface/Icons/Sigils/CorpusLichSigil.png!00_Cm2Iz4wc5zYRgDgz3f4QhA', NULL),
-    ('wiki', '/Lotus/Interface/Icons/Episodes/Daily/CodexScan.png!00_P6cBIk1pHYGstjBga+O8Uw', NULL),
-    ('riven-splice', '/Lotus/Interface/Icons/StoreIcons/Consumables/RivenFragment.png!00_eRRMcWZURkoRHAuTkGm6iw', NULL)
-)
-INSERT INTO nnmbot.wf_community_reference_mapping AS mapping
-    (record_key, mapping_scope, source_key, target_key, updated_at, version)
-SELECT 'worldstate-image:command:' || role, 'worldstate-image', 'command:' || role,
-    asset_path, CURRENT_TIMESTAMP, CASE WHEN role = 'circuit' THEN 1 ELSE 0 END
-FROM badges
-ON CONFLICT (record_key) DO UPDATE
-SET target_key = EXCLUDED.target_key, updated_at = CURRENT_TIMESTAMP, version = mapping.version + 1
-WHERE mapping.mapping_scope = EXCLUDED.mapping_scope
-    AND mapping.source_key = EXCLUDED.source_key
-    AND mapping.target_key = (
-        SELECT previous_path FROM badges WHERE 'command:' || role = EXCLUDED.source_key
-    )
-    AND mapping.target_key IS DISTINCT FROM EXCLUDED.target_key;
-
--- 扎里曼普通敌人等级来自已采纳的官方赏金掉落表。钢铁档位按普通等级区间维护。
--- 官方 35.5 更新为扎里曼各赏金加入钢铁变体，官方 28.1 更新规定始源星系钢铁敌人等级提高 100。
--- https://www.warframe.com/en/patch-notes/pc/35-5-0
--- https://www.warframe.com/en/patch-notes/pc/28-1-0
-INSERT INTO nnmbot.wf_community_reference_mapping
-    (record_key, mapping_scope, source_key, target_key, updated_at, version)
-SELECT 'bounty-difficulty:' || source_key, 'bounty-difficulty', source_key, level_range, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-    ('ZarimanSyndicate/50-55/steel-path', '150-155'),
-    ('ZarimanSyndicate/60-65/steel-path', '160-165'),
-    ('ZarimanSyndicate/70-75/steel-path', '170-175'),
-    ('ZarimanSyndicate/90-95/steel-path', '190-195'),
-    ('ZarimanSyndicate/110-115/steel-path', '210-215')
-) AS profiles(source_key, level_range)
-ON CONFLICT (record_key) DO NOTHING;
-
 -- 灰机 Warframe 中文 Wiki 已核对页面、条目英文名和站内重定向。核对清单位于 sql/wiki/verified_pages_20261213.tsv。
 -- 同键保留已有人工映射，便于重复执行。
 SET LOCAL standard_conforming_strings = on;
@@ -6306,17 +5439,6 @@ WHERE term.term_group = EXCLUDED.term_group
     AND term.english_text = EXCLUDED.chinese_text
     AND term.english_text IS DISTINCT FROM EXCLUDED.english_text;
 
--- 只补充市场词条缺少的类别关联，名称、参数和单位由已采纳的官方记录提供。
-INSERT INTO nnmbot.wf_community_reference_mapping
-    (record_key, mapping_scope, source_key, target_key, updated_at, version)
-SELECT 'riven-attribute-tag:' || source_key, 'riven-attribute-tag', source_key, target_key, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-    ('base_damage_/_melee_damage', 'WeaponMeleeDamageMod'),
-    ('damage_vs_corpus', 'WeaponMeleeFactionDamageCorpus'),
-    ('damage_vs_grineer', 'WeaponMeleeFactionDamageGrineer'),
-    ('damage_vs_infested', 'WeaponMeleeFactionDamageInfested')
-) AS tags(source_key, target_key)
-ON CONFLICT (record_key) DO NOTHING;
 
 -- 紫卡市场的中文简称、阵营别名与组合词统一使用已采纳的词条编码。
 INSERT INTO nnmbot.wf_community_riven_alias (record_key, alias_name, attribute_code, updated_at, version)
@@ -6424,11 +5546,6 @@ WHERE NOT EXISTS (
 )
 ON CONFLICT DO NOTHING;
 
--- 本族的市场分类与紫卡系数类别不同，按已核对的霰弹枪参数计算。
-INSERT INTO nnmbot.wf_community_reference_mapping
-    (record_key, mapping_scope, source_key, target_key, updated_at, version)
-VALUES ('riven-stat-type:bubonico', 'riven-stat-type', 'bubonico', 'shotgun', CURRENT_TIMESTAMP, 0)
-ON CONFLICT (record_key) DO NOTHING;
 
 /* 市场信誉图标来自 KingPrimes/DataSource 的市场交易列表素材。
  * https://github.com/KingPrimes/DataSource/blob/main/Template/img/market/icon-smile.png
@@ -6455,34 +5572,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
-INSERT INTO nnmbot.wf_community_reference_mapping
-    (record_key, mapping_scope, source_key, target_key, updated_at, version)
-VALUES ('worldstate-image:market-reputation', 'worldstate-image', 'market-reputation',
-    '/api/bot-template-assets/built-in/market-reputation.png?v=8a5af3a7bab0', CURRENT_TIMESTAMP, 0)
-ON CONFLICT (record_key) DO NOTHING;
 
--- 赋能底座及 MOD 边框，按官方稀有度和卡面系列复用，紫卡保留原图。
--- 素材 WFCD/genesis-assets (Apache-2.0)，原图未改动。
--- https://github.com/WFCD/genesis-assets/tree/b1a88bfc13ede3779ce6d7a44ed8e85105009cc9/img
-INSERT INTO nnmbot.wf_community_reference_mapping
-    (record_key, mapping_scope, source_key, target_key, updated_at, version)
-VALUES
-    ('worldstate-image:frame-arcane-base', 'worldstate-image', 'frame-arcane-base', '/api/bot-template-assets/built-in/frame-arcane-base.png?v=5b2e777bc0fc', CURRENT_TIMESTAMP, 0),
-    ('worldstate-image:frame-mod-bronze-top', 'worldstate-image', 'frame-mod-bronze-top', '/api/bot-template-assets/built-in/frame-mod-bronze-top.png?v=97a14ea8f5fc', CURRENT_TIMESTAMP, 0),
-    ('worldstate-image:frame-mod-bronze-bottom', 'worldstate-image', 'frame-mod-bronze-bottom', '/api/bot-template-assets/built-in/frame-mod-bronze-bottom.png?v=583975b295a6', CURRENT_TIMESTAMP, 0),
-    ('worldstate-image:frame-mod-silver-top', 'worldstate-image', 'frame-mod-silver-top', '/api/bot-template-assets/built-in/frame-mod-silver-top.png?v=48a6bc0ebeb2', CURRENT_TIMESTAMP, 0),
-    ('worldstate-image:frame-mod-silver-bottom', 'worldstate-image', 'frame-mod-silver-bottom', '/api/bot-template-assets/built-in/frame-mod-silver-bottom.png?v=2f715f3f067d', CURRENT_TIMESTAMP, 0),
-    ('worldstate-image:frame-mod-gold-top', 'worldstate-image', 'frame-mod-gold-top', '/api/bot-template-assets/built-in/frame-mod-gold-top.png?v=5bc4ecb68a8f', CURRENT_TIMESTAMP, 0),
-    ('worldstate-image:frame-mod-gold-bottom', 'worldstate-image', 'frame-mod-gold-bottom', '/api/bot-template-assets/built-in/frame-mod-gold-bottom.png?v=a9a132fbbd55', CURRENT_TIMESTAMP, 0),
-    ('worldstate-image:frame-mod-legendary-top', 'worldstate-image', 'frame-mod-legendary-top', '/api/bot-template-assets/built-in/frame-mod-legendary-top.png?v=ab2c5d991ad6', CURRENT_TIMESTAMP, 0),
-    ('worldstate-image:frame-mod-legendary-bottom', 'worldstate-image', 'frame-mod-legendary-bottom', '/api/bot-template-assets/built-in/frame-mod-legendary-bottom.png?v=8ee9c9a78167', CURRENT_TIMESTAMP, 0),
-    ('worldstate-image:frame-mod-amalgam-top', 'worldstate-image', 'frame-mod-amalgam-top', '/api/bot-template-assets/built-in/frame-mod-amalgam-top.png?v=b1d17a35ccc1', CURRENT_TIMESTAMP, 0),
-    ('worldstate-image:frame-mod-amalgam-bottom', 'worldstate-image', 'frame-mod-amalgam-bottom', '/api/bot-template-assets/built-in/frame-mod-amalgam-bottom.png?v=d1a85406cb92', CURRENT_TIMESTAMP, 0),
-    ('worldstate-image:frame-mod-galvanized-top', 'worldstate-image', 'frame-mod-galvanized-top', '/api/bot-template-assets/built-in/frame-mod-galvanized-top.png?v=af53a9b4924a', CURRENT_TIMESTAMP, 0),
-    ('worldstate-image:frame-mod-galvanized-bottom', 'worldstate-image', 'frame-mod-galvanized-bottom', '/api/bot-template-assets/built-in/frame-mod-galvanized-bottom.png?v=7e32d96be614', CURRENT_TIMESTAMP, 0),
-    ('worldstate-image:frame-mod-peculiar-top', 'worldstate-image', 'frame-mod-peculiar-top', '/api/bot-template-assets/built-in/frame-mod-peculiar-top.png?v=dc65bb0e9de3', CURRENT_TIMESTAMP, 0),
-    ('worldstate-image:frame-mod-peculiar-bottom', 'worldstate-image', 'frame-mod-peculiar-bottom', '/api/bot-template-assets/built-in/frame-mod-peculiar-bottom.png?v=7bb188413fbf', CURRENT_TIMESTAMP, 0)
-ON CONFLICT (record_key) DO NOTHING;
 
 -- 灰机 Warframe 中文 Wiki 检索目录，2026-12-17 核对的页名、重定向和检索别名。
 -- 仅收录公开索引能核对的页名与查询别名，不复制正文，不将未核实的官方名称拼成链接。
@@ -10501,62 +9591,6 @@ INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chin
     ('wiki:串联弹匣', 'wiki', '串联弹匣', '串联弹匣', CURRENT_TIMESTAMP, 0)
 ON CONFLICT (record_key) DO NOTHING;
 
--- 活动及奖励的社区译名仅用于展示，不推断随机包内容或奖励数量。
-INSERT INTO nnmbot.wf_community_reference_mapping
-    (record_key, mapping_scope, source_key, target_key, updated_at, version)
-SELECT 'twitch-drop:' || source, 'twitch-drop', source, translation, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-    ('Warframe Brysko Badge', 'Warframe Brysko 聊天徽章'),
-    ('Warframe Xenoflora Badge', 'Warframe 异星花聊天徽章'),
-    ('Brysko Badge', 'Brysko 徽章'),
-    ('Xenoflora Badge', '异星花徽章'),
-    ('Prime Time #506', '黄金时段直播 第 506 期'),
-    ('Prime Time #506 Raid', '黄金时段直播 第 506 期 · 转播接力'),
-    ('Rare Specimen Grab Bag', '稀有标本随机礼包'),
-    ('Random Caustic Mod', '随机腐蚀 MOD'),
-    ('Random Weak Point Mod', '随机弱点 MOD'),
-    ('Random Tau Resource', '随机 Tau 资源'),
-    ('Bag of Chips', '一袋筹码'),
-    ('Stolen Chips Decoration', '被盗的筹码装饰')
-) AS translations(source, translation)
-ON CONFLICT (record_key) DO NOTHING;
-
--- WFSim 的滑行暴击和重击效率原码与官方词条编码不同，命中后从已采纳的词条表取展示名。
-INSERT INTO nnmbot.wf_community_reference_mapping
-    (record_key, mapping_scope, source_key, target_key, updated_at, version)
-VALUES ('riven-wfsim:critical_chance_on_slide_attack', 'riven-wfsim', 'critical_chance_on_slide_attack',
-        'critical_chance_for_slide_attack', CURRENT_TIMESTAMP, 0),
-       ('riven-wfsim:channeling_efficiency', 'riven-wfsim', 'channeling_efficiency',
-        'heavy_attack_efficiency', CURRENT_TIMESTAMP, 0)
-ON CONFLICT DO NOTHING;
-
--- 两个缺少独立图标的商品仅补充类别配图。图片路径由官方 IMAGE 目录按版本解析，不指定具体礼包身份。
-INSERT INTO nnmbot.wf_community_reference_mapping
-    (record_key, mapping_scope, source_key, target_key, updated_at, version)
-SELECT 'worldstate-image:' || role, 'worldstate-image', role, image_path, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-    ('natahgasa:3 Day Affinity Booster', '/Lotus/Interface/Icons/StoreIcons/Boosters/AffinityBoosterGold.png'),
-    ('natahgasa:Vosfor Cache', '/Lotus/Interface/Icons/StoreIcons/MiscItems/DistillPoints.png')
-) AS images(role, image_path)
-WHERE NOT EXISTS (
-    SELECT 1 FROM nnmbot.wf_community_reference_mapping existing
-    WHERE existing.mapping_scope = 'worldstate-image' AND lower(existing.source_key) = lower(images.role)
-)
-ON CONFLICT (record_key) DO NOTHING;
-
--- 官方阵营或集团代码未收录时，按已审核的关系查询官方语言键。
-INSERT INTO nnmbot.wf_community_reference_mapping
-    (record_key, mapping_scope, source_key, target_key, updated_at, version)
-SELECT scope || ':' || source, scope, source, target, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-    ('faction-language','FC_DAZANNAH','/Lotus/Language/Factions/Faction_DazannahUC'),
-    ('faction-language','FC_TAU_SENTIENT','/Lotus/Language/Factions/Faction_TauSentientUC'),
-    ('syndicate-language','TauFornaxSyndicate','/Lotus/Language/TauFornaxSyndicate/TauFornaxSyndicateName')
-) AS seed(scope,source,target)
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_reference_mapping existing
-    WHERE existing.mapping_scope = seed.scope AND lower(existing.source_key) = lower(seed.source))
-ON CONFLICT (record_key) DO NOTHING;
-
 -- 2026-12-27 核对的灰机 Warframe Wiki 页面与检索名，清单见 sql/wiki/verified_pages_20261227.tsv。
 INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chinese_text, updated_at, version) VALUES
     ('wiki:Alad V/语录', 'wiki', 'Alad V/语录', 'Alad V/语录', CURRENT_TIMESTAMP, 0),
@@ -10656,28 +9690,251 @@ INSERT INTO nnmbot.wf_community_term (record_key, term_group, english_text, chin
     ('wiki:黑产', 'wiki', '黑产', '黑产', CURRENT_TIMESTAMP, 0)
 ON CONFLICT (record_key) DO NOTHING;
 
--- 玩家称呼来自灰机 Wiki 游戏用语及其分类篇。与已采纳的敌人中文名对齐，保留原有「蜘蛛」和人工设定。
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:9e72192f42a5b4efd897742447af73add84ed8711e8bb8abbf0e811a93a0e310', '大蜘蛛', '利润收割者圆蛛', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE alias_name = '大蜘蛛')
-ON CONFLICT (record_key) DO NOTHING;
-INSERT INTO nnmbot.wf_community_alias (record_key, alias_name, target_name, updated_at, version)
-SELECT 'alias:fa0edd76b5096c651f3318f3e29e2acc87fb08ff3bd009988bd41e75770cf5a9', '二蜘蛛', '剥削者圆蛛', CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM nnmbot.wf_community_alias WHERE alias_name = '二蜘蛛')
-ON CONFLICT (record_key) DO NOTHING;
 
--- 熔城钢铁赏金按原内置卡片规则补充一件固定物品和一次赋能抽取。
--- 官方表提供物品身份与名称，社区只维护奖励归属。多个赋能同属一个候选池，序号仅控制顺序。
+-- 扎里曼钢铁等级增量的官方依据，普通档读取已采纳的掉落表。
+-- https://www.warframe.com/en/patch-notes/pc/35-5-0
+-- https://www.warframe.com/en/patch-notes/pc/28-1-0
+-- 赋能底座及 MOD 边框素材 WFCD/genesis-assets (Apache-2.0)，原图未改动。
+-- https://github.com/WFCD/genesis-assets/tree/b1a88bfc13ede3779ce6d7a44ed8e85105009cc9/img
+-- 突击火灾环境危机参考 https://wiki.warframe.com/w/Sortie 和 warframe-worldstate-data/data/zh/sortieData.json。
+-- 按消费类型维护已确认的对应关系。保留已分配的主键与版本，官方图片版本随 IMAGE 更新。
+-- 熔城钢铁固定物品和随机赋能分开维护，候选序号不代表概率。扎里曼钢铁等级只保存增量。
+-- 隔离库普通完成奖励组从 0 起编号，秘典奖励不混入该组。
 INSERT INTO nnmbot.wf_community_reference_mapping
-    (record_key, mapping_scope, source_key, target_key, updated_at, version)
-SELECT 'bounty-pool:' || source || ':' || slot, 'bounty-pool', source, target, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-    ('TauFornaxSyndicate/SteelPath/FixedOne', '01', '/Lotus/Types/Items/MiscItems/SteelEssence'),
-    ('TauFornaxSyndicate/SteelPath/DrawOneArcane', '01', '/Lotus/Upgrades/CosmeticEnhancers/Utility/ConvertHealthIntoEnergy'),
-    ('TauFornaxSyndicate/SteelPath/DrawOneArcane', '02', '/Lotus/Upgrades/CosmeticEnhancers/Offensive/RandomProcsOnCombo'),
-    ('TauFornaxSyndicate/SteelPath/DrawOneArcane', '03', '/Lotus/Upgrades/CosmeticEnhancers/Offensive/ConsumeOGtoIncreaseDamage'),
-    ('TauFornaxSyndicate/SteelPath/DrawOneArcane', '04', '/Lotus/Upgrades/CosmeticEnhancers/Offensive/ShotgunCrossBuff')
-) AS mapping(source, slot, target)
-ON CONFLICT (record_key) DO NOTHING;
+    (id, record_key, mapping_scope, source_key, target_key, updated_at, version)
+VALUES
+    (49, 'archimedea:EMP Black Hole', 'archimedea', 'EMP Black Hole', 'EMP 黑洞', CURRENT_TIMESTAMP, 0),
+    (51, 'archimedea:Operator Only', 'archimedea', 'Operator Only', '仅限操作者', CURRENT_TIMESTAMP, 0),
+    (52, 'archimedea:Shieldless', 'archimedea', 'Shieldless', '无护盾', CURRENT_TIMESTAMP, 0),
+    (53, 'archimedea:Vampire Rock', 'archimedea', 'Vampire Rock', '吸血岩', CURRENT_TIMESTAMP, 0),
+    (54, 'archimedea:Warframe Only', 'archimedea', 'Warframe Only', '仅限战甲', CURRENT_TIMESTAMP, 0),
+    (262, 'bounty-arcane:TauFornaxSyndicate:01', 'bounty-arcane', 'TauFornaxSyndicate', '/Lotus/Upgrades/CosmeticEnhancers/Utility/ConvertHealthIntoEnergy', CURRENT_TIMESTAMP, 1),
+    (263, 'bounty-arcane:TauFornaxSyndicate:02', 'bounty-arcane', 'TauFornaxSyndicate', '/Lotus/Upgrades/CosmeticEnhancers/Offensive/RandomProcsOnCombo', CURRENT_TIMESTAMP, 1),
+    (264, 'bounty-arcane:TauFornaxSyndicate:03', 'bounty-arcane', 'TauFornaxSyndicate', '/Lotus/Upgrades/CosmeticEnhancers/Offensive/ConsumeOGtoIncreaseDamage', CURRENT_TIMESTAMP, 1),
+    (265, 'bounty-arcane:TauFornaxSyndicate:04', 'bounty-arcane', 'TauFornaxSyndicate', '/Lotus/Upgrades/CosmeticEnhancers/Offensive/ShotgunCrossBuff', CURRENT_TIMESTAMP, 1),
+    (261, 'bounty-fixed:TauFornaxSyndicate', 'bounty-fixed', 'TauFornaxSyndicate', '/Lotus/Types/Items/MiscItems/SteelEssence', CURRENT_TIMESTAMP, 1),
+    (267, 'bounty-level-offset:ZarimanSyndicate', 'bounty-level-offset', 'ZarimanSyndicate', '100', CURRENT_TIMESTAMP, 0),
+    (69, 'bounty-pool:HexSyndicate', 'bounty-pool', 'HexSyndicate', 'rewardPools/Hex Bounty Rewards', CURRENT_TIMESTAMP, 0),
+    (70, 'bounty-pool:ZarimanSyndicate', 'bounty-pool', 'ZarimanSyndicate', 'rewardPools/Zariman Bounty Rewards', CURRENT_TIMESTAMP, 0),
+    (71, 'bounty-pool:EntratiLabSyndicate', 'bounty-pool', 'EntratiLabSyndicate', 'rewardPools/Albrecht''s Laboratories Bounty Rewards', CURRENT_TIMESTAMP, 0),
+    (107, 'bounty-pool:TauFornaxSyndicate', 'bounty-pool', 'TauFornaxSyndicate', 'rewardPools/Tau Fornax Bounty Rewards', CURRENT_TIMESTAMP, 0),
+    (88, 'bounty_ally:/Lotus/Types/Gameplay/1999Wf/ProtoframeAllies/ArthurAllyAgent', 'bounty_ally', '/Lotus/Types/Gameplay/1999Wf/ProtoframeAllies/ArthurAllyAgent', '亚瑟', CURRENT_TIMESTAMP, 0),
+    (89, 'bounty_ally:/Lotus/Types/Gameplay/1999Wf/ProtoframeAllies/LettieAllyAgent', 'bounty_ally', '/Lotus/Types/Gameplay/1999Wf/ProtoframeAllies/LettieAllyAgent', '莱蒂', CURRENT_TIMESTAMP, 0),
+    (90, 'bounty_ally:/Lotus/Types/Gameplay/1999Wf/ProtoframeAllies/AmirAllyAgent', 'bounty_ally', '/Lotus/Types/Gameplay/1999Wf/ProtoframeAllies/AmirAllyAgent', '阿米尔', CURRENT_TIMESTAMP, 0),
+    (91, 'bounty_ally:/Lotus/Types/Gameplay/1999Wf/ProtoframeAllies/AoiAllyAgent', 'bounty_ally', '/Lotus/Types/Gameplay/1999Wf/ProtoframeAllies/AoiAllyAgent', '碧', CURRENT_TIMESTAMP, 0),
+    (92, 'bounty_ally:/Lotus/Types/Gameplay/1999Wf/ProtoframeAllies/EleanorAllyAgent', 'bounty_ally', '/Lotus/Types/Gameplay/1999Wf/ProtoframeAllies/EleanorAllyAgent', '埃莉诺', CURRENT_TIMESTAMP, 0),
+    (93, 'bounty_ally:/Lotus/Types/Gameplay/1999Wf/ProtoframeAllies/QuincyAllyAgent', 'bounty_ally', '/Lotus/Types/Gameplay/1999Wf/ProtoframeAllies/QuincyAllyAgent', '昆西', CURRENT_TIMESTAMP, 0),
+    (55, 'bounty_stage:ChamberA', 'bounty_stage', 'ChamberA', '隔离库（等级2）', CURRENT_TIMESTAMP, 0),
+    (56, 'bounty_stage:ChamberB', 'bounty_stage', 'ChamberB', '隔离库（等级1）', CURRENT_TIMESTAMP, 0),
+    (57, 'bounty_stage:ChamberC', 'bounty_stage', 'ChamberC', '隔离库（等级3）', CURRENT_TIMESTAMP, 0),
+    (103, 'isolation_vault_phase:BAIT', 'isolation_vault_phase', 'BAIT', '收集残留物，制备诱饵并开启洞口', CURRENT_TIMESTAMP, 0),
+    (104, 'isolation_vault_phase:TOXICITY', 'isolation_vault_phase', 'TOXICITY', '抵御感染者并控制毒性', CURRENT_TIMESTAMP, 0),
+    (105, 'isolation_vault_phase:GUARDIANS', 'isolation_vault_phase', 'GUARDIANS', '击败守卫殁世机甲（完成奖励）', CURRENT_TIMESTAMP, 0),
+    (106, 'isolation_vault_phase:BONUS', 'isolation_vault_phase', 'BONUS', '护送洛德并解锁储藏室（可选）', CURRENT_TIMESTAMP, 0),
+    (80, 'item-icon:/Lotus/Types/Recipes/Components/UmbraFormaBlueprint', 'item-icon', '/Lotus/Types/Recipes/Components/UmbraFormaBlueprint', '/Lotus/Types/Items/MiscItems/FormaUmbra', CURRENT_TIMESTAMP, 0),
+    (81, 'item-icon:/Lotus/Types/BoosterPacks/CalendarRivenPack', 'item-icon', '/Lotus/Types/BoosterPacks/CalendarRivenPack', '/Lotus/Upgrades/Mods/Randomized/RawMeleeRandomMod', CURRENT_TIMESTAMP, 0),
+    (221, 'riven-attribute-tag:base_damage_/_melee_damage', 'riven-attribute-tag', 'base_damage_/_melee_damage', 'WeaponMeleeDamageMod', CURRENT_TIMESTAMP, 0),
+    (222, 'riven-attribute-tag:damage_vs_corpus', 'riven-attribute-tag', 'damage_vs_corpus', 'WeaponMeleeFactionDamageCorpus', CURRENT_TIMESTAMP, 0),
+    (223, 'riven-attribute-tag:damage_vs_grineer', 'riven-attribute-tag', 'damage_vs_grineer', 'WeaponMeleeFactionDamageGrineer', CURRENT_TIMESTAMP, 0),
+    (224, 'riven-attribute-tag:damage_vs_infested', 'riven-attribute-tag', 'damage_vs_infested', 'WeaponMeleeFactionDamageInfested', CURRENT_TIMESTAMP, 0),
+    (225, 'riven-stat-type:bubonico', 'riven-stat-type', 'bubonico', 'shotgun', CURRENT_TIMESTAMP, 0),
+    (1, 'riven-wfsim:base_damage_/_melee_damage', 'riven-wfsim', 'base_damage_/_melee_damage', 'damage', CURRENT_TIMESTAMP, 0),
+    (2, 'riven-wfsim:fire_rate_/_attack_speed', 'riven-wfsim', 'fire_rate_/_attack_speed', 'fire_rate', CURRENT_TIMESTAMP, 0),
+    (3, 'riven-wfsim:toxin_damage', 'riven-wfsim', 'toxin_damage', 'toxin', CURRENT_TIMESTAMP, 0),
+    (4, 'riven-wfsim:heat_damage', 'riven-wfsim', 'heat_damage', 'heat', CURRENT_TIMESTAMP, 0),
+    (5, 'riven-wfsim:melee:fire_rate_/_attack_speed', 'riven-wfsim', 'melee:fire_rate_/_attack_speed', 'attack_speed', CURRENT_TIMESTAMP, 0),
+    (6, 'riven-wfsim:cold_damage', 'riven-wfsim', 'cold_damage', 'cold', CURRENT_TIMESTAMP, 0),
+    (7, 'riven-wfsim:electric_damage', 'riven-wfsim', 'electric_damage', 'electricity', CURRENT_TIMESTAMP, 0),
+    (8, 'riven-wfsim:impact_damage', 'riven-wfsim', 'impact_damage', 'impact', CURRENT_TIMESTAMP, 0),
+    (9, 'riven-wfsim:slash_damage', 'riven-wfsim', 'slash_damage', 'slash', CURRENT_TIMESTAMP, 0),
+    (10, 'riven-wfsim:puncture_damage', 'riven-wfsim', 'puncture_damage', 'puncture', CURRENT_TIMESTAMP, 0),
+    (11, 'riven-wfsim:recoil', 'riven-wfsim', 'recoil', 'weapon_recoil', CURRENT_TIMESTAMP, 0),
+    (12, 'riven-wfsim:magazine_reloaded_s_when_holstered', 'riven-wfsim', 'magazine_reloaded_s_when_holstered', 'reload_while_holstered', CURRENT_TIMESTAMP, 0),
+    (13, 'riven-wfsim:damage_vs_corpus', 'riven-wfsim', 'damage_vs_corpus', 'damage_to_corpus', CURRENT_TIMESTAMP, 0),
+    (14, 'riven-wfsim:damage_vs_grineer', 'riven-wfsim', 'damage_vs_grineer', 'damage_to_grineer', CURRENT_TIMESTAMP, 0),
+    (15, 'riven-wfsim:damage_vs_infested', 'riven-wfsim', 'damage_vs_infested', 'damage_to_infested', CURRENT_TIMESTAMP, 0),
+    (254, 'riven-wfsim:critical_chance_on_slide_attack', 'riven-wfsim', 'critical_chance_on_slide_attack', 'critical_chance_for_slide_attack', CURRENT_TIMESTAMP, 0),
+    (255, 'riven-wfsim:channeling_efficiency', 'riven-wfsim', 'channeling_efficiency', 'heavy_attack_efficiency', CURRENT_TIMESTAMP, 0),
+    (19, 'sortie_modifier:SORTIE_MODIFIER_HAZARD_FIRE', 'sortie_modifier', 'SORTIE_MODIFIER_HAZARD_FIRE', '火灾（环境危机）', CURRENT_TIMESTAMP, 0),
+    (20, 'sortie_modifier:SORTIE_MODIFIER_LOW_ENERGY', 'sortie_modifier', 'SORTIE_MODIFIER_LOW_ENERGY', '能量减少', CURRENT_TIMESTAMP, 0),
+    (21, 'sortie_modifier:SORTIE_MODIFIER_IMPACT', 'sortie_modifier', 'SORTIE_MODIFIER_IMPACT', '敌人物理强化(冲击)', CURRENT_TIMESTAMP, 0),
+    (22, 'sortie_modifier:SORTIE_MODIFIER_SLASH', 'sortie_modifier', 'SORTIE_MODIFIER_SLASH', '敌人物理强化(切割)', CURRENT_TIMESTAMP, 0),
+    (23, 'sortie_modifier:SORTIE_MODIFIER_PUNCTURE', 'sortie_modifier', 'SORTIE_MODIFIER_PUNCTURE', '敌人物理强化(穿刺)', CURRENT_TIMESTAMP, 0),
+    (24, 'sortie_modifier:SORTIE_MODIFIER_EXIMUS', 'sortie_modifier', 'SORTIE_MODIFIER_EXIMUS', '卓越者大本营', CURRENT_TIMESTAMP, 0),
+    (25, 'sortie_modifier:SORTIE_MODIFIER_MAGNETIC', 'sortie_modifier', 'SORTIE_MODIFIER_MAGNETIC', '敌人元素强化(磁力)', CURRENT_TIMESTAMP, 0),
+    (26, 'sortie_modifier:SORTIE_MODIFIER_CORROSIVE', 'sortie_modifier', 'SORTIE_MODIFIER_CORROSIVE', '敌人元素强化(腐蚀)', CURRENT_TIMESTAMP, 0),
+    (27, 'sortie_modifier:SORTIE_MODIFIER_VIRAL', 'sortie_modifier', 'SORTIE_MODIFIER_VIRAL', '敌人元素强化(病毒)', CURRENT_TIMESTAMP, 0),
+    (28, 'sortie_modifier:SORTIE_MODIFIER_ELECTRICITY', 'sortie_modifier', 'SORTIE_MODIFIER_ELECTRICITY', '敌人元素强化(电击)', CURRENT_TIMESTAMP, 0),
+    (29, 'sortie_modifier:SORTIE_MODIFIER_RADIATION', 'sortie_modifier', 'SORTIE_MODIFIER_RADIATION', '敌人元素强化(辐射)', CURRENT_TIMESTAMP, 0),
+    (30, 'sortie_modifier:SORTIE_MODIFIER_GAS', 'sortie_modifier', 'SORTIE_MODIFIER_GAS', '敌人元素强化(毒气)', CURRENT_TIMESTAMP, 0),
+    (31, 'sortie_modifier:SORTIE_MODIFIER_FIRE', 'sortie_modifier', 'SORTIE_MODIFIER_FIRE', '敌人元素强化(火焰)', CURRENT_TIMESTAMP, 0),
+    (32, 'sortie_modifier:SORTIE_MODIFIER_EXPLOSION', 'sortie_modifier', 'SORTIE_MODIFIER_EXPLOSION', '敌人元素强化(爆炸)', CURRENT_TIMESTAMP, 0),
+    (33, 'sortie_modifier:SORTIE_MODIFIER_FREEZE', 'sortie_modifier', 'SORTIE_MODIFIER_FREEZE', '敌人元素强化(冰冻)', CURRENT_TIMESTAMP, 0),
+    (34, 'sortie_modifier:SORTIE_MODIFIER_TOXIN', 'sortie_modifier', 'SORTIE_MODIFIER_TOXIN', '敌人元素强化(毒素)', CURRENT_TIMESTAMP, 0),
+    (35, 'sortie_modifier:SORTIE_MODIFIER_POISON', 'sortie_modifier', 'SORTIE_MODIFIER_POISON', '敌人元素强化(毒素)', CURRENT_TIMESTAMP, 0),
+    (36, 'sortie_modifier:SORTIE_MODIFIER_HAZARD_RADIATION', 'sortie_modifier', 'SORTIE_MODIFIER_HAZARD_RADIATION', '辐射灾害', CURRENT_TIMESTAMP, 0),
+    (37, 'sortie_modifier:SORTIE_MODIFIER_HAZARD_MAGNETIC', 'sortie_modifier', 'SORTIE_MODIFIER_HAZARD_MAGNETIC', '电磁异常', CURRENT_TIMESTAMP, 0),
+    (38, 'sortie_modifier:SORTIE_MODIFIER_HAZARD_FOG', 'sortie_modifier', 'SORTIE_MODIFIER_HAZARD_FOG', '浓雾', CURRENT_TIMESTAMP, 0),
+    (39, 'sortie_modifier:SORTIE_MODIFIER_HAZARD_ICE', 'sortie_modifier', 'SORTIE_MODIFIER_HAZARD_ICE', '低温外泄', CURRENT_TIMESTAMP, 0),
+    (40, 'sortie_modifier:SORTIE_MODIFIER_HAZARD_COLD', 'sortie_modifier', 'SORTIE_MODIFIER_HAZARD_COLD', '极度寒冷', CURRENT_TIMESTAMP, 0),
+    (41, 'sortie_modifier:SORTIE_MODIFIER_ARMOR', 'sortie_modifier', 'SORTIE_MODIFIER_ARMOR', '敌人护甲强化', CURRENT_TIMESTAMP, 0),
+    (42, 'sortie_modifier:SORTIE_MODIFIER_SHIELDS', 'sortie_modifier', 'SORTIE_MODIFIER_SHIELDS', '敌人护盾强化', CURRENT_TIMESTAMP, 0),
+    (43, 'sortie_modifier:SORTIE_MODIFIER_SECONDARY_ONLY', 'sortie_modifier', 'SORTIE_MODIFIER_SECONDARY_ONLY', '次要 限定', CURRENT_TIMESTAMP, 0),
+    (44, 'sortie_modifier:SORTIE_MODIFIER_SHOTGUN_ONLY', 'sortie_modifier', 'SORTIE_MODIFIER_SHOTGUN_ONLY', '霰弹枪 限定', CURRENT_TIMESTAMP, 0),
+    (45, 'sortie_modifier:SORTIE_MODIFIER_SNIPER_ONLY', 'sortie_modifier', 'SORTIE_MODIFIER_SNIPER_ONLY', '狙击枪 限定', CURRENT_TIMESTAMP, 0),
+    (46, 'sortie_modifier:SORTIE_MODIFIER_RIFLE_ONLY', 'sortie_modifier', 'SORTIE_MODIFIER_RIFLE_ONLY', '突击步枪 限定', CURRENT_TIMESTAMP, 0),
+    (47, 'sortie_modifier:SORTIE_MODIFIER_MELEE_ONLY', 'sortie_modifier', 'SORTIE_MODIFIER_MELEE_ONLY', '武器限定：近戰', CURRENT_TIMESTAMP, 0),
+    (48, 'sortie_modifier:SORTIE_MODIFIER_BOW_ONLY', 'sortie_modifier', 'SORTIE_MODIFIER_BOW_ONLY', '弓箭 限定', CURRENT_TIMESTAMP, 0),
+    (242, 'twitch-drop:Warframe Brysko Badge', 'twitch-drop', 'Warframe Brysko Badge', 'Warframe Brysko 聊天徽章', CURRENT_TIMESTAMP, 0),
+    (243, 'twitch-drop:Warframe Xenoflora Badge', 'twitch-drop', 'Warframe Xenoflora Badge', 'Warframe 异星花聊天徽章', CURRENT_TIMESTAMP, 0),
+    (244, 'twitch-drop:Brysko Badge', 'twitch-drop', 'Brysko Badge', 'Brysko 徽章', CURRENT_TIMESTAMP, 0),
+    (245, 'twitch-drop:Xenoflora Badge', 'twitch-drop', 'Xenoflora Badge', '异星花徽章', CURRENT_TIMESTAMP, 0),
+    (246, 'twitch-drop:Prime Time #506', 'twitch-drop', 'Prime Time #506', '黄金时段直播 第 506 期', CURRENT_TIMESTAMP, 0),
+    (247, 'twitch-drop:Prime Time #506 Raid', 'twitch-drop', 'Prime Time #506 Raid', '黄金时段直播 第 506 期 · 转播接力', CURRENT_TIMESTAMP, 0),
+    (248, 'twitch-drop:Rare Specimen Grab Bag', 'twitch-drop', 'Rare Specimen Grab Bag', '稀有标本随机礼包', CURRENT_TIMESTAMP, 0),
+    (249, 'twitch-drop:Random Caustic Mod', 'twitch-drop', 'Random Caustic Mod', '随机腐蚀 MOD', CURRENT_TIMESTAMP, 0),
+    (250, 'twitch-drop:Random Weak Point Mod', 'twitch-drop', 'Random Weak Point Mod', '随机弱点 MOD', CURRENT_TIMESTAMP, 0),
+    (251, 'twitch-drop:Random Tau Resource', 'twitch-drop', 'Random Tau Resource', '随机 Tau 资源', CURRENT_TIMESTAMP, 0),
+    (252, 'twitch-drop:Bag of Chips', 'twitch-drop', 'Bag of Chips', '一袋筹码', CURRENT_TIMESTAMP, 0),
+    (253, 'twitch-drop:Stolen Chips Decoration', 'twitch-drop', 'Stolen Chips Decoration', '被盗的筹码装饰', CURRENT_TIMESTAMP, 0),
+    (94, 'vault-clear-pool:/Lotus/Types/Game/MissionDecks/DeimosMissionRewards/VaultBountyTierATableARewards', 'vault-clear-pool', '/Lotus/Types/Game/MissionDecks/DeimosMissionRewards/VaultBountyTierATableARewards', '2', CURRENT_TIMESTAMP, 0),
+    (95, 'vault-clear-pool:/Lotus/Types/Game/MissionDecks/DeimosMissionRewards/VaultBountyTierATableBRewards', 'vault-clear-pool', '/Lotus/Types/Game/MissionDecks/DeimosMissionRewards/VaultBountyTierATableBRewards', '2', CURRENT_TIMESTAMP, 0),
+    (96, 'vault-clear-pool:/Lotus/Types/Game/MissionDecks/DeimosMissionRewards/VaultBountyTierATableCRewards', 'vault-clear-pool', '/Lotus/Types/Game/MissionDecks/DeimosMissionRewards/VaultBountyTierATableCRewards', '2', CURRENT_TIMESTAMP, 0),
+    (97, 'vault-clear-pool:/Lotus/Types/Game/MissionDecks/DeimosMissionRewards/VaultBountyTierBTableARewards', 'vault-clear-pool', '/Lotus/Types/Game/MissionDecks/DeimosMissionRewards/VaultBountyTierBTableARewards', '2', CURRENT_TIMESTAMP, 0),
+    (98, 'vault-clear-pool:/Lotus/Types/Game/MissionDecks/DeimosMissionRewards/VaultBountyTierBTableBRewards', 'vault-clear-pool', '/Lotus/Types/Game/MissionDecks/DeimosMissionRewards/VaultBountyTierBTableBRewards', '2', CURRENT_TIMESTAMP, 0),
+    (99, 'vault-clear-pool:/Lotus/Types/Game/MissionDecks/DeimosMissionRewards/VaultBountyTierBTableCRewards', 'vault-clear-pool', '/Lotus/Types/Game/MissionDecks/DeimosMissionRewards/VaultBountyTierBTableCRewards', '2', CURRENT_TIMESTAMP, 0),
+    (100, 'vault-clear-pool:/Lotus/Types/Game/MissionDecks/DeimosMissionRewards/VaultBountyTierCTableARewards', 'vault-clear-pool', '/Lotus/Types/Game/MissionDecks/DeimosMissionRewards/VaultBountyTierCTableARewards', '2', CURRENT_TIMESTAMP, 0),
+    (101, 'vault-clear-pool:/Lotus/Types/Game/MissionDecks/DeimosMissionRewards/VaultBountyTierCTableBRewards', 'vault-clear-pool', '/Lotus/Types/Game/MissionDecks/DeimosMissionRewards/VaultBountyTierCTableBRewards', '2', CURRENT_TIMESTAMP, 0),
+    (102, 'vault-clear-pool:/Lotus/Types/Game/MissionDecks/DeimosMissionRewards/VaultBountyTierCTableCRewards', 'vault-clear-pool', '/Lotus/Types/Game/MissionDecks/DeimosMissionRewards/VaultBountyTierCTableCRewards', '2', CURRENT_TIMESTAMP, 0),
+    (16, 'worldstate-image:credit-bundle', 'worldstate-image', 'credit-bundle', '/api/bot-template-assets/built-in/credit-bundle.png?v=9ade44340dbd', CURRENT_TIMESTAMP, 1),
+    (17, 'worldstate-image:platinum', 'worldstate-image', 'platinum', '/api/bot-template-assets/built-in/platinum.png?v=749f84af265d', CURRENT_TIMESTAMP, 1),
+    (18, 'worldstate-image:ducats', 'worldstate-image', 'ducats', '/Lotus/Interface/Icons/StoreIcons/Currency/Ducat.png', CURRENT_TIMESTAMP, 0),
+    (72, 'worldstate-image:aya', 'worldstate-image', 'aya', '/Lotus/Interface/Icons/StoreIcons/Currency/Aya.png', CURRENT_TIMESTAMP, 0),
+    (73, 'worldstate-image:regal-aya', 'worldstate-image', 'regal-aya', '/api/bot-template-assets/built-in/regal-aya.png?v=67d004c299f3', CURRENT_TIMESTAMP, 1),
+    (74, 'worldstate-image:cetus', 'worldstate-image', 'cetus', '/Lotus/Interface/Icons/StoreIcons/Captura/PlainsOfEidolonLandscape.png', CURRENT_TIMESTAMP, 0),
+    (75, 'worldstate-image:vallis', 'worldstate-image', 'vallis', '/Lotus/Interface/Icons/StoreIcons/Captura/VallisLandscape.png', CURRENT_TIMESTAMP, 0),
+    (76, 'worldstate-image:cambion', 'worldstate-image', 'cambion', '/Lotus/Interface/Icons/StoreIcons/Captura/DeimosCambionDriftLandscape.png', CURRENT_TIMESTAMP, 0),
+    (77, 'worldstate-image:earth', 'worldstate-image', 'earth', '/Lotus/Interface/Icons/StoreIcons/Captura/TeacherEarth.png', CURRENT_TIMESTAMP, 0),
+    (78, 'worldstate-image:zariman', 'worldstate-image', 'zariman', '/Lotus/Interface/Icons/StoreIcons/Captura/Zariman/ZarParkHub.png', CURRENT_TIMESTAMP, 0),
+    (79, 'worldstate-image:duviri', 'worldstate-image', 'duviri', '/Lotus/Interface/Icons/StoreIcons/Captura/Duviri/DuviriMainlandA.png', CURRENT_TIMESTAMP, 0),
+    (108, 'worldstate-image:fissure-tier:VoidT1', 'worldstate-image', 'fissure-tier:VoidT1', '/Lotus/Interface/Icons/Relics/RelicLithA.png', CURRENT_TIMESTAMP, 0),
+    (109, 'worldstate-image:fissure-tier:VoidT2', 'worldstate-image', 'fissure-tier:VoidT2', '/Lotus/Interface/Icons/Relics/RelicMesoA.png', CURRENT_TIMESTAMP, 0),
+    (110, 'worldstate-image:fissure-tier:VoidT3', 'worldstate-image', 'fissure-tier:VoidT3', '/Lotus/Interface/Icons/Relics/RelicNeoA.png', CURRENT_TIMESTAMP, 0),
+    (111, 'worldstate-image:fissure-tier:VoidT4', 'worldstate-image', 'fissure-tier:VoidT4', '/Lotus/Interface/Icons/Relics/RelicAxiA.png', CURRENT_TIMESTAMP, 0),
+    (112, 'worldstate-image:fissure-tier:VoidT5', 'worldstate-image', 'fissure-tier:VoidT5', '/Lotus/Interface/Icons/Relics/RelicImmortalA.png', CURRENT_TIMESTAMP, 0),
+    (124, 'worldstate-image:command:steel-path', 'worldstate-image', 'command:steel-path', '/Lotus/Interface/Icons/Episodes/Hardcore/CompleteSteelPathMissions.png', CURRENT_TIMESTAMP, 2),
+    (125, 'worldstate-image:command:void-trader', 'worldstate-image', 'command:void-trader', '/Lotus/Interface/Icons/Player/GlyphBaro.png', CURRENT_TIMESTAMP, 3),
+    (126, 'worldstate-image:command:ostrons', 'worldstate-image', 'command:ostrons', '/Lotus/Interface/Icons/Player/OstronCommunityGlyph.png', CURRENT_TIMESTAMP, 2),
+    (127, 'worldstate-image:command:solaris', 'worldstate-image', 'command:solaris', '/Lotus/Interface/Icons/Syndicates/FactionSigilSolarisUnitedLevel5.png', CURRENT_TIMESTAMP, 2),
+    (128, 'worldstate-image:command:entrati', 'worldstate-image', 'command:entrati', '/Lotus/Interface/Icons/Syndicates/FactionSigilEntratiLevel5.png', CURRENT_TIMESTAMP, 2),
+    (129, 'worldstate-image:command:cavia', 'worldstate-image', 'command:cavia', '/Lotus/Interface/Icons/Syndicates/FactionSigilCaviaLevel5.png', CURRENT_TIMESTAMP, 2),
+    (130, 'worldstate-image:command:holdfasts', 'worldstate-image', 'command:holdfasts', '/Lotus/Interface/Icons/Syndicates/FactionHoldFastLevel5.png', CURRENT_TIMESTAMP, 2),
+    (131, 'worldstate-image:command:hex-bounties', 'worldstate-image', 'command:hex-bounties', '/Lotus/Interface/Icons/Syndicates/FactionHexLevel5.png', CURRENT_TIMESTAMP, 2),
+    (132, 'worldstate-image:command:tau-bounties', 'worldstate-image', 'command:tau-bounties', '/Lotus/Interface/Icons/StoreIcons/Resources/Tau/TwelveResourceCurrencyItem.png', CURRENT_TIMESTAMP, 2),
+    (133, 'worldstate-image:command:fissures', 'worldstate-image', 'command:fissures', '/Lotus/Interface/Icons/Episodes/Weekly/UnlockRelics.png', CURRENT_TIMESTAMP, 2),
+    (134, 'worldstate-image:command:steel-fissures', 'worldstate-image', 'command:steel-fissures', '/Lotus/Interface/Icons/Episodes/Hardcore/UnlockRelicsHardcore.png', CURRENT_TIMESTAMP, 3),
+    (135, 'worldstate-image:command:arbitration', 'worldstate-image', 'command:arbitration', '/Lotus/Materials/Emblems/EliteAlertIcon.png', CURRENT_TIMESTAMP, 1),
+    (136, 'worldstate-image:command:archon-hunts', 'worldstate-image', 'command:archon-hunts', '/Lotus/Interface/Icons/Episodes/Hardcore/ArchonHunter.png', CURRENT_TIMESTAMP, 1),
+    (137, 'worldstate-image:command:calendar-1999', 'worldstate-image', 'command:calendar-1999', '/Lotus/Interface/Icons/StoreIcons/MiscItems/Gifts/DigitalPhone.png', CURRENT_TIMESTAMP, 2),
+    (138, 'worldstate-image:command:hex-archimedeas', 'worldstate-image', 'command:hex-archimedeas', '/Lotus/Interface/Icons/Player/KayaPixelGlyph.png', CURRENT_TIMESTAMP, 2),
+    (139, 'worldstate-image:command:nightwave', 'worldstate-image', 'command:nightwave', '/Lotus/Interface/Icons/AirSupport/AirSupportNightwave.png', CURRENT_TIMESTAMP, 1),
+    (140, 'worldstate-image:command:sorties', 'worldstate-image', 'command:sorties', '/Lotus/Interface/Icons/Episodes/Hardcore/Sortie.png', CURRENT_TIMESTAMP, 1),
+    (141, 'worldstate-image:command:void-storms', 'worldstate-image', 'command:void-storms', '/Lotus/Interface/Icons/Episodes/Weekly/Complete3RailjackMissions.png', CURRENT_TIMESTAMP, 1),
+    (142, 'worldstate-image:command:alerts', 'worldstate-image', 'command:alerts', '/Lotus/Interface/Icons/Player/LotusSymbol.png', CURRENT_TIMESTAMP, 1),
+    (143, 'worldstate-image:command:invasions', 'worldstate-image', 'command:invasions', '/Lotus/Interface/Icons/Episodes/Weekly/InvasionMissions.png', CURRENT_TIMESTAMP, 1),
+    (144, 'worldstate-image:command:market', 'worldstate-image', 'command:market', '/Lotus/Interface/Icons/Sigils/PrimeTraderSigil.png', CURRENT_TIMESTAMP, 1),
+    (145, 'worldstate-image:command:warframe-ranking', 'worldstate-image', 'command:warframe-ranking', '/Lotus/Interface/Icons/Player/BaroVoidTraderGlyph.png', CURRENT_TIMESTAMP, 1),
+    (146, 'worldstate-image:command:warframe-ranking:overview', 'worldstate-image', 'command:warframe-ranking:overview', '/Lotus/Interface/Icons/Player/BaroVoidTraderGlyph.png', CURRENT_TIMESTAMP, 1),
+    (147, 'worldstate-image:command:warframe-ranking:warframe', 'worldstate-image', 'command:warframe-ranking:warframe', '/Lotus/Interface/Icons/StoreIcons/Warframes/Excalibur.png', CURRENT_TIMESTAMP, 1),
+    (148, 'worldstate-image:command:warframe-ranking:weapon', 'worldstate-image', 'command:warframe-ranking:weapon', '/Lotus/Interface/Icons/StoreIcons/Weapons/PrimaryWeapons/Weapons/Braton.png', CURRENT_TIMESTAMP, 1),
+    (149, 'worldstate-image:command:warframe-ranking:prime-weapon', 'worldstate-image', 'command:warframe-ranking:prime-weapon', '/Lotus/Interface/Icons/StoreIcons/Weapons/PrimaryWeapons/Weapons/BratonPrime.png', CURRENT_TIMESTAMP, 1),
+    (150, 'worldstate-image:command:warframe-ranking:primary', 'worldstate-image', 'command:warframe-ranking:primary', '/Lotus/Interface/Icons/Episodes/Daily/CompleteMissionPrimaryWeapon.png', CURRENT_TIMESTAMP, 1),
+    (151, 'worldstate-image:command:warframe-ranking:secondary', 'worldstate-image', 'command:warframe-ranking:secondary', '/Lotus/Interface/Icons/Episodes/Daily/CompleteMissionSecondaryWeapon.png', CURRENT_TIMESTAMP, 1),
+    (152, 'worldstate-image:command:warframe-ranking:melee', 'worldstate-image', 'command:warframe-ranking:melee', '/Lotus/Interface/Icons/Episodes/Daily/CompleteMissionMeleeWeapon.png', CURRENT_TIMESTAMP, 1),
+    (153, 'worldstate-image:command:warframe-ranking:mod', 'worldstate-image', 'command:warframe-ranking:mod', '/Lotus/Interface/Icons/Episodes/Daily/FindMod.png', CURRENT_TIMESTAMP, 1),
+    (154, 'worldstate-image:command:warframe-ranking:prime-mod', 'worldstate-image', 'command:warframe-ranking:prime-mod', '/Lotus/Interface/Icons/Episodes/Daily/TransmuteMods.png', CURRENT_TIMESTAMP, 1),
+    (155, 'worldstate-image:command:warframe-ranking:arcane', 'worldstate-image', 'command:warframe-ranking:arcane', '/Lotus/Interface/Icons/CosmeticEnhancers/Arcanes/Projections/ArcaneEnergise.png', CURRENT_TIMESTAMP, 1),
+    (156, 'worldstate-image:command:warframe-ranking:relic', 'worldstate-image', 'command:warframe-ranking:relic', '/Lotus/Interface/Icons/Relics/RelicAxiA.png', CURRENT_TIMESTAMP, 1),
+    (157, 'worldstate-image:command:warframe-ranking:component', 'worldstate-image', 'command:warframe-ranking:component', '/Lotus/Interface/Icons/StoreIcons/Resources/CraftingComponents/GenericArchwingSystems.png', CURRENT_TIMESTAMP, 1),
+    (158, 'worldstate-image:command:warframe-ranking:companion', 'worldstate-image', 'command:warframe-ranking:companion', '/Lotus/Interface/Icons/StoreIcons/Companions/Sentinels/Types/Carrier.png', CURRENT_TIMESTAMP, 1),
+    (159, 'worldstate-image:command:warframe-ranking:appearance', 'worldstate-image', 'command:warframe-ranking:appearance', '/Lotus/Interface/Icons/StoreIcons/Cosmetics/Helmets/ExcaliburPrimeHelmet.png', CURRENT_TIMESTAMP, 1),
+    (160, 'worldstate-image:command:warframe-ranking:material', 'worldstate-image', 'command:warframe-ranking:material', '/Lotus/Interface/Icons/StoreIcons/Resources/CraftingComponents/ArgonCrystal.png', CURRENT_TIMESTAMP, 1),
+    (161, 'worldstate-image:command:warframe-ranking:other', 'worldstate-image', 'command:warframe-ranking:other', '/Lotus/Interface/Icons/Episodes/Weekly/AyatanSculptures.png', CURRENT_TIMESTAMP, 1),
+    (162, 'worldstate-image:command:warframe-ranking:riven', 'worldstate-image', 'command:warframe-ranking:riven', '/Lotus/Interface/Icons/StoreIcons/Gear/RivenCipher.png', CURRENT_TIMESTAMP, 1),
+    (163, 'worldstate-image:command:warframe-ranking:riven-rifle', 'worldstate-image', 'command:warframe-ranking:riven-rifle', '/Lotus/Interface/Icons/StoreIcons/Weapons/PrimaryWeapons/Weapons/Braton.png', CURRENT_TIMESTAMP, 1),
+    (164, 'worldstate-image:command:warframe-ranking:riven-shotgun', 'worldstate-image', 'command:warframe-ranking:riven-shotgun', '/Lotus/Interface/Icons/StoreIcons/Weapons/PrimaryWeapons/Weapons/Hek.png', CURRENT_TIMESTAMP, 1),
+    (165, 'worldstate-image:command:warframe-ranking:riven-pistol', 'worldstate-image', 'command:warframe-ranking:riven-pistol', '/Lotus/Interface/Icons/StoreIcons/Weapons/SecondaryWeapons/Weapons/Lex.png', CURRENT_TIMESTAMP, 1),
+    (166, 'worldstate-image:command:warframe-ranking:riven-melee', 'worldstate-image', 'command:warframe-ranking:riven-melee', '/Lotus/Interface/Icons/StoreIcons/Weapons/MeleeWeapons/Weapons/Skana.png', CURRENT_TIMESTAMP, 1),
+    (167, 'worldstate-image:command:warframe-ranking:riven-archgun', 'worldstate-image', 'command:warframe-ranking:riven-archgun', '/Lotus/Interface/Icons/Store/NewUI/SummonArchwingGun.png', CURRENT_TIMESTAMP, 1),
+    (168, 'worldstate-image:command:bind', 'worldstate-image', 'command:bind', '/Lotus/Interface/Icons/StoreIcons/Gear/Cipher.png', CURRENT_TIMESTAMP, 1),
+    (170, 'worldstate-image:command:circuit-hard', 'worldstate-image', 'command:circuit-hard', '/Lotus/Interface/Icons/StoreIcons/Weapons/IncarnonWeapons/BratonIncarnonAdapter.png', CURRENT_TIMESTAMP, 1),
+    (171, 'worldstate-image:command:circuit', 'worldstate-image', 'command:circuit', '/Lotus/Interface/Icons/StoreIcons/Cosmetics/Sigils/DuviriDragonSigil.png', CURRENT_TIMESTAMP, 2),
+    (172, 'worldstate-image:command:clan-initiative', 'worldstate-image', 'command:clan-initiative', '/Lotus/Interface/Icons/StoreIcons/Emblems/ClanEmblemHolo.png', CURRENT_TIMESTAMP, 1),
+    (173, 'worldstate-image:command:construction-progress', 'worldstate-image', 'command:construction-progress', '/Lotus/Interface/Icons/StoreIcons/Gear/FomorianDisruptor.png', CURRENT_TIMESTAMP, 1),
+    (174, 'worldstate-image:command:cycles', 'worldstate-image', 'command:cycles', '/Lotus/Interface/Icons/Episodes/Weekly/NightAndDay.png', CURRENT_TIMESTAMP, 1),
+    (175, 'worldstate-image:command:daily-deals', 'worldstate-image', 'command:daily-deals', '/Lotus/Interface/Icons/StoreIcons/ShipDecos/Bobbleheads/BobbleheadDarvo.png', CURRENT_TIMESTAMP, 1),
+    (176, 'worldstate-image:command:deep-archimedeas', 'worldstate-image', 'command:deep-archimedeas', '/Lotus/Interface/Icons/Syndicates/FactionSigilNecraloidLevel2.png', CURRENT_TIMESTAMP, 1),
+    (177, 'worldstate-image:command:descents', 'worldstate-image', 'command:descents', '/Lotus/Interface/Icons/Abilities/UrielDemonium.png', CURRENT_TIMESTAMP, 1),
+    (178, 'worldstate-image:command:efficient-arbitration', 'worldstate-image', 'command:efficient-arbitration', '/Lotus/Interface/Icons/Player/Syndicates/ArbitersHexisAvatar.png', CURRENT_TIMESTAMP, 1),
+    (179, 'worldstate-image:command:events', 'worldstate-image', 'command:events', '/Lotus/Interface/Icons/Sigils/SplashEventIcon.png', CURRENT_TIMESTAMP, 1),
+    (180, 'worldstate-image:command:flash-sales', 'worldstate-image', 'command:flash-sales', '/Lotus/Interface/Icons/StoreIcons/Boosters/CreditBoosterSilver.png', CURRENT_TIMESTAMP, 1),
+    (181, 'worldstate-image:command:forum-loadout', 'worldstate-image', 'command:forum-loadout', '/Lotus/Interface/Icons/Episodes/Weekly/FormaWeapons.png', CURRENT_TIMESTAMP, 1),
+    (182, 'worldstate-image:command:global-upgrades', 'worldstate-image', 'command:global-upgrades', '/Lotus/Interface/Icons/StoreIcons/Boosters/AffinityBoosterGold.png', CURRENT_TIMESTAMP, 1),
+    (183, 'worldstate-image:command:gold-trash', 'worldstate-image', 'command:gold-trash', '/Lotus/Interface/Icons/StoreIcons/Currency/Ducat.png', CURRENT_TIMESTAMP, 1),
+    (184, 'worldstate-image:command:help', 'worldstate-image', 'command:help', '/Lotus/Interface/Icons/Episodes/Weekly/HelpClem.png', CURRENT_TIMESTAMP, 1),
+    (186, 'worldstate-image:command:in-game-market', 'worldstate-image', 'command:in-game-market', '/Lotus/Interface/Icons/StoreIcons/MiscItems/CorpusExecutiveTrade.png', CURRENT_TIMESTAMP, 1),
+    (187, 'worldstate-image:command:jm', 'worldstate-image', 'command:jm', '/Lotus/Interface/Icons/StoreIcons/ShipDecos/Decorations/YareliQuestComic.png', CURRENT_TIMESTAMP, 1),
+    (188, 'worldstate-image:command:kuva-missions', 'worldstate-image', 'command:kuva-missions', '/Lotus/Interface/Icons/Episodes/Weekly/CompleteKuvaSiphonMissions.png', CURRENT_TIMESTAMP, 1),
+    (189, 'worldstate-image:command:market-batch-price', 'worldstate-image', 'command:market-batch-price', '/Lotus/Interface/Icons/StoreIcons/Currency/CorpusCreditCardMedium.png', CURRENT_TIMESTAMP, 1),
+    (190, 'worldstate-image:command:market-lich', 'worldstate-image', 'command:market-lich', '/Lotus/Interface/Icons/Sigils/KuvaLichSigil.png', CURRENT_TIMESTAMP, 1),
+    (191, 'worldstate-image:command:market-riven', 'worldstate-image', 'command:market-riven', '/Lotus/Interface/Icons/StoreIcons/Gear/RivenCipher.png', CURRENT_TIMESTAMP, 1),
+    (192, 'worldstate-image:command:market:product-trend', 'worldstate-image', 'command:market:product-trend', '/Lotus/Interface/Icons/StoreIcons/Currency/CorpusCreditCardHigh.png', CURRENT_TIMESTAMP, 1),
+    (193, 'worldstate-image:command:news', 'worldstate-image', 'command:news', '/Lotus/Interface/Icons/StoreIcons/Emblems/RadioLegionEmblem.png', CURRENT_TIMESTAMP, 1),
+    (194, 'worldstate-image:command:relics', 'worldstate-image', 'command:relics', '/Lotus/Interface/Icons/Relics/RelicLithA.png', CURRENT_TIMESTAMP, 1),
+    (195, 'worldstate-image:command:riven-analyse', 'worldstate-image', 'command:riven-analyse', '/Lotus/Interface/Icons/Episodes/Daily/FindMod.png', CURRENT_TIMESTAMP, 1),
+    (196, 'worldstate-image:command:riven-price-trend', 'worldstate-image', 'command:riven-price-trend', '/Lotus/Interface/Icons/StoreIcons/Consumables/RivenFragment.png', CURRENT_TIMESTAMP, 1),
+    (197, 'worldstate-image:command:sentient-outposts', 'worldstate-image', 'command:sentient-outposts', '/Lotus/Interface/Icons/StoreIcons/Currency/AnomalyShard.png', CURRENT_TIMESTAMP, 1),
+    (198, 'worldstate-image:command:sign-in', 'worldstate-image', 'command:sign-in', '/Lotus/Interface/Icons/Player/LoginGlyphA.png', CURRENT_TIMESTAMP, 1),
+    (199, 'worldstate-image:command:silver-trash', 'worldstate-image', 'command:silver-trash', '/Lotus/Interface/Icons/Relics/RelicMesoA.png', CURRENT_TIMESTAMP, 1),
+    (200, 'worldstate-image:command:status', 'worldstate-image', 'command:status', '/Lotus/Interface/Icons/Player/Community10YearOrdis.png', CURRENT_TIMESTAMP, 1),
+    (202, 'worldstate-image:command:steel-incursions', 'worldstate-image', 'command:steel-incursions', '/Lotus/Interface/Icons/Episodes/Hardcore/KillEnemiesonTheSteelPath.png', CURRENT_TIMESTAMP, 1),
+    (203, 'worldstate-image:command:subscribe', 'worldstate-image', 'command:subscribe', '/Lotus/Interface/Icons/Sigils/AmirHijackRadioSigil.png', CURRENT_TIMESTAMP, 1),
+    (204, 'worldstate-image:command:syndicate-missions', 'worldstate-image', 'command:syndicate-missions', '/Lotus/Interface/Icons/Episodes/Weekly/SyndicateDailies.png', CURRENT_TIMESTAMP, 1),
+    (206, 'worldstate-image:command:temporary-activities', 'worldstate-image', 'command:temporary-activities', '/Lotus/Interface/Icons/StoreIcons/ShipDecos/Decorations/ArthurPager.png', CURRENT_TIMESTAMP, 1),
+    (207, 'worldstate-image:command:translation', 'worldstate-image', 'command:translation', '/Lotus/Interface/Icons/StoreIcons/Gear/OrokinCipher.png', CURRENT_TIMESTAMP, 1),
+    (208, 'worldstate-image:command:twitch-drops', 'worldstate-image', 'command:twitch-drops', '/Lotus/Interface/Icons/Sigils/TwitchDropSigil.png', CURRENT_TIMESTAMP, 1),
+    (209, 'worldstate-image:command:unsubscribe', 'worldstate-image', 'command:unsubscribe', '/Lotus/Interface/Icons/Sigils/RadioLegionSigil.png', CURRENT_TIMESTAMP, 1),
+    (210, 'worldstate-image:command:vault-trader', 'worldstate-image', 'command:vault-trader', '/Lotus/Interface/Icons/StoreIcons/Currency/Aya.png', CURRENT_TIMESTAMP, 1),
+    (212, 'worldstate-image:command:watch-list', 'worldstate-image', 'command:watch-list', '/Lotus/Interface/Icons/StoreIcons/MiscItems/Gifts/Notepad.png', CURRENT_TIMESTAMP, 1),
+    (213, 'worldstate-image:command:weapon-vendors', 'worldstate-image', 'command:weapon-vendors', '/Lotus/Interface/Icons/Sigils/CorpusLichSigil.png', CURRENT_TIMESTAMP, 1),
+    (214, 'worldstate-image:command:wiki', 'worldstate-image', 'command:wiki', '/Lotus/Interface/Icons/Episodes/Daily/CodexScan.png', CURRENT_TIMESTAMP, 1),
+    (215, 'worldstate-image:command:riven-splice', 'worldstate-image', 'command:riven-splice', '/Lotus/Interface/Icons/StoreIcons/Consumables/RivenFragment.png', CURRENT_TIMESTAMP, 1),
+    (226, 'worldstate-image:market-reputation', 'worldstate-image', 'market-reputation', '/api/bot-template-assets/built-in/market-reputation.png?v=8a5af3a7bab0', CURRENT_TIMESTAMP, 0),
+    (227, 'worldstate-image:frame-arcane-base', 'worldstate-image', 'frame-arcane-base', '/api/bot-template-assets/built-in/frame-arcane-base.png?v=5b2e777bc0fc', CURRENT_TIMESTAMP, 0),
+    (228, 'worldstate-image:frame-mod-bronze-top', 'worldstate-image', 'frame-mod-bronze-top', '/api/bot-template-assets/built-in/frame-mod-bronze-top.png?v=97a14ea8f5fc', CURRENT_TIMESTAMP, 0),
+    (229, 'worldstate-image:frame-mod-bronze-bottom', 'worldstate-image', 'frame-mod-bronze-bottom', '/api/bot-template-assets/built-in/frame-mod-bronze-bottom.png?v=583975b295a6', CURRENT_TIMESTAMP, 0),
+    (230, 'worldstate-image:frame-mod-silver-top', 'worldstate-image', 'frame-mod-silver-top', '/api/bot-template-assets/built-in/frame-mod-silver-top.png?v=48a6bc0ebeb2', CURRENT_TIMESTAMP, 0),
+    (231, 'worldstate-image:frame-mod-silver-bottom', 'worldstate-image', 'frame-mod-silver-bottom', '/api/bot-template-assets/built-in/frame-mod-silver-bottom.png?v=2f715f3f067d', CURRENT_TIMESTAMP, 0),
+    (232, 'worldstate-image:frame-mod-gold-top', 'worldstate-image', 'frame-mod-gold-top', '/api/bot-template-assets/built-in/frame-mod-gold-top.png?v=5bc4ecb68a8f', CURRENT_TIMESTAMP, 0),
+    (233, 'worldstate-image:frame-mod-gold-bottom', 'worldstate-image', 'frame-mod-gold-bottom', '/api/bot-template-assets/built-in/frame-mod-gold-bottom.png?v=a9a132fbbd55', CURRENT_TIMESTAMP, 0),
+    (234, 'worldstate-image:frame-mod-legendary-top', 'worldstate-image', 'frame-mod-legendary-top', '/api/bot-template-assets/built-in/frame-mod-legendary-top.png?v=ab2c5d991ad6', CURRENT_TIMESTAMP, 0),
+    (235, 'worldstate-image:frame-mod-legendary-bottom', 'worldstate-image', 'frame-mod-legendary-bottom', '/api/bot-template-assets/built-in/frame-mod-legendary-bottom.png?v=8ee9c9a78167', CURRENT_TIMESTAMP, 0),
+    (236, 'worldstate-image:frame-mod-amalgam-top', 'worldstate-image', 'frame-mod-amalgam-top', '/api/bot-template-assets/built-in/frame-mod-amalgam-top.png?v=b1d17a35ccc1', CURRENT_TIMESTAMP, 0),
+    (237, 'worldstate-image:frame-mod-amalgam-bottom', 'worldstate-image', 'frame-mod-amalgam-bottom', '/api/bot-template-assets/built-in/frame-mod-amalgam-bottom.png?v=d1a85406cb92', CURRENT_TIMESTAMP, 0),
+    (238, 'worldstate-image:frame-mod-galvanized-top', 'worldstate-image', 'frame-mod-galvanized-top', '/api/bot-template-assets/built-in/frame-mod-galvanized-top.png?v=af53a9b4924a', CURRENT_TIMESTAMP, 0),
+    (239, 'worldstate-image:frame-mod-galvanized-bottom', 'worldstate-image', 'frame-mod-galvanized-bottom', '/api/bot-template-assets/built-in/frame-mod-galvanized-bottom.png?v=7e32d96be614', CURRENT_TIMESTAMP, 0),
+    (240, 'worldstate-image:frame-mod-peculiar-top', 'worldstate-image', 'frame-mod-peculiar-top', '/api/bot-template-assets/built-in/frame-mod-peculiar-top.png?v=dc65bb0e9de3', CURRENT_TIMESTAMP, 0),
+    (241, 'worldstate-image:frame-mod-peculiar-bottom', 'worldstate-image', 'frame-mod-peculiar-bottom', '/api/bot-template-assets/built-in/frame-mod-peculiar-bottom.png?v=7bb188413fbf', CURRENT_TIMESTAMP, 0),
+    (256, 'worldstate-image:natahgasa:3 Day Affinity Booster', 'worldstate-image', 'natahgasa:3 Day Affinity Booster', '/Lotus/Interface/Icons/StoreIcons/Boosters/AffinityBoosterGold.png', CURRENT_TIMESTAMP, 0),
+    (257, 'worldstate-image:natahgasa:Vosfor Cache', 'worldstate-image', 'natahgasa:Vosfor Cache', '/Lotus/Interface/Icons/StoreIcons/MiscItems/DistillPoints.png', CURRENT_TIMESTAMP, 0),
+    (82, 'worldstate-reward:Endo', 'worldstate-reward', 'Endo', '/Lotus/Upgrades/Mods/FusionBundles/AlertFusionBundleLarge', CURRENT_TIMESTAMP, 0),
+    (84, 'worldstate-reward:Steel Essence', 'worldstate-reward', 'Steel Essence', '/Lotus/Types/Items/MiscItems/SteelEssence', CURRENT_TIMESTAMP, 0),
+    (85, 'worldstate-reward:内融核心', 'worldstate-reward', '内融核心', '/Lotus/Upgrades/Mods/FusionBundles/AlertFusionBundleLarge', CURRENT_TIMESTAMP, 0),
+    (87, 'worldstate-reward:钢铁精华', 'worldstate-reward', '钢铁精华', '/Lotus/Types/Items/MiscItems/SteelEssence', CURRENT_TIMESTAMP, 0)
+ON CONFLICT DO NOTHING;
+
+-- 跳过已使用的序列号，重复载入时保留后续手工创建的记录。
+SELECT pg_catalog.setval('nnmbot.wf_community_reference_mapping_id_seq', 267, true)
+FROM nnmbot.wf_community_reference_mapping_id_seq WHERE last_value < 267;
 
 COMMIT;

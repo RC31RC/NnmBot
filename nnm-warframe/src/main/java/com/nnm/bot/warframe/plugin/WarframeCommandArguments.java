@@ -12,8 +12,17 @@ public final class WarframeCommandArguments {
 
     /** 提取页码。名称和数字可能混淆时，按命令规定的位置读取数字。 */
     public static PagedInput page(String input, BareNumber bareNumber) {
-        List<String> words = new ArrayList<>(
-            SEPARATOR.splitAsStream(input == null ? "" : input).filter(word -> !word.isBlank()).toList());
+        return pageFromWords(words(input), bareNumber);
+    }
+
+    /** 仅按空白分词，允许有名称歧义的命令先保护完整名称。 */
+    public static List<String> words(String input) {
+        return SEPARATOR.splitAsStream(input == null ? "" : input).filter(word -> !word.isBlank()).toList();
+    }
+
+    /** 只对独立词段提取页码，已合并的名称不再拆开。 */
+    public static PagedInput pageFromWords(List<String> tokens, BareNumber bareNumber) {
+        List<String> words = new ArrayList<>(tokens);
         String page = null;
         boolean hasPagePosition = words.size() > 1 || (!words.isEmpty() && bareNumber == BareNumber.SUFFIX_OR_SINGLE);
         if (bareNumber != BareNumber.NONE && hasPagePosition && NUMBER_TOKEN.matcher(words.getLast()).matches()) {

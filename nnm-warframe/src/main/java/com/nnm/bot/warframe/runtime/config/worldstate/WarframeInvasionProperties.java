@@ -12,8 +12,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @Setter
 @ConfigurationProperties(prefix = "warframe.pull.invasion-missions")
 public class WarframeInvasionProperties {
-    /** 可选上游单次读取时间上限，默认五秒。 */
-    private Duration readTimeout = Duration.ofSeconds(5);
+    /** Oracle 入侵单次读取上限，默认 55 秒，受世界状态补充阶段的共同截止时间约束。 */
+    private Duration readTimeout = Duration.ofSeconds(55);
     private boolean enabled = true;
     private URI url = URI.create("https://oracle.browse.wf/invasions");
     private long maxBytes = 1_048_576L;

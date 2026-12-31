@@ -1,5 +1,9 @@
 package com.nnm.bot.warframe.plugin.runtime.riven;
 
+import com.nnm.bot.core.plugin.api.PagedCommand;
+import com.nnm.bot.warframe.plugin.WarframeCommandChoices;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenSelectionDTO;
 import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY;
 
 import cn.hutool.core.text.CharSequenceUtil;
@@ -22,7 +26,7 @@ import java.time.Duration;
 
 /** 按武器查询并展示七日紫卡挂牌价格资料。 */
 @BotPluginCommand(code = WarframeCommandCodes.RIVEN_PRICE_TREND, matchType = MatchType.PREFIX)
-public final class RivenPriceTrendPlugin extends BotPlugin<String> {
+public final class RivenPriceTrendPlugin extends BotPlugin<String> implements PagedCommand {
     /** 按拍卖武器身份取得价格资料。 */
     @Resource
     private WarframeRivenPriceTrendService warframeRivenPriceTrendService;
@@ -70,16 +74,18 @@ public final class RivenPriceTrendPlugin extends BotPlugin<String> {
     public CommandResult handle(CommandInvocation invocation, String arguments) {
         if (CharSequenceUtil.isBlank(arguments))
             return null;
-        WarframeRivenPriceTrendVO warframeRivenPriceTrend;
+        WarframeRivenSelectionDTO<WarframeRivenPriceTrendVO> selection;
         try {
-            warframeRivenPriceTrend = warframeRivenPriceTrendService.find(arguments.strip());
+            selection = warframeRivenPriceTrendService.find(arguments.strip());
         } catch (BusinessException failure) {
-            if (failure.getCode() == WarframeRivenErrorCode.WEAPON_NOT_FOUND.getCode()
-                || failure.getCode() == WarframeRivenErrorCode.WEAPON_AMBIGUOUS.getCode())
+            if (failure.getCode() == WarframeRivenErrorCode.WEAPON_NOT_FOUND.getCode())
                 return null;
             throw failure;
         }
-        return CommandResult.htmlWithTemplate(warframeRivenPriceTrend,
+        if (!selection.choices().isEmpty())
+            return WarframeCommandChoices.select(invocation, selection.choices(),
+                WarframeMarketAuctionWeaponDTO::displayName, WarframeMarketAuctionWeaponDTO::slug);
+        return CommandResult.htmlWithTemplate(selection.value(),
             data -> new ChartedVO<>(data, WarframePriceTrendChart.dataUri(data.history().points(), Duration.ofDays(1)),
                 warframeCurrencyIconMapper.resolve(PLATINUM_CURRENCY_KEY)));
     }

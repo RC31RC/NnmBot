@@ -16,6 +16,7 @@ import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiSnapshotRawData;
 import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiSnapshotRawData.Identity;
 import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiSnapshotRawData.Observation;
 import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiSnapshotRawData.Report;
+import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiSnapshotRawData.Ware;
 import com.nnm.bot.warframe.runtime.rawdata.rotation.WikiSnapshotRawData.Wares;
 import jakarta.annotation.Resource;
 import java.io.IOException;
@@ -24,6 +25,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -155,7 +157,8 @@ public class WarframeRotationWikiSource {
                 if (report.expiry() != null && !report.expiry().isAfter(now))
                     continue;
                 allExpired = false;
-                updated.put(kind, WikiRotationParser.parse(report, now, rotationMapper));
+                Observation incoming = WikiRotationParser.parse(report, now, rotationMapper);
+                updated.put(kind, supplement(kind, updated.get(kind), incoming));
                 accepted = true;
             } catch (IOException | RuntimeException failure) {
                 allExpired = false;
@@ -165,6 +168,35 @@ public class WarframeRotationWikiSource {
         if (!accepted && !allExpired)
             throw new IllegalArgumentException("No current rotation reports");
         reports = Map.copyOf(updated);
+    }
+
+    /** 同一 GitHub 轮次可分批上报。新观测能修正同一位置，不能因某次缺项清空其它难度或商品。 */
+    private static Observation supplement(String kind, Observation previous, Observation incoming) {
+        if (previous == null || !previous.expiry().equals(incoming.expiry()))
+            return incoming;
+        if (previous instanceof Wares before && incoming instanceof Wares after) {
+            Map<String, Ware> offers = new LinkedHashMap<>();
+            after.offers().forEach(item -> offers.put(item.name(), item));
+            before.offers().forEach(item -> offers.putIfAbsent(item.name(), item));
+            return new Wares(after.expiry(), offers.values().stream().limit(9).toList());
+        }
+        if (!(previous instanceof WikiRotationRawData before) || !(incoming instanceof WikiRotationRawData after))
+            return incoming;
+        if (ACRITHIS.equals(kind)) {
+            Map<String, WikiRotationRawData.Reward> offers = new LinkedHashMap<>();
+            after.offers().forEach(item -> offers.put(item.name(), item));
+            before.offers().forEach(item -> offers.putIfAbsent(item.name(), item));
+            return new WikiRotationRawData(after.expiry(), Map.of(), offers.values().stream().limit(5).toList(), null,
+                List.of());
+        }
+        if (!DESCENDIA.equals(kind))
+            return incoming;
+        Map<Integer, WikiRotationRawData.Floor> floors = new HashMap<>(before.floors());
+        after.floors()
+            .forEach((number, item) -> floors.merge(number, item,
+                (old, fresh) -> new WikiRotationRawData.Floor(fresh.normal() == null ? old.normal() : fresh.normal(),
+                    fresh.steelPath() == null ? old.steelPath() : fresh.steelPath())));
+        return new WikiRotationRawData(after.expiry(), Map.copyOf(floors), List.of(), null, List.of());
     }
 
     /** 查询本周实际上架商品，不根据上周内容推断本周商品。 */

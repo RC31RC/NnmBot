@@ -12,6 +12,8 @@ nnm:
       world-state: true
       market: true
       wiki: true
+      # 物品身份、属性、掉落及蓝图，另受资料命令权限和积分配置控制。
+      catalog: true
       subscription: true
       maintenance: true
     # 单轮工具会话最长 180 秒。消息去重窗口至少覆盖一轮。

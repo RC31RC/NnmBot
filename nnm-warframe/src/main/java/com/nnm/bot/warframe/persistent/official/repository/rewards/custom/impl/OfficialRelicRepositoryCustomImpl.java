@@ -1,23 +1,31 @@
 package com.nnm.bot.warframe.persistent.official.repository.rewards.custom.impl;
 
 import cn.hutool.core.text.CharSequenceUtil;
-
-import static com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.METADATA_BKEY;
 import com.nnm.bot.warframe.normalization.WarframeRelicName;
-import com.nnm.bot.warframe.persistent.official.repository.rewards.custom.OfficialRelicRepositoryCustom;
 import com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.MaintenanceType;
 import com.nnm.bot.warframe.persistent.official.constant.OfficialQueryAliases;
+import com.nnm.bot.warframe.persistent.official.pojo.dto.rewards.WarframeRelicSourceDTO;
+import com.nnm.bot.warframe.persistent.official.pojo.entity.rewards.QOfficialRelicLocationsItems;
 import com.nnm.bot.warframe.persistent.official.pojo.entity.rewards.QOfficialRelicRoot;
 import com.nnm.bot.warframe.persistent.official.pojo.entity.rewards.QOfficialRelicStatesEntries;
 import com.nnm.bot.warframe.persistent.official.pojo.entity.rewards.QOfficialRelicStatesEntriesRewardsItems;
-import com.nnm.bot.warframe.persistent.official.pojo.entity.rewards.QOfficialRelicLocationsItems;
+import com.nnm.bot.warframe.persistent.official.repository.rewards.custom.OfficialRelicRepositoryCustom;
+import com.querydsl.core.Tuple;
+import com.querydsl.core.types.Expression;
+import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.BooleanExpression;
+import com.querydsl.core.types.dsl.CaseBuilder;
+import com.querydsl.core.types.dsl.NumberExpression;
 import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.IntStream;
+
+import static com.nnm.bot.warframe.persistent.official.constant.OfficialDataConstants.METADATA_BKEY;
 
 /** 跨遗物、状态、奖励三级且含覆盖排除子查询，按需启用 QueryDSL。 */
 public class OfficialRelicRepositoryCustomImpl implements OfficialRelicRepositoryCustom {
@@ -73,6 +81,59 @@ public class OfficialRelicRepositoryCustomImpl implements OfficialRelicRepositor
 
         return new JPAQueryFactory(entityManager).select(root.id).distinct().from(root).where(predicate)
             .orderBy(root.id.asc()).fetch();
+    }
+
+    /** 直接投影根与奖励字段，不加载完整关系树。精炼概率不参与去重，来源优先级与遗物详情相同。 */
+    @Override
+    public List<WarframeRelicSourceDTO> findRewardSources(List<String> terms) {
+        if (terms.isEmpty())
+            return List.of();
+        QOfficialRelicRoot root = QOfficialRelicRoot.officialRelicRoot;
+        QOfficialRelicRoot self = new QOfficialRelicRoot(OfficialQueryAliases.SELF_MAINTAINED_RELIC_ROOT);
+        QOfficialRelicStatesEntries state = QOfficialRelicStatesEntries.officialRelicStatesEntries;
+        QOfficialRelicStatesEntriesRewardsItems reward =
+            QOfficialRelicStatesEntriesRewardsItems.officialRelicStatesEntriesRewardsItems;
+        BooleanExpression predicate = root.enabled.isTrue().and(root.bkey.ne(METADATA_BKEY)).and(preferred(root, self));
+        predicate = predicate.and(matchesReward(reward, terms));
+        return new JPAQueryFactory(entityManager)
+            .select(Projections.constructor(WarframeRelicSourceDTO.class, root.id,
+                root.localizedName.coalesce(root.nameZh, root.nameEn, root.officialName, root.name),
+                reward.itemUniqueName,
+                reward.itemNameZh.coalesce(reward.itemNameEn, reward.itemName, reward.rewardName), reward.itemIconUrl,
+                reward.rarity, state.vaultedAt))
+            .distinct().from(root).join(state).on(state.bkey.eq(root.id)).join(reward).on(reward.bkey.eq(state.id))
+            .where(predicate).orderBy(root.id.asc()).fetch();
+    }
+
+    /** 对每个候选分别聚合是否存在来源。一条奖励可能同时满足两个名称，不能按首个命中裁决。 */
+    @Override
+    public List<String> findRewardTargets(List<String> candidates) {
+        if (candidates.isEmpty())
+            return List.of();
+        QOfficialRelicRoot root = QOfficialRelicRoot.officialRelicRoot;
+        QOfficialRelicRoot self = new QOfficialRelicRoot(OfficialQueryAliases.SELF_MAINTAINED_RELIC_ROOT);
+        QOfficialRelicStatesEntries state = QOfficialRelicStatesEntries.officialRelicStatesEntries;
+        QOfficialRelicStatesEntriesRewardsItems reward =
+            QOfficialRelicStatesEntriesRewardsItems.officialRelicStatesEntriesRewardsItems;
+        List<NumberExpression<Integer>> flags = candidates.stream()
+            .map(candidate -> matchesReward(reward, Arrays.asList(candidate.strip().split("(?U)\\s+"))))
+            .map(predicate -> new CaseBuilder().when(predicate).then(1).otherwise(0).max()).toList();
+        Tuple row = new JPAQueryFactory(entityManager).select(flags.toArray(Expression<?>[]::new)).from(root)
+            .join(state).on(state.bkey.eq(root.id)).join(reward).on(reward.bkey.eq(state.id))
+            .where(root.enabled.isTrue(), root.bkey.ne(METADATA_BKEY), preferred(root, self)).fetchOne();
+        if (row == null)
+            return List.of();
+        return IntStream.range(0, candidates.size()).filter(i -> Integer.valueOf(1).equals(row.get(flags.get(i))))
+            .mapToObj(candidates::get).toList();
+    }
+
+    /** 反查和候选验证共用同一行上的中英文名称条件，不能把不同奖励的部件拼在一起。 */
+    private static BooleanExpression matchesReward(QOfficialRelicStatesEntriesRewardsItems reward, List<String> terms) {
+        return terms.stream()
+            .map(term -> reward.itemNameZh.containsIgnoreCase(term).or(reward.itemNameEn.containsIgnoreCase(term))
+                .or(reward.itemName.containsIgnoreCase(term).and(reward.itemName.startsWith("/").not()))
+                .or(reward.rewardName.containsIgnoreCase(term).and(reward.rewardName.startsWith("/").not())))
+            .reduce(BooleanExpression::and).orElseThrow();
     }
 
     /**

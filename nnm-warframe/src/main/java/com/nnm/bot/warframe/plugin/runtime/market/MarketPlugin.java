@@ -21,7 +21,6 @@ import com.nnm.bot.warframe.runtime.service.worldstate.WarframeWorldStateRecordE
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Matcher;
 
@@ -111,11 +110,8 @@ public class MarketPlugin extends AbstractMarketItemPlugin {
     private static List<RelatedCommand> orderLinks(String code, WarframeMarketOrderQuery warframeMarketOrderQuery,
         WarframeMarketOrderPageDTO warframeMarketOrderPageDTO) {
         String rank = warframeMarketOrderQuery.maxLevel() ? " 满级" : "";
-        String platform = CharSequenceUtil.isBlank(warframeMarketOrderQuery.platform()) ? ""
-            : " " + warframeMarketOrderQuery.platform();
-        String filter = warframeMarketOrderQuery.filter() == OrderFilter.ALL ? ""
-            : " " + warframeMarketOrderQuery.filter().name().toLowerCase(Locale.ROOT);
-        String arguments = warframeMarketOrderQuery.marketSlug() + platform + filter + rank;
+        String arguments = warframeMarketOrderQuery.marketSlug() + productOptions(warframeMarketOrderQuery.platform(),
+            warframeMarketOrderQuery.filter(), warframeMarketOrderQuery.maxLevel());
         List<RelatedCommand> links = new ArrayList<>();
         if (warframeMarketOrderPageDTO.page() > 1)
             links.add(relatedQuery(code, "上一页", arguments + " " + (warframeMarketOrderPageDTO.page() - 1)));

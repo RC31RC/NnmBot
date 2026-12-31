@@ -13,6 +13,10 @@ public final class WarframeRivenRefreshConstants {
     private static final int REFRESH_MINUTE = 0;
     public static final String TASK_ID = "warframe-riven-daily";
     public static final int PRICE_HISTORY_DAYS = 7;
+    /** 市场族自动榜使用代表武器名区分缓存，独立于核验榜、低价采样和 WFSim。 */
+    public static final String MARKET_GUIDANCE_PREFIX = "market-guidance-v2:";
+    /** 仅当 WM 排名口径变化、需要用完整挂牌重新计分时递增。与自然日、软件发布版本无关。 */
+    public static final int MARKET_RANKING_REVISION = 1;
     public static final String DAILY_CRON = "0 " + REFRESH_MINUTE + " " + REFRESH_HOUR + " * * *";
     public static final LocalTime REFRESH_START = LocalTime.of(REFRESH_HOUR, REFRESH_MINUTE);
     private static final String PRICE = "recent-low-price:";
@@ -46,7 +50,7 @@ public final class WarframeRivenRefreshConstants {
     /** 此类型通过静态成员使用，无需创建实例。 */
     private WarframeRivenRefreshConstants() {}
 
-    /** 紫卡快照的存放边界，按日工作数据到期清理，已发布快照保留到下次发布。 */
+    /** 日内输入按轮次到期，已发布快照跨轮次读取，由各类资料分别管理保留期。 */
     public enum Storage {
         ROUND, LATEST
     }

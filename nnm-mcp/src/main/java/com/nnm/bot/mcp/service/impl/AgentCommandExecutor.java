@@ -13,7 +13,6 @@ import com.nnm.bot.core.plugin.api.CommandAccessPolicy;
 import com.nnm.bot.core.plugin.api.CommandCostConfigurationDTO;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
-import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.execution.CommandCall;
 import com.nnm.bot.core.plugin.execution.CommandDispatcher;
 import com.nnm.bot.core.plugin.execution.CommandMatch;
@@ -24,6 +23,7 @@ import com.nnm.bot.core.plugin.registry.RuntimeCommand;
 import com.nnm.bot.core.resource.ResourceScope;
 import com.nnm.bot.mcp.mapper.AgentCommandResultMapper;
 import com.nnm.bot.warframe.constant.WarframeManagementErrorCode;
+import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.MarketErrorCode;
 import jakarta.annotation.Resource;
 import java.util.Objects;
 import org.springframework.core.ResolvableType;
@@ -110,16 +110,17 @@ final class AgentCommandExecutor {
             CommandResult result = commandDispatcher.executeTool(call, resources);
             if (result == null)
                 return error("该命令没有返回匹配结果");
-            return AgentCommandResultMapper.toolResult(objectMapper, result);
+            return AgentCommandResultMapper.toolResult(objectMapper, code, result);
         } catch (CommandRejectedException rejected) {
-            if (rejected.result() != null && !rejected.result().blocks().isEmpty()
-                && rejected.result().blocks().getFirst() instanceof ReplyBlock.Text text)
-                return error(text.content());
-            return error("命令未完成，请检查条件和积分");
+            if (rejected.result() == null)
+                return error("命令未完成，请检查条件和积分");
+            return AgentCommandResultMapper
+                .confirmation(AgentCommandResultMapper.toolResult(objectMapper, code, rejected.result()));
         } catch (BusinessException denied) {
             // 明确未命中按拒绝退还单轮预算。只有这个业务原因允许继续检索，不靠匹配中文文案判断。
             ObjectNode rejection = error(denied.getMessage());
-            if (denied.getCode() == WarframeManagementErrorCode.ENTITY_NAME_NOT_MATCHED.getCode())
+            if (denied.getCode() == WarframeManagementErrorCode.ENTITY_NAME_NOT_MATCHED.getCode()
+                || denied.getCode() == MarketErrorCode.ITEM_NOT_FOUND.getCode())
                 rejection.put("reason", WarframeManagementErrorCode.ENTITY_NAME_NOT_MATCHED.name());
             return rejection;
         }

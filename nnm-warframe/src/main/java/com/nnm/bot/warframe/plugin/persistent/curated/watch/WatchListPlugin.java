@@ -1,20 +1,21 @@
 package com.nnm.bot.warframe.plugin.persistent.curated.watch;
 
-import com.nnm.bot.core.messaging.CommandTriggerLookup;
-import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
 import com.nnm.bot.core.group.domain.BotGroupMember;
 import com.nnm.bot.core.group.service.BotGroupCommandContext;
-import java.util.Optional;
-import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.core.group.service.BotGroupCommandContextResolver;
 import com.nnm.bot.core.group.service.BotGroupMemberIdentityResolver;
+import com.nnm.bot.core.messaging.CommandTriggerLookup;
 import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandResultStatus;
+import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
+import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeGroupWatchRuleService;
 import jakarta.annotation.Resource;
+import java.util.Optional;
 
 /** 查看当前群成员自己的 Warframe 蹲任务规则。 */
 @BotPluginCommand(code = WarframeCommandCodes.WATCH_LIST, matchType = MatchType.EXACT)
@@ -45,7 +46,7 @@ public final class WatchListPlugin extends BotPlugin<Void> {
         }
         BotGroupMember member =
             botGroupMemberIdentityResolver.requireMember(group.get().group().getId(), invocation.context());
-        return SubscriptionMenu.current(Common.PRIMARY, "我的订阅", "",
+        return SubscriptionMenu.current(CommandResultStatus.SUCCESS, Common.PRIMARY, "我的订阅", "",
             warframeGroupWatchRuleService.findEnabledRules(group.get().group().getId(), member.getId()), 1,
             commandTriggerLookup.find(WarframeCommandCodes.UNSUBSCRIBE).orElse(""));
     }

@@ -1,5 +1,8 @@
 package com.nnm.bot.mcp.service.impl;
 
+import com.nnm.bot.mcp.constant.AgentTool;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
@@ -7,10 +10,17 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.nnm.bot.admin.pojo.dto.system.UserProfileSnapshotDTO;
+import com.nnm.bot.admin.pojo.entity.system.SysRole;
+import com.nnm.bot.admin.pojo.entity.system.SysUser;
+import com.nnm.bot.admin.repository.system.SysUserRepository;
+import com.nnm.bot.core.group.domain.BotGroupMember;
+import java.time.LocalDateTime;
 import com.nnm.bot.admin.service.auth.RbacAccountService;
 import com.nnm.bot.admin.service.bot.command.impl.DatabaseCommandAccessPolicy;
 import com.nnm.bot.admin.service.system.UserProfileService;
+import com.nnm.bot.common.error.BusinessException;
 import com.nnm.bot.common.response.PageResult;
+import com.nnm.bot.warframe.persistent.curated.constant.WarframeWatchErrorCode;
 import com.nnm.bot.core.channel.constant.BotPlatform;
 import com.nnm.bot.core.channel.topology.BotTopologySnapshot;
 import com.nnm.bot.core.group.constant.BotGroupErrorCode;
@@ -38,6 +48,12 @@ import com.nnm.bot.mcp.config.AgentProperties;
 import com.nnm.bot.mcp.pojo.dto.AgentSessionDTO;
 import com.nnm.bot.mcp.service.impl.AgentCommandExecutor.Actor;
 import com.nnm.bot.warframe.constant.WarframeWikiSection;
+import com.nnm.bot.warframe.constant.WarframeCatalogSection;
+import com.nnm.bot.warframe.persistent.official.pojo.query.reference.WarframeCatalogQuery;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketScreenshotDTO;
+import com.nnm.bot.warframe.runtime.pojo.query.market.WarframeMarketBatchPriceQuery;
+import com.nnm.bot.warframe.plugin.persistent.official.reference.CatalogPlugin;
+import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeSubscriptionValidationService;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.reference.WarframeWikiPageDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscriptionCommandDTO;
 import com.nnm.bot.warframe.persistent.curated.pojo.query.reference.WarframeWikiQuery;
@@ -47,6 +63,11 @@ import com.nnm.bot.warframe.persistent.official.service.reference.WarframeCatalo
 import com.nnm.bot.warframe.plugin.persistent.official.reference.WikiPlugin;
 import com.nnm.bot.warframe.plugin.persistent.official.rewards.RelicsPlugin;
 import com.nnm.bot.warframe.plugin.runtime.arbitration.ArbitrationPlugin;
+import com.nnm.bot.warframe.plugin.runtime.market.MarketPlugin;
+import com.nnm.bot.warframe.runtime.constant.WarframeMarketConstants.OrderFilter;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketOrderPageDTO;
+import com.nnm.bot.warframe.runtime.service.market.WarframeMarketItemMatcher;
+import com.nnm.bot.warframe.runtime.service.market.WarframeMarketService;
 import com.nnm.bot.warframe.runtime.constant.ArbitrationConstants.QueryType;
 import com.nnm.bot.warframe.runtime.constant.WikiRefreshStatus;
 import com.nnm.bot.warframe.runtime.pojo.dto.arbitration.ArbitrationScheduleDTO;
@@ -56,6 +77,11 @@ import com.nnm.bot.warframe.runtime.pojo.dto.worldstate.DescendiaRefreshDTO;
 import com.nnm.bot.warframe.runtime.service.arbitration.WarframeArbitrationService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeDescendiaService;
 import com.nnm.bot.warframe.runtime.service.worldstate.WarframeRotationEntryService;
+import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenReviewService;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenReviewBasisDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenReviewBasisDTO.FamilyDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenReviewDTO;
+import java.util.Map;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
@@ -68,7 +94,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -76,6 +102,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 /** 用可计数的命令执行边界验证预算及写入确认流程。 */
 class AgentServiceTest {
     private final AgentProperties agentProperties = new AgentProperties();
+    private final WarframeSubscriptionValidationService subscriptionValidator =
+        mock(WarframeSubscriptionValidationService.class);
     private final AgentServiceImpl agentService = new AgentServiceImpl();
     private final AgentCommandExecutor agentCommandExecutor = mock(AgentCommandExecutor.class);
     private final RbacAccountService permissions = mock(RbacAccountService.class);
@@ -95,6 +123,7 @@ class AgentServiceTest {
     @SuppressWarnings("unchecked")
     void openTurn() {
         agentProperties.setSecret("x".repeat(32));
+        ReflectionTestUtils.setField(agentService, "warframeSubscriptionValidationService", subscriptionValidator);
         ReflectionTestUtils.setField(agentService, "agentProperties", agentProperties);
         ReflectionTestUtils.setField(agentService, "objectMapper", objectMapper);
         ReflectionTestUtils.setField(agentService, "agentCommandExecutor", agentCommandExecutor);
@@ -254,7 +283,8 @@ class AgentServiceTest {
         when(command.descriptor().preferredTrigger()).thenReturn("查遗物");
         doReturn(new RelicsPlugin()).when(command).plugin();
         JsonNode catalog = objectMapper.valueToTree(agentService.listTools("token"));
-        assertThat(catalog.at("/0/_meta/nnm/usage").asText()).contains("查遗物 古纪 M9", "查遗物 Gauss");
+        assertThat(catalog.at("/0/_meta/nnm/usage").asText()).contains("查遗物 后纪 M5", "查遗物 小丑", "Mirage Prime 系统");
+        assertThat(catalog.at("/0/description").asText()).contains("原称", "parts", "relics");
         verify(agentCommandExecutor, never()).execute(any(), any(), any(), anyString());
         assertThat(turn.remainingQueryBudget).isEqualTo(20);
     }
@@ -266,11 +296,12 @@ class AgentServiceTest {
         when(command.configuration()).thenReturn(CommandExecutionConfigurationDTO.defaults());
         when(command.readOnly()).thenReturn(true);
         when(agentCommandExecutor.configuredCostPoints(command)).thenReturn(0L);
-        assertThat(agentService.listTools("token")).extracting(tool -> tool.get("name")).contains("get-mod");
+        assertThat(agentService.listTools("token")).extracting(tool -> tool.get("name")).contains("catalog");
         when(agentCommandExecutor.configuredCostPoints(command)).thenReturn(7L);
         agentService.listTools("token");
         ObjectNode keyword = objectMapper.createObjectNode().put("keyword", "盲怒");
-        assertThat(agentService.invoke("token", "lookup", "get-mod", keyword).path("status").asText())
+        assertThat(
+            agentService.invoke("token", "lookup", "catalog", keyword.put("type", "GET_MOD")).path("status").asText())
             .isEqualTo("REJECTED");
         verify(agentCommandExecutor, never()).execute(any(), any(), any(), anyString());
         assertThat(turn.remainingQueryBudget).isEqualTo(20);
@@ -327,6 +358,72 @@ class AgentServiceTest {
             assertThat(agentService.invoke("token", id, "fissures", objectMapper.createObjectNode())).isEqualTo(denied);
         verify(agentCommandExecutor).execute(eq(owner), eq(command), isNull(), startsWith("tool:"));
         assertThat(turn.remainingQueryBudget).isEqualTo(20);
+    }
+
+    /** 同一次选品回执可重放，不扣掉后续选定商品时需要的查询预算。 */
+    @Test
+    void reusesInteractionWithoutConsumingBudget() {
+        when(command.readOnly()).thenReturn(true);
+        ObjectNode choices = objectMapper.createObjectNode().put("status", "INTERACTION");
+        choices.putArray("choices").addObject().put("label", "赋能·充沛").put("query", "arcane_energize pc");
+        choices.withArray("choices").addObject().put("label", "充沛射击").put("query", "energizing_shot pc");
+        when(agentCommandExecutor.execute(eq(owner), eq(command), any(), anyString())).thenReturn(choices);
+        ObjectNode input = objectMapper.createObjectNode().put("itemInput", "充沛");
+        for (String id : List.of("a", "b"))
+            assertThat(agentService.invoke("token", id, "market", input)).isEqualTo(choices);
+        verify(agentCommandExecutor).execute(eq(owner), eq(command), any(), startsWith("tool:"));
+        assertThat(turn.remainingQueryBudget).isEqualTo(20);
+    }
+
+    /** 目录拒绝的条件不签发确认码，不走命令提交。 */
+    @Test
+    void rejectsUnknownBountyBeforeIssuingConfirmation() {
+        doThrow(new BusinessException(WarframeWatchErrorCode.BOUNTY_FILTER_UNKNOWN)).when(subscriptionValidator)
+            .validate(any());
+        JsonNode proposal = agentService.invoke("token", "a", "subscribe",
+            objectMapper.createObjectNode().put("condition", "扎里曼 歼灭 不存在的目标"));
+        assertThat(proposal.path("status").asText()).isEqualTo("REJECTED");
+        assertThat(turn.proposed).isFalse();
+        verify(agentCommandExecutor).error(WarframeWatchErrorCode.BOUNTY_FILTER_UNKNOWN.getMessage());
+        verify(agentCommandExecutor, never()).execute(any(), any(), any(), anyString());
+    }
+
+    /** 授权后的工具定义要覆盖所有开放主题和关键组合限制。 */
+    @Test
+    void exposesSubscriptionGrammarThroughMcp() {
+        for (AgentTool tool : List.of(AgentTool.SUBSCRIBE, AgentTool.CANCEL)) {
+            JsonNode definition = objectMapper.valueToTree(tool.definition(null, 0, ""));
+            String help = definition.at("/inputSchema/properties/condition/description").asText();
+            for (WarframeSubscriptionTopic topic : WarframeSubscriptionTopic.configurableTopics())
+                assertThat(help).contains(topic.getLabel());
+            assertThat(help).contains("仲裁 B级及以上 拦截", "扎里曼 歼灭 唤醒 休眠 天使", "各自独立");
+        }
+    }
+
+    /** 预览和最终提交复用同一份星图及评级条件。 */
+    @Test
+    void previewsCombinedArbitration() {
+        CommandDescriptor descriptor = mock(CommandDescriptor.class);
+        when(command.descriptor()).thenReturn(descriptor);
+        when(descriptor.name()).thenReturn("订阅");
+        JsonNode proposal = agentService.invoke("token", "a", "subscribe",
+            objectMapper.createObjectNode().put("condition", "仲裁 拦截 B级及以上"));
+        assertThat(proposal.path("message").asText()).contains("仲裁 · B级及以上 · 拦截");
+        verify(subscriptionValidator).validate(WarframeSubscriptionCommandDTO.parse("仲裁 B级及以上 拦截", false).spec());
+    }
+
+    /** 预览展示与通知一致的条件，不能只回显模型提交的空格。 */
+    @Test
+    void bountyProposalShowsEffectiveConjunction() {
+        CommandDescriptor descriptor = mock(CommandDescriptor.class);
+        when(command.descriptor()).thenReturn(descriptor);
+        when(descriptor.name()).thenReturn("订阅");
+        String arguments = "扎里曼 歼灭 唤醒一个休眠的天使并击败它";
+        JsonNode proposal =
+            agentService.invoke("token", "a", "subscribe", objectMapper.createObjectNode().put("condition", arguments));
+        assertThat(proposal.path("status").asText()).isEqualTo("PENDING_CONFIRMATION");
+        assertThat(proposal.path("message").asText()).contains("扎里曼 · 歼灭 · 唤醒一个休眠的天使并击败它");
+        verify(subscriptionValidator).validate(WarframeSubscriptionCommandDTO.parse(arguments, false).spec());
     }
 
     /** 提案和他人尝试均不触发写插件，本人只能确认一次。 */
@@ -438,13 +535,30 @@ class AgentServiceTest {
         verify(agentCommandExecutor, never()).execute(any(), any(), any(), anyString());
     }
 
-    /** 三个工具只传文字，确认码必须来自用户下一条消息。 */
+    /** 缺项读取也需要实时授权，查询不占用预览名额。 */
+    @Test
+    void queriesRotationOptionsBeforePreview() {
+        when(command.configuration()).thenReturn(CommandExecutionConfigurationDTO.defaults());
+        when(rewards.missingRewardOptions()).thenReturn(Map.of("钢铁2", List.of("内融核心×1")));
+        JsonNode query = objectMapper.createObjectNode().put("query", "本周候选");
+        JsonNode response = agentService.invoke("token", "lookup", "propose-descendia-reward", query);
+        assertThat(response.path("missing").asBoolean()).isTrue();
+        assertThat(response.at("/options/钢铁2/0").asText()).isEqualTo("内融核心×1");
+        verify(agentCommandExecutor, never()).execute(any(), any(), any(), anyString());
+        assertThat(agentService.invoke("token", "preview", "propose-descendia-reward",
+            objectMapper.createObjectNode().put("query", "钢铁 第2层 奖励为 内融核心")).path("status").asText())
+            .isEqualTo("PENDING_CONFIRMATION");
+    }
+
+    /** 补录工具只传文字，确认码必须来自用户下一条消息。 */
     @ParameterizedTest
-    @ValueSource(strings = {"propose-descendia-reward", "propose-acrithis", "propose-weapon-bonus"})
+    @ValueSource(
+        strings = {"propose-descendia-reward", "propose-acrithis", "propose-natahgasa", "propose-weapon-bonus"})
     void delegatesTextPreviewAndConfirmationToSameCommand(String code) {
         when(agentCommandExecutor.actor(any())).thenReturn(owner);
         String query = switch (code) {
             case "propose-descendia-reward" -> "普通 第2层 奖励为 内融核心";
+            case "propose-natahgasa" -> "2026-12-28 赤毒*20000*5=材料甲*10+材料乙*20";
             case "propose-acrithis" -> "商品甲、商品乙";
             default -> "武器 火焰 52.8%";
         };
@@ -457,10 +571,12 @@ class AgentServiceTest {
                 agentService.invoke("token", UUID.randomUUID().toString(), code, invalid).path("status").asText())
                 .isEqualTo("REJECTED");
         }
-        JsonNode input = objectMapper.createObjectNode().put("query", query);
+        ObjectNode input = objectMapper.createObjectNode();
+        input.putObject("image").put("entry", query);
         JsonNode preview = agentService.invoke("token", "one", code, input);
         assertThat(preview.path("status").asText()).isEqualTo("PENDING_CONFIRMATION");
-        assertThat(agentService.invoke("token", "two", code, input)).isEqualTo(preview);
+        assertThat(agentService.invoke("token", "two", code, objectMapper.createObjectNode().put("query", query)))
+            .isEqualTo(preview);
         verify(agentCommandExecutor).execute(eq(owner), eq(command), eq(query), anyString());
         when(entries.pendingCommand(key)).thenReturn(Optional.of(code));
         assertThat(groupSession("confirm", control).path("status").asText()).isEqualTo("SUCCESS");
@@ -524,36 +640,101 @@ class AgentServiceTest {
         assertThat(turn.remainingQueryBudget).isEqualTo(13);
     }
 
-    /** 资料视图按 Wiki 授权，默认参数写法不同也不能重复结算。 */
+    /** 识图只接受有界业务字段。非法参数在执行业务前拒绝。 */
     @Test
-    void usesWikiPolicyForTypedCatalogViews() {
+    void validatesCardFieldsBeforeExecutingCommand() throws Exception {
+        when(command.readOnly()).thenReturn(true);
+        ObjectNode args = (ObjectNode)objectMapper.readTree("""
+            {"image":{"weapon":"测试武器","rank":8,"mastery":10,"attributes":[
+                {"name":"暴击伤害","value":"+117%"},{"name":"冲击伤害","value":"-90.6%"}]}}
+            """);
+        agentService.invoke("token", "card", "riven-analyse", args);
+        verify(agentCommandExecutor).execute(eq(owner), eq(command), eq("测试武器 +117% 暴击伤害 -90.6% 冲击伤害 等级 8 段位 10"),
+            startsWith("tool:"));
+        for (ObjectNode invalid : List.of(args.deepCopy().put("query", "另一个"),
+            args.deepCopy().put("image", "https://example.org"), args.deepCopy().put("image", "base64"))) {
+            assertThat(agentService.invoke("token", UUID.randomUUID().toString(), "riven-analyse", invalid)
+                .path("status").asText()).isEqualTo("REJECTED");
+        }
+        verify(agentCommandExecutor).command("riven-analyse");
+    }
+
+    /** 批量查价的奖励选择图保留重复格子和互斥语义。 */
+    @Test
+    void passesRewardSelectionAsScreenshot() throws Exception {
+        when(command.readOnly()).thenReturn(true);
+        JsonNode args = objectMapper.readTree("""
+            {"image":{"items":["商品甲","商品甲"],"rewardSelection":true}}
+            """);
+        agentService.invoke("token", "items", "market-batch-price", args);
+        verify(agentCommandExecutor).execute(eq(owner), eq(command), eq(
+            new WarframeMarketBatchPriceQuery(List.of(), new WarframeMarketScreenshotDTO(List.of("商品甲", "商品甲"), true))),
+            startsWith("tool:"));
+    }
+
+    /** 武器对比仅接受两侧名称，拒绝被悄悄忽略的翻页参数。 */
+    @Test
+    void comparesWeaponsWithExplicitType() {
+        when(command.readOnly()).thenReturn(true);
+        ObjectNode args = objectMapper.createObjectNode().put("keyword", "甲").put("type", "COMPARE_WEAPONS");
+        assertThat(agentService.invoke("token", "missing", "catalog", args).path("status").asText())
+            .isEqualTo("REJECTED");
+        agentService.invoke("token", "pair", "catalog", args.put("other", "乙"));
+        verify(agentCommandExecutor).execute(eq(owner), eq(command),
+            eq(new WarframeCatalogQuery("甲", 1, WarframeCatalogSection.COMPARE_WEAPONS, null, "乙")),
+            startsWith("tool:"));
+        assertThat(agentService.invoke("token", "page", "catalog", args.put("page", 2)).path("status").asText())
+            .isEqualTo("REJECTED");
+    }
+
+    /** 资料视图独立授权，默认参数写法不同也不能重复结算。 */
+    @Test
+    void usesCatalogPolicyForTypedCatalogViews() {
         ObjectNode args = objectMapper.createObjectNode().put("keyword", "冰淞");
-        agentService.invoke("token", "a", "get-mod", args);
+        agentService.invoke("token", "a", "catalog", args.put("type", "GET_MOD"));
         verify(agentCommandExecutor, never()).execute(any(), any(), any(), anyString());
         when(command.readOnly()).thenReturn(true);
-        agentService.invoke("token", "b", "get-weapon", args);
-        agentService.invoke("token", "c", "get-weapon", args.put("page", 1));
-        assertThat(agentService.invoke("token", "d", "get-weapon", args.put("rank", 2)).path("status").asText())
-            .isEqualTo("REJECTED");
-        verify(agentCommandExecutor, times(2)).command("wiki");
+        agentService.invoke("token", "b", "catalog", args.put("type", "GET_WEAPON"));
+        agentService.invoke("token", "c", "catalog", args.put("type", "GET_WEAPON").put("page", 1));
+        assertThat(agentService.invoke("token", "d", "catalog", args.put("type", "GET_WEAPON").put("rank", 2))
+            .path("status").asText()).isEqualTo("REJECTED");
+        verify(agentCommandExecutor, times(2)).command("catalog");
         verify(agentCommandExecutor).execute(eq(owner), eq(command),
-            eq(new WarframeWikiQuery("冰淞", 1, WarframeWikiSection.GET_WEAPON, null, null)), startsWith("tool:"));
+            eq(new WarframeCatalogQuery("冰淞", 1, WarframeCatalogSection.GET_WEAPON, null, null)), startsWith("tool:"));
         assertThat(turn.remainingQueryBudget).isEqualTo(13);
     }
 
-    /** 页名与别名解析没有独立权限通路，同轮重复请求只执行一次。 */
+    /** 别名和掉落均使用资料命令的权限，同轮重复请求只执行一次。 */
     @ParameterizedTest
-    @CsvSource({"resolve-entity, RESOLVE_ENTITY", "wiki, PAGE_CANDIDATES", "get-source-drops, GET_SOURCE_DROPS",
-        "get-drop-sources, GET_DROP_SOURCES"})
-    void resolvesNameOnceThroughWikiCommand(String toolCode, WarframeWikiSection section) {
+    @EnumSource(value = WarframeCatalogSection.class, mode = EnumSource.Mode.EXCLUDE, names = "COMPARE_WEAPONS")
+    void resolvesNameOnceThroughCatalogCommand(WarframeCatalogSection section) {
         when(command.readOnly()).thenReturn(true);
         ObjectNode args = objectMapper.createObjectNode().put("keyword", "刀哥");
-        agentService.invoke("token", "a", toolCode, args);
-        agentService.invoke("token", "b", toolCode, args.put("page", 1));
-        verify(agentCommandExecutor).command("wiki");
+        agentService.invoke("token", "a", "catalog", args.put("type", section.name()));
+        agentService.invoke("token", "b", "catalog", args.put("page", 1));
+        verify(agentCommandExecutor).command("catalog");
         verify(agentCommandExecutor).execute(eq(owner), eq(command),
-            eq(new WarframeWikiQuery("刀哥", 1, section, null, null)), startsWith("tool:"));
+            eq(new WarframeCatalogQuery("刀哥", 1, section, null, null)), startsWith("tool:"));
         assertThat(turn.remainingQueryBudget).isEqualTo(13);
+    }
+
+    /** 工具分组不互相放行。切换资料开关不影响页面查询。 */
+    @Test
+    void separatesCatalogAndWiki() {
+        when(command.readOnly()).thenReturn(true);
+        agentProperties.getTools().setCatalog(false);
+        ObjectNode args = objectMapper.createObjectNode().put("keyword", "刀哥");
+        assertThat(agentService.invoke("token", "a", "catalog", args.deepCopy().put("type", "RESOLVE_ENTITY"))
+            .path("status").asText()).isEqualTo("REJECTED");
+        agentService.invoke("token", "b", "wiki", args);
+        verify(agentCommandExecutor).command("wiki");
+        verify(agentCommandExecutor, never()).command("catalog");
+        verify(agentCommandExecutor).execute(eq(owner), eq(command),
+            eq(new WarframeWikiQuery("刀哥", 1, WarframeWikiSection.PAGE_CANDIDATES)), startsWith("tool:"));
+        agentProperties.getTools().setWiki(false);
+        agentProperties.getTools().setCatalog(true);
+        agentService.invoke("token", "c", "catalog", args.put("type", "GET_WEAPON"));
+        verify(agentCommandExecutor).command("catalog");
     }
 
     /** 群上下文已获准，保留真实的命令输入转换、插件解析和 MCP 结果序列化。 */
@@ -598,18 +779,19 @@ class AgentServiceTest {
         assertThat(items.at("/0/efficiencyGrade").asText()).isEqualTo("A");
     }
 
-    /** 同一个真实 Wiki 插件解析页名或接收结构化资料参数，不触发截图或二次匹配。 */
+    /** 两个真实插件分别解析链接和资料，不触发截图或二次匹配。 */
     @Test
-    void executesBothInputModesThroughWikiPlugin() {
+    void executesCatalogAndWikiThroughTheirOwnPlugins() {
         WikiPlugin wikiPlugin = new WikiPlugin();
         WarframeWikiSearchService pages = mock(WarframeWikiSearchService.class);
         WarframeCatalogService catalog = mock(WarframeCatalogService.class);
         ReflectionTestUtils.setField(wikiPlugin, "warframeWikiSearchService", pages);
-        ReflectionTestUtils.setField(wikiPlugin, "warframeCatalogService", catalog);
+        CatalogPlugin catalogPlugin = new CatalogPlugin();
+        ReflectionTestUtils.setField(catalogPlugin, "warframeCatalogService", catalog);
         when(pages.search("冰淞")).thenReturn(List.of(new WarframeWikiPageDTO("冰淞")));
         when(pages.findExactTitles("大蜘蛛")).thenReturn(List.of("利润收割者圆蛛"));
         when(pages.findExactTitles("重名")).thenReturn(List.of("A", "B", "C", "D", "E", "F"));
-        WarframeWikiQuery query = new WarframeWikiQuery("冰淞", 1, WarframeWikiSection.SEARCH_ITEMS, null, null);
+        WarframeCatalogQuery query = new WarframeCatalogQuery("冰淞", 1, WarframeCatalogSection.SEARCH_ITEMS, null, null);
         doReturn(PageResult.slice(List.of(new NameVO("武器", "冰淞", "Verglas")), 1, 6)).when(catalog).lookup(query);
         CommandDescriptor descriptor = mock(CommandDescriptor.class);
         when(descriptor.code()).thenReturn("wiki");
@@ -620,12 +802,8 @@ class AgentServiceTest {
         AgentCommandExecutor executor = createPluginExecutor(dispatcher);
         assertThat(executor.execute(owner, command, "冰淞", "a").at("/blocks/0/links/0/href").asText())
             .startsWith("https://warframe.huijiwiki.com/wiki/");
-        assertThat(executor.execute(owner, command, query, "b").at("/blocks/0/data/records/0/english").asText())
-            .isEqualTo("Verglas");
         JsonNode exact =
-            executor
-                .execute(owner, command,
-                    new WarframeWikiQuery("大蜘蛛", 1, WarframeWikiSection.PAGE_CANDIDATES, null, null), "d")
+            executor.execute(owner, command, new WarframeWikiQuery("大蜘蛛", 1, WarframeWikiSection.PAGE_CANDIDATES), "d")
                 .at("/blocks/0/data/records/0");
         assertThat(exact.path("exact").asBoolean()).isTrue();
         assertThat(exact.path("ambiguous").isBoolean()).isTrue();
@@ -633,22 +811,26 @@ class AgentServiceTest {
         assertThat(exact.path("title").asText()).isEqualTo("利润收割者圆蛛");
         assertThat(exact.path("href").asText()).startsWith("https://warframe.huijiwiki.com/wiki/");
         JsonNode suggestion =
-            executor
-                .execute(owner, command,
-                    new WarframeWikiQuery("冰淞", 1, WarframeWikiSection.PAGE_CANDIDATES, null, null), "e")
+            executor.execute(owner, command, new WarframeWikiQuery("冰淞", 1, WarframeWikiSection.PAGE_CANDIDATES), "e")
                 .at("/blocks/0/data/records/0");
         assertThat(suggestion.path("exact").isBoolean()).isTrue();
         assertThat(suggestion.path("exact").asBoolean()).isFalse();
         JsonNode last =
-            executor
-                .execute(owner, command,
-                    new WarframeWikiQuery("重名", 2, WarframeWikiSection.PAGE_CANDIDATES, null, null), "f")
+            executor.execute(owner, command, new WarframeWikiQuery("重名", 2, WarframeWikiSection.PAGE_CANDIDATES), "f")
                 .at("/blocks/0/data");
         assertThat(last.path("total").asInt()).isEqualTo(6);
         assertThat(last.at("/records/0/ambiguous").asBoolean()).isTrue();
-        for (WarframeWikiSection section : List.of(WarframeWikiSection.RESOLVE_ENTITY, WarframeWikiSection.GET_ARCANE,
-            WarframeWikiSection.PAGE_CANDIDATES)) {
-            WarframeWikiQuery miss = new WarframeWikiQuery("未知简称", 1, section, null, null);
+        WarframeWikiQuery unknown = new WarframeWikiQuery("未知简称", 1, WarframeWikiSection.PAGE_CANDIDATES);
+        assertThat(executor.execute(owner, command, unknown, "miss").path("reason").asText())
+            .isEqualTo("ENTITY_NAME_NOT_MATCHED");
+        when(descriptor.code()).thenReturn("catalog");
+        when(descriptor.name()).thenReturn("资料");
+        doReturn(catalogPlugin).when(command).plugin();
+        assertThat(executor.execute(owner, command, query, "b").at("/blocks/0/data/records/0/english").asText())
+            .isEqualTo("Verglas");
+        for (WarframeCatalogSection section : List.of(WarframeCatalogSection.RESOLVE_ENTITY,
+            WarframeCatalogSection.GET_ARCANE)) {
+            WarframeCatalogQuery miss = new WarframeCatalogQuery("未知简称", 1, section, null, null);
             doReturn(PageResult.slice(List.of(), 1, 6)).when(catalog).lookup(miss);
             JsonNode unmatched = executor.execute(owner, command, miss, section.name());
             assertThat(unmatched.path("status").asText()).isEqualTo("REJECTED");
@@ -657,9 +839,172 @@ class AgentServiceTest {
         verify(dispatcher, times(8)).executeTool(any(), any());
     }
 
+    /** 商品名称未命中才能尝试换称呼，明确商品的空订单不得触发重新选品。 */
+    @Test
+    void distinguishesMarketNameMissFromEmptyOrders() {
+        MarketPlugin marketPlugin = new MarketPlugin();
+        WarframeMarketService warframeMarketService = mock(WarframeMarketService.class);
+        ReflectionTestUtils.setField(marketPlugin, "warframeMarketItemMatcher", mock(WarframeMarketItemMatcher.class));
+        ReflectionTestUtils.setField(marketPlugin, "warframeMarketService", warframeMarketService);
+        CommandDescriptor descriptor = mock(CommandDescriptor.class);
+        when(descriptor.code()).thenReturn("market");
+        when(descriptor.name()).thenReturn("市场");
+        when(command.descriptor()).thenReturn(descriptor);
+        doReturn(marketPlugin).when(command).plugin();
+        AgentCommandExecutor executor = createPluginExecutor(mock(CommandDispatcher.class));
+        WarframeMarketCommandDTO unknown = new WarframeMarketCommandDTO("未知简称", "pc", OrderFilter.ALL, false, 1, null);
+        assertThat(executor.execute(owner, command, unknown, "miss").path("reason").asText())
+            .isEqualTo("ENTITY_NAME_NOT_MATCHED");
+        when(warframeMarketService.queryOrders(any())).thenReturn(Optional.of(mock(WarframeMarketOrderPageDTO.class)));
+        WarframeMarketCommandDTO explicit =
+            new WarframeMarketCommandDTO("test_set", "pc", OrderFilter.ALL, false, 1, null);
+        JsonNode empty = executor.execute(owner, command, explicit, "empty");
+        assertThat(empty.has("reason")).isFalse();
+        assertThat(empty.path("message").asText()).contains("没有订单");
+        verify(warframeMarketService).queryOrders(any());
+    }
+
     /** 模拟已认证的群消息入口。 */
     private JsonNode groupSession(String messageId, String control) {
         return agentService
             .openSession(new AgentSessionDTO(null, BotPlatform.ONEBOT, "123", "u", "g", messageId, null, control));
+    }
+
+    /** 专用核验可以免费核对术语。改价、撤权或直接调用其他工具都不能消耗额外积分。 */
+    @Test
+    void limitsReviewLookupsToFreeAuthorizedReferences() {
+        turn.reviewing = true;
+        when(agentCommandExecutor.actor(context)).thenReturn(owner);
+        when(command.configuration()).thenReturn(CommandExecutionConfigurationDTO.defaults());
+        when(command.readOnly()).thenReturn(true);
+        ObjectNode keyword = objectMapper.createObjectNode().put("keyword", "术语");
+        ObjectNode query = objectMapper.createObjectNode().put("query", "词条");
+        assertThat(agentService.listTools("token")).extracting(tool -> tool.get("name")).doesNotContain("catalog",
+            "translation");
+        assertThat(agentService.invoke("token", "paid", "catalog", keyword.put("type", "RESOLVE_ENTITY")).path("status")
+            .asText()).isEqualTo("REJECTED");
+        when(agentCommandExecutor.configuredCostPoints(command)).thenReturn(0L);
+        assertThat(agentService.listTools("token")).extracting(tool -> tool.get("name"))
+            .contains("catalog", "translation").doesNotContain("market", "get-weapon");
+        assertThat(
+            agentService.invoke("token", "name", "catalog", keyword.put("type", "RESOLVE_ENTITY").put("keyword", "别名"))
+                .path("status").asText())
+            .isEqualTo("SUCCESS");
+        assertThat(agentService.invoke("token", "translate", "translation", query).path("status").asText())
+            .isEqualTo("SUCCESS");
+        when(agentCommandExecutor.checkAccess(owner, command)).thenReturn(CommandAccessDecision.denied("已撤权"));
+        assertThat(
+            agentService.invoke("token", "revoked", "translation", query.put("query", "其他词条")).path("status").asText())
+            .isEqualTo("REJECTED");
+        assertThat(agentService.invoke("token", "outside", "catalog", keyword.put("type", "GET_WEAPON")).path("status")
+            .asText()).isEqualTo("REJECTED");
+        assertThat(turn.remainingQueryBudget).isEqualTo(20);
+        verify(agentCommandExecutor, times(2)).execute(eq(owner), eq(command), any(), anyString());
+    }
+
+    /** 网页票据、普通群轮次、未查证家族及中途撤权均不能直接发起市场写操作。 */
+    @Test
+    void restrictsMarketReviewToAuthorizedGroupAndObservedFamily() throws Exception {
+        String upload = "riven-market-upload";
+        when(command.configuration()).thenReturn(CommandExecutionConfigurationDTO.defaults());
+        when(agentCommandExecutor.actor(any())).thenReturn(owner);
+        WarframeRivenReviewService reviews = mock(WarframeRivenReviewService.class);
+        ReflectionTestUtils.setField(agentService, "warframeRivenReviewService", reviews);
+        when(reviews.catalog()).thenReturn(
+            Map.of("fulmin", new FamilyDTO(List.of("雷霆"), "rifle"), "thalys", new FamilyDTO(List.of("大力士"), "melee")));
+        when(reviews.basis("fulmin")).thenReturn(new WarframeRivenReviewBasisDTO("fulmin", "2026-12-28", "", null,
+            Map.of(), Map.of(), List.of("viral"), null));
+        ObjectNode input = (ObjectNode)objectMapper.readTree("""
+            {"weapon":"fulmin","positive":["a","b","c","d","e"],"negative":["f","g","h","i"],
+            "reason":"攻略明确推荐且当轮有多个卖家支持","sources":["https://a.org"],
+            "previous":"","operation":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","round":"2026-12-28"}
+            """);
+        assertThat(agentService.invoke("token", "write", upload, input).path("status").asText()).isEqualTo("REJECTED");
+        AgentSessionDTO ticket =
+            new AgentSessionDTO(UUID.randomUUID(), null, null, null, null, null, null, "riven-review");
+        assertThat(agentService.openSession(ticket).has("token")).isFalse();
+        AgentSessionDTO session =
+            new AgentSessionDTO(null, BotPlatform.ONEBOT, "123", "u", "g", "m", "owner", "riven-review");
+        RuntimeCommand read = mock(RuntimeCommand.class);
+        when(read.configuration()).thenReturn(CommandExecutionConfigurationDTO.defaults());
+        when(read.readOnly()).thenReturn(true);
+        when(agentCommandExecutor.command("riven-splice")).thenReturn(read);
+        String token = agentService.openSession(session).path("token").asText();
+        assertThat(agentService.invoke(token, "early", upload, input).path("status").asText()).isEqualTo("REJECTED");
+        assertThat(agentService.invoke(token, "outside", "market", input).path("status").asText())
+            .isEqualTo("REJECTED");
+        when(agentCommandExecutor.execute(eq(owner), eq(read), eq("雷霆"), anyString()))
+            .thenReturn((ObjectNode)objectMapper.readTree("""
+                {"status":"SUCCESS","blocks":[{"data":{"references":{"guidance":{"weapon":"fulmin"}}}}]}
+                """));
+        assertThat(
+            agentService.invoke(token, "read", "riven-splice", objectMapper.createObjectNode().put("query", "雷霆"))
+                .at("/review/slug").asText())
+            .isEqualTo("fulmin");
+        when(command.readOnly()).thenReturn(false);
+        assertThat(agentService.invoke(token, "write", upload, input).path("status").asText()).isEqualTo("SUCCESS");
+        AgentSessionDTO next =
+            new AgentSessionDTO(null, BotPlatform.ONEBOT, "123", "u", "g", "m", "owner", "riven-review " + token);
+        assertThat(groupSession("other", next.control()).has("token")).isFalse();
+        String renewed = agentService.openSession(next).path("token").asText();
+        assertThat(renewed).isNotBlank();
+        assertThat(agentService.openSession(next).has("token")).isFalse();
+        assertThat(agentService.invoke(renewed, "early", upload, input).path("status").asText()).isEqualTo("REJECTED");
+        assertThat(
+            agentService.invoke(renewed, "read", "riven-splice", objectMapper.createObjectNode().put("query", "雷霆"))
+                .at("/review/slug").asText())
+            .isEqualTo("fulmin");
+        when(agentCommandExecutor.checkAccess(any(), any())).thenReturn(CommandAccessDecision.denied("已撤权"));
+        input.put("operation", "b".repeat(32));
+        assertThat(agentService.invoke(renewed, "again", upload, input).path("status").asText()).isEqualTo("REJECTED");
+        verify(agentCommandExecutor, times(1)).execute(eq(owner), eq(command), isA(WarframeRivenReviewDTO.class),
+            anyString());
+    }
+
+    /** 真实权限策略要求同时满足系统角色和消息角色，QQ 官方按已绑定账号检查。 */
+    @Test
+    void enforcesBothRolesForBothGroupAdaptersOnMarketUpload() {
+        DatabaseCommandAccessPolicy policy = new DatabaseCommandAccessPolicy();
+        BotGroupCommandContextResolver groups = mock(BotGroupCommandContextResolver.class);
+        BotGroupMemberIdentityResolver members = mock(BotGroupMemberIdentityResolver.class);
+        SysUserRepository users = mock(SysUserRepository.class);
+        ReflectionTestUtils.setField(policy, "commandRegistry", mock(CommandRegistry.class));
+        ReflectionTestUtils.setField(policy, "botGroupCommandContextResolver", groups);
+        ReflectionTestUtils.setField(policy, "botGroupMemberIdentityResolver", members);
+        ReflectionTestUtils.setField(policy, "sysUserRepository", users);
+        BotGroup group = new BotGroup();
+        group.setId(1L);
+        BotGroupMember member = new BotGroupMember();
+        member.setEnabled(true);
+        member.setQqId("101");
+        member.setMemberOpenid("open");
+        member.setQqBoundAt(LocalDateTime.now());
+        when(groups.resolve(any())).thenReturn(Optional.of(new BotGroupCommandContext(group, null)));
+        when(members.findByPlatformIdentity(eq(1L), any(), anyString())).thenReturn(Optional.of(member));
+        SysRole role = new SysRole();
+        role.setId(2L);
+        SysUser user = new SysUser();
+        user.getRoles().add(role);
+        when(users.findWithRolesByQqNumber("101")).thenReturn(Optional.of(user));
+        CommandDescriptor descriptor = mock(CommandDescriptor.class);
+        when(descriptor.code()).thenReturn("riven-market-upload");
+        CommandPolicyDTO required =
+            new CommandPolicyDTO(true, false, Set.of(), Set.of(2L), "OWNER", true, CommandCostConfigurationDTO.free());
+        CommandExecutionConfigurationDTO config =
+            new CommandExecutionConfigurationDTO(true, List.of(), "", 0, false, false, required);
+        for (BotPlatform platform : List.of(BotPlatform.ONEBOT, BotPlatform.QQ_OFFICIAL)) {
+            String sender = platform == BotPlatform.ONEBOT ? "101" : "open";
+            BotMessageContext groupMessage =
+                BotMessageContext.of(platform, BotMessageScope.GROUP, "123", sender, "g", "msg", "", "", null);
+            BotMessageContext ownerMessage =
+                groupMessage.withGroupSender(SenderGroupRole.OWNER, null).forMcpCommand("call", descriptor.code());
+            role.setEnabled(false);
+            assertThat(policy.check(ownerMessage, descriptor, config).allowed()).isFalse();
+            role.setEnabled(true);
+            assertThat(policy.check(ownerMessage, descriptor, config).allowed()).isTrue();
+            BotMessageContext admin =
+                groupMessage.withGroupSender(SenderGroupRole.ADMIN, null).forMcpCommand("admin", descriptor.code());
+            assertThat(policy.check(admin, descriptor, config).allowed()).isFalse();
+        }
     }
 }

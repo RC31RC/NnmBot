@@ -7,20 +7,24 @@ import com.nnm.bot.core.plugin.annotation.BotPluginCommand;
 import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandInvocation;
 import com.nnm.bot.core.plugin.api.CommandResult;
+import com.nnm.bot.core.plugin.api.PagedCommand;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
 import com.nnm.bot.core.plugin.constant.MatchType;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
 import com.nnm.bot.warframe.constant.WarframeCommandInputConstants;
+import com.nnm.bot.warframe.plugin.WarframeCommandChoices;
 import com.nnm.bot.warframe.runtime.constant.WarframeRivenAnalysisConstants.SpliceLayout;
 import com.nnm.bot.warframe.runtime.constant.WarframeRivenErrorCode;
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketAuctionWeaponDTO;
+import com.nnm.bot.warframe.runtime.pojo.dto.riven.WarframeRivenSelectionDTO;
 import com.nnm.bot.warframe.runtime.pojo.query.riven.WarframeRivenSpliceQuery;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO.DpsStatVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO.DpsVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO.GuidanceVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenInsightsVO.RankedStatVO;
-import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenSpliceVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenSpliceVO.DirectionVO;
 import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenSpliceVO.StatVO;
+import com.nnm.bot.warframe.runtime.pojo.vo.riven.WarframeRivenSpliceVO;
 import com.nnm.bot.warframe.runtime.service.riven.WarframeRivenSpliceService;
 import jakarta.annotation.Resource;
 import java.util.Arrays;
@@ -31,7 +35,7 @@ import java.util.stream.Collectors;
 
 /** 按武器名称展示适用的紫卡融合方向和已发布的词条推荐。 */
 @BotPluginCommand(code = WarframeCommandCodes.RIVEN_SPLICE, matchType = MatchType.PREFIX)
-public final class RivenSplicePlugin extends BotPlugin<WarframeRivenSpliceQuery> {
+public final class RivenSplicePlugin extends BotPlugin<WarframeRivenSpliceQuery> implements PagedCommand {
     private static final Pattern LAYOUT = Pattern.compile("(?U)\\d+\\s*\\+\\s*\\d+");
 
     /** 按已采纳的武器和词条定义查询配方。 */
@@ -72,7 +76,13 @@ public final class RivenSplicePlugin extends BotPlugin<WarframeRivenSpliceQuery>
     /** {@inheritDoc} 先列出配方，再按来源展示推荐。 */
     @Override
     public CommandResult handle(CommandInvocation invocation, WarframeRivenSpliceQuery warframeRivenSpliceQuery) {
-        WarframeRivenSpliceVO fusion = warframeRivenSpliceService.find(warframeRivenSpliceQuery);
+        WarframeRivenSelectionDTO<WarframeRivenSpliceVO> selection =
+            warframeRivenSpliceService.find(warframeRivenSpliceQuery);
+        if (!selection.choices().isEmpty())
+            return WarframeCommandChoices.select(invocation, selection.choices(),
+                WarframeMarketAuctionWeaponDTO::displayName,
+                weapon -> weapon.slug() + " " + warframeRivenSpliceQuery.layout().label());
+        WarframeRivenSpliceVO fusion = selection.value();
         String directions =
             fusion.directions().stream().map(RivenSplicePlugin::direction).collect(Collectors.joining("\n"));
         return CommandResult.htmlWithFallback(fusion,

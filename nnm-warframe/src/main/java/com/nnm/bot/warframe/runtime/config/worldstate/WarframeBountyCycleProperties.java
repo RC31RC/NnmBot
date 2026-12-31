@@ -12,10 +12,10 @@ import java.time.Duration;
 @Setter
 @ConfigurationProperties(prefix = "warframe.pull.bounty-cycle")
 public class WarframeBountyCycleProperties {
-    /** 世界状态各补充分区共享的等待预算，默认十二秒。 */
-    private Duration supplementTimeout = Duration.ofSeconds(12);
-    /** 每次单独请求的读取上限。 */
-    private Duration readTimeout = Duration.ofSeconds(5);
+    /** 世界状态各补充分区并发执行，整轮等待上限为一分钟。 */
+    private Duration supplementTimeout = Duration.ofMinutes(1);
+    /** Oracle 赏金和营地单次读取上限，默认给同域限流等待和结果解析预留五秒。 */
+    private Duration readTimeout = Duration.ofSeconds(55);
     /** 是否允许读取补充接口；关闭后始终保留官方 PHP 原样解析结果。 */
     private boolean enabled = true;
     /** 社区补充接口地址，不参与官方静态成品导入。 */

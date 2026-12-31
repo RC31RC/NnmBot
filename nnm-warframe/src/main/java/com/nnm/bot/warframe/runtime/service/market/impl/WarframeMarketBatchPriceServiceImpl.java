@@ -1,5 +1,6 @@
 package com.nnm.bot.warframe.runtime.service.market.impl;
 
+import com.nnm.bot.warframe.runtime.pojo.dto.market.WarframeMarketBatchResultDTO;
 import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.DUCATS_CURRENCY_KEY;
 import static com.nnm.bot.warframe.runtime.constant.WarframeWorldStateDisplayConstants.PLATINUM_CURRENCY_KEY;
 
@@ -83,11 +84,14 @@ public class WarframeMarketBatchPriceServiceImpl implements WarframeMarketBatchP
 
     /** {@inheritDoc} */
     @Override
-    public WarframeMarketBatchPriceVO quote(WarframeMarketBatchPriceQuery warframeMarketBatchPriceQuery) {
+    public WarframeMarketBatchResultDTO quote(WarframeMarketBatchPriceQuery warframeMarketBatchPriceQuery) {
         WarframeOfficialNameIndexDTO catalog = warframeOfficialLookupService.nameIndex(CATALOG);
         Map<String, Lookup> distinctItems = new LinkedHashMap<>();
         for (String name : warframeMarketBatchPriceQuery.names()) {
             Lookup lookup = lookup(catalog, name);
+            // 只有文本可从按钮完整重放。先停在第一处歧义，避免每点一次都重复请求已选商品的行情。
+            if (!lookup.choices().isEmpty() && warframeMarketBatchPriceQuery.screenshot().names().isEmpty())
+                return new WarframeMarketBatchResultDTO(null, name, lookup.choices());
             distinctItems.putIfAbsent(lookup.key(), lookup);
         }
         // 截图格数用于汇总。重复格或同一商品的不同标签共用一条报价。
@@ -135,8 +139,10 @@ public class WarframeMarketBatchPriceServiceImpl implements WarframeMarketBatchP
         int screenshotCount = warframeMarketBatchPriceQuery.screenshot().names().size();
         TotalsVO totals = !warframeMarketBatchPriceQuery.screenshot().rewardSelection()
             && screenshotCount > SCREENSHOT_TOTAL_THRESHOLD ? screenshotTotals(quotes, screenshotCount) : null;
-        return new WarframeMarketBatchPriceVO(quotes, warframeCurrencyIconMapper.resolve(DUCATS_CURRENCY_KEY),
-            warframeCurrencyIconMapper.resolve(PLATINUM_CURRENCY_KEY), totals, !slugs.isEmpty());
+        WarframeMarketBatchPriceVO prices =
+            new WarframeMarketBatchPriceVO(quotes, warframeCurrencyIconMapper.resolve(DUCATS_CURRENCY_KEY),
+                warframeCurrencyIconMapper.resolve(PLATINUM_CURRENCY_KEY), totals, !slugs.isEmpty());
+        return new WarframeMarketBatchResultDTO(prices, null, List.of());
     }
 
     /** 按截图出现次数折算，无法确认的格子保留在各币种的统计分母中。 */
@@ -166,9 +172,9 @@ public class WarframeMarketBatchPriceServiceImpl implements WarframeMarketBatchP
     private Lookup screenshotLookup(WarframeOfficialNameIndexDTO catalog, String name) {
         String compact = WarframeNameNormalizer.item(name);
         if (!WarframeMarketScreenshotNames.hasName(name) || compact.endsWith("prime") || compact.endsWith("prime枪"))
-            return new Lookup(name, null, "图片标签不完整，请补全物品名称");
+            return new Lookup(name, null, "图片标签不完整，请补全物品名称", List.of());
         Lookup lookup = lookup(catalog, catalogLabel(catalog, name));
-        return lookup.slug() != null ? lookup : new Lookup(name, null, lookup.notice());
+        return lookup.slug() != null ? lookup : new Lookup(name, null, lookup.notice(), List.of());
     }
 
     /** 先核对完整商品，避免把已识别的“枪机”末字当成截断的“机体蓝图”。 */
@@ -229,13 +235,13 @@ public class WarframeMarketBatchPriceServiceImpl implements WarframeMarketBatchP
         if (item == null) {
             List<WarframeMarketItemMatchDTO> matches = warframeMarketItemMatcher.match(name);
             if (matches.size() != 1)
-                return new Lookup(name, null, matches.isEmpty() ? "未识别商品" : "有多个候选，请补全名称");
+                return new Lookup(name, null, matches.isEmpty() ? "未识别商品" : "有多个候选，请补全名称", matches);
             item = matches.getFirst().item();
         }
         String slug = CharSequenceUtil.blankToDefault(item.marketSlug(), item.bkey());
         String title = CharSequenceUtil.blankToDefault(item.localizedName(),
             CharSequenceUtil.blankToDefault(item.officialName(), name));
-        return new Lookup(title, slug.toLowerCase(Locale.ROOT), null);
+        return new Lookup(title, slug.toLowerCase(Locale.ROOT), null, List.of());
     }
 
     /** 一些游戏界面的部件名带「蓝图」，市场目录的同名部件可省略此后缀。 */
@@ -248,7 +254,7 @@ public class WarframeMarketBatchPriceServiceImpl implements WarframeMarketBatchP
     }
 
     /** 保留已确认的市场 slug，或需要展示给用户的消歧状态。 */
-    private record Lookup(String name, String slug, String notice) {
+    private record Lookup(String name, String slug, String notice, List<WarframeMarketItemMatchDTO> choices) {
         /** @return 已确认商品的市场键，或单独归组的未确认标签 */
         private String key() {
             return slug == null ? "unresolved:" + name : slug;

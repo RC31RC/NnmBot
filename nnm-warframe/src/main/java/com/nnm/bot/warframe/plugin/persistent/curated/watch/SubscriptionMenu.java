@@ -9,9 +9,10 @@ import com.nnm.bot.core.plugin.api.BotPlugin;
 import com.nnm.bot.core.plugin.api.CommandPage;
 import com.nnm.bot.core.plugin.api.CommandResult;
 import com.nnm.bot.core.plugin.api.ReplyBlock;
+import com.nnm.bot.core.plugin.constant.CommandExecutionConstants.CommandResultStatus;
 import com.nnm.bot.core.plugin.constant.CommandTemplateScene.Common;
 import com.nnm.bot.warframe.constant.WarframeCommandCodes;
-import com.nnm.bot.warframe.runtime.constant.WarframeArbitrationEfficiencyGrade;
+import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeBountyFilterDTO;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic.FissureMode;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic.Mission;
 import com.nnm.bot.warframe.persistent.curated.constant.WarframeSubscriptionTopic;
@@ -22,6 +23,7 @@ import com.nnm.bot.warframe.persistent.curated.pojo.dto.watch.WarframeSubscripti
 import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeSubscriptionUsageVO.ExampleVO;
 import com.nnm.bot.warframe.persistent.curated.pojo.vo.watch.WarframeSubscriptionUsageVO;
 import com.nnm.bot.warframe.persistent.curated.service.watch.WarframeSubscriptionNodeService;
+import com.nnm.bot.warframe.runtime.constant.WarframeArbitrationEfficiencyGrade;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -31,6 +33,9 @@ import java.util.stream.Collectors;
 
 /** 订阅图片和按钮共用同一份选项。翻页只读取数据，按钮命令仍经插件准入和成员校验。 */
 final class SubscriptionMenu {
+    private static final String ANY_MISSION = "不限任务";
+    private static final String ANY_GRADE = "不限评级";
+    private static final String ANY_MODE = "不限模式";
     private static final String ANY_TIER = "不限纪元";
     private static final List<String> TIERS = List.of("古纪", "前纪", "中纪", "后纪", "安魂", "全能", ANY_TIER);
     /** 子菜单仅在末尾加一个空格和右尖括号。 */
@@ -58,14 +63,8 @@ final class SubscriptionMenu {
                     .add(more ? Choice.browse(label, arguments, prefix + " " + topic.getLabel(), topic.getDescription())
                         : Choice.submit(label, arguments, topic.getDescription()));
             }
-        } else if (path.equals(List.of("仲裁"))) {
-            choices.add(Choice.submit("全部仲裁", "仲裁", "不限评级"));
-            for (WarframeArbitrationEfficiencyGrade grade : WarframeArbitrationEfficiencyGrade.values()) {
-                String label = grade.code() + "级";
-                choices.add(Choice.submit(label, "仲裁 " + label, "仅提醒该评级"));
-                if (grade != WarframeArbitrationEfficiencyGrade.S)
-                    choices.add(Choice.submit(label + "以上", "仲裁 " + label + "及以上", "包含该评级"));
-            }
+        } else if ("仲裁".equals(path.getFirst())) {
+            arbitration(path, warframeSubscriptionNodeService, choices);
         } else if (path.equals(List.of("六人组箱"))) {
             for (String mission : List.of(Mission.生存.name(), Mission.歼灭.name(), "全部任务"))
                 choices
@@ -77,15 +76,16 @@ final class SubscriptionMenu {
             fissures(path, warframeSubscriptionNodeService, choices);
         }
         String section = String.join(" · ", path);
-        String hint = "直接发送下方命令即可订阅，带 〉 的按钮可继续筛选。";
+        String hint = "同一条订阅须满足全部条件。不同目标请分别订阅。";
+        if (path.equals(List.of("仲裁")))
+            hint = "+ 表示该级及以上。可继续选任务和地点，如「" + alias + " 仲裁 B级及以上 拦截」。";
         if (path.equals(List.of(WarframeSubscriptionTopic.FISSURES.getLabel())))
-            hint = "完整示例「" + alias + " 裂缝 " + WarframeSubscriptionTopic.FISSURES.getExampleArguments() + "」。不限制的条件可省略。";
-        if (path.size() >= 3 && path.size() < 5 && !ANY_TIER.equals(path.get(2)) && choices.size() == 1)
-            hint = "本轮暂无可细分节点，仍可按下方条件订阅后续任务。";
+            hint =
+                "完整示例「" + alias + " 裂缝 " + WarframeSubscriptionTopic.FISSURES.getExampleArguments() + "」。同一任务须满足全部条件。";
         WarframeSubscriptionUsageVO card = path.isEmpty() ? usage.data()
             : new WarframeSubscriptionUsageVO(section, hint, List.of(), List.of(), "订阅命令", "");
-        return page(card, choices, input.page(), alias, prefix + (path.isEmpty() ? "" : " " + String.join(" ", path)),
-            null);
+        return page(CommandResultStatus.INTERACTION, card, choices, input.page(), alias,
+            prefix + (path.isEmpty() ? "" : " " + String.join(" ", path)), null);
     }
 
     /** 可继续筛选的主题排在前面，直接订阅的主题保持目录顺序。 */
@@ -93,38 +93,141 @@ final class SubscriptionMenu {
         return topic.isFilterable() || topic == WarframeSubscriptionTopic.CETUS_NIGHT;
     }
 
-    /** 平原夜晚和地球赏金分开提交，其他集团保留各自的默认规则。 */
+    /** 同一任务可以继续选挑战或节点。已出现的组合排在前面，其他轮次只展示为候选。 */
     static CommandResult bounties(String alias, WarframeSubscriptionCommandDTO input, WarframeSubscriptionTopic topic,
-        List<String> filters) {
+        List<String> filters, List<WarframeSubscriptionNodeDTO> nodes, List<String> titles) {
         List<Choice> choices = new ArrayList<>();
-        if (topic == WarframeSubscriptionTopic.OSTRONS)
-            choices.add(Choice.submit("夜晚预告", "平原", "夜灵平原入夜前提醒"));
+        List<String> path = input.path();
+        String select = "选择 " + String.join(" ", path);
         String submit = topic.getLabel();
-        String defaultLabel = switch (topic) {
-            case OSTRONS, SOLARIS, ENTRATI -> "全部赏金";
-            default -> "最高档歼灭";
+        boolean plain = switch (topic) {
+            case OSTRONS, SOLARIS, ENTRATI -> true;
+            default -> false;
         };
-        choices.add(Choice.submit(defaultLabel, submit, topic.getDescription()));
-        for (String filter : filters)
-            choices.add(Choice.submit(filter, submit + " " + filter, "匹配该条件时提醒"));
-        String hint = filters.isEmpty() ? "当前暂无可选赏金条件，可手动输入任务名" : "可选本轮条件，后续轮次命中也会提醒";
-        String title = input.path().getFirst() + " · 赏金";
+        BusinessAssert.isTrue(path.size() <= (plain ? 1 : 3), WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
+        LinkedHashSet<String> missions = new LinkedHashSet<>();
+        for (String filter : filters) {
+            if (filter.contains("&"))
+                missions.add(filter.substring(0, filter.indexOf('&')));
+            else if (WarframeBountyFilterDTO.isMission(filter))
+                missions.add(filter);
+        }
+        nodes.forEach(node -> missions.add(node.mission()));
+        LinkedHashSet<String> objectives = new LinkedHashSet<>();
+        if (path.size() == 1) {
+            if (topic == WarframeSubscriptionTopic.OSTRONS)
+                choices.add(Choice.submit("夜晚预告", "平原", "夜灵平原入夜前提醒"));
+            choices.add(Choice.submit(plain ? "全部赏金" : "最高档歼灭", submit, topic.getDescription()));
+            if (!plain) {
+                for (String mission : missions)
+                    choices.add(Choice.browse(mission, submit + " " + mission, select + " " + mission, "继续选目标或节点"));
+                choices.add(Choice.browse(ANY_MISSION, submit, select + " " + ANY_MISSION, "只按目标或节点提醒"));
+            } else {
+                filters.stream().filter(filter -> !filter.contains("&")).forEach(objectives::add);
+            }
+        } else {
+            String mission = path.get(1);
+            boolean any = ANY_MISSION.equals(mission);
+            BusinessAssert.isTrue(any || missions.contains(mission),
+                WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
+            if (!any)
+                submit += " " + mission;
+            List<String> places = nodes.stream().filter(node -> any || mission.equals(node.mission()))
+                .map(node -> node.name().replace(" ", "")).distinct().toList();
+            if (path.size() == 3) {
+                String place = path.getLast();
+                BusinessAssert.isTrue(places.contains(place), WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
+                submit += " " + place;
+                choices.add(Choice.submit("不限挑战", submit, "仅按已选任务和节点提醒"));
+            } else {
+                if (!any)
+                    choices.add(Choice.submit("不限挑战", submit, "任意节点的该类任务"));
+                for (String place : places)
+                    choices.add(Choice.browse(place, submit + " " + place, select + " " + place, "可继续选挑战"));
+            }
+            for (String filter : filters) {
+                int split = filter.indexOf('&');
+                if (split > 0 && (any || filter.substring(0, split).equals(mission)))
+                    objectives.add(filter.substring(split + 1));
+                else if (any && split < 0 && !missions.contains(filter) && !places.contains(filter))
+                    objectives.add(filter);
+            }
+        }
+        if (plain || path.size() > 1)
+            objectives.addAll(titles);
+        for (String objective : objectives)
+            choices.add(Choice.submit(objective, submit + " " + objective, "仅同一档满足所选条件时提醒"));
+        String hint = "带 〉 的可继续选。选项含其他轮次的候选，也可手输目标关键词。同一档须满足全部条件。";
         WarframeSubscriptionUsageVO card =
-            new WarframeSubscriptionUsageVO(title, hint, List.of(), List.of(), "可选条件", "");
-        return page(card, choices, input.page(), alias, "选择 " + input.path().getFirst(), null);
+            new WarframeSubscriptionUsageVO(String.join(" · ", path) + " · 赏金", hint, List.of(), List.of(), "可选条件", "");
+        return page(CommandResultStatus.INTERACTION, card, choices, input.page(), alias, select, null);
     }
 
-    /** 默认特殊奖励与单项奖励共用提醒配置，避免中英文重复按钮。 */
+    /** 等级、任务、地点互相独立。忽略某段时只在菜单路径保留标记，不把标记写入订阅。 */
+    private static void arbitration(List<String> path, WarframeSubscriptionNodeService nodeService,
+        List<Choice> choices) {
+        BusinessAssert.isTrue(path.size() <= 4, WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
+        String submit = "仲裁";
+        String select = "选择 " + String.join(" ", path) + " ";
+        List<String> grades = new ArrayList<>(List.of(ANY_GRADE));
+        for (WarframeArbitrationEfficiencyGrade grade : WarframeArbitrationEfficiencyGrade.values()) {
+            grades.add(grade.code() + "级");
+            if (grade != WarframeArbitrationEfficiencyGrade.S)
+                grades.add(grade.code() + "级及以上");
+        }
+        if (path.size() == 1) {
+            choices.add(Choice.submit("全部仲裁", submit, "不限评级、任务与地点"));
+            for (String grade : grades) {
+                String label = grade.replace("级及以上", "+");
+                choices.add(Choice.browse(label, ANY_GRADE.equals(grade) ? submit : submit + " " + grade,
+                    select + grade, "继续选任务与地点"));
+            }
+            return;
+        }
+        String grade = path.get(1);
+        BusinessAssert.isTrue(grades.contains(grade), WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
+        if (!ANY_GRADE.equals(grade))
+            submit += " " + grade;
+        List<WarframeSubscriptionNodeDTO> nodes =
+            nodeService.nodes().stream().filter(node -> !node.railjack() && Mission.known(node.mission())).toList();
+        if (path.size() == 2) {
+            choices.add(Choice.submit("全部任务", submit, "不限任务和地点"));
+            choices.add(Choice.browse(ANY_MISSION, submit, select + ANY_MISSION, "只选地点"));
+            for (String mission : nodes.stream().map(WarframeSubscriptionNodeDTO::mission).distinct().toList())
+                choices.add(Choice.browse(mission, submit + " " + mission, select + mission, "可继续选地点"));
+            return;
+        }
+        String mission = path.get(2);
+        if (!ANY_MISSION.equals(mission)) {
+            submit += " " + mission;
+            nodes = nodes.stream().filter(node -> mission.equals(node.mission())).toList();
+            BusinessAssert.isTrue(!nodes.isEmpty(), WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
+        }
+        locations(path, 3, nodes, submit, select, choices);
+    }
+
+    /** 默认特殊奖励与单项奖励共用提醒配置，保留只有英文名的奖励。 */
     static CommandResult invasions(String alias, WarframeSubscriptionCommandDTO input, List<String> rewards) {
         List<Choice> choices = new ArrayList<>();
         choices.add(Choice.submit("特殊奖励", "入侵", "匹配任一特殊奖励"));
-        for (String reward : rewards.stream().distinct().toList()) {
-            if (reward.codePoints().anyMatch(code -> Character.UnicodeScript.of(code) == Character.UnicodeScript.HAN))
-                choices.add(Choice.submit(reward, "入侵 " + reward, "匹配进攻方或防守方奖励"));
+        BusinessAssert.isTrue(input.path().size() <= 2, WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
+        List<String> names = rewards.stream().distinct().filter(name -> !name.isBlank()).toList();
+        String first = input.path().size() == 2 ? input.path().getLast() : "";
+        if (!first.isEmpty()) {
+            BusinessAssert.isTrue(names.contains(first), WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
+            choices.clear();
+            choices.add(Choice.submit("仅此奖励", "入侵 " + first, "任意一方奖励匹配"));
         }
-        String hint = "也可发送「" + alias + " 入侵 物品名」";
+        for (String reward : names) {
+            if (first.isEmpty())
+                choices.add(Choice.browse(reward, "入侵 " + reward, "选择 入侵 " + reward, "可继续指定另一项奖励"));
+            else if (!reward.equals(first))
+                choices.add(Choice.submit(reward, "入侵 " + first + " " + reward, "同一次入侵同时出现两项奖励"));
+        }
+        String hint = "也可发送「" + alias + " 入侵 物品名」。多个关键词须在同一次入侵中全部命中。";
         WarframeSubscriptionUsageVO card = new WarframeSubscriptionUsageVO("入侵", hint, List.of(), List.of(), "奖励", "");
-        return page(card, choices, input.page(), alias, "选择 入侵", null);
+        return page(CommandResultStatus.INTERACTION, card, choices, input.page(), alias,
+            "选择 " + String.join(" ", input.path()), null);
     }
 
     /** 先选达标百分比，再选任意武器或指定商品。 */
@@ -134,12 +237,12 @@ final class SubscriptionMenu {
         String submit = topic.getLabel();
         List<Choice> choices = new ArrayList<>();
         LinkedHashSet<String> thresholds =
-            new LinkedHashSet<>(List.of(topic.getDefaultBonus(), "50", "55", "58", "60"));
+            new LinkedHashSet<>(List.of(topic.getDefaultBonus(), "0", "50", "55", "58", "60"));
         String hint;
         if (input.path().size() == 1) {
             for (String threshold : thresholds)
-                choices.add(Choice.browse(threshold + "%", submit + " " + threshold, prefix + " " + threshold,
-                    "加成达到 " + threshold + "% 时提醒"));
+                choices.add(Choice.browse("0".equals(threshold) ? "不限加成" : threshold + "%", submit + " " + threshold,
+                    prefix + " " + threshold, "加成达到 " + threshold + "% 时提醒"));
             hint = "选择最低加成，或发送「" + alias + " " + submit + " " + topic.getDefaultBonus() + " 武器名」";
         } else {
             String threshold = input.path().getLast();
@@ -154,10 +257,10 @@ final class SubscriptionMenu {
         }
         WarframeSubscriptionUsageVO card =
             new WarframeSubscriptionUsageVO(topic.getLabel(), hint, List.of(), List.of(), "可选条件", "");
-        return page(card, choices, input.page(), alias, prefix, null);
+        return page(CommandResultStatus.INTERACTION, card, choices, input.page(), alias, prefix, null);
     }
 
-    /** 纪元限定当前可选节点，最终规则仍按后续每次世界状态匹配。 */
+    /** 纪元只参与匹配，不限制未来可选节点。 */
     private static void fissures(List<String> path, WarframeSubscriptionNodeService warframeSubscriptionNodeService,
         List<Choice> choices) {
         String submit = "裂缝";
@@ -165,22 +268,21 @@ final class SubscriptionMenu {
         if (path.size() == 1) {
             for (FissureMode mode : FissureMode.values())
                 choices.add(Choice.browse(mode.name(), submit + " " + mode, select + mode, "不限纪元、任务和地点"));
+            choices.add(Choice.browse(ANY_MODE, submit, select + ANY_MODE, "按纪元、任务或地点筛选"));
             choices.add(Choice.submit("全部裂缝", submit, "包含普通、钢铁及九重天"));
             return;
         }
         String mode = path.get(1);
-        FissureMode category = BusinessAssert.notNull(
-            Arrays.stream(FissureMode.values()).filter(item -> item.name().equals(mode)).findFirst().orElse(null),
+        FissureMode category =
+            Arrays.stream(FissureMode.values()).filter(item -> item.name().equals(mode)).findFirst().orElse(null);
+        BusinessAssert.isTrue(category != null || ANY_MODE.equals(mode),
             WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
-        submit += " " + mode;
+        if (category != null)
+            submit += " " + mode;
         select += mode + " ";
         if (path.size() == 2) {
             for (String tier : TIERS) {
-                String description = switch (tier) {
-                    case ANY_TIER -> "该模式全部任务";
-                    case "古纪" -> "含安魂和全能任务";
-                    default -> "该纪元全部任务";
-                };
+                String description = ANY_TIER.equals(tier) ? "该模式全部任务" : "仅匹配" + tier + "裂缝";
                 choices.add(Choice.browse(tier, ANY_TIER.equals(tier) ? submit : submit + " " + tier, select + tier,
                     description));
             }
@@ -192,42 +294,54 @@ final class SubscriptionMenu {
         if (!unrestricted)
             submit += " " + tier;
         select += tier + " ";
-        List<WarframeSubscriptionNodeDTO> nodes = unrestricted ? warframeSubscriptionNodeService.nodes()
-            : warframeSubscriptionNodeService.activeNodes(category, tier);
-        List<WarframeSubscriptionNodeDTO> matching =
-            nodes.stream().filter(node -> node.railjack() == (category == FissureMode.九重天)).toList();
-        List<String> missions = unrestricted ? category.missions().stream().map(Mission::name).toList()
-            : matching.stream().map(WarframeSubscriptionNodeDTO::mission).distinct().toList();
+        List<String> missions = Arrays.stream(FissureMode.values()).filter(item -> category == null || category == item)
+            .flatMap(item -> item.missions().stream()).map(Mission::name).distinct().toList();
         if (path.size() == 3) {
-            for (String mission : missions)
-                choices.add(Choice.browse(mission, submit + " " + mission, select + mission, "不限星球和节点"));
+            for (String name : missions)
+                choices.add(Choice.browse(name, submit + " " + name, select + name, "可继续选地点"));
+            choices.add(Choice.browse(ANY_MISSION, submit, select + ANY_MISSION, "只选地点"));
             choices.add(Choice.submit("全部任务", submit, "不限任务、星球和节点"));
             return;
         }
+        // 当前开放的节点优先，其他节点仍可订阅下一轮。只有进入地点选择时才需要展开星图。
+        LinkedHashSet<WarframeSubscriptionNodeDTO> available = new LinkedHashSet<>();
+        if (category != null && !unrestricted)
+            available.addAll(warframeSubscriptionNodeService.activeNodes(category, tier));
+        available.addAll(warframeSubscriptionNodeService.nodes());
+        List<WarframeSubscriptionNodeDTO> nodes = available.stream()
+            .filter(node -> category == null || node.railjack() == (category == FissureMode.九重天)).toList();
         String mission = path.get(3);
-        BusinessAssert.isTrue(missions.contains(mission), WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
-        select += mission + " ";
-        submit += " " + mission;
-        matching = matching.stream().filter(node -> mission.equals(node.mission())).toList();
-        if (path.size() == 4) {
-            choices.add(Choice.submit("不限星球", submit, "该类别下的所有" + mission + "裂缝"));
-            for (String planet : matching.stream().map(WarframeSubscriptionNodeDTO::planet).distinct().toList()) {
+        if (!ANY_MISSION.equals(mission)) {
+            BusinessAssert.isTrue(missions.contains(mission), WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
+            submit += " " + mission;
+            nodes = nodes.stream().filter(node -> mission.equals(node.mission())).toList();
+        }
+        locations(path, 4, nodes, submit, select + mission + " ", choices);
+    }
+
+    /** 同一层选择星球或精确节点。提交节点时只使用节点名，避免把星球和节点拼成不存在的地点。 */
+    private static void locations(List<String> path, int depth, List<WarframeSubscriptionNodeDTO> nodes, String submit,
+        String select, List<Choice> choices) {
+        if (path.size() == depth) {
+            choices.add(Choice.submit("不限星球", submit, "按已选条件提醒"));
+            for (String planet : nodes.stream().map(WarframeSubscriptionNodeDTO::planet).distinct().toList()) {
                 String name = planet.replace(" ", "");
                 choices.add(Choice.browse(planet, submit + " " + name, select + name, "该星球全部对应节点"));
             }
             return;
         }
         String planet = path.getLast();
-        matching = matching.stream().filter(node -> planet.equals(node.planet().replace(" ", ""))).toList();
-        BusinessAssert.isTrue(!matching.isEmpty(), WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
+        List<String> names = nodes.stream().filter(node -> planet.equals(node.planet().replace(" ", "")))
+            .map(WarframeSubscriptionNodeDTO::name).distinct().toList();
+        BusinessAssert.isTrue(!names.isEmpty(), WarframeWatchErrorCode.SUBSCRIPTION_CONDITION_INVALID);
         choices.add(Choice.submit("全部节点", submit + " " + planet, "该星球所有对应任务"));
-        for (WarframeSubscriptionNodeDTO node : matching)
-            choices.add(Choice.submit(node.name(), submit + " " + node.name().replace(" ", ""), "仅提醒该节点的对应裂缝"));
+        for (String name : names)
+            choices.add(Choice.submit(name, submit + " " + name.replace(" ", ""), "仅提醒对应节点"));
     }
 
     /** 三种入口共用同一份列表。按钮只带可精确还原的条件，成员身份由点击时的上下文决定。 */
-    static CommandResult current(Common scene, String title, String subject, List<WarframeGroupWatchRuleDTO> rules,
-        int page, String cancelAlias) {
+    static CommandResult current(CommandResultStatus status, Common scene, String title, String subject,
+        List<WarframeGroupWatchRuleDTO> rules, int page, String cancelAlias) {
         List<ExampleVO> rows = new ArrayList<>();
         List<Choice> choices = new ArrayList<>();
         for (WarframeGroupWatchRuleDTO rule : rules.stream()
@@ -246,7 +360,7 @@ final class SubscriptionMenu {
             rows.isEmpty() ? "你在本群暂无订阅。" : cancelAlias.isBlank() ? "当前未开放群聊取消命令。" : "按 #编号 或完整条件取消，仅限自己在本群的订阅。";
         WarframeSubscriptionUsageVO card =
             new WarframeSubscriptionUsageVO(title, hint, rows, List.of(), "本群订阅 · " + rows.size() + " 项", subject);
-        return page(card, choices, page, cancelAlias, "", scene);
+        return page(status, card, choices, page, cancelAlias, "", scene);
     }
 
     /** 按同行最长标签估算等宽按钮，超过行宽或列数时换行。 */
@@ -288,13 +402,13 @@ final class SubscriptionMenu {
 
         /** 只有人读的卡片示例需要当前入口，真正的命令由核心在出站时组装。 */
         ExampleVO example(String alias) {
-            return new ExampleVO(label, alias + " " + arguments, description, null);
+            return new ExampleVO(buttonLabel(), alias + " " + arguments, description, null);
         }
     }
 
     /** 长短混排导致翻页时尝试按宽度排列，行数减少才采用。取消列表始终按规则编号排序。 */
-    private static CommandResult page(WarframeSubscriptionUsageVO card, List<Choice> choices, int requested,
-        String alias, String pageArguments, Common receiptScene) {
+    private static CommandResult page(CommandResultStatus status, WarframeSubscriptionUsageVO card,
+        List<Choice> choices, int requested, String alias, String pageArguments, Common receiptScene) {
         boolean cancel = receiptScene != null;
         int maxColumns = cancel ? 1 : BotMessageConstants.MAX_KEYBOARD_COLUMNS;
         List<List<Choice>> rows = buttonRows(choices, maxColumns);
@@ -346,6 +460,6 @@ final class SubscriptionMenu {
                     : new RelatedCommand(WarframeCommandCodes.WATCH_LIST, "我的订阅", CommandDisplay.OPTIONAL, List.of());
             blocks.add(BotPlugin.navigation(1, List.of(related)));
         }
-        return CommandResult.of(blocks);
+        return new CommandResult(status, blocks, false);
     }
 }

@@ -5,12 +5,17 @@ import cn.hutool.core.text.CharSequenceUtil;
 import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** 名称输入规范化；物品检索和周紫卡代码簿保留各自的标点语义。 */
 public final class WarframeNameNormalizer {
     private static final Pattern ARCHWING_DISPLAY_MARKER = Pattern.compile("^<ARCHWING>\\s*", Pattern.CASE_INSENSITIVE);
     private static final Pattern ITEM_SEPARATORS = Pattern.compile("[\\s_\\-·•/\\\\]+");
+
+    /** 连写只拆分结构明确的部件，实际是否存在交给官方目录核对。 */
+    private static final Pattern ATTACHED_PART =
+        Pattern.compile("(?<=\\S)((?:头(?:部(?:神经光元)?)?|机体|系统|枪管|枪机|枪托|刀刃|握柄)(?:蓝图)?|总图|蓝图)$");
 
     /**
      * 禁止实例化，仅通过本类的静态方法使用此能力。
@@ -30,6 +35,22 @@ public final class WarframeNameNormalizer {
         String normalized =
             Normalizer.normalize(CharSequenceUtil.trim(input), Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
         return ITEM_SEPARATORS.matcher(normalized).replaceAll("");
+    }
+
+    /** 返回紧贴在物品名后的部件限定词，未识别时返回空串。拆分别名和纠错共用同一边界。 */
+    public static String attachedPart(String name) {
+        Matcher part = ATTACHED_PART.matcher(name);
+        return part.find() ? part.group(1) : "";
+    }
+
+    /** 官方的前缀写法和 Wiki 的后缀写法共用同一简称，调用方仍需在赋能目录核实。 */
+    public static String arcaneShortName(String key) {
+        return key.startsWith("赋能") ? key.substring("赋能".length()) : stripArcaneSuffix(key);
+    }
+
+    /** “名称 + 赋能”与标准名称共用同一个简称。这里只拆查询后缀，身份仍须在目标目录核实。 */
+    public static String stripArcaneSuffix(String key) {
+        return key.endsWith("赋能") ? key.substring(0, key.length() - "赋能".length()) : key;
     }
 
     /**

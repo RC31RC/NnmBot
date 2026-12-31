@@ -46,7 +46,26 @@ public class WarframeWikiSearchServiceImpl implements WarframeWikiSearchService 
         String keyword = WarframeNameNormalizer.item(searchKeyword);
         if (keyword.isEmpty() || searchKeyword.strip().startsWith("/"))
             return List.of();
+        return exactTitles(currentIndex(), keyword);
+    }
+
+    /** 复用同一次快照，既排除入口歧义，也排除反查名称同时指向其他页的情况。 */
+    @Override
+    public List<String> equivalentKeys(String searchKeyword) {
+        String key = WarframeNameNormalizer.item(searchKeyword);
+        if (key.isEmpty() || searchKeyword.strip().startsWith("/"))
+            return List.of();
         WikiIndex index = currentIndex();
+        List<String> titles = exactTitles(index, key);
+        if (titles.size() != 1)
+            return List.of();
+        String canonical = WarframeNameNormalizer.item(titles.getFirst());
+        return Stream.concat(Stream.of(canonical), index.termsByTitle().getOrDefault(canonical, List.of()).stream())
+            .distinct().filter(term -> exactTitles(index, term).equals(titles)).toList();
+    }
+
+    /** 正式标题和入口共同参与精确消歧。 */
+    private static List<String> exactTitles(WikiIndex index, String keyword) {
         Map<String, String> titles = new LinkedHashMap<>();
         for (Map<String, List<String>> source : List.of(index.searchNames(), index.canonicalNames(), index.aliases())) {
             for (String title : source.getOrDefault(keyword, List.of())) {
@@ -65,9 +84,25 @@ public class WarframeWikiSearchServiceImpl implements WarframeWikiSearchService 
             return List.of();
 
         WikiIndex index = currentIndex();
+        // 官方「赋能·名称」与社区「名称赋能」可对应同一篇文章，先查已确认的标题，避免模糊拼写抢占。
+        String shortName = WarframeNameNormalizer.arcaneShortName(normalizedKeyword);
+        if (!shortName.equals(normalizedKeyword) && !shortName.isEmpty()
+            && exactTitles(index, normalizedKeyword).isEmpty()) {
+            List<String> titles = exactTitles(index, shortName + "赋能");
+            if (!titles.isEmpty())
+                return titles.stream().map(WarframeWikiPageDTO::new).toList();
+        }
         Map<String, Match> matchesByPageTitle = new HashMap<>();
         ToDoubleFunction<String> nameScoring = candidateName -> nameScore(normalizedKeyword, candidateName);
         collectPageMatches(matchesByPageTitle, index, nameScoring);
+        // 两字写法不做全站编辑距离搜索。只对照已绑定页面的别名和赋能简称，纠错不改变精确读取授权。
+        if (matchesByPageTitle.isEmpty() && WarframeNameNormalizer.hasChinese(shortName)) {
+            List<String> names = WarframeNameSimilarity.closestShortNames(shortName, index.shortTitles().keySet());
+            if (!names.isEmpty())
+                return names.stream().flatMap(name -> index.shortTitles().get(name).stream())
+                    .filter(WarframeWikiSearchServiceImpl::isArticle).distinct().sorted(String.CASE_INSENSITIVE_ORDER)
+                    .map(WarframeWikiPageDTO::new).toList();
+        }
         if (matchesByPageTitle.isEmpty() && normalizedKeyword.length() > MIN_FRAGMENT_LENGTH) {
             ToDoubleFunction<String> prefixScoring = candidateName -> prefixScore(normalizedKeyword, candidateName);
             collectPageMatches(matchesByPageTitle, index, prefixScoring);
@@ -99,7 +134,24 @@ public class WarframeWikiSearchServiceImpl implements WarframeWikiSearchService 
             if (!confirmedPageTitles.isEmpty())
                 wikiTitlesByAlias.put(alias, confirmedPageTitles);
         });
-        wikiIndex = new WikiIndex(wikiTitlesBySearchName, aliasTargets, wikiTitlesByCanonicalName, wikiTitlesByAlias);
+        // 只反向登记与正式标题不同的词，例如中英文资料使用不同的来源短名。
+        Map<String, List<String>> termsByTitle = new HashMap<>();
+        wikiTitlesBySearchName.forEach((key, titles) -> {
+            if (titles.size() == 1) {
+                String title = WarframeNameNormalizer.item(titles.getFirst());
+                if (!title.equals(key))
+                    termsByTitle.computeIfAbsent(title, ignored -> new ArrayList<>()).add(key);
+            }
+        });
+        Map<String, List<String>> shortTitles = new HashMap<>(wikiTitlesByAlias);
+        wikiTitlesByCanonicalName.forEach((key, titles) -> {
+            String shortName = WarframeNameNormalizer.arcaneShortName(key);
+            if (!shortName.equals(key) && shortName.length() >= MIN_FRAGMENT_LENGTH)
+                shortTitles.merge(shortName, titles,
+                    (left, right) -> Stream.concat(left.stream(), right.stream()).distinct().toList());
+        });
+        wikiIndex = new WikiIndex(wikiTitlesBySearchName, aliasTargets, wikiTitlesByCanonicalName, wikiTitlesByAlias,
+            termsByTitle, shortTitles);
         return wikiIndex;
     }
 
@@ -193,9 +245,10 @@ public class WarframeWikiSearchServiceImpl implements WarframeWikiSearchService 
         return pageTitle.toLowerCase(Locale.ROOT).replace('_', ' ');
     }
 
-    /** 前两项是社区目录原始快照，后两项是仅限本服务读取的派生索引。 */
+    /** 前两项是社区目录原始快照，其余项是仅限本服务读取的派生索引。 */
     private record WikiIndex(Map<String, List<String>> searchNames, Map<String, List<String>> aliasTargets,
-        Map<String, List<String>> canonicalNames, Map<String, List<String>> aliases) {
+        Map<String, List<String>> canonicalNames, Map<String, List<String>> aliases,
+        Map<String, List<String>> termsByTitle, Map<String, List<String>> shortTitles) {
     }
 
     /** 已确认页名及其匹配分数。 */
